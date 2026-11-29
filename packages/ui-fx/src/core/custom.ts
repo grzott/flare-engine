@@ -158,12 +158,14 @@ export function defineLivePreset<P>(
  *
  * Every other uniform the SkSL declares takes its value from `uniforms` by name: a number for a
  * `float`, a list of as many numbers as the type holds for a vector or a matrix. They are packed
- * in the order the SkSL declares them, whatever the order of `uniforms`.
+ * in the order the SkSL declares them, whatever the order of `uniforms`. Each has to be of a float
+ * type: an `int` uniform, or a vector of them, breaks the contract.
  *
- * The SkSL is compiled on the preset's first run, not here. When it does not compile, or breaks
- * the contract above, that run and every later one play the preset's live fallback, and the
- * failure is a `RangeError('ui-fx: shaderEffect SkSL failed: …')`, reported once as a warning
- * outside production.
+ * The SkSL is compiled on the first run of a preset with that text, not here, and kept by its
+ * text, so a preset made anew on every render does not compile again. When it does not compile,
+ * or breaks the contract above, that run and every later one play the preset's live fallback, and
+ * the failure is a `RangeError('ui-fx: shaderEffect SkSL failed: …')`, reported as a warning
+ * outside production, once per SkSL text.
  *
  * Throws a `RangeError` for an empty `sksl`, a negative `spread`, a uniform value that is not a
  * finite number or a list of them, a value for `u_progress` or `u_size`, which the engine

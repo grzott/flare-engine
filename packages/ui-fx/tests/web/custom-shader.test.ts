@@ -178,6 +178,31 @@ describe('the shader effect', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test('a preset made anew for each run compiles its SkSL once per kit', async () => {
+    const on = stage();
+    await play(shaderEffect({ sksl: PLAIN_SKSL }), { on });
+    await play(shaderEffect({ sksl: PLAIN_SKSL }), { on });
+    await flushFrames(1);
+
+    expect(on.mk.effects).toEqual([PLAIN_SKSL]);
+    expect(on.mk.callsOf('makeShaderWithChildren')).toHaveLength(2);
+  });
+
+  test('two presets of one SkSL keep their own uniform values', async () => {
+    const on = stage();
+    await play(shaderEffect({ sksl: TINT_SKSL, uniforms: { u_gain: 2, u_tint: [1, 0, 0, 1] } }), {
+      on,
+    });
+    await play(shaderEffect({ sksl: TINT_SKSL, uniforms: { u_gain: 3, u_tint: [0, 1, 0, 1] } }), {
+      on,
+    });
+    await flushFrames(1);
+
+    expect(on.mk.effects).toEqual([TINT_SKSL]);
+    expect([...uniformsOf(on.mk, 0)]).toEqual([0, 1, 0, 0, 1, RECT.width, RECT.height, 2]);
+    expect([...uniformsOf(on.mk, 1)]).toEqual([0, 0, 1, 0, 1, RECT.width, RECT.height, 3]);
+  });
+
   test("the shader measures from the element's corner, over a rect grown by spread", async () => {
     const { mk } = await play(shaderEffect({ sksl: PLAIN_SKSL, spread: 30 }));
     await flushFrames(1);
@@ -308,7 +333,8 @@ describe('SkSL that breaks the contract', () => {
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);
     expect(mk.callsOf('drawRect')).toHaveLength(0);
-    expect(mk.images[0]!.deleted).toBe(true);
+    // The capture is not uploaded for a shader that cannot draw it.
+    expect(mk.images).toHaveLength(0);
     expect(mk.liveShaders).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toContain(
@@ -348,6 +374,18 @@ describe('SkSL that breaks the contract', () => {
       { u_tint: [1, 0, 0] },
       'uniform u_tint takes 4 numbers, got 3',
     ],
+    [
+      'an integer uniform',
+      `${PLAIN_SKSL} uniform int u_steps;`,
+      { u_steps: [3] },
+      'uniform u_steps is an integer, and only float uniforms can be set',
+    ],
+    [
+      'an integer vector uniform',
+      `${PLAIN_SKSL} uniform int2 u_cells;`,
+      { u_cells: [3, 4] },
+      'uniform u_cells is an integer, and only float uniforms can be set',
+    ],
   ])('%s throws the contract error', (_name, sksl, values, text) => {
     const preset = shaderEffect({ sksl, uniforms: values });
     const mk = makeMockKit();
@@ -365,6 +403,49 @@ describe('SkSL that breaks the contract', () => {
     expect(() => prepare(preset, mk)).toThrow(
       new RangeError('ui-fx: shaderEffect SkSL failed: mock-kit: the SkSL did not compile'),
     );
+  });
+});
+
+describe('a shader effect that cannot draw', () => {
+  const failing = (tag: string): SnapshotPreset =>
+    shaderEffect({ sksl: `${NO_PROGRESS_SKSL} // ${tag}` });
+
+  test('is warned of as an SkSL failure, not as a failed upload, and uploads no capture', async () => {
+    const { mk, events } = await play(failing('own warning'));
+
+    expect(events).toEqual(['fallback']);
+    expect(mk.callsOf('upload')).toHaveLength(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const text = String(warn.mock.calls[0]![0]);
+    expect(text).toBe(
+      'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float u_progress". Playing the live fallback.',
+    );
+    expect(text).not.toContain('uploaded');
+  });
+
+  test('is warned of after an upload has failed and been warned of', async () => {
+    const tainted = makeMockKit();
+    tainted.uploadError = new DOMException('The canvas has been tainted', 'SecurityError');
+    await play(shaderEffect({ sksl: PLAIN_SKSL }), { on: stage(tainted) });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('could not be uploaded');
+    warn.mockClear();
+
+    const { events } = await play(failing('after an upload warning'));
+    expect(events).toEqual(['fallback']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('ui-fx: shaderEffect SkSL failed: ');
+  });
+
+  test('a preset made anew for each run is compiled and warned of once', async () => {
+    const on = stage();
+    const first = await play(failing('inline'), { on });
+    const second = await play(failing('inline'), { on });
+
+    expect(first.events).toEqual(['fallback']);
+    expect(second.events).toEqual(['fallback']);
+    expect(on.mk.effects).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

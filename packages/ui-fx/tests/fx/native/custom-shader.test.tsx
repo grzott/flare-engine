@@ -311,16 +311,50 @@ describe('SkSL that breaks the contract', () => {
   });
 
   test('a later run of the same preset falls back again, without compiling or warning again', async () => {
-    const preset = shaderEffect({ sksl: NO_PROGRESS_SKSL });
+    // Compiled SkSL is kept by its text for the life of the process, so this test has its own.
+    const sksl = `${NO_PROGRESS_SKSL} // a later run`;
+    const preset = shaderEffect({ sksl });
     await play(preset);
     const { events } = await play(preset);
 
     expect(events).toEqual(['fallback']);
-    expect(skia.effects).toEqual([NO_PROGRESS_SKSL]);
+    expect(skia.effects).toEqual([sksl]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  test('a preset made anew for each run is compiled and warned of once', async () => {
+    const sksl = `${NO_PROGRESS_SKSL} // inline`;
+    const first = await play(shaderEffect({ sksl }));
+    const second = await play(shaderEffect({ sksl }));
+
+    expect(first.events).toEqual(['fallback']);
+    expect(second.events).toEqual(['fallback']);
+    expect(skia.effects).toEqual([sksl]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test('two presets of one SkSL compile it once, and keep their own uniform values', () => {
+    const sksl = `${TINT_SKSL} // shared`;
+    const red = compileCustomShader(
+      shaderEffect({ sksl, uniforms: { u_gain: 2, u_tint: [1, 0, 0, 1] } }),
+    );
+    const green = compileCustomShader(
+      shaderEffect({ sksl, uniforms: { u_gain: 3, u_tint: [0, 1, 0, 1] } }),
+    );
+
+    expect(skia.effects).toEqual([sksl]);
+    expect(green.source).toBe(red.source);
+    expect([...red.layout.floats]).toEqual([0, 1, 0, 0, 1, 0, 0, 2]);
+    expect([...green.layout.floats]).toEqual([0, 0, 1, 0, 1, 0, 0, 3]);
+  });
+
   test.each<[string, string, Record<string, number[]>, string]>([
+    [
+      'an integer uniform',
+      `${PLAIN_SKSL} uniform int u_steps;`,
+      { u_steps: [3] },
+      'uniform u_steps is an integer, and only float uniforms can be set',
+    ],
     [
       'no image child',
       'uniform float u_progress; uniform float2 u_size; half4 main(float2 xy) { return half4(0); }',
@@ -365,7 +399,8 @@ describe('SkSL that breaks the contract', () => {
 
   test('SkSL that does not compile throws with the compiler error, and falls back', async () => {
     skia.failEffect = true;
-    const preset = shaderEffect({ sksl: PLAIN_SKSL });
+    // Its own text: an earlier test compiled `PLAIN_SKSL`, and that is kept.
+    const preset = shaderEffect({ sksl: `${PLAIN_SKSL} // does not compile` });
     const { events } = await play(preset);
 
     expect(events).toEqual(['fallback']);

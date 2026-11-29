@@ -19,11 +19,10 @@ import {
   customUniformLayout,
   customUniformsFor,
   shaderEffectError,
+  warnShaderEffectOnce,
 } from '../../custom-shader';
 import { type EffectLayerProps, handOff, type NativeEffect } from '../host';
 import { Unplayed } from './shatter';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
 
 /** A shader effect's SkSL, compiled, and where its uniforms sit. */
 export interface CompiledCustomShader {
@@ -34,25 +33,37 @@ export interface CompiledCustomShader {
 /** The shader's uniforms as `<Shader>` takes them: by name, a vector as a list of numbers. */
 type NamedUniforms = Record<string, number | number[]>;
 
-// By preset, which a factory makes once and an app keeps: a failure is remembered as well, so a
-// preset that cannot draw is compiled once, not on every run.
+// By SkSL text, so a preset made anew on every render compiles once. A failure is remembered as
+// well, so SkSL that does not compile is not compiled again on every run.
+const sources = new Map<string, SkRuntimeEffect | RangeError>();
+
+// By preset, since the layout carries the preset's own `uniforms`.
 const compiled = new WeakMap<object, CompiledCustomShader | RangeError>();
 
-function compile(preset: CustomShaderRunPreset): CompiledCustomShader {
-  let source: SkRuntimeEffect | null;
-  try {
-    source = Skia.RuntimeEffect.Make(preset.sksl);
-  } catch (error) {
-    throw shaderEffectError(error instanceof Error ? error.message : String(error));
+function sourceOf(sksl: string): SkRuntimeEffect {
+  let source = sources.get(sksl);
+  if (source === undefined) {
+    try {
+      source = Skia.RuntimeEffect.Make(sksl) ?? shaderEffectError('the shader did not compile');
+    } catch (error) {
+      source = shaderEffectError(error instanceof Error ? error.message : String(error));
+    }
+    sources.set(sksl, source);
   }
-  if (source === null) throw shaderEffectError('the shader did not compile');
+  if (source instanceof RangeError) throw source;
+  return source;
+}
+
+function compile(preset: CustomShaderRunPreset): CompiledCustomShader {
+  const source = sourceOf(preset.sksl);
   return { source, layout: customUniformLayout(preset, source) };
 }
 
 /**
- * The compiled SkSL of `preset` and the layout of its uniforms, made on the preset's first run
- * and kept. Throws `RangeError('ui-fx: shaderEffect SkSL failed: …')` when the SkSL does not
- * compile or breaks the `shaderEffect` contract, on the first run and on every later one.
+ * The compiled SkSL of `preset` and the layout of its uniforms. The SkSL is compiled on the first
+ * run of any preset with that text and kept; the layout is made on the preset's first run and
+ * kept. Throws `RangeError('ui-fx: shaderEffect SkSL failed: …')` when the SkSL does not compile
+ * or breaks the `shaderEffect` contract, on the first run and on every later one.
  */
 export function compileCustomShader(preset: CustomShaderRunPreset): CompiledCustomShader {
   let made = compiled.get(preset);
@@ -201,18 +212,14 @@ const EFFECT: NativeEffect = {
 /**
  * How a `shaderEffect` preset draws on native, or `null` when `preset` is none or its SkSL does
  * not compile or breaks the contract: the run then plays its live fallback. The first failure of
- * a preset is reported as a warning outside production. A run claims no pool sprite.
+ * an SkSL text is reported as a warning outside production. A run claims no pool sprite.
  */
 export function customShaderEffect(preset: SnapshotPreset): NativeEffect | null {
   if (preset.kind !== 'custom-shader') return null;
-  const first = !compiled.has(preset);
   try {
     compileCustomShader(preset);
   } catch (error) {
-    if (first && typeof process !== 'undefined' && process.env.NODE_ENV !== 'production') {
-      const text = error instanceof Error ? error.message : String(error);
-      console.warn(`${text}. Playing the live fallback.`);
-    }
+    warnShaderEffectOnce(preset.sksl, error);
     return null;
   }
   return EFFECT;

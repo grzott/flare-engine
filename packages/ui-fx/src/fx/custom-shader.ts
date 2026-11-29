@@ -2,6 +2,8 @@ import type { CustomShaderPreset } from '../core/custom';
 import { presetDuration } from '../core/presets';
 import { compileTiming, type TimingInput } from '../core/timing';
 
+declare const process: { env: { NODE_ENV?: string } } | undefined;
+
 /** A shader effect preset, with the timing its factory may have added. */
 export type CustomShaderRunPreset = CustomShaderPreset & TimingInput;
 
@@ -9,7 +11,7 @@ export type CustomShaderRunPreset = CustomShaderPreset & TimingInput;
 export interface UniformSource {
   getUniformCount(): number;
   getUniformName(index: number): string;
-  getUniform(index: number): { columns: number; rows: number };
+  getUniform(index: number): { columns: number; rows: number; isInteger: boolean };
 }
 
 /** Where each uniform of a shader effect sits among the floats its shader is given. */
@@ -43,14 +45,31 @@ export function shaderEffectError(text: string): RangeError {
   return new RangeError(`ui-fx: shaderEffect SkSL failed: ${text}`);
 }
 
+// By SkSL text, as the compiled effects are kept: a preset made anew on every render warns once.
+const warned = new Set<string>();
+
+/**
+ * Report `error`, why the shader effect of `sksl` cannot draw, as a warning: once per SkSL text,
+ * and never in production.
+ */
+export function warnShaderEffectOnce(sksl: string, error: unknown): void {
+  if (warned.has(sksl)) return;
+  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  warned.add(sksl);
+  const text = error instanceof Error ? error.message : String(error);
+  console.warn(`${text}. Playing the live fallback.`);
+}
+
 /**
  * Lay out the uniforms of `p` as `source`, its compiled SkSL, declares them, with the values of
  * `p.uniforms` packed in.
  *
  * Throws the shader effect `RangeError` when the SkSL does not keep the contract: it has to
  * declare `uniform shader image`, `uniform float u_progress` and `uniform float2 u_size`, and
- * every other uniform it declares needs a value of its own length in `p.uniforms`. The `image`
- * child is looked for in the source text, since a compiled effect does not list its children.
+ * every other uniform it declares has to be of a float type and needs a value of its own length
+ * in `p.uniforms`. An `int` uniform is refused: the uniforms are handed over as floats, which is
+ * not how a shader reads an integer. The `image` child is looked for in the source text, since a
+ * compiled effect does not list its children.
  */
 export function customUniformLayout(
   p: CustomShaderPreset,
@@ -66,16 +85,19 @@ export function customUniformLayout(
   let sizeAt = -1;
   for (let i = 0; i < count; i++) {
     const name = source.getUniformName(i);
-    const { columns, rows } = source.getUniform(i);
+    const { columns, rows, isInteger } = source.getUniform(i);
     const size = columns * rows;
     names.push(name);
     sizes.push(size);
     if (name === 'u_progress' || name === 'u_size') {
       // Of another type it stays unplaced, and the check below names what it has to be.
-      if (name === 'u_progress' && size === 1) progressAt = values.length;
-      if (name === 'u_size' && size === 2) sizeAt = values.length;
+      if (name === 'u_progress' && size === 1 && !isInteger) progressAt = values.length;
+      if (name === 'u_size' && size === 2 && !isInteger) sizeAt = values.length;
       for (let k = 0; k < size; k++) values.push(0);
       continue;
+    }
+    if (isInteger) {
+      throw shaderEffectError(`uniform ${name} is an integer, and only float uniforms can be set`);
     }
     const value = Object.hasOwn(p.uniforms, name) ? p.uniforms[name] : undefined;
     if (value === undefined) throw shaderEffectError(`uniform ${name} has no value in uniforms`);

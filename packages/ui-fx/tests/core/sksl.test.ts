@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { directionInto } from '../../src/core/conventions';
-import { dust } from '../../src/core/presets';
+import { dust, type EmergePreset, emerge } from '../../src/core/presets';
 import {
   DUST_SKSL,
   DUST_UNIFORM_FLOATS,
   DUST_UNIFORM_SIZES,
   DUST_UNIFORMS,
+  EMERGE_SHADOW_TAPS,
+  EMERGE_SKSL,
+  EMERGE_UNIFORM_FLOATS,
+  EMERGE_UNIFORM_SIZES,
+  EMERGE_UNIFORMS,
   packDustUniformsInto,
+  packEmergeUniformsInto,
 } from '../../src/core/sksl';
 
 /** The floats of the uniform `name` in a packed block. */
@@ -162,5 +168,240 @@ describe('packDustUniformsInto', () => {
 
   test('throws when out is too short', () => {
     expect(() => packDustUniformsInto(dust(), 0, 10, 10, new Float32Array(14))).toThrow(RangeError);
+  });
+});
+
+type EmergeUniform = (typeof EMERGE_UNIFORMS)[number];
+
+/** The floats of the emerge uniform `name` in a packed block. */
+const emergeUniformOf = (packed: Float32Array, name: EmergeUniform): number[] => {
+  let o = 0;
+  for (let i = 0; i < EMERGE_UNIFORMS.length; i++) {
+    const size = EMERGE_UNIFORM_SIZES[i]!;
+    if (EMERGE_UNIFORMS[i] === name) return [...packed.subarray(o, o + size)];
+    o += size;
+  }
+  throw new Error(`there is no uniform ${name}`);
+};
+
+const packEmerge = (preset: EmergePreset, progress = 0.5, w = 100, h = 40): Float32Array =>
+  packEmergeUniformsInto(preset, progress, w, h, new Float32Array(EMERGE_UNIFORM_FLOATS));
+
+/** The emerge uniforms whose floats differ between two packed blocks. */
+const emergeDiff = (a: Float32Array, b: Float32Array): EmergeUniform[] =>
+  EMERGE_UNIFORMS.filter(
+    (name) => emergeUniformOf(a, name).join() !== emergeUniformOf(b, name).join(),
+  );
+
+describe('EMERGE_UNIFORMS', () => {
+  test('lists the uniforms in the order the shader declares them', () => {
+    expect([...EMERGE_UNIFORMS]).toEqual([
+      'u_progress',
+      'u_dir',
+      'u_softness',
+      'u_falloff',
+      'u_distance',
+      'u_shadowColor',
+      'u_shadowOpacity',
+      'u_shadowLag',
+      'u_shadowBlur',
+      'u_longShadow',
+      'u_sheenWidth',
+      'u_sheenIntensity',
+      'u_sheenColor',
+      'u_sheenDelay',
+      'u_size',
+    ]);
+    const declared = [...EMERGE_SKSL.matchAll(/uniform (?:float|float2|half4) (u_\w+);/g)].map(
+      (match) => match[1],
+    );
+    expect(declared).toEqual([...EMERGE_UNIFORMS]);
+  });
+
+  test('the sizes are the float count of each declared type', () => {
+    const floats: Record<string, number> = { float: 1, float2: 2, half4: 4 };
+    const declared = [...EMERGE_SKSL.matchAll(/uniform (float|float2|half4) u_\w+;/g)].map(
+      (match) => floats[match[1] ?? ''] ?? 0,
+    );
+    const sizes: number[] = [...EMERGE_UNIFORM_SIZES];
+    expect(sizes).toEqual(declared);
+    expect(EMERGE_UNIFORM_FLOATS).toBe(24);
+    expect(EMERGE_UNIFORM_SIZES.reduce((sum, size) => sum + size, 0)).toBe(EMERGE_UNIFORM_FLOATS);
+  });
+
+  test('the shader takes the capture as its one child', () => {
+    expect([...EMERGE_SKSL.matchAll(/uniform shader (\w+);/g)].map((match) => match[1])).toEqual([
+      'image',
+    ]);
+  });
+
+  test('the long-shadow loop has a constant bound: the tap cap, 24', () => {
+    expect(EMERGE_SHADOW_TAPS).toBe(24);
+    const loops = [...EMERGE_SKSL.matchAll(/for \(int i = 1; i <= (\d+); i\+\+\)/g)];
+    expect(loops.map((match) => Number(match[1]))).toEqual([EMERGE_SHADOW_TAPS]);
+    expect([...EMERGE_SKSL.matchAll(/\b(?:for|while|do)\b/g)]).toHaveLength(1);
+  });
+});
+
+describe('packEmergeUniformsInto', () => {
+  const full = {
+    variant: 'shader',
+    angle: 90,
+    softness: 0.25,
+    falloff: 'exp',
+    distance: 16,
+    shadow: { color: '#ff8000', opacity: 0.5, lag: 0.125, blur: 6, length: 20 },
+    sheen: { width: 0.25, intensity: 0.75, color: '#00ff00', delay: 0.0625 },
+  } as const;
+
+  test('packs the uniforms in the EMERGE_UNIFORMS order, and returns out', () => {
+    const out = new Float32Array(EMERGE_UNIFORM_FLOATS);
+    expect(packEmergeUniformsInto(emerge(full), 0.25, 100, 40, out)).toBe(out);
+
+    const expected = [
+      0.25, // u_progress
+      1,
+      0, // u_dir
+      0.25, // u_softness
+      2, // u_falloff
+      16, // u_distance
+      1,
+      128 / 255,
+      0,
+      1, // u_shadowColor
+      0.5, // u_shadowOpacity
+      0.125, // u_shadowLag
+      6, // u_shadowBlur
+      20,
+      10, // u_longShadow
+      0.25, // u_sheenWidth
+      0.75, // u_sheenIntensity
+      0,
+      1,
+      0,
+      1, // u_sheenColor
+      0.0625, // u_sheenDelay
+      100,
+      40, // u_size
+    ];
+    expect(out).toHaveLength(expected.length);
+    for (let i = 0; i < expected.length; i++) expect(out[i]).toBeCloseTo(expected[i]!, 6);
+  });
+
+  test('u_dir is directionInto(angle)', () => {
+    for (const angle of [0, 37, 90, 135, 180, 225, -45]) {
+      const dir = directionInto(angle, { x: 0, y: 0 });
+      const [x, y] = emergeUniformOf(packEmerge(emerge({ angle })), 'u_dir');
+      expect(x).toBeCloseTo(dir.x, 6);
+      expect(y).toBeCloseTo(dir.y, 6);
+    }
+  });
+
+  test('each parameter changes exactly its own uniform', () => {
+    const base = packEmerge(emerge(full));
+    const changes: [EmergeUniform, Parameters<typeof emerge>[0]][] = [
+      ['u_dir', { angle: 200 }],
+      ['u_softness', { softness: 0.75 }],
+      ['u_falloff', { falloff: 'linear' }],
+      ['u_falloff', { falloff: 'smoothstep' }],
+      ['u_distance', { distance: 40 }],
+      ['u_shadowColor', { shadow: { ...full.shadow, color: '#123456' } }],
+      ['u_shadowOpacity', { shadow: { ...full.shadow, opacity: 0.9 } }],
+      ['u_shadowLag', { shadow: { ...full.shadow, lag: 0.5 } }],
+      ['u_shadowBlur', { shadow: { ...full.shadow, blur: 1 } }],
+      ['u_longShadow', { shadow: { ...full.shadow, length: 8 } }],
+      ['u_sheenWidth', { sheen: { ...full.sheen, width: 0.5 } }],
+      ['u_sheenIntensity', { sheen: { ...full.sheen, intensity: 0.1 } }],
+      ['u_sheenColor', { sheen: { ...full.sheen, color: '#abcdef' } }],
+      ['u_sheenDelay', { sheen: { ...full.sheen, delay: 0.5 } }],
+    ];
+    for (const [uniform, change] of changes) {
+      expect(emergeDiff(base, packEmerge(emerge({ ...full, ...change })))).toEqual([uniform]);
+    }
+    // Every uniform but the two the preset has no parameter for is covered.
+    const covered = new Set(changes.map(([uniform]) => uniform));
+    expect(EMERGE_UNIFORMS.filter((name) => !covered.has(name))).toEqual(['u_progress', 'u_size']);
+  });
+
+  test('the progress and the size change only u_progress and u_size', () => {
+    const preset = emerge(full);
+    const base = packEmerge(preset, 0.5, 100, 40);
+    expect(emergeDiff(base, packEmerge(preset, 0.75, 100, 40))).toEqual(['u_progress']);
+    expect(emergeDiff(base, packEmerge(preset, 0.5, 60, 40))).toEqual(['u_size']);
+    expect(emergeDiff(base, packEmerge(preset, 0.5, 100, 90))).toEqual(['u_size']);
+  });
+
+  test('the variant and the timing change no uniform', () => {
+    const base = packEmerge(emerge(full));
+    for (const change of [{ variant: 'live' }, { duration: 3 }, { delay: 1 }] as const) {
+      expect(emergeDiff(base, packEmerge(emerge({ ...full, ...change })))).toEqual([]);
+    }
+  });
+
+  test('u_falloff is 0 for linear, 1 for smoothstep and 2 for exp', () => {
+    const falloffOf = (falloff: EmergePreset['falloff']): number =>
+      emergeUniformOf(packEmerge(emerge({ falloff })), 'u_falloff')[0]!;
+    expect(falloffOf('linear')).toBe(0);
+    expect(falloffOf('smoothstep')).toBe(1);
+    expect(falloffOf('exp')).toBe(2);
+  });
+
+  test('the long shadow has a tap for every 2 px of its length', () => {
+    const longShadowOf = (length: number): number[] =>
+      emergeUniformOf(packEmerge(emerge({ shadow: { length } })), 'u_longShadow');
+    expect(longShadowOf(0)).toEqual([0, 0]);
+    expect(longShadowOf(1)).toEqual([1, 1]);
+    expect(longShadowOf(2)).toEqual([2, 1]);
+    expect(longShadowOf(7)).toEqual([7, 4]);
+    expect(longShadowOf(20)).toEqual([20, 10]);
+    expect(longShadowOf(48)).toEqual([48, 24]);
+  });
+
+  test('the long-shadow tap count is capped at 24, whatever the length', () => {
+    for (const length of [49, 50, 100, 2048, 1e9]) {
+      const [packedLength, taps] = emergeUniformOf(
+        packEmerge(emerge({ shadow: { length } })),
+        'u_longShadow',
+      );
+      expect(packedLength).toBe(Math.fround(length));
+      expect(taps).toBe(24);
+    }
+  });
+
+  test('without a sheen its uniforms are 0', () => {
+    const packed = packEmerge(emerge());
+    expect(emergeUniformOf(packed, 'u_sheenWidth')).toEqual([0]);
+    expect(emergeUniformOf(packed, 'u_sheenIntensity')).toEqual([0]);
+    expect(emergeUniformOf(packed, 'u_sheenColor')).toEqual([0, 0, 0, 0]);
+    expect(emergeUniformOf(packed, 'u_sheenDelay')).toEqual([0]);
+  });
+
+  test('reads the shadow and the sheen colour as hex, and anything else as white', () => {
+    const packed = packEmerge(
+      emerge({ shadow: { color: '#00f8' }, sheen: { ...full.sheen, color: 'gold' } }),
+    );
+    const shadow = emergeUniformOf(packed, 'u_shadowColor');
+    expect(shadow.slice(0, 3)).toEqual([0, 0, 1]);
+    expect(shadow[3]).toBeCloseTo(0x88 / 255, 6);
+    expect(emergeUniformOf(packed, 'u_sheenColor')).toEqual([1, 1, 1, 1]);
+  });
+
+  test('keeps the ramp from dividing by 0 when softness is 0', () => {
+    const softness = emergeUniformOf(packEmerge(emerge({ softness: 0 })), 'u_softness')[0]!;
+    expect(softness).toBeGreaterThan(0);
+    expect(softness).toBeLessThan(1e-3);
+  });
+
+  test('writes into the buffer it is given: nothing is allocated', () => {
+    const out = new Float32Array(EMERGE_UNIFORM_FLOATS + 2).fill(9);
+    packEmergeUniformsInto(emerge(full), 1, 10, 10, out);
+    expect(out[0]).toBe(1);
+    expect(out[EMERGE_UNIFORM_FLOATS]).toBe(9);
+  });
+
+  test('throws when out is too short', () => {
+    expect(() =>
+      packEmergeUniformsInto(emerge(), 0, 10, 10, new Float32Array(EMERGE_UNIFORM_FLOATS - 1)),
+    ).toThrow(RangeError);
   });
 });

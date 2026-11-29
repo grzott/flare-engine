@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { directionInto } from '../../../src/core/conventions';
 import type { RectLike } from '../../../src/core/placement';
-import { dust, presetDuration, type SnapshotPreset } from '../../../src/core/presets';
-import { DUST_SKSL, DUST_UNIFORMS } from '../../../src/core/sksl';
+import { dust, emerge, presetDuration, type SnapshotPreset } from '../../../src/core/presets';
+import { DUST_SKSL, DUST_UNIFORMS, EMERGE_SKSL, EMERGE_UNIFORMS } from '../../../src/core/sksl';
 import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
 import { installDom, type Rendered, render } from '../../support/dom';
 import { createFakeTarget, type FakeTarget } from '../../support/fakes';
@@ -22,6 +22,7 @@ spyOn(console, 'warn').mockImplementation(() => {});
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
 const { FlareFxHost } = await import('../../../src/fx/native/host');
 const { dustEffect } = await import('../../../src/fx/native/layers/dust');
+const { emergeEffect } = await import('../../../src/fx/native/layers/emerge');
 
 interface Xform {
   scos: number;
@@ -148,6 +149,17 @@ describe('SkSL that does not compile', () => {
     const { events, target } = await play(dust());
 
     expect(skia.effects).toEqual([DUST_SKSL]);
+    expect(events).toEqual(['fallback']);
+    expect(target.hidden.value).toBe(0);
+    expect(skia.rect.mounts).toBe(0);
+    expect(skia.shader.mounts).toBe(0);
+  });
+
+  test('plays the live fallback of a shader emerge too', async () => {
+    skia.failEffect = true;
+    const { events, target } = await play(emerge({ variant: 'shader' }));
+
+    expect(skia.effects).toEqual([EMERGE_SKSL]);
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);
     expect(skia.rect.mounts).toBe(0);
@@ -498,5 +510,183 @@ describe('an enter', () => {
     frame(1);
     expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['handoff', 'end:true']);
+  });
+});
+
+describe('the shader emerge layer', () => {
+  type EmergeUniforms = Record<(typeof EMERGE_UNIFORMS)[number], number | number[]>;
+  const emergeUniforms = (): EmergeUniforms =>
+    propOf<EmergeUniforms>(skia.shader.props, 'uniforms');
+  const shader = (o: Parameters<typeof emerge>[0] = {}) => emerge({ ...o, variant: 'shader' });
+
+  test('compiles EMERGE_SKSL, and fills its rect through <Shader>', async () => {
+    await play(shader());
+    frame(0);
+
+    expect(skia.effects).toEqual([EMERGE_SKSL]);
+    expect(skia.rect.mounts).toBe(1);
+    expect(skia.shader.mounts).toBe(1);
+    expect(propOf<unknown>(skia.shader.props, 'source')).toEqual({ source: EMERGE_SKSL });
+  });
+
+  test('never mounts the RuntimeShader image filter', async () => {
+    const preset = shader({ shadow: { length: 40 } });
+    await play(preset);
+    frame(0);
+    frame(0.2);
+    frame(presetDuration(preset));
+
+    expect(skia.runtimeShader.mounts).toBe(0);
+    expect(skia.runtimeShader.props).toBeNull();
+  });
+
+  test("the rect is around the element's corner, out to the padding, the way and the shadow", async () => {
+    await play(shader({ distance: 10, shadow: { blur: 5, length: 20 } }));
+    frame(0);
+
+    // The padding, and past it the 10 pixels of the way, the 20 of the shadow and half its blur.
+    const reach = PADDING + 33;
+    // The shader measures from the element's corner, so the group moves the origin there.
+    const corner = offsetOf(propOf<Record<string, number>[]>(skia.group.props, 'transform'));
+    expect(corner).toEqual({ x: RECT.x, y: RECT.y });
+    expect(propOf<number>(skia.rect.props, 'x')).toBe(-reach);
+    expect(propOf<number>(skia.rect.props, 'y')).toBe(-reach);
+    expect(propOf<number>(skia.rect.props, 'width')).toBe(RECT.width + 2 * reach);
+    expect(propOf<number>(skia.rect.props, 'height')).toBe(RECT.height + 2 * reach);
+  });
+
+  test('gives the shader every uniform of EMERGE_UNIFORMS, by name', async () => {
+    const preset = shader({
+      angle: 37,
+      softness: 0.25,
+      falloff: 'exp',
+      distance: 16,
+      shadow: { color: '#ff0000', opacity: 0.5, lag: 0.125, blur: 6, length: 100 },
+      sheen: { width: 0.25, intensity: 0.75, color: '#00ff00', delay: 0.0625 },
+    });
+    await play(preset, { direction: 1 });
+    frame(0);
+
+    const given = emergeUniforms();
+    expect(Object.keys(given)).toEqual([...EMERGE_UNIFORMS]);
+    const dir = directionInto(37, { x: 0, y: 0 });
+    const [dx, dy] = given.u_dir as number[];
+    expect(dx).toBeCloseTo(dir.x, 6);
+    expect(dy).toBeCloseTo(dir.y, 6);
+    expect(given).toMatchObject({
+      u_progress: 0,
+      u_softness: 0.25,
+      u_falloff: 2,
+      u_distance: 16,
+      u_shadowColor: [1, 0, 0, 1],
+      u_shadowOpacity: 0.5,
+      u_shadowLag: 0.125,
+      u_shadowBlur: 6,
+      // The long shadow's tap count is capped.
+      u_longShadow: [100, 24],
+      u_sheenWidth: 0.25,
+      u_sheenIntensity: 0.75,
+      u_sheenColor: [0, 1, 0, 1],
+      u_sheenDelay: 0.0625,
+      u_size: [RECT.width, RECT.height],
+    });
+  });
+
+  test('samples the capture where the element is in it, and nothing beyond it', async () => {
+    const { image } = await play(shader());
+    frame(0);
+
+    expect(skia.imageShader.mounts).toBe(1);
+    expect(propOf<unknown>(skia.imageShader.props, 'image')).toBe(image.handle);
+    expect(propOf<string>(skia.imageShader.props, 'tx')).toBe('decal');
+    expect(propOf<string>(skia.imageShader.props, 'ty')).toBe('decal');
+    // Image pixels to layout pixels from the element's corner: scaled down, then moved back by
+    // the padding.
+    expect(propOf<unknown>(skia.imageShader.props, 'transform')).toEqual([
+      { translateX: -PADDING },
+      { translateY: -PADDING },
+      { scale: 1 / PIXEL_RATIO },
+    ]);
+  });
+
+  test('an enter comes out: u_progress runs from 0 to 1, and the element is revealed', async () => {
+    const preset = shader({ duration: 2, easing: 'linear' });
+    const { events, target } = await play(preset, { direction: 1 });
+    frame(5);
+    expect(events).toEqual(['handoff']);
+    expect(target.hidden.value).toBe(1);
+    expect(emergeUniforms().u_progress).toBe(0);
+    frame(5.5);
+    expect(emergeUniforms().u_progress as number).toBeCloseTo(0.25, 5);
+    frame(6.5);
+    expect(emergeUniforms().u_progress as number).toBeCloseTo(0.75, 5);
+    expect(target.hidden.value).toBe(1);
+
+    frame(7);
+    expect(emergeUniforms().u_progress).toBe(1);
+    expect(target.hidden.value).toBe(0);
+    expect(events).toEqual(['handoff', 'end:true']);
+  });
+
+  test('an exit sinks back: u_progress runs from 1 to 0, and the element stays hidden', async () => {
+    const preset = shader({ duration: 2, easing: 'linear' });
+    const { events, target } = await play(preset);
+    frame(5);
+    expect(emergeUniforms().u_progress).toBe(1);
+    frame(5.5);
+    expect(emergeUniforms().u_progress as number).toBeCloseTo(0.75, 5);
+
+    frame(7);
+    expect(emergeUniforms().u_progress).toBe(0);
+    expect(target.hidden.value).toBe(1);
+    expect(events).toEqual(['handoff', 'end:true']);
+    expect(skia.rect.unmounts).toBe(1);
+  });
+
+  test('follows the easing of the preset, after its delay', async () => {
+    await play(shader({ delay: 0.5, duration: 1, easing: 'easeInQuad' }), { direction: 1 });
+    frame(0);
+    frame(0.5);
+    expect(emergeUniforms().u_progress).toBe(0);
+    frame(1);
+    expect(emergeUniforms().u_progress as number).toBeCloseTo(0.25, 3);
+  });
+
+  test('rewrites the same uniforms on frames 2 and 3', async () => {
+    await play(shader({ duration: 1, easing: 'linear' }), { direction: 1 });
+    frame(0);
+    frame(0.1);
+    const second = emergeUniforms();
+    frame(0.2);
+    expect(emergeUniforms()).toBe(second);
+    expect(second.u_progress as number).toBeCloseTo(0.2, 5);
+  });
+
+  test('follows an external progress, and has no end of its own', async () => {
+    const progress = { value: 0 };
+    const { events } = await play(shader({ easing: 'linear' }), { direction: 1, progress });
+    frame(0);
+    frame(60);
+    expect(emergeUniforms().u_progress).toBe(0);
+
+    progress.value = 0.5;
+    frame(61);
+    expect(emergeUniforms().u_progress as number).toBeCloseTo(0.5, 5);
+
+    progress.value = 1;
+    frame(62);
+    expect(emergeUniforms().u_progress).toBe(1);
+    expect(events).toEqual(['handoff']);
+  });
+
+  test('it claims no pool sprite', async () => {
+    const preset = shader();
+    const { image } = await play(preset);
+    frame(0);
+    frame(0.2);
+
+    expect(emergeEffect()?.sprites(preset, RECT, image)).toBe(0);
+    expect(drawn()).toBe(0);
+    expect(propOf<unknown>(skia.atlas.props, 'image')).toBeNull();
   });
 });

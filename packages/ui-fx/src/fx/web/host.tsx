@@ -11,6 +11,7 @@ import { resolveCanvasKit } from '../../web/kit';
 import { isFragmentPreset } from '../fragments';
 import { customShaderEffect } from './effects/custom-shader';
 import { dustEffect } from './effects/dust';
+import { emergeEffect } from './effects/emerge';
 import { grainsEffect } from './effects/grains';
 import { irisEffect } from './effects/iris';
 import { shatterEffect } from './effects/shatter';
@@ -133,6 +134,7 @@ function nestedHost(
 // whose mesh is rectangular: its pieces are grains, cut from the capture with no bake.
 const EFFECTS: WebEffects = (preset) => {
   if (preset.kind === 'dust') return dustEffect;
+  if (preset.kind === 'emerge') return emergeEffect;
   if (preset.kind === 'iris') return irisEffect;
   if (preset.kind === 'custom-shader') return customShaderEffect;
   if (!isFragmentPreset(preset)) return null;

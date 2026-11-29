@@ -120,11 +120,17 @@ export {
   DUST_UNIFORM_FLOATS,
   DUST_UNIFORM_SIZES,
   DUST_UNIFORMS,
+  EMERGE_SHADOW_TAPS,
+  EMERGE_SKSL,
+  EMERGE_UNIFORM_FLOATS,
+  EMERGE_UNIFORM_SIZES,
+  EMERGE_UNIFORMS,
   IRIS_SKSL,
   IRIS_UNIFORM_FLOATS,
   IRIS_UNIFORM_SIZES,
   IRIS_UNIFORMS,
   packDustUniformsInto,
+  packEmergeUniformsInto,
   packIrisUniformsInto,
 } from './core/sksl';
 export {

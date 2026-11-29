@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:
 import type { CanvasKit } from 'canvaskit-wasm';
 import { StrictMode } from 'react';
 import { disintegrate, dust, emerge, shatter } from '../../src/core/presets';
+import { EMERGE_SKSL } from '../../src/core/sksl';
 import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
@@ -179,12 +180,36 @@ describe('FlareFxHost', () => {
   });
 
   test('with no effect for a preset, the run falls back and no kit is loaded', async () => {
-    const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
+    let fx: FxRuntime | null = null;
+    rendered.push(
+      render(
+        <WebFxHost wasmUrl="/canvaskit.wasm" effects={() => null}>
+          <ContextProbe
+            onContext={(ctx) => {
+              fx = ctx.fx;
+            }}
+          />
+        </WebFxHost>,
+      ),
+    );
+    if (fx === null) throw new Error('no runtime');
     const { events } = start(fx, emerge({ variant: 'shader' }));
     await settle();
 
     expect(events).toEqual(['fallback']);
     expect(loadCanvasKit).not.toHaveBeenCalled();
+  });
+
+  test('plays the shader emerge with its own effect: a rect filled by the emerge shader', async () => {
+    const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
+    const { events } = start(fx, emerge({ variant: 'shader' }));
+    await settle();
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    expect(loadedKit.effects).toEqual([EMERGE_SKSL]);
+    expect(loadedKit.callsOf('drawRect')).toHaveLength(1);
+    expect(loadedKit.callsOf('drawAtlas')).toHaveLength(0);
   });
 
   test('plays shatter with its own effect: a baked shard atlas', async () => {

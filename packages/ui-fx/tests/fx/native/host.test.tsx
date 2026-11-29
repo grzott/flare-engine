@@ -135,6 +135,8 @@ describe('FlareFxHost', () => {
   });
 
   test('with no effect for a preset, the run falls back', async () => {
+    // Every snapshot preset has an effect, unless its shader does not compile.
+    skia.failEffect = true;
     let fx: FxRuntime | null = null;
     rendered.push(
       render(

@@ -47,6 +47,7 @@ import { isFragmentPreset } from '../fragments';
 import { acquireFastDisplayMode } from './display-mode';
 import { customShaderEffect } from './layers/custom-shader';
 import { dustEffect } from './layers/dust';
+import { emergeEffect } from './layers/emerge';
 import { irisEffect } from './layers/iris';
 import { fragmentEffect } from './layers/shatter';
 import { createSpritePool, SPRITE_POOL_CAPACITY, type SpritePool } from './pool';
@@ -424,7 +425,7 @@ const EFFECTS: NativeEffects = (preset) => {
   if (isFragmentPreset(preset)) return fragmentEffect;
   if (preset.kind === 'custom-shader') return customShaderEffect(preset);
   if (preset.kind === 'iris') return irisEffect();
-  return preset.kind === 'dust' ? dustEffect() : null;
+  return preset.kind === 'dust' ? dustEffect() : emergeEffect();
 };
 
 /**

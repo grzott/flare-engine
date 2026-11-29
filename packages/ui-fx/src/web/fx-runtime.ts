@@ -27,6 +27,8 @@ export interface WebRunState {
   /** The press point in element pixels, or `null` without one. */
   press: Vec2Out | null;
   progress: ProgressSource | undefined;
+  /** The run is a content swap: its capture is the old content, drawn over the new. */
+  swap: boolean;
 }
 
 /**
@@ -87,6 +89,8 @@ interface Drawing {
   atlas: CKImage;
   /** The timestamp of the run's first frame in milliseconds, or -1 before it. */
   startedAt: number;
+  /** A swap that has not been resumed: every frame is its first. */
+  held: boolean;
   /** The effect reported its end on the frame just drawn. */
   over: boolean;
   /** The frame just drawn threw. */
@@ -119,7 +123,8 @@ function warnOnce(key: string, message: string): void {
  *
  * A run measures, captures at 2048 px, uploads the capture and waits for a frame. In that frame's
  * callback it draws, flushes, hides the target and calls `onHandoff`, in that order, so `cancel()`
- * returns `false` exactly from `onHandoff` on. When the capture, the kit or WebGL is missing the
+ * returns `false` exactly from `onHandoff` on. A swap run never hides its target, and every frame
+ * it draws is its first, at time 0, until `resume()`. When the capture, the kit or WebGL is missing the
  * run calls `onFallback`. A lost WebGL context ends every run that was handed off with
  * `onEnd(false)`; the canvas is cleared when the context comes back.
  */
@@ -166,7 +171,7 @@ export function createWebFxRuntime(o: {
   };
 
   const draw = (d: Drawing, ck: CKCanvas, k: CanvasKit, p: Paint, now: number): void => {
-    if (d.startedAt < 0) d.startedAt = now;
+    if (d.startedAt < 0 || d.held) d.startedAt = now;
     const { state, pool } = d;
     try {
       d.over = !d.effect.frame(state, pool, (now - d.startedAt) / 1000);
@@ -258,6 +263,8 @@ export function createWebFxRuntime(o: {
     let stage: 'capturing' | 'ready' | 'handed' | 'ended' = 'capturing';
     let cancelled = false;
     let mine: Drawing | null = null;
+    const swap = options.swap === true;
+    let held = swap;
 
     const leave = (): void => {
       stage = 'ended';
@@ -303,8 +310,11 @@ export function createWebFxRuntime(o: {
       const over = mine.over;
       if (stage === 'ready') {
         stage = 'handed';
-        t.hidden.value = 1;
-        t.hideSync();
+        // A swap draws the old content over the element, which stays as it is.
+        if (!swap) {
+          t.hidden.value = 1;
+          t.hideSync();
+        }
         options.onHandoff();
       }
       if (over) end(true);
@@ -353,6 +363,7 @@ export function createWebFxRuntime(o: {
         direction: options.direction,
         press: options.press,
         progress: options.progress,
+        swap,
       };
       try {
         const count = effect.sprites(state);
@@ -384,6 +395,7 @@ export function createWebFxRuntime(o: {
           pool,
           atlas,
           startedAt: -1,
+          held,
           over: false,
           failed: false,
           settle,
@@ -409,6 +421,10 @@ export function createWebFxRuntime(o: {
         // A capture or a kit still on its way ends the run when it lands.
         if (stage === 'ready') abort();
         return true;
+      },
+      resume() {
+        held = false;
+        if (mine !== null) mine.held = false;
       },
     };
   }

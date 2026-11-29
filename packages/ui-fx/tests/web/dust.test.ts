@@ -140,6 +140,7 @@ const stateOf = (preset: SnapshotPreset, image: FxImage): WebRunState => ({
   direction: -1,
   press: null,
   progress: undefined,
+  swap: false,
 });
 
 describe('the dust effect', () => {

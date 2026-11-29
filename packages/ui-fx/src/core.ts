@@ -92,7 +92,9 @@ export {
   type FragmentSpec,
   fade,
   flip,
+  type IrisPreset,
   type IsUnion,
+  iris,
   isSnapshotPreset,
   type LifeSpec,
   type LivePreset,
@@ -118,7 +120,12 @@ export {
   DUST_UNIFORM_FLOATS,
   DUST_UNIFORM_SIZES,
   DUST_UNIFORMS,
+  IRIS_SKSL,
+  IRIS_UNIFORM_FLOATS,
+  IRIS_UNIFORM_SIZES,
+  IRIS_UNIFORMS,
   packDustUniformsInto,
+  packIrisUniformsInto,
 } from './core/sksl';
 export {
   delay,

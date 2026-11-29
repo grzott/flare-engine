@@ -186,6 +186,7 @@ describe('the grains effect', () => {
       direction: -1,
       press: null,
       progress: undefined,
+      swap: false,
     };
     expect(grainsEffect.sprites(state)).toBe(mesh.count);
     expect(drawn(drawOf(mk, 0).xforms)).toBe(mesh.count);

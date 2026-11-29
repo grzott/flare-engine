@@ -56,7 +56,7 @@ export function GrainLayer({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { fragments: FragmentRun }): ReactNode {
-  const { rect, image, hidden, startTime, progress, direction, spriteStart } = run;
+  const { rect, image, hidden, held, startTime, progress, direction, spriteStart } = run;
   const { transforms, colors } = run.pool;
   const sprites = run.pool.rects;
   const { mesh, state, phys, delay, duration } = fragments;
@@ -83,7 +83,7 @@ export function GrainLayer({
     if (first) {
       startTime.value = now;
       sprites.modify(cut);
-    }
+    } else if (held.value === 1) startTime.value = now;
     let seconds = now - startTime.value;
     let over = false;
     if (progress !== undefined) seconds = progress.value * duration;

@@ -59,6 +59,25 @@ export interface FlareElementHandle {
   play(ref: PresetRef): Promise<boolean>;
   /** Measure and capture now, for the next snapshot effect. Resolves with whether a capture is held. */
   prepare(): Promise<boolean>;
+  /**
+   * Animate a change of the element's content. `update` makes the change and is called exactly
+   * once, whatever happens to the animation. Resolves with whether the animation ran to its end.
+   *
+   * A live preset plays as an exit, `update` is called when that ends, and once React has
+   * committed the preset plays as an enter. A `flip` enters from the opposite angle, so the turn
+   * goes on the way it was going. A timeline swaps the same way, a snapshot step in it as its
+   * live fallback.
+   *
+   * A snapshot preset draws a capture of the old content over the element, which stays visible
+   * underneath. `update` is called after the overlay's first frame, and the effect plays as an
+   * exit once React has committed. When the element cannot be captured, `update` is called at
+   * once and the swap resolves `false`.
+   *
+   * A swap asked for while another runs waits for it to finish. `update` is called at once, and
+   * the swap resolves `false`, when the element is unmounted or exiting. The promise rejects,
+   * and `update` is not called, when `ref` names no registered preset.
+   */
+  swap(update: () => void, ref: PresetRef): Promise<boolean>;
 }
 
 declare const process: { env: { NODE_ENV?: string } } | undefined;
@@ -89,6 +108,8 @@ interface Op {
   led: boolean;
   byPress: boolean;
   press: Vec2Out | null;
+  /** For a swap: makes the content change, once. `null` on every other op. */
+  swap: (() => void) | null;
   resolve: ((finished: boolean) => void) | null;
 }
 
@@ -110,9 +131,16 @@ interface Machine {
   hasPress: boolean;
   pressPreset: LivePreset | null;
   pressPose: CompiledLive | null;
+  /** What waits for the element's next commit: see `afterCommit`. */
+  committed: (() => void)[];
+  /** Settles when the last swap asked for has ended. It never rejects. */
+  swaps: Promise<unknown>;
 }
 
-type Api = Pick<FlareElementHandle, 'onPressIn' | 'onPressOut' | 'onPress' | 'play' | 'prepare'>;
+type Api = Pick<
+  FlareElementHandle,
+  'onPressIn' | 'onPressOut' | 'onPress' | 'play' | 'prepare' | 'swap'
+>;
 
 let warnedNoRuntime = false;
 
@@ -217,8 +245,32 @@ function live(m: Machine, op: Op, c: CompiledLive, then: SnapshotStep | null): v
   });
 }
 
+/**
+ * Call `then` once React has committed what was asked of it up to now: the element renders again,
+ * in the same batch as an update made just before, and `then` runs in that render's layout effect.
+ * An element that is unmounted has nothing left to commit, so `then` runs now.
+ */
+function afterCommit(m: Machine, then: () => void): void {
+  if (!m.alive) {
+    then();
+    return;
+  }
+  m.committed.push(then);
+  m.rerender();
+}
+
+function flushCommitted(m: Machine): void {
+  if (m.committed.length === 0) return;
+  for (const then of m.committed.splice(0)) then();
+}
+
 function fallback(m: Machine, op: Op, preset: SnapshotStep): void {
   op.run = null;
+  // A swap without a capture has no old content to show: the change is made at once.
+  if (op.swap !== null) {
+    finish(m, op, false);
+    return;
+  }
   live(m, op, compile(m, liveFallbackOf(preset)), null);
 }
 
@@ -240,7 +292,7 @@ function snapshot(m: Machine, op: Op, preset: SnapshotStep): void {
   rect.then((box) => {
     if (op.settled) return;
     if (box === null || box.width <= 0 || box.height <= 0) {
-      finish(m, op, true);
+      finish(m, op, op.swap === null);
       return;
     }
     const fx = m.ctx.fx;
@@ -259,10 +311,21 @@ function snapshot(m: Machine, op: Op, preset: SnapshotStep): void {
     op.run = fx.run(known, preset, {
       direction: op.direction,
       press: op.press,
-      progress: m.o.progress,
+      // A swap runs on its own clock, which is what waits for the commit.
+      progress: op.swap === null ? m.o.progress : undefined,
+      swap: op.swap !== null,
       onHandoff() {
         if (op.settled || op.stage !== 'run') return;
         op.stage = 'handed';
+        if (op.swap !== null) {
+          // The old content is on screen in the overlay, so the change under it cannot flash.
+          try {
+            op.swap();
+          } finally {
+            afterCommit(m, () => op.run?.resume());
+          }
+          return;
+        }
         if (op.cause !== 'exit') return;
         // A key that came back after the runtime handed off, but before this callback, could not
         // cancel the run: hold the element hidden and show it at the end, as with `holdSpace`.
@@ -316,6 +379,7 @@ function start(
     led: false,
     byPress,
     press: (byPress || cause === 'play') && m.hasPress ? m.pressPoint : null,
+    swap: null,
     resolve,
   };
   m.op = op;
@@ -341,6 +405,106 @@ function start(
 }
 
 const exitActive = (m: Machine): boolean => m.op !== null && m.op.cause === 'exit';
+
+/** `preset` as the enter half of a swap plays it: a flip comes in from the opposite angle. */
+function swapEnterOf(preset: LivePreset): LivePreset {
+  return preset.kind === 'flip' ? { ...preset, angle: -preset.angle } : preset;
+}
+
+function startSwap(
+  m: Machine,
+  update: () => void,
+  ref: PresetRef,
+  resolve: (finished: boolean) => void,
+): void {
+  if (!m.alive || exitActive(m) || m.released) {
+    update();
+    resolve(false);
+    return;
+  }
+  const resolved = m.ctx.registry.resolve(ref);
+  supersede(m);
+  let applied = false;
+  const apply = (): void => {
+    if (applied) return;
+    applied = true;
+    update();
+  };
+  const op: Op = {
+    cause: 'play',
+    direction: -1,
+    stage: 'pending',
+    settled: false,
+    run: null,
+    led: false,
+    byPress: false,
+    press: m.hasPress ? m.pressPoint : null,
+    swap: apply,
+    // However the swap ends, the change is made, and an overlay still on its first frame plays.
+    resolve(finished) {
+      try {
+        apply();
+      } finally {
+        op.run?.resume();
+        resolve(finished);
+      }
+    },
+  };
+  m.op = op;
+  emit(m, 'start', 'play', false);
+
+  if (resolved.kind !== 'timeline' && isSnapshotPreset(resolved) && canSnapshot(m, resolved)) {
+    snapshot(m, op, resolved);
+    return;
+  }
+  const driver = m.p.driver;
+  if (driver === null) {
+    finish(m, op, true);
+    return;
+  }
+  const half = (enter: boolean): CompiledLive => {
+    if (resolved.kind !== 'timeline') {
+      const preset = liveOf(m, resolved);
+      return compile(m, enter ? swapEnterOf(preset) : preset);
+    }
+    const entries = resolved.entries.map((entry) => {
+      const preset = liveOf(m, entry.preset);
+      return { start: entry.start, preset: enter ? swapEnterOf(preset) : preset };
+    });
+    return lasting(compile(m, entries), resolved.duration);
+  };
+  op.stage = 'live';
+  op.led = true;
+  driver.play(half(false), -1, {
+    onEnd(finished) {
+      if (op.settled) return;
+      if (!finished) {
+        finish(m, op, false);
+        return;
+      }
+      try {
+        apply();
+      } catch (error) {
+        finish(m, op, false);
+        throw error;
+      }
+      afterCommit(m, () => {
+        if (op.settled) return;
+        const next = m.p.driver;
+        if (!m.alive || next === null) {
+          finish(m, op, m.alive);
+          return;
+        }
+        op.direction = 1;
+        next.play(half(true), 1, {
+          onEnd(entered) {
+            if (!op.settled) finish(m, op, entered);
+          },
+        });
+      });
+    },
+  });
+}
 
 function startExit(m: Machine): void {
   if (exitActive(m) || m.released) return;
@@ -375,6 +539,8 @@ function represent(m: Machine): void {
 function unmount(m: Machine): void {
   m.alive = false;
   m.prepared = null;
+  // The unmount is the commit a swap was waiting for.
+  flushCommitted(m);
   const op = m.op;
   if (op === null || op.stage === 'handed') return;
   if (op.cause !== 'exit') {
@@ -454,6 +620,13 @@ function createApi(m: Machine): Api {
       return new Promise((resolve) => start(m, 'play', -1, ref, false, resolve));
     },
     prepare: () => prepare(m, false),
+    swap(update, ref) {
+      const swapped = m.swaps.then(
+        () => new Promise<boolean>((resolve) => startSwap(m, update, ref, resolve)),
+      );
+      m.swaps = swapped.catch(() => false);
+      return swapped;
+    },
   };
 }
 
@@ -491,6 +664,8 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
       hasPress: false,
       pressPreset: null,
       pressPose: null,
+      committed: [],
+      swaps: Promise.resolve(),
     };
     machine.current = { m: created, api: createApi(created) };
   }
@@ -507,6 +682,7 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
     // A release asked for while the key was still present (a press exit) was refused; the caller
     // has since dropped the key, so ask again.
     if (m.released && !isPresent) release();
+    flushCommitted(m);
   });
 
   useLayoutEffect(() => {

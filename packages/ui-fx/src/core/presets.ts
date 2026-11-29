@@ -172,6 +172,19 @@ export interface DustPreset {
   seed: number;
 }
 
+/**
+ * A shape that opens from `origin`, with a capture of the element drawn inside it. `feather` is
+ * the width of its soft edge in pixels. `ring` draws a band of `color` that reaches `width`
+ * pixels either side of the edge.
+ */
+export interface IrisPreset {
+  kind: 'iris';
+  origin: OriginSpec;
+  shape: 'circle' | 'rounded-rect' | 'diamond';
+  feather: number;
+  ring: { width: number; color: string } | null;
+}
+
 /** Presets that animate the live element's own style. */
 export type LivePreset =
   | FadePreset
@@ -186,6 +199,7 @@ export type SnapshotPreset =
   | ShatterPreset
   | DisintegratePreset
   | DustPreset
+  | IrisPreset
   | (EmergePreset & { variant: 'shader' })
   | CustomShaderPreset;
 
@@ -238,6 +252,7 @@ const DEFAULT_DURATION = {
   emerge: 0.45,
   flip: 0.45,
   dust: 1.2,
+  iris: 0.5,
   'custom-shader': 0.6,
 } as const;
 
@@ -783,12 +798,39 @@ export function dust(opts: PresetOptions<DustPreset> = {}): DustPreset & PresetC
   });
 }
 
+/**
+ * Show a capture of the element through a shape that opens from `origin`: an enter opens the
+ * shape, an exit closes it. In a swap the shape is a hole that opens in the old content.
+ * Defaults: `origin 'press'`, `shape 'circle'`, `feather 2`, `ring null`, `duration 0.5`,
+ * `easing 'easeInOutCubic'`.
+ */
+export function iris(opts: PresetOptions<IrisPreset> = {}): IrisPreset & PresetCommon {
+  const origin = opts.origin ?? 'press';
+  const feather = opts.feather ?? 2;
+  const ring = opts.ring ?? null;
+  checkOrigin('iris', 'origin', origin);
+  checkMin0('iris', 'feather', feather);
+  if (ring !== null) {
+    checkObject('iris', 'ring', ring);
+    checkMin0('iris', 'ring.width', ring.width);
+  }
+  return frozenCopy({
+    kind: 'iris',
+    origin,
+    shape: opts.shape ?? 'circle',
+    feather,
+    ring,
+    ...commonOf('iris', opts, DEFAULT_DURATION.iris, 'easeInOutCubic'),
+  });
+}
+
 /** Whether a preset animates a capture of the element rather than the element itself. */
 export function isSnapshotPreset(p: LivePreset | SnapshotPreset): p is SnapshotPreset {
   return (
     p.kind === 'shatter' ||
     p.kind === 'disintegrate' ||
     p.kind === 'dust' ||
+    p.kind === 'iris' ||
     p.kind === 'custom-shader' ||
     (p.kind === 'emerge' && p.variant === 'shader')
   );

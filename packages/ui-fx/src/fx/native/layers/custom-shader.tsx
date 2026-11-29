@@ -101,7 +101,7 @@ function CustomShaderRect({
   preset: CustomShaderRunPreset;
   shader: CompiledCustomShader;
 }): ReactNode {
-  const { rect, image, hidden, startTime, progress, direction } = run;
+  const { rect, image, hidden, held, startTime, progress, direction } = run;
   const { samples, delay, duration, total } = useMemo(
     () => createCustomShaderRun(preset),
     [preset],
@@ -122,7 +122,7 @@ function CustomShaderRect({
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;
-    if (first) startTime.value = now;
+    if (first || held.value === 1) startTime.value = now;
     let seconds = now - startTime.value;
     let over = false;
     if (progress !== undefined) seconds = progress.value * total;

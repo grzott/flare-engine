@@ -235,7 +235,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       },
       platform,
     );
-    const { play, prepare } = handle;
+    const { play, prepare, swap } = handle;
     const exiting = handle.phase === 'exiting';
 
     // An exit that starts while the owner still renders the element was started by its own press.
@@ -247,8 +247,8 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     useLayoutEffect(() => {
       const node = host.current;
       if (typeof node !== 'object' || node === null) return;
-      return bindFlareFx(node, { play, prepare });
-    }, [play, prepare]);
+      return bindFlareFx(node, { play, prepare, swap });
+    }, [play, prepare, swap]);
 
     const attach = useCallback(
       (node: unknown) => {

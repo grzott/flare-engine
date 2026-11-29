@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { act, type ComponentProps, createRef, type ReactNode, type Ref, StrictMode } from 'react';
+import {
+  act,
+  type ComponentProps,
+  createRef,
+  type ReactNode,
+  type Ref,
+  StrictMode,
+  useState,
+} from 'react';
 import type { Vec2Out } from '../../src/core/conventions';
 import { fade, flip, press, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
@@ -628,6 +636,53 @@ test('useFlareFx is the same object on every render, and resolves false without 
   expect(seen.at(-1)).toBe(seen[0]!);
   expect(await seen[0]!.play(fade())).toBe(false);
   expect(await seen[0]!.prepare()).toBe(false);
+});
+
+test('useFlareFx swaps content: the preset plays out, update runs, and it plays back in', async () => {
+  let fx: ReturnType<typeof useFlareFx<HTMLDivElement>> | null = null;
+  let setLabel: (label: string) => void = () => {};
+  function Owner(): ReactNode {
+    const [label, set] = useState('old');
+    setLabel = set;
+    fx = useFlareFx<HTMLDivElement>();
+    return (
+      <FlareDiv data-testid="box" ref={fx.ref}>
+        {label}
+      </FlareDiv>
+    );
+  }
+  const r = mount(<Owner />);
+
+  let swapped: Promise<boolean> | null = null;
+  await act(async () => {
+    swapped = fx!.swap(() => setLabel('new'), fade({ opacity: 0.5 }));
+  });
+  expect(find(r, 'box')!.textContent).toBe('old');
+  const out = waapi.animations.at(-1)!;
+  expect(out.keyframes.at(-1)!.opacity).toBeCloseTo(0.5, 6);
+
+  await finish(waapi.animations);
+  expect(find(r, 'box')!.textContent).toBe('new');
+  const back = waapi.animations.at(-1)!;
+  expect(back).not.toBe(out);
+  expect(back.keyframes[0]!.opacity).toBeCloseTo(0.5, 6);
+  expect(back.keyframes.at(-1)!.opacity).toBe(1);
+
+  await finish(waapi.animations);
+  expect(await swapped!).toBe(true);
+});
+
+test('a swap without an element calls update at once and resolves false', async () => {
+  let fx: ReturnType<typeof useFlareFx> | null = null;
+  function Unbound(): ReactNode {
+    fx = useFlareFx();
+    return null;
+  }
+  mount(<Unbound />);
+  const update = mock(() => {});
+  const swapped = fx!.swap(update, fade());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(await swapped).toBe(false);
 });
 
 test('useFlareFx resolves false once its element has unmounted', async () => {

@@ -129,11 +129,16 @@ export interface FakeRun {
   cancelled: boolean;
   /** What every `cancel()` returned. */
   cancelResults: boolean[];
+  /** How often `resume()` was called. */
+  resumes: number;
 }
 
 export interface FakeFxRuntime extends FxRuntime {
   runs: FakeRun[];
-  /** The overlay's first frame: hides the target, then `onHandoff`. Acts on the latest run. */
+  /**
+   * The overlay's first frame: hides the target, unless the run is a swap, then `onHandoff`. Acts
+   * on the latest run.
+   */
   handoff(): void;
   /** The latest run's `onEnd`. */
   end(finished: boolean): void;
@@ -165,6 +170,7 @@ export const createFakeFxRuntime = (): FakeFxRuntime => {
         handedOff: false,
         cancelled: false,
         cancelResults: [],
+        resumes: 0,
       };
       fx.runs.push(run);
       let landed = false;
@@ -190,14 +196,19 @@ export const createFakeFxRuntime = (): FakeFxRuntime => {
           if (landed) options.onEnd(false);
           return true;
         },
+        resume() {
+          run.resumes++;
+        },
       };
     },
     handoff() {
       const run = latest();
       if (run.cancelled) throw new Error('FakeFxRuntime.handoff: the run was cancelled');
       run.handedOff = true;
-      run.target.hidden.value = 1;
-      run.target.hideSync();
+      if (run.options.swap !== true) {
+        run.target.hidden.value = 1;
+        run.target.hideSync();
+      }
       run.options.onHandoff();
     },
     end(finished) {

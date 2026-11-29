@@ -181,7 +181,7 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
       },
       platform,
     );
-    const { play, prepare } = handle;
+    const { play, prepare, swap } = handle;
     const exiting = handle.phase === 'exiting';
 
     // On the render that starts the exit, so focus has left before anything hides the element.
@@ -192,8 +192,8 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     useLayoutEffect(() => {
       const bound = node.current;
       if (typeof bound !== 'object' || bound === null) return;
-      return bindFlareFx(bound, { play, prepare });
-    }, [play, prepare]);
+      return bindFlareFx(bound, { play, prepare, swap });
+    }, [play, prepare, swap]);
 
     const attach = useCallback(
       (next: unknown) => {

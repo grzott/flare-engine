@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from 'react';
-import { useFrameCallback, useSharedValue } from 'react-native-reanimated';
+import { useFrameCallback } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { type FragmentPose, fragmentPoseInto } from '../../../core/motion/pose';
 import { type FragmentRun, grainCells, shardXformInto } from '../../fragments';
@@ -56,7 +56,7 @@ export function GrainLayer({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { fragments: FragmentRun }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction, spriteStart } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction, spriteStart } = run;
   const { transforms, colors } = run.pool;
   const sprites = run.pool.rects;
   const { mesh, state, phys, delay, duration } = fragments;
@@ -66,8 +66,6 @@ export function GrainLayer({
   const top = rect.y;
   const scale = 1 / image.pixelRatio;
 
-  const ended = useSharedValue(false);
-
   const cut = <T extends Float32Array>(buffer: T): T => {
     'worklet';
     buffer.set(rects, spriteStart * 4);
@@ -76,7 +74,7 @@ export function GrainLayer({
 
   useFrameCallback((frame) => {
     'worklet';
-    // The host frees the sprites once it hears of the end: nothing may write them after that.
+    // The host frees the sprites when the run ends, or is cancelled: nothing may write them after.
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;

@@ -4,7 +4,7 @@ import { directionInto } from '../../../src/core/conventions';
 import type { RectLike } from '../../../src/core/placement';
 import { dust, presetDuration, type SnapshotPreset } from '../../../src/core/presets';
 import { DUST_SKSL, DUST_UNIFORMS } from '../../../src/core/sksl';
-import type { FxImage, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
+import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
 import { installDom, type Rendered, render } from '../../support/dom';
 import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
@@ -81,6 +81,7 @@ const capture = (rect: RectLike, pixelRatio: number): FxImage => {
 interface Played {
   target: FakeTarget;
   image: FxImage;
+  run: FxRun;
   /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
   events: string[];
 }
@@ -95,7 +96,7 @@ async function play(
   const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
   target.capture = () => Promise.resolve(image);
   const events: string[] = [];
-  fx.run(target, preset, {
+  const run = fx.run(target, preset, {
     direction: o.direction ?? -1,
     press: null,
     progress: o.progress,
@@ -104,7 +105,7 @@ async function play(
     onFallback: () => events.push('fallback'),
   });
   await settle();
-  return { target, image, events };
+  return { target, image, run, events };
 }
 
 /** One UI frame at `seconds` on the frame clock. */
@@ -456,6 +457,27 @@ describe('grains at the front', () => {
     expect(count).toBeLessThanOrEqual(3000);
     expect(events).toEqual(['handoff']);
     expect(drawn()).toBe(count);
+  });
+});
+
+describe('a cancelled run with grains at the front', () => {
+  test('writes no pool sprite on a frame that runs after the host freed them', async () => {
+    const preset = dust({ grainsAtFront: 200 });
+    const { run, image, target, events } = await play(preset);
+    expect(dustEffect()?.sprites(preset, RECT, image)).toBeGreaterThan(0);
+
+    // The UI thread runs one more frame after the cancel, before React unmounts the layer.
+    act(() => {
+      expect(run.cancel()).toBe(true);
+      reanimated.frame(0);
+    });
+
+    expect(events).toEqual(['end:false']);
+    for (const at of transforms()) expect(at).toMatchObject({ scos: 0, ssin: 0, tx: 0, ty: 0 });
+    for (const cut of sprites()) expect(cut).toMatchObject({ x: 0, y: 0, width: 0, height: 0 });
+    for (const tint of colors()) expect([...tint]).toEqual([1, 1, 1, 1]);
+    // That frame would have been the run's first: it must not hide the target either.
+    expect(target.hidden.value).toBe(0);
   });
 });
 

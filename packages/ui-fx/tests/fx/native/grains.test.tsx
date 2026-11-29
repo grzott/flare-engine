@@ -9,7 +9,7 @@ import {
   type SnapshotPreset,
   shatter,
 } from '../../../src/core/presets';
-import type { FxImage, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
+import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
 import { installDom, type Rendered, render } from '../../support/dom';
 import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
@@ -85,6 +85,7 @@ const capture = (rect: RectLike, pixelRatio: number): FxImage => {
 interface Played {
   target: FakeTarget;
   image: FxImage;
+  run: FxRun;
   /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
   events: string[];
 }
@@ -108,7 +109,7 @@ async function play(
   target.capture = () => Promise.resolve(image);
   if (o.hidden !== undefined) target.hidden = o.hidden;
   const events: string[] = [];
-  fx.run(target, preset, {
+  const run = fx.run(target, preset, {
     direction: o.direction ?? -1,
     press: null,
     progress: o.progress,
@@ -117,7 +118,7 @@ async function play(
     onFallback: () => events.push('fallback'),
   });
   await settle();
-  return { target, image, events };
+  return { target, image, run, events };
 }
 
 /** One UI frame at `seconds` on the frame clock. */
@@ -373,6 +374,25 @@ describe('the grains of a run', () => {
     expect(at[0]!.tx).toBeCloseTo(RECT.x, 3);
     expect(at[mesh.count]!.tx).toBeCloseTo(other.x, 3);
     expect(at[mesh.count]!.ty).toBeCloseTo(other.y, 3);
+  });
+});
+
+describe('a cancelled run', () => {
+  test('writes no pool sprite on a frame that runs after the host freed them', async () => {
+    const { run, target, events } = await play(disintegrate());
+
+    // The UI thread runs one more frame after the cancel, before React unmounts the layer.
+    act(() => {
+      expect(run.cancel()).toBe(true);
+      reanimated.frame(0);
+    });
+
+    expect(events).toEqual(['end:false']);
+    for (const at of transforms()) expect(at).toMatchObject({ scos: 0, ssin: 0, tx: 0, ty: 0 });
+    for (const cut of sprites()) expect(cut).toMatchObject({ x: 0, y: 0, width: 0, height: 0 });
+    for (const tint of colors()) expect([...tint]).toEqual([1, 1, 1, 1]);
+    // That frame would have been the run's first: it must not hide the target either.
+    expect(target.hidden.value).toBe(0);
   });
 });
 

@@ -87,7 +87,7 @@ function DustRect({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { preset: DustRunPreset; source: SkRuntimeEffect }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction, spriteStart } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction, spriteStart } = run;
   const { transforms, colors } = run.pool;
   const sprites = run.pool.rects;
   const dust = useMemo(() => createDustRun(preset, rect, image), [preset, rect, image]);
@@ -106,7 +106,6 @@ function DustRect({
   const scale = 1 / image.pixelRatio;
 
   const uniforms = useSharedValue(useMemo(() => namedUniforms(dust.uniforms), [dust]));
-  const ended = useSharedValue(false);
 
   const cut = <T extends Float32Array>(buffer: T): T => {
     'worklet';
@@ -116,7 +115,7 @@ function DustRect({
 
   useFrameCallback((frame) => {
     'worklet';
-    // The host frees the sprites once it hears of the end: nothing may write them after that.
+    // The host frees the sprites when the run ends, or is cancelled: nothing may write them after.
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;

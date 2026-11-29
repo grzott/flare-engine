@@ -87,7 +87,7 @@ function DustRect({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { preset: DustRunPreset; source: SkRuntimeEffect }): ReactNode {
-  const { rect, image, hidden, startTime, progress, direction, spriteStart } = run;
+  const { rect, image, hidden, held, startTime, progress, direction, spriteStart } = run;
   const { transforms, colors } = run.pool;
   const sprites = run.pool.rects;
   const dust = useMemo(() => createDustRun(preset, rect, image), [preset, rect, image]);
@@ -123,7 +123,7 @@ function DustRect({
     if (first) {
       startTime.value = now;
       if (count > 0) sprites.modify(cut);
-    }
+    } else if (held.value === 1) startTime.value = now;
     let seconds = now - startTime.value;
     let over = false;
     if (progress !== undefined) seconds = progress.value * total;

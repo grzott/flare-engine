@@ -268,6 +268,7 @@ describe('the shatter effect', () => {
       direction: -1,
       press: null,
       progress: undefined,
+      swap: false,
     };
     expect(shatterEffect.sprites(state)).toBe(mesh.count);
 

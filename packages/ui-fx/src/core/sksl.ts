@@ -1,5 +1,5 @@
-import { directionInto, type Vec2Out } from './conventions';
-import type { DustPreset } from './presets';
+import { directionInto, resolveOriginInto, type Vec2Out } from './conventions';
+import type { DustPreset, IrisPreset } from './presets';
 
 /**
  * The dust dissolve, for a rect that reaches `u_spread` beyond the element on every side. `xy` is
@@ -126,5 +126,134 @@ export function packDustUniformsInto(
   out[12] = h;
   out[13] = p.spread;
   out[14] = p.seed % SEED_RANGE;
+  return out;
+}
+
+/**
+ * The iris, for a rect that reaches the capture's padding beyond the element on every side. `xy`
+ * is measured from that rect's corner, and `image` is the capture, sampled in layout pixels from
+ * the same corner. A shape around `u_origin` opens as `u_progress` goes from 0 to 1. The capture
+ * is drawn inside the shape, or outside it when `u_hole` is 1, under a ring of `u_ringColor`.
+ *
+ * The distance from the origin follows `u_shape`: 0 is a circle, 1 a square whose corners are
+ * rounded by 0.3 of its half side, 2 a diamond. The edge is at `u_progress * (u_maxR + u_feather)`,
+ * so at progress 1 the soft edge too is past the farthest corner. The ring fades over the first
+ * and last twentieth of the progress, where the shape is a point or covers the rect.
+ */
+export const IRIS_SKSL = `uniform shader image; uniform float u_progress; uniform float2 u_origin; uniform float u_maxR;
+uniform float u_feather; uniform float u_shape; uniform float u_hole; uniform float u_ringWidth;
+uniform half4 u_ringColor;
+float dist(float2 p) {
+  float2 q = abs(p);
+  if (u_shape > 1.5) return q.x + q.y;
+  if (u_shape < 0.5) return length(q);
+  float hi = max(q.x, q.y), lo = min(q.x, q.y), s = hi + lo;
+  if (lo <= 0.7 * hi) return hi;
+  return (0.7 * s - sqrt(max(0.49 * s * s - 0.89 * (hi * hi + lo * lo), 0.0))) / 0.89;
+}
+half4 main(float2 xy) {
+  half4 c = image.eval(xy);
+  float d = dist(xy - u_origin);
+  float r = u_progress * (u_maxR + u_feather);
+  float outside = smoothstep(r - u_feather, r, d);
+  float keep = mix(1.0 - outside, outside, u_hole);
+  float band = 1.0 - smoothstep(u_ringWidth - 1.0, u_ringWidth, abs(d - r));
+  float moving = min(1.0, 20.0 * min(u_progress, 1.0 - u_progress));
+  half ring = half(band * moving) * u_ringColor.a * c.a;
+  return c * half(keep) * (1.0 - ring) + half4(u_ringColor.rgb * ring, ring);
+}
+`;
+
+/** The uniforms of {@link IRIS_SKSL}, in the order it declares them. */
+export const IRIS_UNIFORMS = [
+  'u_progress',
+  'u_origin',
+  'u_maxR',
+  'u_feather',
+  'u_shape',
+  'u_hole',
+  'u_ringWidth',
+  'u_ringColor',
+] as const;
+
+/** How many floats each of {@link IRIS_UNIFORMS} takes, in the same order. */
+export const IRIS_UNIFORM_SIZES = [1, 2, 1, 1, 1, 1, 1, 4] as const;
+
+/** The length of the block `packIrisUniformsInto` fills. */
+export const IRIS_UNIFORM_FLOATS = 12;
+
+// `smoothstep` is undefined when its two edges are equal. The feather is in pixels, where a
+// float holding a screen-sized distance cannot tell 1e-4 apart.
+const MIN_FEATHER = 0.01;
+
+const _origin: Vec2Out = { x: 0, y: 0 };
+
+/** How far (`dx`, `dy`) is from the origin, as `dist` in {@link IRIS_SKSL} measures it. */
+function irisDistance(shape: IrisPreset['shape'], dx: number, dy: number): number {
+  const x = Math.abs(dx);
+  const y = Math.abs(dy);
+  if (shape === 'diamond') return x + y;
+  if (shape !== 'rounded-rect') return Math.hypot(x, y);
+  const hi = x > y ? x : y;
+  const lo = x > y ? y : x;
+  if (lo <= 0.7 * hi) return hi;
+  const s = hi + lo;
+  return (0.7 * s - Math.sqrt(Math.max(0.49 * s * s - 0.89 * (hi * hi + lo * lo), 0))) / 0.89;
+}
+
+/**
+ * Fill `out` with the uniforms of {@link IRIS_SKSL} for `p`, in the {@link IRIS_UNIFORMS} order,
+ * and return it. `progress` is how far the shape is open, from 0, a point, to 1, past every
+ * corner. `w` and `h` are the element's size in layout pixels, and `pad` is how far the rect the
+ * shader fills reaches beyond the element on every side. With `hole` the capture is drawn outside
+ * the shape instead of inside it. It allocates nothing.
+ *
+ * `u_origin` is `p.origin` on the element, measured from the rect's corner: `'press'` is `press`,
+ * and the element's centre when `press` is `null`. `u_maxR` is the distance from there to the
+ * rect's farthest corner as the shape measures it: for a circle, the hypotenuse. A `feather` of 0
+ * is packed as a very small one. `ring.color` is read as hex (`#rgb`, `#rgba`, `#rrggbb`,
+ * `#rrggbbaa`), and any other string packs as white; without a ring the width and colour are 0.
+ *
+ * Throws a `RangeError` when `out` holds fewer than `IRIS_UNIFORM_FLOATS` floats.
+ */
+export function packIrisUniformsInto(
+  p: IrisPreset,
+  progress: number,
+  w: number,
+  h: number,
+  pad: number,
+  press: Vec2Out | null,
+  hole: boolean,
+  out: Float32Array,
+): Float32Array {
+  if (out.length < IRIS_UNIFORM_FLOATS) {
+    throw new RangeError(
+      `packIrisUniformsInto: out needs ${IRIS_UNIFORM_FLOATS} numbers, got ${out.length}`,
+    );
+  }
+  resolveOriginInto(p.origin, w, h, press, _origin);
+  const x = _origin.x + pad;
+  const y = _origin.y + pad;
+  const right = w + 2 * pad - x;
+  const bottom = h + 2 * pad - y;
+  const { shape, ring } = p;
+  out[0] = progress;
+  out[1] = x;
+  out[2] = y;
+  out[3] = Math.max(
+    irisDistance(shape, x, y),
+    irisDistance(shape, right, y),
+    irisDistance(shape, x, bottom),
+    irisDistance(shape, right, bottom),
+  );
+  out[4] = p.feather > MIN_FEATHER ? p.feather : MIN_FEATHER;
+  out[5] = shape === 'diamond' ? 2 : shape === 'rounded-rect' ? 1 : 0;
+  out[6] = hole ? 1 : 0;
+  if (ring === null) {
+    out.fill(0, 7, 12);
+  } else {
+    out[7] = ring.width;
+    hexColorInto(ring.color, out, 8);
+  }
   return out;
 }

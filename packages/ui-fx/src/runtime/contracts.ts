@@ -57,7 +57,12 @@ export interface FxRunOptions {
   /** The press point in element pixels, or `null` without one. */
   press: Vec2Out | null;
   progress?: ProgressSource;
-  /** The overlay drew its first frame and the element is hidden. */
+  /**
+   * The run is a content swap: the target is never hidden, and the run stays on its first frame
+   * until `FxRun.resume()`.
+   */
+  swap?: boolean;
+  /** The overlay drew its first frame and, unless the run is a swap, the element is hidden. */
   onHandoff(): void;
   onEnd(finished: boolean): void;
   /** The capture or the kit is unavailable before handoff: the element plays its live fallback. */
@@ -67,6 +72,8 @@ export interface FxRunOptions {
 export interface FxRun {
   /** Stop the run. `true` only when it was cancelled before handoff. */
   cancel(): boolean;
+  /** Let a swap run leave its first frame. It does nothing on any other run, or a second time. */
+  resume(): void;
 }
 
 /** Plays snapshot presets on an overlay. A `FlareFxHost` provides it through context. */

@@ -12,6 +12,7 @@ import { isFragmentPreset } from '../fragments';
 import { customShaderEffect } from './effects/custom-shader';
 import { dustEffect } from './effects/dust';
 import { grainsEffect } from './effects/grains';
+import { irisEffect } from './effects/iris';
 import { shatterEffect } from './effects/shatter';
 
 export interface FlareFxHostProps {
@@ -71,7 +72,7 @@ function close(host: Host): void {
 // A run on a host that is gone: nothing was captured or drawn, and it ends unfinished.
 function endedRun(o: FxRunOptions): FxRun {
   Promise.resolve().then(() => o.onEnd(false));
-  return { cancel: () => false };
+  return { cancel: () => false, resume() {} };
 }
 
 /** `FlareFxHost` with the effect table given. `FlareFxHost` is the public form. */
@@ -132,6 +133,7 @@ function nestedHost(
 // whose mesh is rectangular: its pieces are grains, cut from the capture with no bake.
 const EFFECTS: WebEffects = (preset) => {
   if (preset.kind === 'dust') return dustEffect;
+  if (preset.kind === 'iris') return irisEffect;
   if (preset.kind === 'custom-shader') return customShaderEffect;
   if (!isFragmentPreset(preset)) return null;
   const { pattern } = preset.fragment;
@@ -140,8 +142,8 @@ const EFFECTS: WebEffects = (preset) => {
 
 /**
  * The snapshot-effect host on the web, under react-native-web and plain React DOM alike: it gives
- * the elements below it the runtime that plays `shatter`, `disintegrate`, `dust`, shader `emerge`
- * and `shaderEffect`, and draws them through CanvasKit on one canvas. The canvas is appended to
+ * the elements below it the runtime that plays `shatter`, `disintegrate`, `dust`, `iris`, shader
+ * `emerge` and `shaderEffect`, and draws them through CanvasKit on one canvas. The canvas is appended to
  * `document.body`, fixed over the viewport, and takes no pointer events.
  *
  * Mount it inside `FlareProvider`. The nearest host plays an element's effects. CanvasKit is not

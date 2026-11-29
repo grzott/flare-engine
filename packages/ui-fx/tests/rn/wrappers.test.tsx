@@ -9,6 +9,7 @@ import {
   type Ref,
   type RefObject,
   StrictMode,
+  useState,
 } from 'react';
 import type { View as RNView } from 'react-native';
 import type { Vec2Out } from '../../src/core/conventions';
@@ -738,6 +739,48 @@ test('useFlareFx is the same object on every render, and resolves false without 
   expect(seen.at(-1)).toBe(seen[0]!);
   expect(await seen[0]!.play(fade())).toBe(false);
   expect(await seen[0]!.prepare()).toBe(false);
+});
+
+test('useFlareFx swaps content: the preset plays out, update runs, and it plays back in', async () => {
+  let fx: ReturnType<typeof useFlareFx> | null = null;
+  let setShade: (shade: string) => void = () => {};
+  function Owner(): ReactNode {
+    const [shade, set] = useState('old');
+    setShade = set;
+    fx = useFlareFx();
+    return <FlareView testID="box" ref={fx.ref} accessibilityLabel={shade} />;
+  }
+  const r = mount(<Owner />);
+  const labelOf = (): unknown => rn.props(find(r, 'box')).accessibilityLabel;
+
+  let swapped: Promise<boolean> | null = null;
+  await act(async () => {
+    swapped = fx!.swap(() => setShade('new'), fade({ opacity: 0.5 }));
+  });
+  expect(labelOf()).toBe('old');
+  expect(styleOf(find(r, 'box')).opacity).toBe(1);
+
+  await act(async () => reanimated.flush());
+  // The exit ended at the away pose, the change is in, and the enter starts from there.
+  expect(labelOf()).toBe('new');
+  expect(styleOf(find(r, 'box')).opacity).toBeCloseTo(0.5, 6);
+
+  await act(async () => reanimated.flush());
+  expect(styleOf(find(r, 'box')).opacity).toBe(1);
+  expect(await swapped!).toBe(true);
+});
+
+test('a swap without an element calls update at once and resolves false', async () => {
+  let fx: ReturnType<typeof useFlareFx> | null = null;
+  function Unbound(): ReactNode {
+    fx = useFlareFx();
+    return null;
+  }
+  mount(<Unbound />);
+  const update = mock(() => {});
+  const swapped = fx!.swap(update, fade());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(await swapped).toBe(false);
 });
 
 test('useFlareFx resolves false once its element has unmounted', async () => {

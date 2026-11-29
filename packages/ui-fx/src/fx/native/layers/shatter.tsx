@@ -112,7 +112,7 @@ function ShardLayer({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { fragments: FragmentRun }): ReactNode {
-  const { rect, image, hidden, startTime, progress, direction } = run;
+  const { rect, image, hidden, held, startTime, progress, direction } = run;
   const { mesh, state, phys, delay, duration } = fragments;
   const geometry = useMemo(() => shardGeometry(mesh, rect, image), [mesh, rect, image]);
   const { home } = geometry;
@@ -133,7 +133,7 @@ function ShardLayer({
     if (startTime.value < 0) {
       startTime.value = now;
       handOff(hidden, onFirstFrame);
-    }
+    } else if (held.value === 1) startTime.value = now;
     if (progress !== undefined) {
       time.value = progress.value * duration;
       return;

@@ -119,6 +119,7 @@ const stateOf = (preset: SnapshotPreset, image: FxImage): WebRunState => ({
   direction: -1,
   press: null,
   progress: undefined,
+  swap: false,
 });
 
 /** Runs `sprites` and `prepare` on `preset`, as the runtime does before a run's first frame. */

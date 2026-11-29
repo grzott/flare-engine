@@ -47,6 +47,7 @@ import { isFragmentPreset } from '../fragments';
 import { acquireFastDisplayMode } from './display-mode';
 import { customShaderEffect } from './layers/custom-shader';
 import { dustEffect } from './layers/dust';
+import { irisEffect } from './layers/iris';
 import { fragmentEffect } from './layers/shatter';
 import { createSpritePool, SPRITE_POOL_CAPACITY, type SpritePool } from './pool';
 
@@ -66,8 +67,18 @@ export interface NativeRunState {
   /** The press point in element pixels, or `null` without one. */
   press: Vec2Out | null;
   progress: ProgressSource | undefined;
-  /** The target's `hidden`. The first-frame worklet sets it to 1: see `handOff`. */
+  /**
+   * The target's `hidden`. The first-frame worklet sets it to 1: see `handOff`. In a swap it is a
+   * value nothing reads, so the target stays visible.
+   */
   hidden: { value: number };
+  /** The run is a content swap: its capture is the old content, drawn over the new. */
+  swap: boolean;
+  /**
+   * 1 while a swap waits to be resumed, and 0 otherwise. A layer's frame worklet keeps the run at
+   * its start for as long as it reads 1.
+   */
+  held: SharedValue<number>;
   /**
    * When the run started, in seconds on the UI thread's frame clock; -1 until its first frame,
    * whose worklet writes it. Every later pose is computed from it.
@@ -157,6 +168,8 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
   let cancelled = false;
   let layer: MountedLayer | null = null;
   let releaseDisplayMode: (() => void) | null = null;
+  const swap = o.swap === true;
+  const held = makeMutable(swap ? 1 : 0);
 
   const end = (finished: boolean): void => {
     if (stage === 'ended') return;
@@ -222,7 +235,9 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
           direction: o.direction,
           press: o.press,
           progress: o.progress,
-          hidden: t.hidden,
+          hidden: swap ? makeMutable(0) : t.hidden,
+          swap,
+          held,
           startTime: makeMutable(-1),
           pool: host.pool,
           spriteStart,
@@ -268,6 +283,9 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
       // A capture still in flight ends the run when it lands.
       if (stage === 'mounted') abort();
       return true;
+    },
+    resume() {
+      held.value = 0;
     },
   };
 }
@@ -395,12 +413,13 @@ function nestedHost(android: FlareFxHostProps['android'], effects: NativeEffects
 const EFFECTS: NativeEffects = (preset) => {
   if (isFragmentPreset(preset)) return fragmentEffect;
   if (preset.kind === 'custom-shader') return customShaderEffect(preset);
+  if (preset.kind === 'iris') return irisEffect();
   return preset.kind === 'dust' ? dustEffect() : null;
 };
 
 /**
  * The snapshot-effect host on React Native: it gives the elements below it the runtime that
- * plays `shatter`, `disintegrate`, `dust`, shader `emerge` and `shaderEffect`, and draws them on
+ * plays `shatter`, `disintegrate`, `dust`, `iris`, shader `emerge` and `shaderEffect`, and draws them on
  * one RN-Skia canvas, an absolute fill above `children` that takes no touches.
  *
  * Mount it inside `FlareProvider`, where it fills the screen. The nearest host plays an element's

@@ -13,6 +13,7 @@ import {
   Velocity,
 } from '@flare-engine/ecs';
 import { Sprite } from '@flare-engine/render';
+import { LIVE_POSE_STRIDE, TOTAL } from '@flare-engine/ui-fx/core';
 import {
   animationBenches,
   animatorsRun,
@@ -67,6 +68,7 @@ import {
   EXPECTED_SUITE_TITLES,
   findContractViolations,
 } from '../src/scenario-contract.js';
+import { POSE_FRAME_CYCLE, UI_FX_SCENARIOS } from '../src/scenarios/ui-fx.js';
 import {
   buildShapesDrawState,
   shapesDrawBenches,
@@ -74,6 +76,15 @@ import {
 } from '../src/shapes-draw.bench.js';
 import { cachedFactoryCalls, perFrameFactoryCalls } from '../src/skia-stub.js';
 import { buildDrawState, drawRun, tilemapBenches } from '../src/tilemap.bench.js';
+import {
+  buildFractureState,
+  buildLiveSamplesState,
+  buildPoseState,
+  fractureRun,
+  liveSamplesRun,
+  poseRun,
+  uiFxBenches,
+} from '../src/ui-fx.bench.js';
 
 /**
  * Executes every benchmark body at smoke sample counts. Nothing here asserts a
@@ -120,6 +131,7 @@ const SUITES: Record<string, () => BenchStats[]> = {
   RenderSystem: () => renderSystemBenches(SMOKE_OVERRIDES),
   ParticlesDraw: () => particlesDrawBenches(SMOKE_OVERRIDES),
   ShapesDraw: () => shapesDrawBenches(SMOKE_OVERRIDES),
+  UiFx: () => uiFxBenches(SMOKE_OVERRIDES),
   PhysicsCurtain: () => physicsCurtainBenches(SMOKE_OVERRIDES),
 };
 
@@ -333,6 +345,64 @@ describe('workload stationarity', () => {
     const snapshot = JSON.stringify([state.desired, state.steer, state.next, state.side]);
     for (let i = 0; i < 10; i++) vec2Run(state);
     expect(JSON.stringify([state.desired, state.steer, state.next, state.side])).toBe(snapshot);
+  });
+
+  // The ui-fx rows name a piece count and a run. A mesh that came back smaller,
+  // or a frame cycle that drifted, would time a different workload than the row says.
+  test('ui-fx fracture rows build the same non-empty mesh on every op', () => {
+    for (const scenario of UI_FX_SCENARIOS.filter((s) => s.kind === 'fracture')) {
+      const state = buildFractureState(scenario);
+      fractureRun(state);
+      const pieces = state.sink;
+      // Radial glass returns at most `count` pieces, and more than half of them here.
+      expect(pieces).toBeGreaterThan(scenario.n / 2);
+      expect(pieces).toBeLessThanOrEqual(scenario.n);
+      for (let i = 0; i < 5; i++) {
+        fractureRun(state);
+        expect(state.sink).toBe(pieces);
+      }
+    }
+  });
+
+  test('ui-fx pose rows hold their exact piece count and repeat every frame cycle', () => {
+    for (const scenario of UI_FX_SCENARIOS.filter((s) => s.kind === 'pose')) {
+      const state = buildPoseState(scenario);
+      expect(state.mesh.count).toBe(scenario.n);
+      // The cycle runs from every piece at home to the end of the run.
+      expect(state.times[0]).toBe(0);
+      expect(state.times[POSE_FRAME_CYCLE - 1]).toBeCloseTo(state.phys[TOTAL] as number, 6);
+      // Full captures time whole cycles, never part of one.
+      expect(scenario.innerIters % POSE_FRAME_CYCLE).toBe(0);
+
+      const first: number[] = [];
+      for (let f = 0; f < POSE_FRAME_CYCLE; f++) {
+        poseRun(state);
+        expect(Number.isFinite(state.sink)).toBe(true);
+        first.push(state.sink);
+      }
+      // Pieces move during the run: a cycle of identical frames would time a still image.
+      expect(new Set(first).size).toBeGreaterThan(POSE_FRAME_CYCLE / 2);
+      for (let f = 0; f < POSE_FRAME_CYCLE; f++) {
+        poseRun(state);
+        expect(state.sink).toBe(first[f] as number);
+      }
+    }
+  });
+
+  test('ui-fx live sampling fills exactly the rows its row names', () => {
+    for (const scenario of UI_FX_SCENARIOS.filter((s) => s.kind === 'live-samples')) {
+      const state = buildLiveSamplesState(scenario);
+      expect(state.compiled.duration).toBeCloseTo(0.35, 6);
+      liveSamplesRun(state);
+      expect(state.rows).toBe(scenario.n);
+      expect(state.out.length).toBe(scenario.n * LIVE_POSE_STRIDE);
+      const snapshot = Array.from(state.out);
+      // An enter starts away from rest and ends on it.
+      expect(snapshot[1]).not.toBe(0);
+      expect(snapshot[(scenario.n - 1) * LIVE_POSE_STRIDE + 1]).toBeCloseTo(0, 6);
+      liveSamplesRun(state);
+      expect(Array.from(state.out)).toEqual(snapshot);
+    }
   });
 });
 

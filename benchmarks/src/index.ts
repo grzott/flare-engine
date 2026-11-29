@@ -68,6 +68,7 @@ import {
 } from './scenario-contract.js';
 import { shapesDrawBenches } from './shapes-draw.bench.js';
 import { tilemapBenches } from './tilemap.bench.js';
+import { uiFxBenches } from './ui-fx.bench.js';
 import { renderWebSections } from './web-sections.js';
 
 type Group = { title: string; results: BenchStats[] };
@@ -115,6 +116,7 @@ function runAll(): { groups: Group[]; childCpuMs: number } {
     { title: 'RenderSystem', results: renderSystemBenches() },
     { title: 'ParticlesDraw', results: particlesDrawBenches() },
     { title: 'ShapesDraw', results: shapesDrawBenches() },
+    { title: 'UiFx', results: uiFxBenches() },
   ];
   // Last, as before, but out of process: in here its `step` row read the history the suites
   // above left in `CollisionWorld.step`, not the curtain (#617, `curtain-probe.ts`).
@@ -600,6 +602,9 @@ function renderMarkdown(device: DeviceReport | null, capture: MicrobenchReport):
   );
   lines.push(
     '- **ShapesDraw** — "op" is one frame of baked-shape drawing: `drawBakedShape` for N instances into a `SpriteBatch`, `batch.flush` through the frame renderer against the counting Skia stub, and `endFrame`. The atlas is baked once in setup, against a Skia that draws nothing, so `bakeShapeAtlas` itself is not timed. Every instance has its own position, rotation and one of four uniform scales and no colour; they share the one atlas image and flush as one run.',
+  );
+  lines.push(
+    "- **UiFx** — the pure maths of `@flare-engine/ui-fx/core`, with no capture, no Skia and no worklet runtime. `generateFracture` is one uncached radial-glass mesh for a 320×200 element at the `count` named (the mesh may hold fewer pieces); its typed arrays are the engine's own allocation. `fragmentPoseInto` is one frame: the pose of every piece of a forward run, on frames that cycle 16 evenly spaced times from the start of the run to its end, so the row is the mean frame of a run. The 300 row flies `shatter`'s default motion, the 2000 and 5000 rows `disintegrate`'s. `sampleLivePosesInto` is one direction of the default 0.35 s `slide` sampled at 60 fps into a reused buffer, which the web driver does once per run, not per frame.",
   );
   lines.push('');
   lines.push('## Gating native (C++) acceleration');

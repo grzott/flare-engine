@@ -374,7 +374,8 @@
       "Tilemap": ["@flare-engine/render", "@flare-engine/testing", "@flare-engine/tilemap"],
       "Pathfinding": ["@flare-engine/pathfinding", "@flare-engine/testing"],
       "Math": ["@flare-engine/math", "@flare-engine/testing"],
-      "RenderSystem": ["@flare-engine/ecs", "@flare-engine/render"]
+      "RenderSystem": ["@flare-engine/ecs", "@flare-engine/render"],
+      "UiFx": ["@flare-engine/ui-fx"]
     },
     "heapSuites": {
       "integration.heap": "Integration"

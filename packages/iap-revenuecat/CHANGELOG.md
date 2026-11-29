@@ -1,5 +1,11 @@
 # @flare-engine/iap-revenuecat
 
+## 0.4.20
+
+### Patch Changes
+
+- @flare-engine/iap@0.4.20
+
 ## 0.4.19
 
 ### Patch Changes

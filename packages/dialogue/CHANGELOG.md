@@ -1,5 +1,11 @@
 # @flare-engine/dialogue
 
+## 0.4.20
+
+### Patch Changes
+
+- @flare-engine/events@0.4.20
+
 ## 0.4.19
 
 ### Patch Changes

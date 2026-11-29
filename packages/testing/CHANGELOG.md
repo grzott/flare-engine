@@ -1,5 +1,16 @@
 # @flare-engine/testing
 
+## 0.4.20
+
+### Patch Changes
+
+- @flare-engine/assets@0.4.20
+- @flare-engine/core@0.4.20
+- @flare-engine/ecs@0.4.20
+- @flare-engine/input@0.4.20
+- @flare-engine/math@0.4.20
+- @flare-engine/render@0.4.20
+
 ## 0.4.19
 
 ### Patch Changes

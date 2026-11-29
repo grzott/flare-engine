@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/leaderboards",
-  "version": "0.4.19",
+  "version": "0.4.20",
   "description": "Leaderboard provider interface (consumer-supplied adapter)",
   "keywords": [
     "flare-engine",

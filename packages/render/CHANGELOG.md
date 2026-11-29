@@ -1,5 +1,13 @@
 # @flare-engine/render
 
+## 0.4.20
+
+### Patch Changes
+
+- @flare-engine/assets@0.4.20
+- @flare-engine/ecs@0.4.20
+- @flare-engine/math@0.4.20
+
 ## 0.4.19
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @flare-engine/debug
 
+## 0.4.20
+
+### Patch Changes
+
+- @flare-engine/core@0.4.20
+
 ## 0.4.19
 
 ### Patch Changes

@@ -231,6 +231,8 @@ describe('routing by the mesh', () => {
   });
 
   test('a preset that is not a fragment preset still falls back', async () => {
+    // Its own shader does not compile, and the fragment effect does not stand in for it.
+    skia.failEffect = true;
     const { events } = await play(emerge({ variant: 'shader' }));
     expect(events).toEqual(['fallback']);
     expect(skia.vertices.mounts).toBe(0);

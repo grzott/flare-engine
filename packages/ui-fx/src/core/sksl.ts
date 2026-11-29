@@ -1,5 +1,5 @@
 import { directionInto, resolveOriginInto, type Vec2Out } from './conventions';
-import type { DustPreset, IrisPreset } from './presets';
+import type { DustPreset, EmergePreset, IrisPreset } from './presets';
 
 /**
  * The dust dissolve, for a rect that reaches `u_spread` beyond the element on every side. `xy` is
@@ -126,6 +126,157 @@ export function packDustUniformsInto(
   out[12] = h;
   out[13] = p.spread;
   out[14] = p.seed % SEED_RANGE;
+  return out;
+}
+
+/** The most taps the long shadow of {@link EMERGE_SKSL} takes: the bound of its loop. */
+export const EMERGE_SHADOW_TAPS = 24;
+
+/**
+ * The emerge from shadow. `xy` is measured from the element's corner in layout pixels, and
+ * `image` is the capture, sampled from the same corner; the rect the shader fills reaches beyond
+ * the element. As `u_progress` goes from 0 to 1 a front of light crosses the element along
+ * `u_dir`, and the element comes `u_distance` pixels the same way to its place. Nothing is drawn
+ * at progress 0, and the capture as it is at progress 1.
+ *
+ * `s` is the place along `u_dir`, 0 where the front enters the element and 1 where it leaves:
+ * the distance from the centre along `u_dir` over the element's extent that way,
+ * `|w * dir.x| + |h * dir.y|`. It is clamped, as in {@link DUST_SKSL}. The front is a ramp
+ * `u_softness` wide, shaped by `u_falloff`: 0 linear, 1 smoothstep, 2 exponential. What it has
+ * passed is drawn, mixed towards `u_shadowColor` by `u_shadowOpacity`, until a second front,
+ * `u_shadowLag` of the progress behind, lights it.
+ *
+ * The long shadow is `u_longShadow.y` taps of the capture's alpha, `EMERGE_SHADOW_TAPS` at most,
+ * spread over `u_longShadow.x` pixels against `u_dir`. Each tap is the mean of two, which part
+ * sideways by up to `u_shadowBlur`, and counts for less the farther it is, by `u_falloff`. The
+ * shadow leaves as the second front does. The sheen is a band `u_sheenWidth` of `s` wide around
+ * `u_progress - u_sheenDelay`, added to what is drawn; it fades over the first and last twentieth
+ * of the progress.
+ */
+export const EMERGE_SKSL = `uniform shader image; uniform float u_progress; uniform float2 u_dir; uniform float u_softness;
+uniform float u_falloff; uniform float u_distance; uniform half4 u_shadowColor;
+uniform float u_shadowOpacity; uniform float u_shadowLag; uniform float u_shadowBlur;
+uniform float2 u_longShadow; uniform float u_sheenWidth; uniform float u_sheenIntensity;
+uniform half4 u_sheenColor; uniform float u_sheenDelay; uniform float2 u_size;
+float shape(float r) {
+  if (u_falloff < 0.5) return r;
+  if (u_falloff < 1.5) return r * r * (3.0 - 2.0 * r);
+  return (1.0 - exp(-4.0 * r)) / (1.0 - exp(-4.0));
+}
+float along(float2 p) {
+  return clamp(dot(p - 0.5 * u_size, u_dir) / dot(abs(u_dir), u_size) + 0.5, 0.0, 1.0);
+}
+float front(float progress, float s) {
+  float edge = (1.0 - progress) * (1.0 + u_softness) - u_softness;
+  return shape(clamp((1.0 - s - edge) / u_softness, 0.0, 1.0));   // 1 = the front has passed
+}
+half4 main(float2 xy) {
+  float late = u_progress >= 1.0 ? 1.0
+    : clamp((u_progress - u_shadowLag) / max(1.0 - u_shadowLag, 0.0001), 0.0, 1.0);
+  float2 p = xy + u_dir * u_distance * (1.0 - u_progress);
+  float s = along(p);
+  float depth = u_shadowOpacity * float(u_shadowColor.a);
+  half4 c = image.eval(p);
+  half3 rgb = mix(c.rgb, u_shadowColor.rgb * c.a, half(depth * (1.0 - front(late, s))));
+  float band = 1.0 - smoothstep(0.0, max(0.5 * u_sheenWidth, 0.0001), abs(s - (u_progress - u_sheenDelay)));
+  float moving = min(1.0, 20.0 * min(u_progress, 1.0 - u_progress));
+  half sheen = half(band * moving * u_sheenIntensity) * u_sheenColor.a * c.a;
+  rgb = min(rgb + u_sheenColor.rgb * sheen, half3(c.a));
+  half4 lifted = half4(rgb, c.a) * half(front(u_progress, s));
+  float2 side = float2(-u_dir.y, u_dir.x) * (0.5 * u_shadowBlur);
+  float shade = 0.0;
+  for (int i = 1; i <= ${EMERGE_SHADOW_TAPS}; i++) {
+    float n = float(i);
+    if (n > u_longShadow.y) break;
+    float t = n / u_longShadow.y;
+    float2 at = p + u_dir * (u_longShadow.x * t);
+    float cover = 0.5 * float(image.eval(at + side * t).a + image.eval(at - side * t).a);
+    shade = max(shade, cover * front(u_progress, along(at)) * shape(1.0 - (n - 1.0) / u_longShadow.y));
+  }
+  half thrown = half(shade * depth * (1.0 - late));
+  return lifted + half4(u_shadowColor.rgb * thrown, thrown) * (1.0 - lifted.a);
+}
+`;
+
+/** The uniforms of {@link EMERGE_SKSL}, in the order it declares them. */
+export const EMERGE_UNIFORMS = [
+  'u_progress',
+  'u_dir',
+  'u_softness',
+  'u_falloff',
+  'u_distance',
+  'u_shadowColor',
+  'u_shadowOpacity',
+  'u_shadowLag',
+  'u_shadowBlur',
+  'u_longShadow',
+  'u_sheenWidth',
+  'u_sheenIntensity',
+  'u_sheenColor',
+  'u_sheenDelay',
+  'u_size',
+] as const;
+
+/** How many floats each of {@link EMERGE_UNIFORMS} takes, in the same order. */
+export const EMERGE_UNIFORM_SIZES = [1, 2, 1, 1, 1, 4, 1, 1, 1, 2, 1, 1, 4, 1, 2] as const;
+
+/** The length of the block `packEmergeUniformsInto` fills. */
+export const EMERGE_UNIFORM_FLOATS = 24;
+
+// Pixels of long shadow to a tap.
+const SHADOW_TAP_PX = 2;
+
+/**
+ * Fill `out` with the uniforms of {@link EMERGE_SKSL} for `p` at `progress`, 0 unseen to 1 at
+ * rest, in the {@link EMERGE_UNIFORMS} order, and return it. `w` and `h` are the element's size
+ * in layout pixels. It allocates nothing.
+ *
+ * Each field of the preset packs into one uniform: `angle` into `u_dir`, as
+ * `directionInto(p.angle)`; `falloff` into `u_falloff`, as 0 for `'linear'`, 1 for `'smoothstep'`
+ * and 2 for `'exp'`; `shadow.length` into `u_longShadow`, as the length and the tap count, one
+ * per 2 pixels and `EMERGE_SHADOW_TAPS` at most; every other one into the uniform of its name. A
+ * `softness` of 0 is packed as a very small ramp instead. The colours are read as hex (`#rgb`,
+ * `#rgba`, `#rrggbb`, `#rrggbbaa`), and any other string packs as white; without a sheen its four
+ * uniforms are 0.
+ *
+ * Throws a `RangeError` when `out` holds fewer than `EMERGE_UNIFORM_FLOATS` floats.
+ */
+export function packEmergeUniformsInto(
+  p: EmergePreset,
+  progress: number,
+  w: number,
+  h: number,
+  out: Float32Array,
+): Float32Array {
+  if (out.length < EMERGE_UNIFORM_FLOATS) {
+    throw new RangeError(
+      `packEmergeUniformsInto: out needs ${EMERGE_UNIFORM_FLOATS} numbers, got ${out.length}`,
+    );
+  }
+  const { shadow, sheen } = p;
+  directionInto(p.angle, _dir);
+  out[0] = progress;
+  out[1] = _dir.x;
+  out[2] = _dir.y;
+  out[3] = p.softness > MIN_BAND ? p.softness : MIN_BAND;
+  out[4] = p.falloff === 'exp' ? 2 : p.falloff === 'smoothstep' ? 1 : 0;
+  out[5] = p.distance;
+  hexColorInto(shadow.color, out, 6);
+  out[10] = shadow.opacity;
+  out[11] = shadow.lag;
+  out[12] = shadow.blur;
+  out[13] = shadow.length;
+  out[14] = Math.min(EMERGE_SHADOW_TAPS, Math.ceil(shadow.length / SHADOW_TAP_PX));
+  if (sheen === null) {
+    out.fill(0, 15, 22);
+  } else {
+    out[15] = sheen.width;
+    out[16] = sheen.intensity;
+    hexColorInto(sheen.color, out, 17);
+    out[21] = sheen.delay;
+  }
+  out[22] = w;
+  out[23] = h;
   return out;
 }
 

@@ -84,6 +84,12 @@ export interface NativeRunState {
    * whose worklet writes it. Every later pose is computed from it.
    */
   startTime: SharedValue<number>;
+  /**
+   * Whether the run has ended. The host sets it before it frees the run's pool sprites, and a
+   * layer's frame worklet sets it on the frame the effect runs out. A worklet that writes pool
+   * sprites returns on it: its layer stays mounted for some frames after the sprites are freed.
+   */
+  ended: SharedValue<boolean>;
   pool: SpritePool;
   /** The first pool sprite the run claimed, or -1 when it claimed none. */
   spriteStart: number;
@@ -178,6 +184,9 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
     if (layer !== null) {
       const gone = layer;
       const { spriteStart, spriteCount } = gone.props.run;
+      // Before the free: the UI thread applies the two in this order, so no frame of the layer
+      // that is still mounted writes a freed sprite.
+      gone.props.run.ended.value = true;
       host.setLayers((layers) => layers.filter((mounted) => mounted !== gone));
       if (spriteCount > 0) {
         host.pool.free(spriteStart, spriteCount);
@@ -239,6 +248,7 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
           swap,
           held,
           startTime: makeMutable(-1),
+          ended: makeMutable(false),
           pool: host.pool,
           spriteStart,
           spriteCount: spriteStart < 0 ? 0 : spriteCount,

@@ -9,6 +9,7 @@ import {
   customUniformLayout,
   customUniformsFor,
   shaderEffectError,
+  warnShaderEffectOnce,
 } from '../../custom-shader';
 
 /** A shader effect's SkSL, compiled by one CanvasKit, and where its uniforms sit. */
@@ -33,44 +34,52 @@ interface CustomShaderDrawing {
 
 const runs = new WeakMap<WebRunState, CustomShaderDrawing>();
 
-// By kit, then by preset, which a factory makes once and an app keeps: a failure is remembered
-// as well, so a preset that cannot draw is compiled once per kit, not on every run.
-const compiled = new WeakMap<CanvasKit, WeakMap<object, CompiledCustomShader | RangeError>>();
+/** What one CanvasKit has compiled. A failure is remembered as well, so it is not made again. */
+interface KitShaders {
+  /** By SkSL text, so a preset made anew on every render compiles once per kit. */
+  effects: Map<string, RuntimeEffect | RangeError>;
+  /** By preset, since the layout carries the preset's own `uniforms`. */
+  shaders: WeakMap<object, CompiledCustomShader | RangeError>;
+}
 
-function compile(kit: CanvasKit, preset: CustomShaderRunPreset): CompiledCustomShader {
-  let text = 'the shader did not compile';
-  const effect = kit.RuntimeEffect.Make(preset.sksl, (error) => {
-    text = error;
-  });
-  if (effect === null) throw shaderEffectError(text);
-  try {
-    return { effect, layout: customUniformLayout(preset, effect) };
-  } catch (error) {
-    effect.delete();
-    throw error;
+const compiled = new WeakMap<CanvasKit, KitShaders>();
+
+function effectOf(kit: CanvasKit, effects: KitShaders['effects'], sksl: string): RuntimeEffect {
+  let effect = effects.get(sksl);
+  if (effect === undefined) {
+    let text = 'the shader did not compile';
+    effect =
+      kit.RuntimeEffect.Make(sksl, (error) => {
+        text = error;
+      }) ?? shaderEffectError(text);
+    effects.set(sksl, effect);
   }
+  if (effect instanceof RangeError) throw effect;
+  return effect;
 }
 
 /**
- * The SkSL of `preset` compiled by `kit` and the layout of its uniforms, made on the preset's
- * first run and kept for the kit's life. Throws `RangeError('ui-fx: shaderEffect SkSL failed: …')`
+ * The SkSL of `preset` compiled by `kit` and the layout of its uniforms. The SkSL is compiled on
+ * the first run of any preset with that text, the layout is made on the preset's first run, and
+ * both are kept for the kit's life. Throws `RangeError('ui-fx: shaderEffect SkSL failed: …')`
  * when the SkSL does not compile or breaks the `shaderEffect` contract, on the first run and on
  * every later one.
  */
 function compiledOf(kit: CanvasKit, preset: CustomShaderRunPreset): CompiledCustomShader {
   let ofKit = compiled.get(kit);
   if (ofKit === undefined) {
-    ofKit = new WeakMap();
+    ofKit = { effects: new Map(), shaders: new WeakMap() };
     compiled.set(kit, ofKit);
   }
-  let made = ofKit.get(preset);
+  let made = ofKit.shaders.get(preset);
   if (made === undefined) {
     try {
-      made = compile(kit, preset);
+      const effect = effectOf(kit, ofKit.effects, preset.sksl);
+      made = { effect, layout: customUniformLayout(preset, effect) };
     } catch (error) {
       made = error instanceof RangeError ? error : shaderEffectError(String(error));
     }
-    ofKit.set(preset, made);
+    ofKit.shaders.set(preset, made);
   }
   if (made instanceof RangeError) throw made;
   return made;
@@ -81,10 +90,23 @@ function compiledOf(kit: CanvasKit, preset: CustomShaderRunPreset): CompiledCust
  * on every side, filled by the preset's shader with the capture as its child. The shader measures
  * from the element's corner. It draws no sprite.
  *
- * `prepare` throws the shader effect `RangeError` when the SkSL does not compile or breaks the
- * contract, so the run falls back. An enter plays the effect backwards.
+ * `compile` returns `false` when the SkSL does not compile or breaks the contract, so the run
+ * falls back before its capture is uploaded. The first failure of an SkSL text is reported as a
+ * warning outside production. An enter plays the effect backwards.
  */
 export const customShaderEffect: WebEffect = {
+  compile(preset, kit) {
+    // Another preset is refused by `sprites`.
+    if (preset.kind !== 'custom-shader') return true;
+    try {
+      compiledOf(kit, preset);
+    } catch (error) {
+      warnShaderEffectOnce(preset.sksl, error);
+      return false;
+    }
+    return true;
+  },
+
   sprites(run) {
     const { preset, rect } = run;
     if (preset.kind !== 'custom-shader') {

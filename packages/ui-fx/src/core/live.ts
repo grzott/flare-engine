@@ -7,6 +7,13 @@ import { compileTiming, type TimingTable } from './timing';
 export const LIVE_POSE_STRIDE = 11;
 
 /**
+ * The viewing distance, in pixels, that both live drivers give a pose whose `perspective` is 0.
+ * Neither a React Native transform nor a CSS `perspective()` can say "none"; this is far enough
+ * away to be flat.
+ */
+export const FLAT_PERSPECTIVE = 100000;
+
+/**
  * The style of a live element at one moment, relative to its laid-out rest: translation in
  * pixels, rotations in degrees, `scale`, `opacity` and `brightness` as factors. `perspective` is
  * in pixels and 0 means none. `shadowEdge` is how far the emerge shadow edge has crossed the

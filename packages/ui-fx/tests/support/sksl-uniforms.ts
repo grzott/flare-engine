@@ -3,15 +3,20 @@ export interface DeclaredUniform {
   name: string;
   columns: number;
   rows: number;
+  /** Declared as `int` or as a vector of them. */
+  isInteger: boolean;
   /** The index of its first float among all the uniforms' floats. */
   slot: number;
 }
 
 const DECLARATION = /\buniform\s+(\w+)\s+(\w+)\s*;/g;
 
-/** The float count of a scalar or vector type: `float` is 1, `float2`, `half2` and `vec2` are 2. */
+/**
+ * The float count of a scalar or vector type: `float` and `int` are 1, `float2`, `half2`, `vec2`
+ * and `int2` are 2.
+ */
 const floatsOf = (type: string): number => {
-  const size = /^(?:float|half|vec)([234])$/.exec(type);
+  const size = /^(?:float|half|vec|int)([234])$/.exec(type);
   return size === null ? 1 : Number(size[1]);
 };
 
@@ -25,7 +30,8 @@ export function declaredUniforms(sksl: string): DeclaredUniform[] {
   for (const [, type, name] of sksl.matchAll(DECLARATION)) {
     if (type === 'shader') continue;
     const columns = floatsOf(type!);
-    found.push({ name: name!, columns, rows: 1, slot });
+    const isInteger = /^int[234]?$/.test(type!);
+    found.push({ name: name!, columns, rows: 1, isInteger, slot });
     slot += columns;
   }
   return found;
@@ -36,7 +42,7 @@ export function uniformReflection(sksl: string): {
   getUniformCount(): number;
   getUniformFloatCount(): number;
   getUniformName(index: number): string;
-  getUniform(index: number): DeclaredUniform & { isInteger: boolean };
+  getUniform(index: number): DeclaredUniform;
 } {
   const uniforms = declaredUniforms(sksl);
   const at = (index: number): DeclaredUniform => {
@@ -48,6 +54,6 @@ export function uniformReflection(sksl: string): {
     getUniformCount: () => uniforms.length,
     getUniformFloatCount: () => uniforms.reduce((sum, u) => sum + u.columns * u.rows, 0),
     getUniformName: (index) => at(index).name,
-    getUniform: (index) => ({ ...at(index), isInteger: false }),
+    getUniform: (index) => ({ ...at(index) }),
   };
 }

@@ -614,6 +614,28 @@ describe('an effect that paints', () => {
     expect(pendingFrameCount()).toBe(0);
   });
 
+  test('an effect that cannot compile for the preset falls back before the capture is uploaded', async () => {
+    const effect = paintEffect(Number.POSITIVE_INFINITY, 1);
+    const asked: unknown[] = [];
+    effect.compile = (preset, kit) => {
+      asked.push(preset, kit);
+      return false;
+    };
+    const { fx, mk } = mount(effect);
+    const preset = shatter();
+    const { events, target } = start(fx, preset);
+    await settle();
+
+    expect(asked).toEqual([preset, mk.kit]);
+    expect(events).toEqual(['fallback']);
+    expect(effect.log).toEqual([]);
+    expect(mk.callsOf('upload')).toHaveLength(0);
+    // The effect reports its own failure: the runtime adds no warning of an upload.
+    expect(warn).not.toHaveBeenCalled();
+    expect(target.hidden.value).toBe(0);
+    expect(pendingFrameCount()).toBe(0);
+  });
+
   test('a paint that throws on its first frame falls back', async () => {
     const effect = paintEffect(Number.POSITIVE_INFINITY, 1);
     effect.paint = () => {

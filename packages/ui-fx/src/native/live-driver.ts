@@ -9,11 +9,8 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { type CompiledLive, type LivePose, livePoseAtInto } from '../core/live';
+import { type CompiledLive, FLAT_PERSPECTIVE, type LivePose, livePoseAtInto } from '../core/live';
 import type { LiveDriver, ProgressSource } from '../runtime/contracts';
-
-// React Native has no "no perspective"; this is far enough away to be flat.
-const FLAT_PERSPECTIVE = 100000;
 
 const restPose = (): LivePose => ({
   tx: 0,

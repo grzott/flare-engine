@@ -95,6 +95,20 @@ test('rows that use 3D give every keyframe the same six-function list', () => {
   ]);
 });
 
+test('a 3D row with no perspective is flat, next to one that has a perspective', () => {
+  const rows = new Float32Array([...row({ 3: 20 }), ...row({ 3: 10, 5: 800 })]);
+  expect(poseRowsToKeyframes(rows, 2).transform).toEqual([
+    {
+      transform:
+        'perspective(100000px) translate(0px, 0px) rotateX(20deg) rotateY(0deg) rotate(0deg) scale(1)',
+    },
+    {
+      transform:
+        'perspective(800px) translate(0px, 0px) rotateX(10deg) rotateY(0deg) rotate(0deg) scale(1)',
+    },
+  ]);
+});
+
 test('rows that darken give every paint keyframe a brightness filter', () => {
   const rows = new Float32Array([...row({ 7: 0.5, 8: 0.75 }), ...row({})]);
   expect(poseRowsToKeyframes(rows, 2).paint).toEqual([
@@ -181,6 +195,38 @@ test('a custom live preset is sampled into keyframes like a built-in one', () =>
   expect(turns.at(-1)).toBeCloseTo(Math.sin(20) * 5, 3);
   expect(turns.filter((turn) => turn !== 0).length).toBeGreaterThan(25);
   for (const frame of paint!.keyframes) expect(frame.opacity).toBe(1);
+});
+
+test('a custom pose that turns about x and sets no perspective has no perspective(0px)', () => {
+  const tilt = defineLivePreset('tilt', {
+    defaults: {},
+    duration: () => 0.25,
+    pack: (_params, out) => out.subarray(0, 0),
+    pose(t, _direction, _w, _h, _params, out) {
+      'worklet';
+      out.rotateXDeg = 20 * (1 - t);
+    },
+  });
+  const { driver } = mount();
+  driver.play(compiled(tilt()), 1, { onEnd() {} });
+
+  const frames = waapi.animations[0]!.keyframes;
+  expect(frames).toHaveLength(16);
+  // The viewing distance the native driver draws the same pose at.
+  expect(frames[0]!.transform).toBe(
+    'perspective(100000px) translate(0px, 0px) rotateX(20deg) rotateY(0deg) rotate(0deg) scale(1)',
+  );
+  for (const frame of frames) {
+    expect(String(frame.transform)).not.toContain('perspective(0px)');
+    expect(functionsOf(frame)).toEqual([
+      'perspective',
+      'translate',
+      'rotateX',
+      'rotateY',
+      'rotate',
+      'scale',
+    ]);
+  }
 });
 
 test('play(fade, 1) calls animate twice, with 16 keyframes for 0.25 s at 60 fps', () => {

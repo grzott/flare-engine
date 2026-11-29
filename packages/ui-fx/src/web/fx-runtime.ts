@@ -37,6 +37,13 @@ export interface WebRunState {
  */
 export interface WebEffect {
   /**
+   * Whether the effect can draw `preset` with `kit`, for an effect that has something to compile
+   * first. Called once per run, when the kit has loaded and before the capture is uploaded or
+   * `sprites` called. On `false` the run falls back, and the runtime warns of nothing: the
+   * effect reports its own failure. It must not throw.
+   */
+  compile?(preset: SnapshotPreset, kit: CanvasKit): boolean;
+  /**
    * How many sprites a run draws. Called once per run. Only an effect with a `paint` may return
    * 0: nothing but its `paint` is drawn then.
    */
@@ -124,9 +131,10 @@ function warnOnce(key: string, message: string): void {
  * A run measures, captures at 2048 px, uploads the capture and waits for a frame. In that frame's
  * callback it draws, flushes, hides the target and calls `onHandoff`, in that order, so `cancel()`
  * returns `false` exactly from `onHandoff` on. A swap run never hides its target, and every frame
- * it draws is its first, at time 0, until `resume()`. When the capture, the kit or WebGL is missing the
- * run calls `onFallback`. A lost WebGL context ends every run that was handed off with
- * `onEnd(false)`; the canvas is cleared when the context comes back.
+ * it draws is its first, at time 0, until `resume()`. When the capture, the kit or WebGL is
+ * missing, or the effect cannot compile what the preset needs, the run calls `onFallback`. A lost
+ * WebGL context ends every run that was handed off with `onEnd(false)`; the canvas is cleared when
+ * the context comes back.
  */
 export function createWebFxRuntime(o: {
   kit: () => Promise<CanvasKit>;
@@ -351,7 +359,7 @@ export function createWebFxRuntime(o: {
         end(false);
         return;
       }
-      if (k === null) {
+      if (k === null || effect.compile?.(p, k) === false) {
         fallBack();
         return;
       }

@@ -1,5 +1,6 @@
 import {
   type CompiledLive,
+  FLAT_PERSPECTIVE,
   LIVE_POSE_STRIDE,
   type LivePose,
   livePoseAtInto,
@@ -45,6 +46,8 @@ const ignoreCancelled = (): void => {};
  * `translate(Xpx, Ypx) rotate(Rdeg) scale(S)`; when any row has a perspective or turns about x
  * or y, every one is instead
  * `perspective(Ppx) translate(Xpx, Ypx) rotateX(Adeg) rotateY(Bdeg) rotate(Rdeg) scale(S)`.
+ * A row of those with no perspective gets `FLAT_PERSPECTIVE`, as on native: CSS draws a
+ * `perspective()` below 1px at 1px.
  *
  * `paint` is for `composite: 'replace'`. Its keyframes are `{ opacity }`, with a
  * `filter: 'brightness(B)'` on every one when any row has a brightness other than 1.
@@ -72,9 +75,10 @@ export function poseRowsToKeyframes(
     const o = i * LIVE_POSE_STRIDE;
     const translate = `translate(${rows[o + TX]!}px, ${rows[o + TY]!}px)`;
     const flat = `rotate(${rows[o + ROTATION]!}deg) scale(${rows[o + SCALE]!})`;
+    const depth = rows[o + PERSPECTIVE]! > 0 ? rows[o + PERSPECTIVE]! : FLAT_PERSPECTIVE;
     transform.push({
       transform: uses3d
-        ? `perspective(${rows[o + PERSPECTIVE]!}px) ${translate} rotateX(${rows[o + ROTATE_X]!}deg) rotateY(${rows[o + ROTATE_Y]!}deg) ${flat}`
+        ? `perspective(${depth}px) ${translate} rotateX(${rows[o + ROTATE_X]!}deg) rotateY(${rows[o + ROTATE_Y]!}deg) ${flat}`
         : `${translate} ${flat}`,
     });
     const opacity = rows[o + OPACITY]!;

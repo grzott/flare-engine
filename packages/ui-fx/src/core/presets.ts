@@ -1,4 +1,5 @@
 import type { Edge, OriginSpec } from './conventions';
+import type { CustomLivePreset, CustomShaderPreset } from './custom';
 import { resolveSpring, springSettleTime, type TimingInput } from './timing';
 
 /**
@@ -177,14 +178,16 @@ export type LivePreset =
   | SlidePreset
   | PressPreset
   | (EmergePreset & { variant: 'live' })
-  | FlipPreset;
+  | FlipPreset
+  | CustomLivePreset;
 
 /** Presets that hide the element and animate a capture of it. */
 export type SnapshotPreset =
   | ShatterPreset
   | DisintegratePreset
   | DustPreset
-  | (EmergePreset & { variant: 'shader' });
+  | (EmergePreset & { variant: 'shader' })
+  | CustomShaderPreset;
 
 export type FlarePreset = (LivePreset | SnapshotPreset) & PresetCommon;
 
@@ -235,7 +238,11 @@ const DEFAULT_DURATION = {
   emerge: 0.45,
   flip: 0.45,
   dust: 1.2,
+  'custom-shader': 0.6,
 } as const;
+
+/** Seconds a `shaderEffect` runs when it is given neither a `duration` nor a spring. */
+export const CUSTOM_SHADER_DURATION = DEFAULT_DURATION['custom-shader'];
 
 function check(
   name: string,
@@ -268,19 +275,19 @@ function check(
 const checkFinite = (name: string, field: string, value: number): void =>
   check(name, field, value, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY);
 
-const checkMin0 = (name: string, field: string, value: number): void =>
+export const checkMin0 = (name: string, field: string, value: number): void =>
   check(name, field, value, 0, Number.POSITIVE_INFINITY);
 
 const checkUnit = (name: string, field: string, value: number): void =>
   check(name, field, value, 0, 1);
 
 /** How a value of the wrong shape reads in a message. */
-function shown(value: unknown): string {
+export function shown(value: unknown): string {
   if (Array.isArray(value)) return `an array of ${value.length}`;
   return typeof value === 'object' && value !== null ? 'an object' : String(value);
 }
 
-const isPlainObject = (value: unknown): boolean =>
+export const isPlainObject = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // The option types rule these shapes out, but a preset loaded from JSON can still carry a null
@@ -332,10 +339,12 @@ const ours = new WeakSet<object>();
 /**
  * A deeply frozen copy without `undefined` keys. Objects this module produced are kept as they
  * are, so a preset passed as `fallback` keeps its identity. Anything else is copied, even when the
- * caller froze it, so nothing the caller owns gets frozen or stays shared.
+ * caller froze it, so nothing the caller owns gets frozen or stays shared. A typed array is kept
+ * as it is: one with elements cannot be frozen.
  */
-function frozenCopy<T>(value: T): T {
+export function frozenCopy<T>(value: T): T {
   if (typeof value !== 'object' || value === null || ours.has(value)) return value;
+  if (ArrayBuffer.isView(value)) return value;
   let out: object;
   if (Array.isArray(value)) {
     out = Object.freeze(value.map(frozenCopy));
@@ -354,7 +363,7 @@ function frozenCopy<T>(value: T): T {
  * The validated common fields. A spring sets its own duration, so the default duration and easing
  * apply only without one.
  */
-function commonOf(
+export function commonOf(
   name: string,
   opts: PresetCommon,
   defaultDuration?: number,
@@ -780,6 +789,7 @@ export function isSnapshotPreset(p: LivePreset | SnapshotPreset): p is SnapshotP
     p.kind === 'shatter' ||
     p.kind === 'disintegrate' ||
     p.kind === 'dust' ||
+    p.kind === 'custom-shader' ||
     (p.kind === 'emerge' && p.variant === 'shader')
   );
 }
@@ -818,7 +828,9 @@ export function liveFallbackOf(p: FlarePreset): LivePreset {
  * preset lasts its `duration`, or the default of its kind when it has none: the one its factory
  * fills in, so a hand-written preset measures the same as a built one. A fragment preset lasts
  * `release.duration + life.lifetime × (1 + life.lifetimeVariance)`, the latest release plus the
- * longest life; its timing fields other than `delay` are not read.
+ * longest life; its timing fields other than `delay` are not read. A `defineLivePreset` preset
+ * has no default of its kind: its factory fills in what the definition's `duration` returns, and
+ * a hand-written one without a `duration` lasts only its delay.
  */
 export function presetDuration(p: FlarePreset): number {
   const delay = p.delay ?? 0;
@@ -826,5 +838,6 @@ export function presetDuration(p: FlarePreset): number {
     return delay + p.release.duration + p.life.lifetime * (1 + p.life.lifetimeVariance);
   }
   if (p.spring !== undefined) return delay + springSettleTime(resolveSpring(p.spring));
+  if (p.kind === 'custom-live') return delay + (p.duration ?? 0);
   return delay + (p.duration ?? DEFAULT_DURATION[p.kind]);
 }

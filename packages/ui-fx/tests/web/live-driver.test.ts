@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { defineLivePreset } from '../../src/core/custom';
 import {
   type CompiledLive,
   compileLive,
@@ -152,6 +153,34 @@ test('every keyframe of a flip has the same function list, in both directions', 
   expect(exited.at(-1)!.transform).toBe(
     'perspective(400px) translate(0px, 0px) rotateX(-120deg) rotateY(0deg) rotate(0deg) scale(1)',
   );
+});
+
+test('a custom live preset is sampled into keyframes like a built-in one', () => {
+  const wobble = defineLivePreset('wobble', {
+    defaults: { degrees: 5 },
+    duration: () => 0.5,
+    pack(params, out) {
+      out[0] = params.degrees;
+      return out.subarray(0, 1);
+    },
+    pose(t, _direction, _w, _h, params, out) {
+      'worklet';
+      out.rotationDeg = Math.sin(t * 20) * params[0]!;
+    },
+  });
+  const { driver } = mount();
+  driver.play(compiled(wobble()), 1, { onEnd() {} });
+
+  const [transform, paint] = waapi.animations;
+  expect(transform!.keyframes).toHaveLength(31);
+  expect(transform!.keyframes[0]!.transform).toBe('translate(0px, 0px) rotate(0deg) scale(1)');
+  const turns = transform!.keyframes.map((frame) =>
+    Number(/rotate\((-?[\d.e-]+)deg\)/.exec(String(frame.transform))![1]),
+  );
+  expect(turns[15]).toBeCloseTo(Math.sin(10) * 5, 3);
+  expect(turns.at(-1)).toBeCloseTo(Math.sin(20) * 5, 3);
+  expect(turns.filter((turn) => turn !== 0).length).toBeGreaterThan(25);
+  for (const frame of paint!.keyframes) expect(frame.opacity).toBe(1);
 });
 
 test('play(fade, 1) calls animate twice, with 16 keyframes for 0.25 s at 60 fps', () => {

@@ -45,6 +45,7 @@ import {
 } from '../../runtime/provider-context';
 import { isFragmentPreset } from '../fragments';
 import { acquireFastDisplayMode } from './display-mode';
+import { customShaderEffect } from './layers/custom-shader';
 import { dustEffect } from './layers/dust';
 import { fragmentEffect } from './layers/shatter';
 import { createSpritePool, SPRITE_POOL_CAPACITY, type SpritePool } from './pool';
@@ -393,13 +394,14 @@ function nestedHost(android: FlareFxHostProps['android'], effects: NativeEffects
 // A preset without a native effect plays its live fallback.
 const EFFECTS: NativeEffects = (preset) => {
   if (isFragmentPreset(preset)) return fragmentEffect;
+  if (preset.kind === 'custom-shader') return customShaderEffect(preset);
   return preset.kind === 'dust' ? dustEffect() : null;
 };
 
 /**
  * The snapshot-effect host on React Native: it gives the elements below it the runtime that
- * plays `shatter`, `disintegrate`, `dust` and shader `emerge`, and draws them on one RN-Skia
- * canvas, an absolute fill above `children` that takes no touches.
+ * plays `shatter`, `disintegrate`, `dust`, shader `emerge` and `shaderEffect`, and draws them on
+ * one RN-Skia canvas, an absolute fill above `children` that takes no touches.
  *
  * Mount it inside `FlareProvider`, where it fills the screen. The nearest host plays an element's
  * effects. Until a preset has a native effect, its run plays the preset's live fallback.

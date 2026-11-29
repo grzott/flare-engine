@@ -1,4 +1,5 @@
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage, Surface } from 'canvaskit-wasm';
+import { uniformReflection } from './sksl-uniforms';
 
 export type CallRecord = { method: string; args: unknown[] };
 
@@ -47,7 +48,10 @@ export interface MockKit {
   uploadError: unknown;
   /** The SkSL of every `RuntimeEffect.Make` call. */
   effects: string[];
-  /** `RuntimeEffect.Make` returns `null`, as it does for SkSL that does not compile. */
+  /**
+   * `RuntimeEffect.Make` returns `null`, as it does for SkSL that does not compile, after giving
+   * its error callback the compiler's text.
+   */
   failEffect: boolean;
   /** The shaders made, by an image or by a runtime effect, and not deleted yet. */
   liveShaders: number;
@@ -182,10 +186,15 @@ export function makeMockKit(): MockKit {
       } as unknown as CKImage;
     },
     RuntimeEffect: {
-      Make: (sksl: string) => {
+      Make: (sksl: string, onError?: (error: string) => void) => {
         mock.effects.push(sksl);
-        if (mock.failEffect) return null;
+        if (mock.failEffect) {
+          onError?.('mock-kit: the SkSL did not compile');
+          return null;
+        }
         return {
+          ...uniformReflection(sksl),
+          delete: () => {},
           makeShaderWithChildren: (...args: unknown[]) => {
             calls.push({ method: 'makeShaderWithChildren', args });
             return makeShader({ sksl, args });

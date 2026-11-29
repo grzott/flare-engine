@@ -8,6 +8,13 @@ export {
   resolveOriginInto,
   type Vec2Out,
 } from './core/conventions';
+export {
+  type CustomLivePreset,
+  type CustomShaderPreset,
+  defineLivePreset,
+  type LivePresetDefinition,
+  shaderEffect,
+} from './core/custom';
 export { createFractureCache } from './core/fracture/cache';
 export { cellGridFor } from './core/fracture/cells';
 export { clipPolygonToUnitInto } from './core/fracture/clip';
@@ -15,6 +22,7 @@ export { generateFracture } from './core/fracture/generate';
 export { packShardsInto } from './core/fracture/pack';
 export type { FractureCache, FractureMesh, ShardPacking } from './core/fracture/types';
 export {
+  type CompiledCustomPose,
   type CompiledLive,
   compileLive,
   LIVE_POSE_STRIDE,

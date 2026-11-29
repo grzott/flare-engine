@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
+import { defineLivePreset } from '../../src/core/custom';
 import { type CompiledLive, compileLive } from '../../src/core/live';
 import { fade, flip, press, slide } from '../../src/core/presets';
 import type { LiveDriver } from '../../src/runtime/contracts';
@@ -214,6 +215,46 @@ test('a flip about the x axis turns rotateX, and a fade after it is flat again',
   act(() => h.driver.play(compiled(fade()), 1, { onEnd() {} }));
   expect(transformValue(h.style(), 'perspective')).toBe(100000);
   expect(transformValue(h.style(), 'rotateX')).toBe('0deg');
+});
+
+test('the style evaluates the pose of a custom live preset', () => {
+  const wobble = defineLivePreset('wobble', {
+    defaults: { degrees: 5 },
+    duration: () => 0.5,
+    pack(params, out) {
+      out[0] = params.degrees;
+      return out.subarray(0, 1);
+    },
+    pose(t, direction, w, _h, params, out) {
+      'worklet';
+      out.rotationDeg = Math.sin(t * 20) * params[0]!;
+      out.tx = direction * w * (1 - t);
+      out.opacity = 0.5 + 0.5 * t;
+    },
+  });
+  const h = mount();
+  act(() => h.driver.play(compiled(wobble({ degrees: 8 })), 1, { onEnd() {} }));
+  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
+  expect(transformValue(h.style(), 'rotate')).toBe('0deg');
+  expect(transformValue(h.style(), 'translateX')).toBe(100);
+  expect(h.style().opacity).toBe(0.5);
+
+  // Half way through the 0.5 s run.
+  act(() => reanimated.advance(0.5));
+  expect(Number.parseFloat(String(transformValue(h.style(), 'rotate')))).toBeCloseTo(
+    Math.sin(10) * 8,
+    3,
+  );
+  expect(transformValue(h.style(), 'translateX')).toBeCloseTo(50, 3);
+  expect(h.style().opacity).toBeCloseTo(0.75, 4);
+
+  act(() => reanimated.flush());
+  expect(Number.parseFloat(String(transformValue(h.style(), 'rotate')))).toBeCloseTo(
+    Math.sin(20) * 8,
+    3,
+  );
+  expect(transformValue(h.style(), 'translateX')).toBe(0);
+  expect(h.style().opacity).toBe(1);
 });
 
 test('an entering slide starts at its distance and ends at rest', () => {

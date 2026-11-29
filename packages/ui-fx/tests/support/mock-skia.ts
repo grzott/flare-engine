@@ -1,5 +1,6 @@
 import { mock } from 'bun:test';
 import { createElement, type ReactNode, useEffect } from 'react';
+import { uniformReflection } from './sksl-uniforms';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 
@@ -193,7 +194,10 @@ const skiaModule = {
       Make(source: string): { source: string } {
         skia.effects.push(source);
         if (skia.failEffect) throw new Error('mock-skia: the SkSL did not compile');
-        return { source };
+        // The reflection sits on the prototype, so the effect still equals `{ source }`.
+        const effect: { source: string } = Object.create(uniformReflection(source));
+        effect.source = source;
+        return effect;
       },
     },
     Surface: {
@@ -234,7 +238,7 @@ const skiaModule = {
  * `RuntimeShader` render their children alone; `Atlas`, `Image` and `ImageShader` render nothing.
  * Each records its mounts and its latest props. `makeImageFromView` resolves with
  * `skia.nextImage`, `Skia.Surface.Make` records what is drawn into the surface it returns, and
- * `Skia.RuntimeEffect.Make` records the SkSL it is given.
+ * `Skia.RuntimeEffect.Make` records the SkSL it is given and reports the uniforms it declares.
  */
 export const installSkiaMock = (): typeof skia => {
   mock.module('@shopify/react-native-skia', () => skiaModule);

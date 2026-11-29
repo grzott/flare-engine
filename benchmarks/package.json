@@ -41,7 +41,8 @@
     "@flare-engine/render": "workspace:*",
     "@flare-engine/shapes": "workspace:*",
     "@flare-engine/testing": "workspace:*",
-    "@flare-engine/tilemap": "workspace:*"
+    "@flare-engine/tilemap": "workspace:*",
+    "@flare-engine/ui-fx": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.6"

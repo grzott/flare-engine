@@ -47,6 +47,14 @@ import {
 import { RENDER_SYSTEM_SCENARIOS, type RenderSystemScenario } from './render-system.js';
 import { SHAPES_DRAW_SCENARIOS, type ShapesDrawScenario } from './shapes-draw.js';
 import { TILEMAP_SCENARIOS, type TilemapKind, type TilemapScenario } from './tilemap.js';
+import {
+  LIVE_SAMPLE_FPS,
+  POSE_FRAME_CYCLE,
+  UI_FX_SCENARIOS,
+  type UiFxKind,
+  type UiFxMotion,
+  type UiFxScenario,
+} from './ui-fx.js';
 
 export type {
   AnimationKind,
@@ -76,6 +84,9 @@ export type {
   TextureOrder,
   TilemapKind,
   TilemapScenario,
+  UiFxKind,
+  UiFxMotion,
+  UiFxScenario,
 };
 export {
   ANIMATION_SCENARIOS,
@@ -83,6 +94,7 @@ export {
   ECS_SCENARIOS,
   FLUSH_SCENARIOS,
   INTEGRATION_SCENARIOS,
+  LIVE_SAMPLE_FPS,
   MATH_SCENARIOS,
   PARTICLE_COUNT,
   PARTICLES_DRAW_SCENARIOS,
@@ -90,11 +102,13 @@ export {
   PATHFINDING_SCENARIOS,
   PHYSICS_CURTAIN_SCENARIOS,
   PHYSICS_SCENARIOS,
+  POSE_FRAME_CYCLE,
   POSTFX_SCENARIOS,
   RENDER_SYSTEM_SCENARIOS,
   SHAPES_DRAW_SCENARIOS,
   SORT_SCENARIOS,
   TILEMAP_SCENARIOS,
+  UI_FX_SCENARIOS,
 };
 
 type SuiteTitle =
@@ -111,6 +125,7 @@ type SuiteTitle =
   | 'RenderSystem'
   | 'ParticlesDraw'
   | 'ShapesDraw'
+  | 'UiFx'
   | 'PhysicsCurtain';
 
 type NamedScenario = { readonly name: string };
@@ -130,5 +145,6 @@ export const SCENARIOS: Readonly<Record<SuiteTitle, readonly NamedScenario[]>> =
   RenderSystem: RENDER_SYSTEM_SCENARIOS,
   ParticlesDraw: PARTICLES_DRAW_SCENARIOS,
   ShapesDraw: SHAPES_DRAW_SCENARIOS,
+  UiFx: UI_FX_SCENARIOS,
   PhysicsCurtain: PHYSICS_CURTAIN_SCENARIOS,
 };

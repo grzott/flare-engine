@@ -75,6 +75,7 @@ export const EXPECTED_SUITE_TITLES = [
   'RenderSystem',
   'ParticlesDraw',
   'ShapesDraw',
+  'UiFx',
   'PhysicsCurtain',
 ] as const;
 
@@ -87,7 +88,8 @@ export const EXPECTED_SUITE_TITLES = [
  *
  * Emptied by the 0.4.12 recapture (#159, #96), by the 2026-11-17 recapture
  * after #430 (`ParticlesDraw`, #347; `ShapesDraw`, #348), and by the
- * 2026-11-26 recapture (`PhysicsCurtain`, #579).
+ * 2026-11-26 recapture (`PhysicsCurtain`, #579). `UiFx` (#414) waits for the
+ * next one.
  *
  * Emptying it takes two recaptures. This file is under `benchmarks/src`, which
  * `check:perf-freshness` treats as the instrument for every node suite, and a
@@ -97,7 +99,7 @@ export const EXPECTED_SUITE_TITLES = [
  * the list in the same PR as that data. After it merges, capture one more node
  * window at the new `main` and open a data-only PR.
  */
-export const PENDING_FIRST_CAPTURE: readonly string[] = [];
+export const PENDING_FIRST_CAPTURE: readonly string[] = ['UiFx'];
 
 export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
   ECS: [
@@ -181,6 +183,14 @@ export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
   RenderSystem: ['render.system  1000 sprites / 3 z layers interleaved'],
   ParticlesDraw: ['particles.draw  1000 coloured + fading / 1 atlas'],
   ShapesDraw: ['shapes.draw  1000 baked instances / 8 specs / 1 atlas'],
+  UiFx: [
+    'ui-fx.generateFracture     radial-glass, count 40',
+    'ui-fx.generateFracture     radial-glass, count 300',
+    'ui-fx.fragmentPoseInto     300 shards / frame',
+    'ui-fx.fragmentPoseInto    2000 grains / frame',
+    'ui-fx.fragmentPoseInto    5000 grains / frame',
+    'ui-fx.sampleLivePosesInto  0.35 s slide at 60 fps',
+  ],
   PhysicsCurtain: [
     'physics.curtain  setPosition  2000 bolts + 100 shots + 1 ship',
     'physics.curtain  step         2000 bolts + 100 shots + 1 ship',

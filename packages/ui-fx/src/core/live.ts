@@ -27,19 +27,34 @@ export interface LivePose {
   shadowOpacity: number;
 }
 
+/** One custom live preset as `livePoseAtInto` calls it: its `pose` and its packed parameters. */
+export interface CompiledCustomPose {
+  pose(
+    t: number,
+    direction: 1 | -1,
+    w: number,
+    h: number,
+    params: Float32Array,
+    out: LivePose,
+  ): void;
+  params: Float32Array;
+}
+
 /**
  * A live preset, or a timeline's live entries, compiled for `livePoseAtInto`.
  *
  * - `kind`: 0 fade, 1 slide, 2 slide along a path, 3 press, 4 emerge, 5 a list of entries,
- *   6 flip.
+ *   6 flip, 7 a custom live preset.
  * - `params`: the entry count, then one record per entry, then the pose tables of the path slides.
  * - `timing`: for one preset, its timing table. For a list, the entries' samples one after
  *   another, with `delay` 0 and the `duration` of the whole list.
  * - `path`: the arc table of the first slide along a path, or `null` without one.
  * - `duration`: seconds until the last entry has ended, delays included.
- * - `uses3d`: whether any entry writes `rotateXDeg`, `rotateYDeg` or `perspective`.
+ * - `uses3d`: whether any entry writes `rotateXDeg`, `rotateYDeg` or `perspective`. A custom live
+ *   preset may write any channel, so it counts.
  * - `origin`: the transform origin of the first flip, or `null` without one. The pose does not
  *   include it: whatever applies the pose sets it on the element (see `transformOriginOf`).
+ * - `custom`: the custom live presets among the entries, in entry order, or `null` without one.
  */
 export interface CompiledLive {
   kind: number;
@@ -49,6 +64,7 @@ export interface CompiledLive {
   duration: number;
   uses3d: boolean;
   origin: OriginSpec | null;
+  custom: readonly CompiledCustomPose[] | null;
 }
 
 const FADE = 0;
@@ -58,6 +74,7 @@ const PRESS = 3;
 const EMERGE = 4;
 const LIST = 5;
 const FLIP = 6;
+const CUSTOM = 7;
 
 // `params` starts with the entry count. Each record is its kind, the seconds at which its timing
 // starts (entry start plus delay), its duration, the index of its first sample in
@@ -68,6 +85,7 @@ const FLIP = 6;
 //   press       scale, opacity, brightness
 //   emerge      away tx, away ty, shadow opacity, shadow lag
 //   flip        away angle, perspective, 1 about x or 0 about y, 1 with the edge fade
+//   custom      index in `custom`, element width, element height
 const HEADER = 1;
 const KIND = 0;
 const START = 1;
@@ -171,6 +189,10 @@ function pushPathTable(
  * opacity is `smoothstep(0, 0.25, cos(rotation))`, so the element is gone edge-on and stays gone
  * while its back faces the viewer.
  *
+ * A custom live preset's `pose` is called with its eased progress and a pose at rest, and what
+ * it writes composes like any other entry: a `perspective` of 0 asks for none, and its shadow
+ * values count once its `shadowOpacity` is above 0.
+ *
  * A slide along a path moves the point `alignOrigin` of the element along the stretch `start`
  * to `end` of the path, measured from that stretch's end, and ignores `from` and `distance`.
  * With `autoRotate` it turns by the angle between the tangent and the tangent at that end, plus
@@ -201,6 +223,7 @@ export function compileLive(
   let duration = 0;
   let uses3d = false;
   let origin: OriginSpec | null = null;
+  let custom: CompiledCustomPose[] | null = null;
 
   for (const entry of entries) {
     // The factories return presets that carry their timing; `LivePreset` alone does not list it.
@@ -263,6 +286,14 @@ export function compileLive(
         typeof preset.origin === 'string'
           ? preset.origin
           : { x: preset.origin.x, y: preset.origin.y };
+    } else if (preset.kind === 'custom-live') {
+      kind = CUSTOM;
+      custom ??= [];
+      p0 = custom.length;
+      p1 = widthPx;
+      p2 = heightPx;
+      custom.push({ pose: preset.def.pose, params: preset.params });
+      uses3d = true;
     } else {
       throw new RangeError(`compileLive: "${preset.kind}" is not a live preset`);
     }
@@ -308,6 +339,7 @@ export function compileLive(
     duration,
     uses3d,
     origin,
+    custom,
   };
 }
 
@@ -401,6 +433,38 @@ export function livePoseAtInto(
     const away = 1 - rest;
     if (kind === FADE) {
       opacity *= 1 + (params[o + P0]! - 1) * away;
+    } else if (kind === CUSTOM) {
+      // `out` is written only once every entry is in, so until then it is free to hold the
+      // one pose a custom preset writes. A worklet has no scratch object of its own to use.
+      const entry = c.custom![params[o + P0]!]!;
+      out.tx = 0;
+      out.ty = 0;
+      out.rotationDeg = 0;
+      out.rotateXDeg = 0;
+      out.rotateYDeg = 0;
+      out.perspective = 0;
+      out.scale = 1;
+      out.opacity = 1;
+      out.brightness = 1;
+      out.shadowEdge = 1;
+      out.shadowOpacity = 0;
+      entry.pose(eased, direction, params[o + P1]!, params[o + P2]!, entry.params, out);
+      tx += out.tx;
+      ty += out.ty;
+      rotation += out.rotationDeg;
+      rotateX += out.rotateXDeg;
+      rotateY += out.rotateYDeg;
+      if (out.perspective > 0 && (perspective === 0 || out.perspective < perspective)) {
+        perspective = out.perspective;
+      }
+      scale *= out.scale;
+      opacity *= out.opacity;
+      brightness *= out.brightness;
+      if (out.shadowOpacity > 0) {
+        shadowEdge = shadowed ? Math.max(shadowEdge, out.shadowEdge) : out.shadowEdge;
+        shadowOpacity = Math.max(shadowOpacity, out.shadowOpacity);
+        shadowed = true;
+      }
     } else if (kind === FLIP) {
       const turn = params[o + P0]! * away;
       if (params[o + P2]! === 1) rotateX += turn;

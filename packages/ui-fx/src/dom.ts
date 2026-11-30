@@ -9,6 +9,7 @@ export {
 export { FlareList, type FlareListProps } from './dom/flare-list';
 export { FlareProvider, type FlareProviderProps } from './dom/provider';
 export { FlareToaster } from './dom/toaster';
+export { FlareTooltip } from './dom/tooltip';
 export { type FlareFx, useFlareFx } from './dom/use-flare-fx';
 export { FlareButton, FlareDiv, FlareImg, FlareLi, FlareSpan } from './dom/wrappers';
 export { FlareFxHost, type FlareFxHostProps } from './fx/web/host';
@@ -24,3 +25,4 @@ export {
   toast,
 } from './runtime/toast-store';
 export type { FlareToasterProps } from './runtime/toaster';
+export type { FlareTooltipProps, TooltipTrigger } from './runtime/tooltip';

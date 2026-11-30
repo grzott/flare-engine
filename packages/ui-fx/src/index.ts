@@ -9,6 +9,7 @@ export { FlareFlatList, type FlareFlatListProps } from './rn/flare-flat-list';
 export { FlareItem, type FlareItemProps } from './rn/flare-item';
 export { FlareProvider, type FlareProviderProps } from './rn/provider';
 export { FlareToaster } from './rn/toaster';
+export { FlareTooltip } from './rn/tooltip';
 export { type FlareFx, useFlareFx } from './rn/use-flare-fx';
 export {
   FlareButton,
@@ -30,3 +31,4 @@ export {
   toast,
 } from './runtime/toast-store';
 export type { FlareToasterProps } from './runtime/toaster';
+export type { FlareTooltipProps, TooltipTrigger } from './runtime/tooltip';

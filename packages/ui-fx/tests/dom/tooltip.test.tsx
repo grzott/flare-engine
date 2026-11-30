@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { act, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { type Placement, placeFloatingInto, type RectLike } from '../../src/core/placement';
+import { createPresetRegistry } from '../../src/core/registry';
+import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
+import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
+import { installDom, type Rendered, render } from '../support/dom';
+import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { staticReducedMotion } from '../support/fakes';
+
+installDom();
+const waapi = installFakeAnimate();
+
+const { FlareProvider, FlareTooltip } = await import('../../src/dom');
+
+const BUBBLE = { width: 120, height: 40 };
+
+/** What the anchor answers `getBoundingClientRect()` with. */
+let anchorRect: RectLike;
+
+// happy-dom lays nothing out, so the two boxes the tooltip measures are given here.
+Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element): DOMRect {
+  if (this.hasAttribute('data-flare-tooltip'))
+    return new DOMRect(0, 0, BUBBLE.width, BUBBLE.height);
+  if (this.querySelector(':scope > [data-trigger]') !== null) {
+    return new DOMRect(anchorRect.x, anchorRect.y, anchorRect.width, anchorRect.height);
+  }
+  return new DOMRect(0, 0, 0, 0);
+};
+
+const rendered: Rendered[] = [];
+
+const mount = (el: ReactNode): Rendered => {
+  const r = render(el);
+  rendered.push(r);
+  return r;
+};
+
+const tree = (props: Partial<FlareTooltipProps> = {}): ReactNode => (
+  <FlareProvider reducedMotion={staticReducedMotion(false)}>
+    <FlareTooltip content={<span data-tip="" />} {...props}>
+      <button type="button" data-trigger="" />
+    </FlareTooltip>
+  </FlareProvider>
+);
+
+const trigger = (): HTMLElement => document.body.querySelector<HTMLElement>('[data-trigger]')!;
+
+/** The element that places the bubble, or `null` while there is none. */
+const slot = (): HTMLElement | null =>
+  document.body.querySelector<HTMLElement>('[data-flare-tooltip]');
+
+/** The bubble itself: the element the tooltip animates. */
+const bubble = (): HTMLElement => slot()!.firstElementChild as HTMLElement;
+
+const exiting = (): boolean => bubble().getAttribute('aria-hidden') === 'true';
+
+const fire = (el: EventTarget, event: Event): void => {
+  act(() => {
+    el.dispatchEvent(event);
+  });
+};
+
+const pointer = (type: string): void =>
+  fire(trigger(), new PointerEvent(type, { bubbles: true, relatedTarget: null }));
+
+const click = (): void => fire(trigger(), new MouseEvent('click', { bubbles: true }));
+
+/** Runs the animations to their end and lets the driver hear of it. */
+const finish = async (animations: FakeAnimation[]): Promise<void> => {
+  await act(async () => {
+    for (const animation of animations) animation.finish();
+  });
+};
+
+/** Lets `ms` of real time pass. A timer due within it fires before this resolves. */
+const wait = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+};
+
+const viewport = (): RectLike => ({
+  x: 0,
+  y: 0,
+  width: window.innerWidth,
+  height: window.innerHeight,
+});
+
+const expected = (o: Pick<Placement, 'side'> & { align: 'start' | 'center' | 'end' }): Placement =>
+  placeFloatingInto(
+    anchorRect,
+    BUBBLE.width,
+    BUBBLE.height,
+    viewport(),
+    { ...TOOLTIP_PLACEMENT, side: o.side, align: o.align, offset: 8 },
+    { x: 0, y: 0, side: 'top', arrowOffset: 0 },
+  );
+
+beforeEach(() => {
+  waapi.reset();
+  anchorRect = { x: 200, y: 300, width: 80, height: 30 };
+});
+
+afterEach(() => {
+  for (const r of rendered.splice(0)) r.unmount();
+});
+
+test('the bubble is portalled into document.body, where placeFloatingInto puts it', () => {
+  const r = mount(tree({ trigger: 'press' }));
+  expect(slot()).toBeNull();
+
+  click();
+  const at = expected({ side: 'top', align: 'center' });
+  expect(at).toMatchObject({ x: 180, y: 252, side: 'top' });
+  expect(r.container.querySelector('[data-flare-tooltip]')).toBeNull();
+  expect(slot()!.parentElement).toBe(document.body);
+  expect(slot()!.getAttribute('data-flare-tooltip')).toBe('top');
+  expect(slot()!.style.position).toBe('fixed');
+  expect(slot()!.style.left).toBe(`${at.x}px`);
+  expect(slot()!.style.top).toBe(`${at.y}px`);
+  expect(slot()!.style.pointerEvents).toBe('none');
+  expect(slot()!.style.visibility).toBe('');
+  expect(bubble().querySelector('[data-tip]')).not.toBeNull();
+});
+
+test('side, align and offset reach the solver', () => {
+  mount(tree({ trigger: 'press', side: 'right', align: 'start', offset: 20 }));
+  click();
+  expect(slot()!.getAttribute('data-flare-tooltip')).toBe('right');
+  expect(slot()!.style.left).toBe(`${200 + 80 + 20}px`);
+  expect(slot()!.style.top).toBe('300px');
+});
+
+test('it flips below an anchor at the top of the viewport', () => {
+  anchorRect = { x: 200, y: 10, width: 80, height: 30 };
+  mount(tree({ trigger: 'press' }));
+  click();
+  const at = expected({ side: 'top', align: 'center' });
+  expect(at.side).toBe('bottom');
+  expect(slot()!.getAttribute('data-flare-tooltip')).toBe('bottom');
+  expect(slot()!.style.top).toBe(`${10 + 30 + 8}px`);
+});
+
+test('a hover opens it after openDelay and a leave closes it after closeDelay', async () => {
+  mount(tree({ openDelay: 0.12, closeDelay: 0.12 }));
+  pointer('pointerover');
+  await wait(30);
+  expect(slot()).toBeNull();
+
+  await wait(150);
+  expect(slot()).not.toBeNull();
+  expect(exiting()).toBe(false);
+
+  pointer('pointerout');
+  await wait(30);
+  expect(exiting()).toBe(false);
+  await wait(150);
+  expect(exiting()).toBe(true);
+});
+
+test('a pointer that leaves before openDelay never opens it', async () => {
+  mount(tree({ openDelay: 0.05 }));
+  pointer('pointerover');
+  pointer('pointerout');
+  await wait(120);
+  expect(slot()).toBeNull();
+});
+
+test('by default focus opens it at once and blur closes it', () => {
+  mount(tree());
+  fire(trigger(), new FocusEvent('focusin', { bubbles: true }));
+  expect(slot()).not.toBeNull();
+
+  fire(trigger(), new FocusEvent('focusout', { bubbles: true }));
+  expect(exiting()).toBe(true);
+});
+
+test('a trigger takes only its own events', async () => {
+  mount(tree({ trigger: 'focus', openDelay: 0 }));
+  pointer('pointerover');
+  click();
+  await wait(20);
+  expect(slot()).toBeNull();
+});
+
+test('a long press opens it once it has been held for openDelay', async () => {
+  mount(tree({ trigger: 'long-press', openDelay: 0.05, closeDelay: 0 }));
+  pointer('pointerdown');
+  pointer('pointerup');
+  await wait(100);
+  expect(slot()).toBeNull();
+
+  pointer('pointerdown');
+  await wait(100);
+  expect(slot()).not.toBeNull();
+  pointer('pointerup');
+  expect(exiting()).toBe(true);
+});
+
+test('Escape closes it, and it is removed once its exit has played', async () => {
+  mount(tree({ trigger: 'press' }));
+  click();
+  const el = bubble();
+  await finish(waapi.liveOn(el));
+  const before = waapi.animations.length;
+
+  fire(document, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(el.isConnected).toBe(true);
+  expect(exiting()).toBe(true);
+  expect(waapi.animations.length).toBeGreaterThan(before);
+
+  await finish(waapi.liveOn(el));
+  expect(slot()).toBeNull();
+});
+
+test('a press while it is open closes it, and one while it exits brings it back', () => {
+  mount(tree({ trigger: 'press' }));
+  click();
+  click();
+  expect(exiting()).toBe(true);
+  click();
+  expect(exiting()).toBe(false);
+});
+
+test('the bubble is a tooltip that describes the anchor’s element while it shows', async () => {
+  mount(tree({ trigger: 'press' }));
+  expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+
+  click();
+  expect(bubble().getAttribute('role')).toBe('tooltip');
+  expect(bubble().id).not.toBe('');
+  expect(trigger().getAttribute('aria-describedby')).toBe(bubble().id);
+
+  click();
+  await finish(waapi.liveOn(bubble()));
+  expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+});
+
+test('children that are not one element are described through the anchor', () => {
+  mount(
+    <FlareTooltip content="Saves the file" trigger="press">
+      <i data-trigger="" />
+      <i />
+    </FlareTooltip>,
+  );
+  const anchor = trigger().parentElement!;
+  click();
+  expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+  expect(anchor.getAttribute('aria-describedby')).toBe(bubble().id);
+  expect(slot()!.parentElement).toBe(document.body);
+});
+
+test('an anchor inside a modal uses the modal’s own overlay', () => {
+  const dialog = document.createElement('dialog');
+  document.body.appendChild(dialog);
+  // What a modal gives its content: an overlay inside its own top-layer element.
+  const modal: FlareContextValue = {
+    registry: createPresetRegistry(),
+    reducedMotion: staticReducedMotion(false),
+    fx: null,
+    capture: null,
+    overlay: ({ children }) => createPortal(children, dialog),
+    hostFactory: null,
+    rtl: false,
+  };
+  mount(
+    <FlareProvider reducedMotion={staticReducedMotion(false)}>
+      <FlareContext.Provider value={modal}>
+        <FlareTooltip content="Saves the file" trigger="press">
+          <button type="button" data-trigger="" />
+        </FlareTooltip>
+      </FlareContext.Provider>
+    </FlareProvider>,
+  );
+
+  click();
+  expect(slot()!.parentElement).toBe(dialog);
+  expect(document.body.querySelector(':scope > [data-flare-tooltip]')).toBeNull();
+  dialog.remove();
+});

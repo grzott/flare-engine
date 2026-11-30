@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import type { Vec2Out } from '../core/conventions';
-import { transformOriginOf } from '../core/live';
+import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
 import type { LiveDriver } from '../runtime/contracts';
 import {
@@ -24,8 +24,9 @@ import {
   type FlareElementOptions,
   useFlareElement,
 } from '../runtime/element';
+import { withOverlayChild, withShadow } from '../runtime/live-shadow';
 import { useFlareContext } from '../runtime/provider-context';
-import { createWebLiveDriver } from '../web/live-driver';
+import { createWebLiveDriver, type WebLiveDriver } from '../web/live-driver';
 import { exitA11yProps, moveFocusOff } from '../web/reduced-motion';
 import { bindFlareFx } from './use-flare-fx';
 
@@ -56,6 +57,7 @@ export type FlareComponent<T extends FlareHost> = FunctionComponent<
 interface HostProps {
   ref?: Ref<unknown>;
   style?: CSSProperties;
+  children?: unknown;
   onPointerDown?: PointerEventHandler;
   onPointerUp?: PointerEventHandler;
   onPointerCancel?: PointerEventHandler;
@@ -69,6 +71,34 @@ const isElement = (host: unknown): host is HTMLElement =>
   host !== null &&
   'animate' in host &&
   typeof host.animate === 'function';
+
+// The tags that take no children, and so no shadow overlay either.
+const VOID_TAGS: ReadonlySet<unknown> = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'source',
+  'track',
+  'wbr',
+]);
+
+// The shadow overlay of a live emerge. The driver sets its background and its opacity.
+const SHADOW_STYLE: CSSProperties = {
+  position: 'absolute',
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  pointerEvents: 'none',
+  borderRadius: 'inherit',
+};
 
 /** The laid-out size of `host`, or `null` when it is not an element. */
 function measuredSize(host: unknown): { w: number; h: number } | null {
@@ -118,6 +148,12 @@ function withOrigin(
  * own transform turns about it too. An origin of `'press'` is the last press point on the
  * element, or the centre before any press.
  *
+ * While a live `emerge` is the last preset played, the element has one more child after its own:
+ * an `aria-hidden` `<div>` that fills it, takes no pointer events and draws the shadow. An element
+ * whose `position` is `static` is `position: relative` for as long. A tag that takes no children,
+ * such as `img`, gets no overlay, and only darkens and moves. A component must render its
+ * `children` for the overlay to show.
+ *
  * The press point is where `onPointerDown` landed, measured from the top left of the element's
  * `getBoundingClientRect()`. A click completes a press, so `exitOn: 'press'` exits on a click.
  * While the element exits it has `pointer-events: none` and `aria-hidden`, and keyboard focus
@@ -126,6 +162,7 @@ function withOrigin(
  */
 export function createFlareComponent<T extends FlareHost>(host: T): FlareComponent<T> {
   const Host = host as unknown as ComponentType<HostProps>;
+  const overlaid = !VOID_TAGS.has(host);
 
   // biome-ignore lint/correctness/noComponentHookFactories: the factory runs once per component, at module scope
   function FlareHostComponent(props: HostProps & FlareElementOptions): ReactNode {
@@ -155,6 +192,8 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     const pressed = useRef(false);
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
+    const [shadow, setShadow] = useState<LiveShadow | null>(null);
+    const live = useRef<WebLiveDriver | null>(null);
     const created = useRef<ElementPlatform | null>(null);
     created.current ??= {
       driver: null,
@@ -167,11 +206,13 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     useLayoutEffect(() => {
       if (!isElement(node.current)) return;
       const driver = createWebLiveDriver(node.current);
-      platform.driver = withOrigin(driver, pressPoint, setOrigin);
+      live.current = driver;
+      platform.driver = withShadow(withOrigin(driver, pressPoint, setOrigin), setShadow);
       // The driver holds animations on the element. Left behind, as by the first of StrictMode's
       // two effect passes, their transforms would add to the next driver's.
       return () => {
         platform.driver = null;
+        live.current = null;
         driver.dispose();
       };
     }, [platform]);
@@ -237,6 +278,11 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
       [ref],
     );
 
+    // The overlay mounts in the render a play asks for, after the driver has started that play.
+    const attachShadow = useCallback((next: HTMLElement | null) => {
+      live.current?.setShadow(next);
+    }, []);
+
     if (handle.phase === 'released') return null;
 
     const pressOut =
@@ -274,8 +320,20 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     if (origin !== null) hostStyle = { ...hostStyle, transformOrigin: origin };
     if (exiting) hostStyle = { ...hostStyle, pointerEvents: 'none' };
 
-    return (
+    const element = (
       <Host {...rest} {...handlers} {...exitA11yProps(exiting)} ref={attach} style={hostStyle} />
+    );
+    if (shadow === null || !overlaid) return element;
+    return withOverlayChild(
+      element,
+      rest.children,
+      <div
+        key="flare-shadow"
+        ref={attachShadow}
+        data-flare-shadow=""
+        aria-hidden
+        style={SHADOW_STYLE}
+      />,
     );
   }
 

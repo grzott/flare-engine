@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ComponentProps, type ReactNode, StrictMode } from 'react';
-import { fade, flip, press, slide } from '../../src/core/presets';
+import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import { installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
@@ -9,6 +9,8 @@ import { installRnMock } from '../support/mock-rn';
 
 installDom();
 const waapi = installFakeAnimate();
+// happy-dom's `CSS` has no `registerProperty`; with one, the shadow of an emerge has a moving edge.
+Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { registerProperty() {} } });
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
 
@@ -99,6 +101,36 @@ test("on the web the origin of a flip follows the caller's style, and the flip p
   expect(waapi.animations[0]!.keyframes[0]!.transform).toBe(
     'perspective(800px) translate(0px, 0px) rotateX(0deg) rotateY(90deg) rotate(0deg) scale(1)',
   );
+  expect(reanimated.styleRenders).toBe(0);
+});
+
+test('on the web a live emerge gets a plain overlay view, drawn by the web driver', () => {
+  const r = mount(
+    <>
+      <FlareView testID="box" enter={emerge({ angle: 90 })}>
+        <View testID="content" />
+      </FlareView>
+      <FlareView testID="fade" enter={fade()} />
+    </>,
+  );
+  const box = find(r, 'box')!;
+  expect(box.children).toHaveLength(2);
+  expect(box.firstElementChild).toBe(find(r, 'content'));
+  const overlay = box.lastElementChild as HTMLElement;
+  expect(rn.props(overlay).style).toEqual({
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    pointerEvents: 'none',
+  });
+  expect(waapi.liveOn(box)).toHaveLength(2);
+  expect(waapi.liveOn(overlay)).toHaveLength(1);
+  expect(waapi.liveOn(overlay)[0]!.keyframes[0]).toEqual({ '--flare-edge': '0%', offset: 0 });
+
+  expect(find(r, 'fade')!.children).toHaveLength(0);
+  expect(reanimated.created).toEqual([]);
   expect(reanimated.styleRenders).toBe(0);
 });
 

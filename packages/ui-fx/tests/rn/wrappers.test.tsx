@@ -13,7 +13,7 @@ import {
 } from 'react';
 import type { View as RNView } from 'react-native';
 import type { Vec2Out } from '../../src/core/conventions';
-import { fade, flip, press, slide } from '../../src/core/presets';
+import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
 import { useFlareContext } from '../../src/runtime/provider-context';
@@ -223,6 +223,92 @@ test("a flip with origin 'press' turns about the centre before any press", () =>
   const r = mount(<FlareView testID="box" enter={flip({ origin: 'press' })} />);
   expect(originsOf(find(r, 'box'))).toEqual(['50% 50%']);
   expect(transformValue(styleOf(find(r, 'box')), 'rotateY')).toBe('90deg');
+});
+
+/** The parts of a `style` prop that are plain objects, merged; the animated part is left out. */
+const plainStyleOf = (node: Element | null): Record<string, unknown> =>
+  Object.assign(
+    {},
+    ...[rn.props(node).style]
+      .flat(Number.POSITIVE_INFINITY)
+      .filter((part) => typeof part === 'object' && part !== null && !('opacity' in part)),
+  );
+
+test('a FlareView with a live emerge has a shadow overlay as its last child: absolute fill, no pointer events', () => {
+  const r = mount(
+    <FlareView testID="box" enter={emerge({ shadow: { color: 'navy', opacity: 0.5 } })}>
+      <Text testID="content">Hello</Text>
+    </FlareView>,
+  );
+  const box = find(r, 'box')!;
+  expect(box.children).toHaveLength(2);
+  expect(box.firstElementChild).toBe(find(r, 'content'));
+  const overlay = box.lastElementChild;
+  expect(plainStyleOf(overlay)).toEqual({
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    pointerEvents: 'none',
+    backgroundColor: 'navy',
+  });
+
+  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({ opacity: 0.5 });
+  expect((styleOf(box) as Style & { filter: unknown }).filter).toEqual([{ brightness: 0.5 }]);
+  act(() => reanimated.flush());
+  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({ opacity: 0 });
+  expect((styleOf(box) as Style & { filter: unknown }).filter).toEqual([{ brightness: 1 }]);
+});
+
+test('a shadow overlay appears only for a live emerge', () => {
+  const r = mount(
+    <>
+      <FlareView testID="fade" enter={fade()} />
+      <FlareView testID="slide" enter={slide()} exit={emerge()} />
+      <FlareView testID="plain" />
+    </>,
+  );
+  for (const id of ['fade', 'slide', 'plain']) expect(find(r, id)!.children).toHaveLength(0);
+});
+
+test('the overlay comes with a played emerge and goes with the next preset that is not one', () => {
+  let fx: ReturnType<typeof useFlareFx> | null = null;
+  const r = mount(<Player probe={(next) => (fx = next)} />);
+  const box = find(r, 'box')!;
+  expect(box.children).toHaveLength(0);
+  act(() => {
+    fx!.play(emerge());
+  });
+  expect(box.children).toHaveLength(1);
+  expect(plainStyleOf(box.lastElementChild).backgroundColor).toBe('#000');
+  act(() => {
+    fx!.play(fade({ opacity: 0.5 }));
+  });
+  expect(box.children).toHaveLength(0);
+});
+
+test('a FlareText and a FlareImage emerge without an overlay, and so does a pressable whose children are a function', () => {
+  const greeting = 'Hi';
+  const r = mount(
+    <>
+      <FlareText testID="text" enter={emerge()}>
+        {greeting}
+      </FlareText>
+      <FlareImage testID="image" source={{ uri: 'https://example.test/a.png' }} enter={emerge()} />
+      <FlarePressable testID="pressable" enter={emerge()}>
+        {() => <Text testID="label">Go</Text>}
+      </FlarePressable>
+    </>,
+  );
+  expect(find(r, 'text')!.children).toHaveLength(0);
+  expect(find(r, 'text')!.textContent).toBe('Hi');
+  expect(find(r, 'image')!.children).toHaveLength(0);
+  expect(find(r, 'pressable')!.children).toHaveLength(1);
+  expect(find(r, 'pressable')!.firstElementChild).toBe(find(r, 'label'));
+  for (const id of ['text', 'image', 'pressable']) {
+    expect('filter' in styleOf(find(r, id))).toBe(true);
+  }
 });
 
 test('a FlareButton exitOn="press" plays its exit on press, then calls onExited(true)', () => {

@@ -3,6 +3,7 @@ import {
   FLAT_PERSPECTIVE,
   LIVE_POSE_STRIDE,
   type LivePose,
+  type LiveShadow,
   livePoseAtInto,
   sampleLivePosesInto,
 } from '../core/live';
@@ -21,6 +22,13 @@ const PERSPECTIVE = 5;
 const SCALE = 6;
 const OPACITY = 7;
 const BRIGHTNESS = 8;
+const SHADOW_EDGE = 9;
+const SHADOW_OPACITY = 10;
+
+// How far the edge of an emerge shadow has crossed the element, as the browser animates it.
+const EDGE = '--flare-edge';
+
+let edgeRegistered = false;
 
 const _press: LivePose = {
   tx: 0,
@@ -98,6 +106,57 @@ function placeKeyframes(frames: Keyframe[], seconds: number): void {
   if (last >= 0) frames[last]!.offset = 1;
 }
 
+/**
+ * Whether the browser can animate `--flare-edge`, which it does only for a property registered
+ * with a type: an unregistered one flips from its first value to its last half way. The first
+ * call that finds `CSS.registerProperty` registers it.
+ */
+function edgeAnimates(): boolean {
+  if (typeof CSS === 'undefined' || typeof CSS.registerProperty !== 'function') return false;
+  if (!edgeRegistered) {
+    edgeRegistered = true;
+    try {
+      CSS.registerProperty({
+        name: EDGE,
+        syntax: '<percentage>',
+        inherits: false,
+        initialValue: '0%',
+      });
+    } catch {
+      // Another copy of this module registered it first: the property is there all the same.
+    }
+  }
+  return true;
+}
+
+/**
+ * The background of an emerge shadow whose edge is at `--flare-edge`: clear behind the edge, the
+ * shadow colour ahead of it, along `angle`. A CSS gradient angle is the direction the gradient
+ * runs in, 0deg up and clockwise, as the preset's is. The ramp is `softness` of the way wide and
+ * starts that far before the element, so the shadow is whole at 0% and gone at 100%.
+ */
+function shadowGradient(look: LiveShadow): string {
+  const reach = 1 + look.softness;
+  return `linear-gradient(${look.angle}deg, transparent calc(var(${EDGE}) * ${reach} - 100% * ${look.softness}), ${look.color} calc(var(${EDGE}) * ${reach}))`;
+}
+
+/**
+ * The keyframes of the shadow overlay for `count` pose rows: `--flare-edge` as a percentage when
+ * the browser animates it (`edged`), and the opacity of the shadow when it does not.
+ */
+function shadowKeyframes(rows: Float32Array, count: number, edged: boolean): Keyframe[] {
+  const frames: Keyframe[] = [];
+  for (let i = 0; i < count; i++) {
+    const o = i * LIVE_POSE_STRIDE;
+    frames.push(
+      edged
+        ? { [EDGE]: `${rows[o + SHADOW_EDGE]! * 100}%` }
+        : { opacity: rows[o + SHADOW_OPACITY]! },
+    );
+  }
+  return frames;
+}
+
 /** The keyframe of the press pose of `c` blended in by `blend`, 0..1. */
 function pressKeyframe(c: CompiledLive, blend: number, filtered: boolean): Keyframe {
   // At its duration every entry but a press is at rest, so only the press blend is left.
@@ -110,6 +169,16 @@ function pressKeyframe(c: CompiledLive, blend: number, filtered: boolean): Keyfr
 interface Playing {
   id: number;
   onEnd(finished: boolean): void;
+}
+
+/** A live driver that can also draw the shadow of a live emerge. */
+export interface WebLiveDriver extends LiveDriver {
+  /**
+   * The element that draws the shadow, a child of the driven one that fills it, or `null` once
+   * it is gone. While it has one, a driven element whose `position` is `static` is given an
+   * inline `position: relative`, so that the child fills it and not an ancestor.
+   */
+  setShadow(el: HTMLElement | null): void;
 }
 
 /**
@@ -131,14 +200,32 @@ interface Playing {
  *
  * `hidden` is a plain box. `hideSync` applies it as the element's inline `visibility`, which no
  * animation here touches.
+ *
+ * The shadow of a live emerge is drawn on the element given to `setShadow`, by one more animation
+ * that runs, is scrubbed, reversed and held with the other two, and that `onEnd` does not wait
+ * for. The driver sets that element's inline `background` and `opacity`: a gradient at the
+ * preset's angle whose edge is at `--flare-edge`, a registered property the animation moves from
+ * 0% to 100%. Where `CSS.registerProperty` is missing the background is the shadow colour alone,
+ * and the animation fades its opacity instead. An overlay that arrives after the play started
+ * joins it where it is.
  */
-export function createWebLiveDriver(el: HTMLElement): LiveDriver {
+export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
   const hidden = { value: 0 };
   let serial = 0;
   let playing: Playing | null = null;
   let transform: Animation | null = null;
   let paint: Animation | null = null;
   let durationMs = 0;
+  /** The play was paused: it follows a progress, or was cancelled. */
+  let held = false;
+
+  let overlay: HTMLElement | null = null;
+  let look: LiveShadow | null = null;
+  let edged = false;
+  let shadowFrames: Keyframe[] | null = null;
+  let shadow: Animation | null = null;
+  /** The inline `position` the element had before the driver positioned it, or `null`. */
+  let ownPosition: string | null = null;
 
   let progress: ProgressSource | null = null;
   let frame = 0;
@@ -165,8 +252,25 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       scrubbedMs = ms;
       transform.currentTime = ms;
       paint.currentTime = ms;
+      if (shadow !== null) shadow.currentTime = ms;
     }
     frame = requestAnimationFrame(scrub);
+  };
+
+  /** Draw the shadow of the running play on the overlay, in step with the element's own paint. */
+  const drawShadow = (): void => {
+    if (overlay === null || look === null || shadowFrames === null || paint === null) return;
+    overlay.style.background = edged ? shadowGradient(look) : look.color;
+    overlay.style.opacity = edged ? String(look.opacity) : '';
+    const drawn = overlay.animate(shadowFrames, {
+      duration: durationMs,
+      fill: 'both',
+      easing: 'linear',
+    });
+    if (held) drawn.pause();
+    drawn.playbackRate = paint.playbackRate;
+    drawn.currentTime = paint.currentTime;
+    shadow = drawn;
   };
 
   const stopScrubbing = (): void => {
@@ -191,15 +295,27 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       stopScrubbing();
       transform?.cancel();
       paint?.cancel();
+      shadow?.cancel();
+      shadow = null;
 
       const id = ++serial;
       playing = { id, onEnd: o.onEnd };
       // One row more than `sampleLivePosesInto` can need, so its row count is not repeated here.
       const rows = new Float32Array((Math.ceil(c.duration * FPS) + 2) * LIVE_POSE_STRIDE);
-      const frames = poseRowsToKeyframes(rows, sampleLivePosesInto(c, direction, FPS, rows));
+      const count = sampleLivePosesInto(c, direction, FPS, rows);
+      const frames = poseRowsToKeyframes(rows, count);
       placeKeyframes(frames.transform, c.duration);
       placeKeyframes(frames.paint, c.duration);
       durationMs = c.duration * 1000;
+      held = o.progress !== undefined;
+
+      look = c.shadow;
+      shadowFrames = null;
+      if (look !== null) {
+        edged = edgeAnimates();
+        shadowFrames = shadowKeyframes(rows, count, edged);
+        placeKeyframes(shadowFrames, c.duration);
+      }
 
       const played = el.animate(frames.transform, {
         duration: durationMs,
@@ -215,10 +331,13 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       });
       transform = played;
       paint = painted;
-
-      if (o.progress !== undefined) {
+      if (held) {
         played.pause();
         painted.pause();
+      }
+      drawShadow();
+
+      if (o.progress !== undefined) {
         progress = o.progress;
         scrubbedMs = Number.NaN;
         scrub();
@@ -233,7 +352,25 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       if (progress !== null) return;
       transform?.reverse();
       paint?.reverse();
+      shadow?.reverse();
       endPlaying(false);
+    },
+    setShadow(next) {
+      if (next === overlay) return;
+      shadow?.cancel();
+      shadow = null;
+      overlay = next;
+      if (next === null) {
+        if (ownPosition !== null) el.style.position = ownPosition;
+        ownPosition = null;
+        return;
+      }
+      // An absolutely positioned child fills its nearest positioned ancestor: make that `el`.
+      if (ownPosition === null && getComputedStyle(el).position === 'static') {
+        ownPosition = el.style.position;
+        el.style.position = 'relative';
+      }
+      drawShadow();
     },
     setPressed(pressed, c) {
       const from = pressBlend();
@@ -264,6 +401,8 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       stopScrubbing();
       transform?.pause();
       paint?.pause();
+      shadow?.pause();
+      held = true;
       endPlaying(false);
     },
     dispose() {
@@ -271,9 +410,11 @@ export function createWebLiveDriver(el: HTMLElement): LiveDriver {
       stopScrubbing();
       transform?.cancel();
       paint?.cancel();
+      shadow?.cancel();
       pressAnimation?.cancel();
       transform = null;
       paint = null;
+      shadow = null;
       pressAnimation = null;
     },
   };

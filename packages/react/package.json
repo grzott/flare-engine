@@ -48,7 +48,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0"
+    "@types/react": "^19.3.3"
   },
   "dependencies": {
     "@flare-engine/assets": "^0.4.19",

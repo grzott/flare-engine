@@ -1,5 +1,5 @@
 import { mock } from 'bun:test';
-import { createElement, type ReactNode, type Ref } from 'react';
+import { createElement, Fragment, type ReactNode, type Ref } from 'react';
 
 type Handler = (enabled: boolean) => void;
 
@@ -20,6 +20,8 @@ export const rn = {
   /** What `PixelRatio.get()` answers. */
   pixelRatio: 1,
   handlers: new Map<string, Set<Handler>>(),
+  /** The row indices a `FlatList` renders, both ends included. `null` renders every row. */
+  listWindow: null as { first: number; last: number } | null,
   /** Every tag `AccessibilityInfo.setAccessibilityFocus` was called with. */
   focused: [] as number[],
   /** Runs inside every `setAccessibilityFocus` call. */
@@ -53,6 +55,7 @@ export const rn = {
     rn.platform.OS = 'android';
     rn.i18n.isRTL = false;
     rn.pixelRatio = 1;
+    rn.listWindow = null;
   },
 };
 
@@ -72,7 +75,30 @@ const host = (tag: string) =>
     );
   };
 
+interface ListProps extends HostProps {
+  data?: ArrayLike<unknown> | null;
+  renderItem?: ((info: { item: unknown; index: number }) => ReactNode) | null;
+  keyExtractor?: (item: unknown, index: number) => string;
+}
+
+/** A `FlatList` that mounts the rows inside `rn.listWindow` and unmounts the others. */
+export function MockFlatList(props: ListProps): ReactNode {
+  const { data, renderItem, keyExtractor, testID } = props;
+  const attach = (node: Element | null): void => {
+    if (node !== null) hostProps.set(node, props);
+  };
+  const window = rn.listWindow;
+  const cells: ReactNode[] = [];
+  Array.from(data ?? []).forEach((item, index) => {
+    if (window !== null && (index < window.first || index > window.last)) return;
+    const key = keyExtractor === undefined ? String(index) : keyExtractor(item, index);
+    cells.push(createElement(Fragment, { key }, renderItem?.({ item, index })));
+  });
+  return createElement('div', { ref: attach, 'data-testid': testID }, cells);
+}
+
 const reactNativeModule = {
+  FlatList: MockFlatList,
   View: host('div'),
   Text: host('span'),
   Image: host('img'),
@@ -101,7 +127,8 @@ const reactNativeModule = {
  *
  * `View`, `Text`, `Image` and `Pressable` render a `div`, `span`, `img` and `div`. The DOM node
  * takes only `testID` (as `data-testid`); every other prop, `style` and the event handlers
- * included, is read back with `rn.props(node)`.
+ * included, is read back with `rn.props(node)`. `FlatList` renders a `div` around its rows, with
+ * no virtualization beyond `rn.listWindow`.
  */
 export const installRnMock = (): typeof rn => {
   mock.module('react-native', () => reactNativeModule);

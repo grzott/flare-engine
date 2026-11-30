@@ -1,5 +1,6 @@
 import { mock } from 'bun:test';
-import { useEffect, useRef } from 'react';
+import { createElement, type ReactNode, useEffect, useRef } from 'react';
+import { MockFlatList } from './mock-rn';
 
 type TimingCallback = (finished?: boolean) => void;
 
@@ -99,6 +100,10 @@ export const reanimated = {
   timings: [] as RecordedTiming[],
   /** The argument of every `createAnimatedComponent` call. */
   created: [] as unknown[],
+  /** The props of every `Animated.FlatList` render, oldest first. */
+  lists: [] as Record<string, unknown>[],
+  /** The `LinearTransition` the module exports, to compare by identity. */
+  LinearTransition: { name: 'LinearTransition' },
   /** How many times a `useAnimatedStyle` worklet ran during a render. */
   styleRenders: 0,
   linear,
@@ -136,11 +141,19 @@ export const reanimated = {
   reset(): void {
     running.clear();
     reanimated.timings = [];
+    reanimated.lists = [];
     reanimated.styleRenders = 0;
   },
 };
 
+function AnimatedFlatList(props: Record<string, unknown>): ReactNode {
+  reanimated.lists.push(props);
+  return createElement(MockFlatList, props);
+}
+
 const reanimatedModule = {
+  default: { FlatList: AnimatedFlatList },
+  LinearTransition: reanimated.LinearTransition,
   makeMutable: createShared,
   useSharedValue<T>(initial: T): Shared<T> {
     const ref = useRef<Shared<T> | null>(null);
@@ -203,7 +216,8 @@ const workletsModule = {
  *
  * A shared value is a plain `{ value }`. A `withTiming` assigned to one stays where it is until
  * `advance` or `flush`; `scheduleOnRN` calls straight through. A derived value runs its worklet
- * on every read, and a frame callback runs on `reanimated.frame`.
+ * on every read, and a frame callback runs on `reanimated.frame`. `Animated.FlatList` renders the
+ * `FlatList` of `mock-rn`.
  */
 export const installReanimatedMock = (): typeof reanimated => {
   mock.module('react-native-reanimated', () => reanimatedModule);

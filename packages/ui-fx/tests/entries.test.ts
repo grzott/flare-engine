@@ -85,9 +85,12 @@ describe('entries report which one they are', () => {
       'FlarePressable',
       'FlareProvider',
       'FlareText',
+      'FlareToaster',
       'FlareView',
       'UI_FX_ENTRY',
       'createFlareComponent',
+      'createToastStore',
+      'toast',
       'useFlareFx',
     ]);
   });
@@ -110,8 +113,11 @@ describe('entries report which one they are', () => {
       'FlareList',
       'FlareProvider',
       'FlareSpan',
+      'FlareToaster',
       'UI_FX_ENTRY',
       'createFlareComponent',
+      'createToastStore',
+      'toast',
       'useFlareFx',
     ]);
   });

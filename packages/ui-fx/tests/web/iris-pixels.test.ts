@@ -34,6 +34,8 @@ let effect: RuntimeEffect;
 let compileError = '';
 /** An opaque red image the size of the capture: the element and the padding around it. */
 let capture: CKImage;
+/** An opaque mid-grey image of the same size: a colour a ring that is wrong can push either way. */
+let grey: CKImage;
 
 beforeAll(async () => {
   const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
@@ -50,6 +52,8 @@ beforeAll(async () => {
   if (surface === null) throw new Error('no CPU surface');
   surface.getCanvas().clear(kit.Color4f(1, 0, 0, 1));
   capture = surface.makeImageSnapshot();
+  surface.getCanvas().clear(kit.Color4f(0.5, 0.5, 0.5, 1));
+  grey = surface.makeImageSnapshot();
 }, 30_000);
 
 /** RGBA bytes, unpremultiplied, of the capture's rect. */
@@ -59,11 +63,11 @@ type Drawn = Uint8Array;
 function draw(
   preset: IrisPreset,
   progress: number,
-  o: { hole?: boolean; press?: { x: number; y: number } } = {},
+  o: { hole?: boolean; press?: { x: number; y: number }; image?: CKImage } = {},
 ): Drawn {
   const surface = kit.MakeSurface(WIDTH, HEIGHT);
   if (surface === null) throw new Error('no CPU surface');
-  const child = capture.makeShaderOptions(
+  const child = (o.image ?? capture).makeShaderOptions(
     kit.TileMode.Decal,
     kit.TileMode.Decal,
     kit.FilterMode.Linear,
@@ -252,4 +256,22 @@ describe('IRIS_SKSL under a real CanvasKit', () => {
     expect(green(draw(preset, 1, { hole: true }))).toBe(0);
     expect(green(draw(preset, 1))).toBe(0);
   });
+
+  // 16 wide, the band reaches back into the rect from an edge a tenth of the reach beyond it:
+  // the corners at progress 1.1, around the origin at -0.1.
+  for (const [progress, x, y] of [
+    [1.1, 1, 1],
+    [-0.1, CX, CY],
+  ] as const) {
+    for (const hole of [false, true]) {
+      test(`at progress ${progress} the ring is not drawn${hole ? ', in a hole' : ''}`, () => {
+        const ring = { width: 16, color: '#ffffff' };
+        const o = { hole, image: grey };
+        const drawn = draw(iris({ origin: 'center', feather: 0, ring }), progress, o);
+        const bare = draw(iris({ origin: 'center', feather: 0 }), progress, o);
+        expect(at(drawn, x, y)).toEqual(at(bare, x, y));
+        expect(Buffer.compare(drawn, bare)).toBe(0);
+      });
+    }
+  }
 });

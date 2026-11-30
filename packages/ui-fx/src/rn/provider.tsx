@@ -124,6 +124,7 @@ export function FlareProvider({
       registry: resolvedRegistry,
       reducedMotion: source,
       fx: null,
+      capture: null,
       overlay: OverlayPortal,
       hostFactory: null,
       rtl: resolvedRtl,

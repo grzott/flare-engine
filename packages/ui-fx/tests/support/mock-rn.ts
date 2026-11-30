@@ -9,6 +9,8 @@ type HostProps = Record<string, unknown> & {
   children?: unknown;
 };
 
+type MeasureCallback = (x: number, y: number, width: number, height: number) => void;
+
 const hostProps = new WeakMap<object, HostProps>();
 const tags = new WeakMap<object, number>();
 let nextTag = 1;
@@ -26,6 +28,10 @@ export const rn = {
   focused: [] as number[],
   /** Runs inside every `setAccessibilityFocus` call. */
   onFocus: null as (() => void) | null,
+  /** What `measureInWindow` answers on every host component. */
+  windowRect: { x: 10, y: 20, width: 100, height: 40 },
+  /** The node of every `measureInWindow` call. */
+  measured: [] as Element[],
   /** How many `reduceMotionChanged` listeners are registered. */
   reduceMotionListeners(): number {
     return rn.handlers.get('reduceMotionChanged')?.size ?? 0;
@@ -52,6 +58,8 @@ export const rn = {
   reset(): void {
     rn.focused = [];
     rn.onFocus = null;
+    rn.windowRect = { x: 10, y: 20, width: 100, height: 40 };
+    rn.measured = [];
     rn.platform.OS = 'android';
     rn.i18n.isRTL = false;
     rn.pixelRatio = 1;
@@ -63,7 +71,14 @@ const host = (tag: string) =>
   function Host(props: HostProps): ReactNode {
     const { ref, testID, children } = props;
     const attach = (node: Element | null): void => {
-      if (node !== null) hostProps.set(node, props);
+      if (node !== null) {
+        hostProps.set(node, props);
+        Reflect.set(node, 'measureInWindow', (done: MeasureCallback) => {
+          rn.measured.push(node);
+          const { x, y, width, height } = rn.windowRect;
+          done(x, y, width, height);
+        });
+      }
       if (typeof ref === 'function') ref(node);
       else if (ref != null) ref.current = node;
     };
@@ -127,7 +142,8 @@ const reactNativeModule = {
  *
  * `View`, `Text`, `Image` and `Pressable` render a `div`, `span`, `img` and `div`. The DOM node
  * takes only `testID` (as `data-testid`); every other prop, `style` and the event handlers
- * included, is read back with `rn.props(node)`. `FlatList` renders a `div` around its rows, with
+ * included, is read back with `rn.props(node)`. Each node answers `measureInWindow` with
+ * `rn.windowRect`. `FlatList` renders a `div` around its rows, with
  * no virtualization beyond `rn.listWindow`.
  */
 export const installRnMock = (): typeof rn => {

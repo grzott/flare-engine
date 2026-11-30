@@ -280,6 +280,7 @@ describe('in the element runtime', () => {
       registry: createPresetRegistry(),
       reducedMotion: staticReducedMotion(false),
       fx,
+      capture: null,
       overlay: null,
       hostFactory: null,
       rtl: false,

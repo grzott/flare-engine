@@ -1,11 +1,12 @@
 import type { CanvasKit } from 'canvaskit-wasm';
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
-import type { FxRun, FxRunOptions, FxRuntime } from '../../runtime/contracts';
+import type { ElementCapture, FxRun, FxRunOptions, FxRuntime } from '../../runtime/contracts';
 import {
   FlareContext,
   type FlareContextValue,
   useFlareContext,
 } from '../../runtime/provider-context';
+import { captureView } from '../../web/capture';
 import { createWebFxRuntime, type WebEffects } from '../../web/fx-runtime';
 import { resolveCanvasKit } from '../../web/kit';
 import { isFragmentPreset } from '../fragments';
@@ -70,6 +71,17 @@ function close(host: Host): void {
   host.canvas = null;
 }
 
+// Also true of an element from another document, which `instanceof` would turn away.
+const isElement = (node: unknown): node is HTMLElement =>
+  typeof node === 'object' &&
+  node !== null &&
+  'getBoundingClientRect' in node &&
+  typeof node.getBoundingClientRect === 'function';
+
+/** The capture of every element under a web host: of the element itself, by the rasterizer. */
+const captureElement: ElementCapture = (ref, maxPx) =>
+  isElement(ref.current) ? captureView(ref.current, maxPx) : Promise.resolve(null);
+
 // A run on a host that is gone: nothing was captured or drawn, and it ends unfinished.
 function endedRun(o: FxRunOptions): FxRun {
   Promise.resolve().then(() => o.onEnd(false));
@@ -115,7 +127,7 @@ export function WebFxHost({
     [canvasKit, wasmUrl, effects],
   );
   const value = useMemo<FlareContextValue>(
-    () => ({ ...parent, fx, hostFactory }),
+    () => ({ ...parent, fx, capture: captureElement, hostFactory }),
     [parent, fx, hostFactory],
   );
 

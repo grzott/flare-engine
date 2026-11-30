@@ -15,11 +15,14 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
   Platform,
+  type View,
 } from 'react-native';
 import { createAnimatedComponent } from 'react-native-reanimated';
 import type { Vec2Out } from '../core/conventions';
 import { transformOriginOf } from '../core/live';
+import type { RectLike } from '../core/placement';
 import { exitA11yProps, moveAccessibilityFocus } from '../native/a11y';
+import { FxCaptureRoot } from '../native/capture-root';
 import { useNativeLiveDriver } from '../native/live-driver';
 import type { LiveDriver } from '../runtime/contracts';
 import {
@@ -28,6 +31,7 @@ import {
   useFlareElement,
 } from '../runtime/element';
 import { usePresence } from '../runtime/presence';
+import { useFlareContext } from '../runtime/provider-context';
 import { createWebLiveDriver } from '../web/live-driver';
 import { bindFlareFx } from './use-flare-fx';
 
@@ -71,7 +75,7 @@ interface Size {
 }
 
 interface Measurable {
-  getBoundingClientRect(): { width: number; height: number };
+  getBoundingClientRect(): { left: number; top: number; width: number; height: number };
 }
 
 const isMeasurable = (host: unknown): host is Measurable =>
@@ -85,6 +89,32 @@ function measuredSize(host: unknown): Size | null {
   if (!isMeasurable(host)) return null;
   const rect = host.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
+}
+
+interface WindowMeasurable {
+  measureInWindow(done: (x: number, y: number, width: number, height: number) => void): void;
+}
+
+const isWindowMeasurable = (host: unknown): host is WindowMeasurable =>
+  typeof host === 'object' &&
+  host !== null &&
+  'measureInWindow' in host &&
+  typeof host.measureInWindow === 'function';
+
+/**
+ * The box of `host` in window coordinates, or `null` when it cannot be measured: through
+ * `measureInWindow` on native, and from `getBoundingClientRect()` on react-native-web.
+ */
+function measuredRect(host: unknown, web: boolean): Promise<RectLike | null> {
+  if (web) {
+    if (!isMeasurable(host)) return Promise.resolve(null);
+    const rect = host.getBoundingClientRect();
+    return Promise.resolve({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+  }
+  if (!isWindowMeasurable(host)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    host.measureInWindow((x, y, width, height) => resolve({ x, y, width, height }));
+  });
 }
 
 /**
@@ -198,7 +228,9 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
     const { driver, style: animated } = useLiveDriver(enter !== undefined && isPresent);
+    const { capture } = useFlareContext();
     const host = useRef<unknown>(null);
+    const captureRoot = useRef<View>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
     const layout = useRef<Size | null>(null);
@@ -219,6 +251,24 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       // StrictMode's two effect passes, their transforms would add to the next driver's.
       return () => made.dispose();
     }, [platform, driver]);
+
+    // After the effect above, whose driver hides the element, and before `useFlareElement`, whose
+    // mount effect may already play a snapshot preset. Without a host the target stays `null`.
+    useLayoutEffect(() => {
+      const made = platform.driver;
+      if (capture === null || made === null) return;
+      platform.target = {
+        measure: () => measuredRect(host.current, web),
+        // On native the capture is of the padded view around the host. On the web it is of the
+        // host itself, which the rasterizer pads.
+        capture: (maxPx) => capture(web ? host : captureRoot, maxPx),
+        hidden: made.hidden,
+        hideSync: () => made.hideSync(),
+      };
+      return () => {
+        platform.target = null;
+      };
+    }, [platform, capture]);
 
     const handle = useFlareElement(
       {
@@ -308,7 +358,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // The origin follows the caller's style and so overrides its `transformOrigin`.
     const placed = origin === null ? style : [style, { transformOrigin: origin }];
 
-    return (
+    const element = (
       <Host
         {...rest}
         {...handlers}
@@ -324,6 +374,9 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         }}
       />
     );
+    // Only under an FX host, so an app without one keeps the layout it has.
+    if (web || capture === null) return element;
+    return <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>;
   }
 
   return FlareHost as unknown as FlareComponent<C>;
@@ -344,6 +397,12 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the
  * transform adds to the node's own, and the opacity replaces it once a preset has played.
+ *
+ * Under a `FlareFxHost` on native, `C` is rendered inside one more view, the one a snapshot
+ * effect captures: it is `collapsable={false}`, lets touches through, and is larger than `C` by
+ * the capture padding on every side, with a negative margin of the same size. A style that places
+ * `C` against its parent, such as `flex` or `position: 'absolute'`, then places it against that
+ * view. Without a host, and on react-native-web, nothing is rendered around `C`.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

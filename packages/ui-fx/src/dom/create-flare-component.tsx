@@ -17,12 +17,14 @@ import {
 } from 'react';
 import type { Vec2Out } from '../core/conventions';
 import { transformOriginOf } from '../core/live';
+import type { RectLike } from '../core/placement';
 import type { LiveDriver } from '../runtime/contracts';
 import {
   type ElementPlatform,
   type FlareElementOptions,
   useFlareElement,
 } from '../runtime/element';
+import { useFlareContext } from '../runtime/provider-context';
 import { createWebLiveDriver } from '../web/live-driver';
 import { exitA11yProps, moveFocusOff } from '../web/reduced-motion';
 import { bindFlareFx } from './use-flare-fx';
@@ -73,6 +75,13 @@ function measuredSize(host: unknown): { w: number; h: number } | null {
   if (!isElement(host)) return null;
   const rect = host.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
+}
+
+/** The box of `host` in window coordinates, or `null` when it is not an element. */
+function measuredRect(host: unknown): RectLike | null {
+  if (!isElement(host)) return null;
+  const rect = host.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
 }
 
 /**
@@ -141,6 +150,7 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
       ...rest
     } = props;
 
+    const { capture } = useFlareContext();
     const node = useRef<unknown>(null);
     const pressed = useRef(false);
     const pressPoint = useRef<Vec2Out | null>(null);
@@ -165,6 +175,22 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
         driver.dispose();
       };
     }, [platform]);
+
+    // After the effect above, whose driver hides the element, and before `useFlareElement`, whose
+    // mount effect may already play a snapshot preset. Without a host the target stays `null`.
+    useLayoutEffect(() => {
+      const driver = platform.driver;
+      if (capture === null || driver === null) return;
+      platform.target = {
+        measure: () => Promise.resolve(measuredRect(node.current)),
+        capture: (maxPx) => capture(node, maxPx),
+        hidden: driver.hidden,
+        hideSync: () => driver.hideSync(),
+      };
+      return () => {
+        platform.target = null;
+      };
+    }, [platform, capture]);
 
     const handle = useFlareElement(
       {

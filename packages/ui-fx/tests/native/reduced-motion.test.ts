@@ -181,6 +181,7 @@ test('a snapshot exit moves accessibility focus to the parent before the element
     registry: createPresetRegistry(),
     reducedMotion: staticReducedMotion(false),
     fx,
+    capture: null,
     overlay: null,
     hostFactory: null,
     rtl: false,

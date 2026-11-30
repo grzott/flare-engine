@@ -52,6 +52,18 @@ export interface FxTarget {
   hideSync(): void;
 }
 
+/**
+ * Captures the element behind `ref`, no longer than `maxPx` on its longer side. Resolves `null`
+ * when no capture can be taken; it never rejects. A `FlareFxHost` provides it through context.
+ *
+ * On the web `ref` holds the element itself. On native it holds a view around the element that
+ * is `collapsable={false}` and padded as the host's captures are: `FxCaptureRoot`.
+ */
+export type ElementCapture = (
+  ref: { readonly current: unknown },
+  maxPx: number,
+) => Promise<FxImage | null>;
+
 export interface FxRunOptions {
   direction: 1 | -1;
   /** The press point in element pixels, or `null` without one. */

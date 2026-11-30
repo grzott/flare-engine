@@ -15,7 +15,6 @@ import {
   type Dispatch,
   memo,
   type ReactNode,
-  type Ref,
   type SetStateAction,
   useCallback,
   useLayoutEffect,
@@ -23,13 +22,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { View } from 'react-native';
 import { makeMutable, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Vec2Out } from '../../core/conventions';
 import type { RectLike } from '../../core/placement';
 import type { SnapshotPreset } from '../../core/presets';
+import { CAPTURE_PADDING } from '../../native/capture-root';
 import type {
+  ElementCapture,
   FxImage,
   FxRun,
   FxRunOptions,
@@ -44,6 +44,7 @@ import {
   useFlareContext,
 } from '../../runtime/provider-context';
 import { isFragmentPreset } from '../fragments';
+import { captureView } from './capture';
 import { acquireFastDisplayMode } from './display-mode';
 import { customShaderEffect } from './layers/custom-shader';
 import { dustEffect } from './layers/dust';
@@ -54,8 +55,11 @@ import { createSpritePool, SPRITE_POOL_CAPACITY, type SpritePool } from './pool'
 
 declare const process: { env: { NODE_ENV?: string } } | undefined;
 
-/** How far a capture reaches beyond its element on every side, in layout pixels (C36). */
-export const CAPTURE_PADDING = 24;
+// Both live outside `./fx`, where the wrappers of `.` reach them without loading Skia.
+export { CAPTURE_PADDING, FxCaptureRoot } from '../../native/capture-root';
+
+/** The capture of every element under a native host: of its `FxCaptureRoot`, padding included. */
+const captureElement: ElementCapture = (ref, maxPx) => captureView(ref, maxPx, CAPTURE_PADDING);
 
 /** What one run's layer draws from. Made once per run, on the JS thread. */
 export interface NativeRunState {
@@ -394,7 +398,7 @@ export function NativeFxHost({
     [surface, effects],
   );
   const value = useMemo<FlareContextValue>(
-    () => ({ ...parent, fx, hostFactory }),
+    () => ({ ...parent, fx, capture: captureElement, hostFactory }),
     [parent, fx, hostFactory],
   );
 
@@ -441,30 +445,5 @@ export function FlareFxHost({ children, android }: FlareFxHostProps): ReactNode 
     <NativeFxHost android={android} effects={EFFECTS}>
       {children}
     </NativeFxHost>
-  );
-}
-
-/**
- * The view a native capture is taken of: `ref` goes to `captureView`. It is larger than its child
- * by `padding` on every side, so a shadow the child draws outside its own bounds is in the image,
- * and it is `collapsable={false}`, which `makeImageFromView` needs.
- *
- * The negative margin takes back what the padding adds, so the child is laid out where it would
- * be without the root. Touches in the padding fall through.
- */
-export function FxCaptureRoot({
-  children,
-  ref,
-  padding = CAPTURE_PADDING,
-}: {
-  children?: ReactNode;
-  ref: Ref<View>;
-  padding?: number;
-}): ReactNode {
-  const style = useMemo(() => ({ padding, margin: -padding }), [padding]);
-  return (
-    <View ref={ref} collapsable={false} pointerEvents="box-none" style={style}>
-      {children}
-    </View>
   );
 }

@@ -594,4 +594,18 @@ describe('EMERGE_SKSL under a real CanvasKit', () => {
     expect(rgbaAt(faint, 30, 20)[1]! / 255).toBeCloseTo(0.5, 1);
     expect(rgbaAt(drawEmerge(emerge(PLAIN), 0.5), 30, 20)).toEqual([255, 0, 0, 255]);
   });
+
+  // The band is centred on s 0.5 at progress 1.1, and reaches s 0.1 at progress -0.1.
+  for (const [progress, delay, x] of [
+    [1.1, 0.6, 50],
+    [-0.1, 0, 2],
+  ] as const) {
+    test(`at progress ${progress} the sheen is not drawn`, () => {
+      const sheen = { width: 0.4, intensity: 1, color: '#ffffff', delay };
+      const drawn = drawEmerge(emerge({ ...PLAIN, sheen }), progress);
+      const bare = drawEmerge(emerge(PLAIN), progress);
+      expect(rgbaAt(drawn, x, 20)).toEqual(rgbaAt(bare, x, 20));
+      expect(Buffer.compare(drawn.pixels, bare.pixels)).toBe(0);
+    });
+  }
 });

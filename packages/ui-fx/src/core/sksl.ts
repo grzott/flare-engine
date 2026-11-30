@@ -151,7 +151,7 @@ export const EMERGE_SHADOW_TAPS = 24;
  * sideways by up to `u_shadowBlur`, and counts for less the farther it is, by `u_falloff`. The
  * shadow leaves as the second front does. The sheen is a band `u_sheenWidth` of `s` wide around
  * `u_progress - u_sheenDelay`, added to what is drawn; it fades over the first and last twentieth
- * of the progress.
+ * of the progress, and is not drawn at a progress an overshoot takes below 0 or above 1.
  */
 export const EMERGE_SKSL = `uniform shader image; uniform float u_progress; uniform float2 u_dir; uniform float u_softness;
 uniform float u_falloff; uniform float u_distance; uniform half4 u_shadowColor;
@@ -179,7 +179,7 @@ half4 main(float2 xy) {
   half4 c = image.eval(p);
   half3 rgb = mix(c.rgb, u_shadowColor.rgb * c.a, half(depth * (1.0 - front(late, s))));
   float band = 1.0 - smoothstep(0.0, max(0.5 * u_sheenWidth, 0.0001), abs(s - (u_progress - u_sheenDelay)));
-  float moving = min(1.0, 20.0 * min(u_progress, 1.0 - u_progress));
+  float moving = clamp(20.0 * min(u_progress, 1.0 - u_progress), 0.0, 1.0);
   half sheen = half(band * moving * u_sheenIntensity) * u_sheenColor.a * c.a;
   rgb = min(rgb + u_sheenColor.rgb * sheen, half3(c.a));
   half4 lifted = half4(rgb, c.a) * half(front(u_progress, s));
@@ -289,7 +289,8 @@ export function packEmergeUniformsInto(
  * The distance from the origin follows `u_shape`: 0 is a circle, 1 a square whose corners are
  * rounded by 0.3 of its half side, 2 a diamond. The edge is at `u_progress * (u_maxR + u_feather)`,
  * so at progress 1 the soft edge too is past the farthest corner. The ring fades over the first
- * and last twentieth of the progress, where the shape is a point or covers the rect.
+ * and last twentieth of the progress, where the shape is a point or covers the rect, and is not
+ * drawn at a progress an overshoot takes below 0 or above 1.
  */
 export const IRIS_SKSL = `uniform shader image; uniform float u_progress; uniform float2 u_origin; uniform float u_maxR;
 uniform float u_feather; uniform float u_shape; uniform float u_hole; uniform float u_ringWidth;
@@ -309,7 +310,7 @@ half4 main(float2 xy) {
   float outside = smoothstep(r - u_feather, r, d);
   float keep = mix(1.0 - outside, outside, u_hole);
   float band = 1.0 - smoothstep(u_ringWidth - 1.0, u_ringWidth, abs(d - r));
-  float moving = min(1.0, 20.0 * min(u_progress, 1.0 - u_progress));
+  float moving = clamp(20.0 * min(u_progress, 1.0 - u_progress), 0.0, 1.0);
   half ring = half(band * moving) * u_ringColor.a * c.a;
   return c * half(keep) * (1.0 - ring) + half4(u_ringColor.rgb * ring, ring);
 }

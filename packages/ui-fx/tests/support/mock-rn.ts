@@ -112,9 +112,12 @@ export function MockFlatList(props: ListProps): ReactNode {
   return createElement('div', { ref: attach, 'data-testid': testID }, cells);
 }
 
+/** The `View`: a `div`. `Animated.View` of `mock-reanimated` is the same component. */
+export const MockView = host('div');
+
 const reactNativeModule = {
   FlatList: MockFlatList,
-  View: host('div'),
+  View: MockView,
   Text: host('span'),
   Image: host('img'),
   Pressable: host('div'),

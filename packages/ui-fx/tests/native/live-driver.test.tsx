@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, type ReactNode } from 'react';
 import { defineLivePreset } from '../../src/core/custom';
-import { type CompiledLive, compileLive } from '../../src/core/live';
-import { fade, flip, press, slide } from '../../src/core/presets';
+import { type CompiledLive, compileLive, type LivePose, livePoseAtInto } from '../../src/core/live';
+import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import type { LiveDriver } from '../../src/runtime/contracts';
 import { installDom, type Rendered, render } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
@@ -18,7 +20,22 @@ const { useNativeLiveDriver } = await import('../../src/native/live-driver');
 interface Style {
   opacity: number;
   transform: Record<string, number | string>[];
+  filter?: { brightness: number }[];
 }
+
+const restPose = (): LivePose => ({
+  tx: 0,
+  ty: 0,
+  rotationDeg: 0,
+  rotateXDeg: 0,
+  rotateYDeg: 0,
+  perspective: 0,
+  scale: 1,
+  opacity: 1,
+  brightness: 1,
+  shadowEdge: 1,
+  shadowOpacity: 0,
+});
 
 const TRANSFORM_KEYS = [
   'perspective',
@@ -49,16 +66,20 @@ interface Harness {
   drivers: LiveDriver[];
   /** The style, evaluated now. */
   style(): Style;
+  /** The style of the shadow overlay, evaluated now. */
+  shadowStyle(): { opacity: number };
   rerender(): void;
 }
 
 function mount(hiddenUntilPlay?: boolean): Harness {
   const drivers: LiveDriver[] = [];
   let styleProp: unknown = null;
+  let shadowProp: unknown = null;
   function Probe(): ReactNode {
-    const { driver, style } = useNativeLiveDriver(hiddenUntilPlay);
+    const { driver, style, shadowStyle } = useNativeLiveDriver(hiddenUntilPlay);
     drivers.push(driver);
     styleProp = style;
+    shadowProp = shadowStyle;
     return null;
   }
   const r = render(<Probe />);
@@ -67,6 +88,7 @@ function mount(hiddenUntilPlay?: boolean): Harness {
     driver: drivers[0]!,
     drivers,
     style: () => reanimated.styleOf(styleProp) as unknown as Style,
+    shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as { opacity: number },
     rerender: () => r.rerender(<Probe />),
   };
 }
@@ -255,6 +277,108 @@ test('the style evaluates the pose of a custom live preset', () => {
   );
   expect(transformValue(h.style(), 'translateX')).toBe(0);
   expect(h.style().opacity).toBe(1);
+});
+
+const sourceFiles = (dir: string): string[] => {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...sourceFiles(full));
+    else if (/\.tsx?$/.test(entry.name)) found.push(full);
+  }
+  return found;
+};
+
+test('the shadow of a live emerge follows the pose: its opacity, and the brightness of the element', () => {
+  const h = mount();
+  const c = compiled(emerge({ duration: 0.4, easing: 'linear', shadow: { opacity: 0.5, lag: 0 } }));
+  const pose = restPose();
+  act(() => h.driver.play(c, 1, { onEnd() {} }));
+
+  livePoseAtInto(c, 0, 1, 0, pose);
+  expect(pose.shadowOpacity).toBeCloseTo(0.5, 6);
+  expect(h.shadowStyle()).toEqual({ opacity: pose.shadowOpacity });
+  expect(h.style().filter).toEqual([{ brightness: pose.brightness }]);
+  expect(h.style().filter![0]!.brightness).toBeCloseTo(0.5, 6);
+
+  act(() => reanimated.advance(0.25));
+  livePoseAtInto(c, 0.1, 1, 0, pose);
+  expect(h.shadowStyle().opacity).toBeCloseTo(pose.shadowOpacity, 5);
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.375, 5);
+  expect(h.style().filter![0]!.brightness).toBeCloseTo(pose.brightness, 5);
+  expect(h.style().filter![0]!.brightness).toBeCloseTo(0.625, 5);
+
+  act(() => reanimated.flush());
+  expect(h.shadowStyle()).toEqual({ opacity: 0 });
+  expect(h.style().filter).toEqual([{ brightness: 1 }]);
+});
+
+test('an exiting emerge darkens from rest, and moves along its angle', () => {
+  const h = mount();
+  const c = compiled(emerge({ angle: 90, distance: 20, shadow: { opacity: 0.5 } }));
+  act(() => h.driver.play(c, -1, { onEnd() {} }));
+  expect(h.shadowStyle().opacity).toBe(0);
+  expect(h.style().filter).toEqual([{ brightness: 1 }]);
+  expect(transformValue(h.style(), 'translateX')).toBeCloseTo(0, 6);
+
+  act(() => reanimated.flush());
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.5, 6);
+  expect(h.style().filter![0]!.brightness).toBeCloseTo(0.5, 6);
+  expect(transformValue(h.style(), 'translateX')).toBeCloseTo(-20, 5);
+});
+
+test('the shadow follows an external progress too', () => {
+  const h = mount();
+  const progress = { value: 0 };
+  const c = compiled(emerge({ easing: 'linear', shadow: { opacity: 0.5 } }));
+  act(() => h.driver.play(c, 1, { progress, onEnd() {} }));
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.5, 6);
+  progress.value = 0.5;
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.25, 5);
+  progress.value = 1;
+  expect(h.shadowStyle().opacity).toBe(0);
+});
+
+test('only a live emerge sets a filter, and without one the shadow is transparent', () => {
+  const h = mount();
+  expect(h.shadowStyle()).toEqual({ opacity: 0 });
+  expect('filter' in h.style()).toBe(false);
+
+  act(() => h.driver.play(compiled(fade()), 1, { onEnd() {} }));
+  expect(h.shadowStyle()).toEqual({ opacity: 0 });
+  expect('filter' in h.style()).toBe(false);
+
+  act(() => h.driver.play(compiled(emerge()), 1, { onEnd() {} }));
+  expect('filter' in h.style()).toBe(true);
+
+  act(() => h.driver.play(compiled(slide()), -1, { onEnd() {} }));
+  act(() => reanimated.advance(0.5));
+  expect(h.shadowStyle()).toEqual({ opacity: 0 });
+  expect('filter' in h.style()).toBe(false);
+});
+
+test('a live emerge never sets experimental_backgroundImage, in any frame or in the source', () => {
+  const h = mount();
+  const keys = new Set<string>();
+  const collect = (): void => {
+    for (const key of Object.keys(h.style())) keys.add(key);
+    for (const key of Object.keys(h.shadowStyle())) keys.add(key);
+  };
+  for (const direction of [1, -1] as const) {
+    act(() => h.driver.play(compiled(emerge({ angle: 45 })), direction, { onEnd() {} }));
+    collect();
+    act(() => reanimated.advance(0.5));
+    collect();
+    act(() => reanimated.flush());
+    collect();
+  }
+  expect([...keys].sort()).toEqual(['filter', 'opacity', 'transform']);
+
+  const src = join(import.meta.dir, '..', '..', 'src');
+  const files = [...sourceFiles(join(src, 'native')), ...sourceFiles(join(src, 'rn'))];
+  expect(files.length).toBeGreaterThan(0);
+  const offenders = files.filter((file) => /backgroundImage/.test(readFileSync(file, 'utf8')));
+  expect(offenders).toEqual([]);
 });
 
 test('an entering slide starts at its distance and ends at rest', () => {

@@ -13,13 +13,15 @@ import {
 import {
   findNodeHandle,
   type GestureResponderEvent,
+  Image,
   type LayoutChangeEvent,
   Platform,
-  type View,
+  Text,
+  View,
 } from 'react-native';
-import { createAnimatedComponent } from 'react-native-reanimated';
+import Animated, { createAnimatedComponent } from 'react-native-reanimated';
 import type { Vec2Out } from '../core/conventions';
-import { transformOriginOf } from '../core/live';
+import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
 import { exitA11yProps, moveAccessibilityFocus } from '../native/a11y';
 import { FxCaptureRoot } from '../native/capture-root';
@@ -30,9 +32,10 @@ import {
   type FlareElementOptions,
   useFlareElement,
 } from '../runtime/element';
+import { withOverlayChild, withShadow } from '../runtime/live-shadow';
 import { usePresence } from '../runtime/presence';
 import { useFlareContext } from '../runtime/provider-context';
-import { createWebLiveDriver } from '../web/live-driver';
+import { createWebLiveDriver, type WebLiveDriver } from '../web/live-driver';
 import { bindFlareFx } from './use-flare-fx';
 
 /** The props of `C`, with the `ref` a class component takes but does not list among them. */
@@ -59,6 +62,7 @@ type TouchHandler = (event: GestureResponderEvent) => void;
 interface HostProps {
   ref?: Ref<unknown>;
   style?: unknown;
+  children?: unknown;
   pointerEvents?: 'box-none' | 'none' | 'box-only' | 'auto';
   onLayout?: (event: LayoutChangeEvent) => void;
   onTouchStart?: TouchHandler;
@@ -133,13 +137,29 @@ function parentTagOf(host: unknown): number | null {
   return findNodeHandle(parent as Parameters<typeof findNodeHandle>[0]);
 }
 
-/** What a render gives its host: the driver its component owns, and the style that shows it. */
+/**
+ * What a render gives its host: the driver its component owns, the style that shows it, and the
+ * style of the shadow overlay of a live emerge.
+ */
 interface HostLive {
   driver: LiveDriver | null;
   style: unknown;
+  shadowStyle: unknown;
 }
 
-const NO_HOST_LIVE: HostLive = { driver: null, style: undefined };
+const NO_HOST_LIVE: HostLive = { driver: null, style: undefined, shadowStyle: undefined };
+
+// The shadow overlay of a live emerge: it fills the host and lets every touch through.
+const SHADOW_FILL = {
+  position: 'absolute',
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  pointerEvents: 'none',
+} as const;
+
+type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
 
 /**
  * react-native-web: the driver is made from the mounted node instead, so a render owns none and
@@ -152,16 +172,6 @@ const isAnimatable = (host: unknown): host is HTMLElement =>
   host !== null &&
   'animate' in host &&
   typeof host.animate === 'function';
-
-/**
- * The live driver of a mounted host: the seam where a platform swaps its own in. On native every
- * host is driven by the Reanimated driver its component owns. On react-native-web there is none
- * to own, and the host, a DOM node, gets a Web Animations driver of its own.
- */
-function driverFor(host: unknown, native: LiveDriver | null): LiveDriver | null {
-  if (native !== null) return native;
-  return isAnimatable(host) ? createWebLiveDriver(host) : null;
-}
 
 /**
  * `driver`, telling `apply` the transform origin of each preset before it plays: a
@@ -196,6 +206,9 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
   const useLiveDriver: (hiddenUntilPlay: boolean) => HostLive = web
     ? useNoLiveDriver
     : useNativeLiveDriver;
+  // A `Text` lays its children out as text and an `Image` takes none: neither can hold an overlay.
+  const overlaid = (component as unknown) !== Text && (component as unknown) !== Image;
+  const Shadow = (web ? View : Animated.View) as unknown as ShadowView;
 
   // biome-ignore lint/correctness/noComponentHookFactories: the factory runs once per component, at module scope
   function FlareHost(props: HostProps & FlareElementOptions): ReactNode {
@@ -227,12 +240,18 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // `useFlareElement` starts the enter under this condition, from a layout effect, so the host
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
-    const { driver, style: animated } = useLiveDriver(enter !== undefined && isPresent);
+    const {
+      driver,
+      style: animated,
+      shadowStyle,
+    } = useLiveDriver(enter !== undefined && isPresent);
     const { capture } = useFlareContext();
     const host = useRef<unknown>(null);
     const captureRoot = useRef<View>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
+    const [shadow, setShadow] = useState<LiveShadow | null>(null);
+    const webLive = useRef<WebLiveDriver | null>(null);
     const layout = useRef<Size | null>(null);
     const created = useRef<ElementPlatform | null>(null);
     created.current ??= {
@@ -242,14 +261,24 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     };
     const platform = created.current;
 
-    // Declared before `useFlareElement`, so its mount effect already finds the driver.
+    // Declared before `useFlareElement`, so its mount effect already finds the driver. This is
+    // the seam where a platform swaps its own in: on native every host is driven by the
+    // Reanimated driver its component owns. On react-native-web there is none to own, and the
+    // host, a DOM node, gets a Web Animations driver of its own.
     useLayoutEffect(() => {
-      const made = driverFor(host.current, driver);
-      platform.driver = made === null ? null : withOrigin(made, pressPoint, setOrigin);
-      if (made === null || made === driver) return;
+      const own =
+        driver === null && isAnimatable(host.current) ? createWebLiveDriver(host.current) : null;
+      const made = driver ?? own;
+      platform.driver =
+        made === null ? null : withShadow(withOrigin(made, pressPoint, setOrigin), setShadow);
+      if (own === null) return;
+      webLive.current = own;
       // A driver made here holds animations on the node. Left behind, as by the first of
       // StrictMode's two effect passes, their transforms would add to the next driver's.
-      return () => made.dispose();
+      return () => {
+        webLive.current = null;
+        own.dispose();
+      };
     }, [platform, driver]);
 
     // After the effect above, whose driver hides the element, and before `useFlareElement`, whose
@@ -316,6 +345,12 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       [ref],
     );
 
+    // react-native-web: the overlay mounts in the render a play asks for, after the driver has
+    // started that play, and the driver draws on it. On native its animated style does.
+    const attachShadow = useCallback((node: unknown) => {
+      webLive.current?.setShadow(isAnimatable(node) ? node : null);
+    }, []);
+
     if (handle.phase === 'released') return null;
 
     const pressIn: TouchHandler = (event) => {
@@ -358,7 +393,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // The origin follows the caller's style and so overrides its `transformOrigin`.
     const placed = origin === null ? style : [style, { transformOrigin: origin }];
 
-    const element = (
+    const bare = (
       <Host
         {...rest}
         {...handlers}
@@ -374,6 +409,21 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         }}
       />
     );
+    const element =
+      shadow === null || !overlaid
+        ? bare
+        : withOverlayChild(
+            bare,
+            rest.children,
+            web ? (
+              <Shadow key="flare-shadow" ref={attachShadow} style={SHADOW_FILL} />
+            ) : (
+              <Shadow
+                key="flare-shadow"
+                style={[SHADOW_FILL, { backgroundColor: shadow.color }, shadowStyle]}
+              />
+            ),
+          );
     // Only under an FX host, so an app without one keeps the layout it has.
     if (web || capture === null) return element;
     return <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>;
@@ -394,9 +444,17 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * without one does, `style` also sets `transformOrigin`, over the caller's own. An origin of
  * `'press'` is the last press point on the element, or the centre before any press.
  *
+ * While a live `emerge` is the last preset played, `C` is given one more child after its own: a
+ * view in the shadow colour that fills it and takes no touches, whose opacity is the shadow's;
+ * and the animated style also sets `filter`, to a brightness, over the caller's own. The shadow
+ * has no angled edge on native. `C` must render its `children` for the overlay to show. A `Text`,
+ * an `Image`, and a host whose `children` are a function get no overlay, and only darken and move.
+ *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the
- * transform adds to the node's own, and the opacity replaces it once a preset has played.
+ * transform adds to the node's own, and the opacity replaces it once a preset has played. The
+ * shadow overlay of a live emerge is a plain `View` there, drawn by the same driver as a gradient
+ * at the preset's angle.
  *
  * Under a `FlareFxHost` on native, `C` is rendered inside one more view, the one a snapshot
  * effect captures: it is `collapsable={false}`, lets touches through, and is larger than `C` by

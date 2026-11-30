@@ -1,6 +1,6 @@
 import { mock } from 'bun:test';
 import { createElement, type ReactNode, useEffect, useRef } from 'react';
-import { MockFlatList } from './mock-rn';
+import { MockFlatList, MockView } from './mock-rn';
 
 type TimingCallback = (finished?: boolean) => void;
 
@@ -152,7 +152,7 @@ function AnimatedFlatList(props: Record<string, unknown>): ReactNode {
 }
 
 const reanimatedModule = {
-  default: { FlatList: AnimatedFlatList },
+  default: { FlatList: AnimatedFlatList, View: MockView },
   LinearTransition: reanimated.LinearTransition,
   makeMutable: createShared,
   useSharedValue<T>(initial: T): Shared<T> {

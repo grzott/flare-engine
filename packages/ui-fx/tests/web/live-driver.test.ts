@@ -9,9 +9,12 @@ import {
   sampleLivePosesInto,
 } from '../../src/core/live';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
-import type { LiveDriver } from '../../src/runtime/contracts';
 import { flipReflow } from '../../src/web/flip';
-import { createWebLiveDriver, poseRowsToKeyframes } from '../../src/web/live-driver';
+import {
+  createWebLiveDriver,
+  poseRowsToKeyframes,
+  type WebLiveDriver,
+} from '../../src/web/live-driver';
 import { flushFrames, installDom } from '../support/dom';
 import { installFakeAnimate } from '../support/fake-animate';
 
@@ -23,7 +26,7 @@ const compiled = (preset: Parameters<typeof compileLive>[0]): CompiledLive =>
 
 const elements: HTMLElement[] = [];
 
-function mount(): { el: HTMLElement; driver: LiveDriver } {
+function mount(): { el: HTMLElement; driver: WebLiveDriver } {
   const el = document.createElement('div');
   document.body.appendChild(el);
   elements.push(el);
@@ -47,6 +50,7 @@ const scaleOf = (frame: Keyframe): number => Number(String(frame.transform).slic
 
 beforeEach(() => {
   waapi.reset();
+  supportRegisterProperty(true);
 });
 
 afterEach(async () => {
@@ -126,6 +130,226 @@ test('a live emerge is played with the filter, a fade without it', () => {
 
   driver.play(compiled(fade()), 1, { onEnd() {} });
   for (const frame of waapi.animations[3]!.keyframes) expect('filter' in frame).toBe(false);
+});
+
+/** Every `CSS.registerProperty` call. */
+const registered: PropertyDefinition[] = [];
+
+/** Gives the page a `CSS.registerProperty`, or takes it away. */
+const supportRegisterProperty = (supported: boolean): void => {
+  // happy-dom's `CSS` is a getter with no setter, so it is redefined.
+  Object.defineProperty(globalThis, 'CSS', {
+    configurable: true,
+    value: supported
+      ? { registerProperty: (rule: PropertyDefinition) => void registered.push(rule) }
+      : {},
+  });
+};
+
+/** A driver with the element that draws its shadow already attached. */
+function mountShadowed(): { el: HTMLElement; overlay: HTMLElement; driver: WebLiveDriver } {
+  const { el, driver } = mount();
+  const overlay = document.createElement('div');
+  el.appendChild(overlay);
+  // happy-dom drops a gradient whose stops put `var()` inside `calc()`, so what the driver
+  // writes to the overlay's style is kept in a plain record instead.
+  Object.defineProperty(overlay, 'style', { value: {} });
+  driver.setShadow(overlay);
+  return { el, overlay, driver };
+}
+
+test('--flare-edge is registered once, as a percentage that starts at 0% and is not inherited', () => {
+  supportRegisterProperty(true);
+  const first = mountShadowed();
+  first.driver.play(compiled(emerge()), 1, { onEnd() {} });
+  first.driver.play(compiled(emerge()), -1, { onEnd() {} });
+  mountShadowed().driver.play(compiled(emerge()), 1, { onEnd() {} });
+  // A preset with no shadow registers nothing; by now neither does an emerge.
+  mount().driver.play(compiled(fade()), 1, { onEnd() {} });
+
+  expect(registered).toEqual([
+    { name: '--flare-edge', syntax: '<percentage>', inherits: false, initialValue: '0%' },
+  ]);
+});
+
+test('the shadow is a gradient at the angle of the preset, with its edge at var(--flare-edge)', () => {
+  supportRegisterProperty(true);
+  const { overlay, driver } = mountShadowed();
+  driver.play(
+    compiled(emerge({ angle: 135, softness: 0.4, shadow: { color: 'navy', opacity: 0.5 } })),
+    1,
+    { onEnd() {} },
+  );
+  expect(overlay.style.background).toBe(
+    'linear-gradient(135deg, transparent calc(var(--flare-edge) * 1.4 - 100% * 0.4), navy calc(var(--flare-edge) * 1.4))',
+  );
+  expect(overlay.style.opacity).toBe('0.5');
+
+  driver.play(compiled(emerge({ angle: -30, softness: 0 })), -1, { onEnd() {} });
+  expect(overlay.style.background).toContain('linear-gradient(-30deg, ');
+});
+
+test('--flare-edge follows the shadow edge of the pose, from 0% to 100% across an enter', () => {
+  supportRegisterProperty(true);
+  const { overlay, driver } = mountShadowed();
+  const c = compiled(emerge({ duration: 0.25 }));
+  driver.play(c, 1, { onEnd() {} });
+
+  expect(waapi.animations).toHaveLength(3);
+  const shadow = waapi.animations[2]!;
+  expect(shadow.target).toBe(overlay);
+  expect(shadow.options).toEqual({ duration: 250, fill: 'both', easing: 'linear' });
+
+  const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
+  sampleLivePosesInto(c, 1, 60, rows);
+  expect(shadow.keyframes).toHaveLength(16);
+  shadow.keyframes.forEach((frame, i) => {
+    expect(Object.keys(frame).sort()).toEqual(['--flare-edge', 'offset']);
+    expect(frame['--flare-edge']).toBe(`${rows[i * LIVE_POSE_STRIDE + 9]! * 100}%`);
+  });
+  expect(shadow.keyframes[0]!['--flare-edge']).toBe('0%');
+  expect(shadow.keyframes[15]!['--flare-edge']).toBe('100%');
+  const edges = shadow.keyframes.map((frame) => Number.parseFloat(String(frame['--flare-edge'])));
+  for (let i = 1; i < edges.length; i++) expect(edges[i]!).toBeGreaterThan(edges[i - 1]!);
+  expect(shadow.keyframes.map((frame) => frame.offset)).toEqual(
+    waapi.animations[1]!.keyframes.map((frame) => frame.offset),
+  );
+});
+
+test('an exit runs --flare-edge back from 100% to 0%', () => {
+  supportRegisterProperty(true);
+  const { driver } = mountShadowed();
+  driver.play(compiled(emerge({ duration: 0.25 })), -1, { onEnd() {} });
+  const frames = waapi.animations[2]!.keyframes;
+  expect(frames[0]!['--flare-edge']).toBe('100%');
+  expect(frames.at(-1)!['--flare-edge']).toBe('0%');
+});
+
+test('without CSS.registerProperty the shadow is one colour, and its opacity is animated instead', () => {
+  supportRegisterProperty(false);
+  const { overlay, driver } = mountShadowed();
+  const c = compiled(emerge({ duration: 0.25, shadow: { color: 'navy', opacity: 0.5 } }));
+  driver.play(c, 1, { onEnd() {} });
+
+  expect(overlay.style.background).toBe('navy');
+  expect(overlay.style.opacity).toBe('');
+  const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
+  sampleLivePosesInto(c, 1, 60, rows);
+  const shadow = waapi.animations[2]!;
+  expect(shadow.target).toBe(overlay);
+  expect(shadow.keyframes).toHaveLength(16);
+  shadow.keyframes.forEach((frame, i) => {
+    expect(Object.keys(frame).sort()).toEqual(['offset', 'opacity']);
+    expect(frame.opacity).toBe(rows[i * LIVE_POSE_STRIDE + 10]!);
+  });
+  expect(shadow.keyframes[0]!.opacity).toBe(0.5);
+  expect(shadow.keyframes[15]!.opacity).toBe(0);
+});
+
+test('a page with no CSS object at all falls back the same way', () => {
+  Reflect.deleteProperty(globalThis, 'CSS');
+  const { overlay, driver } = mountShadowed();
+  driver.play(compiled(emerge()), 1, { onEnd() {} });
+  expect(overlay.style.background).toBe('#000');
+  expect('opacity' in waapi.animations[2]!.keyframes[0]!).toBe(true);
+});
+
+test('a preset with no shadow animates nothing on the overlay, and ends the shadow before it', () => {
+  supportRegisterProperty(true);
+  const { overlay, driver } = mountShadowed();
+  driver.play(compiled(emerge()), 1, { onEnd() {} });
+  driver.play(compiled(fade()), -1, { onEnd() {} });
+  expect(waapi.animations).toHaveLength(5);
+  expect(waapi.animations[2]!.calls).toEqual(['cancel']);
+  expect(waapi.liveOn(overlay)).toEqual([]);
+});
+
+test('an overlay attached after the play starts where the play is, and a removed one is let go', () => {
+  supportRegisterProperty(true);
+  const { el, driver: typed } = mount();
+  const overlay = document.createElement('div');
+  el.appendChild(overlay);
+  typed.play(compiled(emerge({ duration: 0.25 })), 1, { onEnd() {} });
+  expect(waapi.animations).toHaveLength(2);
+
+  waapi.animations[1]!.currentTime = 100;
+  typed.reverse();
+  typed.setShadow(overlay);
+  const shadow = waapi.animations[2]!;
+  expect(shadow.target).toBe(overlay);
+  expect(shadow.currentTime).toBe(100);
+  expect(shadow.playbackRate).toBe(-1);
+  expect(shadow.calls).toEqual([]);
+
+  // The same element again changes nothing.
+  typed.setShadow(overlay);
+  expect(waapi.animations).toHaveLength(3);
+
+  typed.setShadow(null);
+  expect(shadow.calls).toEqual(['cancel']);
+});
+
+test('the shadow is scrubbed, reversed, held and disposed with the play', async () => {
+  supportRegisterProperty(true);
+  const scrubbed = mountShadowed();
+  const progress = { value: 0.2 };
+  scrubbed.driver.play(compiled(emerge({ duration: 0.25 })), 1, { progress, onEnd() {} });
+  const followed = waapi.animations[2]!;
+  expect(followed.calls).toEqual(['pause']);
+  expect(followed.currentTime).toBeCloseTo(50, 9);
+  progress.value = 0.6;
+  await flushFrames(1);
+  expect(followed.currentTime).toBeCloseTo(150, 9);
+  scrubbed.driver.dispose();
+  expect(followed.calls).toEqual(['pause', 'cancel']);
+
+  waapi.reset();
+  const reversed = mountShadowed();
+  reversed.driver.play(compiled(emerge()), -1, { onEnd() {} });
+  reversed.driver.reverse();
+  expect(waapi.animations[2]!.calls).toEqual(['reverse']);
+
+  waapi.reset();
+  const held = mountShadowed();
+  held.driver.play(compiled(emerge()), -1, { onEnd() {} });
+  held.driver.cancel();
+  expect(waapi.animations[2]!.calls).toEqual(['pause']);
+  // An overlay that arrives after the cancel is held where the play stopped too.
+  const late = document.createElement('div');
+  held.el.appendChild(late);
+  held.driver.setShadow(late);
+  expect(waapi.animations[3]!.target).toBe(late);
+  expect(waapi.animations[3]!.calls).toEqual(['pause']);
+});
+
+test('onEnd waits for the element, not for its shadow', async () => {
+  supportRegisterProperty(true);
+  const { driver } = mountShadowed();
+  const onEnd = mock((_finished: boolean) => {});
+  driver.play(compiled(emerge()), 1, { onEnd });
+  waapi.animations[0]!.finish();
+  waapi.animations[1]!.finish();
+  await settle();
+  expect(onEnd.mock.calls).toEqual([[true]]);
+});
+
+test('an element that is not positioned is, for as long as it has a shadow overlay', () => {
+  const { el, driver: typed } = mount();
+  const overlay = document.createElement('div');
+  el.appendChild(overlay);
+  el.style.position = 'static';
+  typed.setShadow(overlay);
+  expect(el.style.position).toBe('relative');
+  typed.setShadow(null);
+  expect(el.style.position).toBe('static');
+
+  const placed = mount();
+  const placedDriver = placed.driver;
+  placed.el.style.position = 'absolute';
+  placedDriver.setShadow(overlay);
+  expect(placed.el.style.position).toBe('absolute');
+  placedDriver.setShadow(null);
+  expect(placed.el.style.position).toBe('absolute');
 });
 
 /** The names of the functions in a `transform` value, in order. */

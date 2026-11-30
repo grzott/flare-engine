@@ -48,6 +48,18 @@ export interface CompiledCustomPose {
 }
 
 /**
+ * How the shadow of a live emerge looks, for whatever draws it over the element: the `angle` its
+ * edge travels at, in degrees, the `softness` of that edge as a fraction of the way across, and
+ * its `color` and `opacity`. Where the edge is and how much of the shadow is left are in the pose.
+ */
+export interface LiveShadow {
+  angle: number;
+  softness: number;
+  color: string;
+  opacity: number;
+}
+
+/**
  * A live preset, or a timeline's live entries, compiled for `livePoseAtInto`.
  *
  * - `kind`: 0 fade, 1 slide, 2 slide along a path, 3 press, 4 emerge, 5 a list of entries,
@@ -62,6 +74,8 @@ export interface CompiledCustomPose {
  * - `origin`: the transform origin of the first flip, or `null` without one. The pose does not
  *   include it: whatever applies the pose sets it on the element (see `transformOriginOf`).
  * - `custom`: the custom live presets among the entries, in entry order, or `null` without one.
+ * - `shadow`: the look of the shadow of the first live emerge, or `null` without one. The pose
+ *   does not include it: whatever applies the pose draws the shadow over the element.
  */
 export interface CompiledLive {
   kind: number;
@@ -72,6 +86,7 @@ export interface CompiledLive {
   uses3d: boolean;
   origin: OriginSpec | null;
   custom: readonly CompiledCustomPose[] | null;
+  shadow: LiveShadow | null;
 }
 
 const FADE = 0;
@@ -231,6 +246,7 @@ export function compileLive(
   let uses3d = false;
   let origin: OriginSpec | null = null;
   let custom: CompiledCustomPose[] | null = null;
+  let shadow: LiveShadow | null = null;
 
   for (const entry of entries) {
     // The factories return presets that carry their timing; `LivePreset` alone does not list it.
@@ -281,6 +297,12 @@ export function compileLive(
       p1 = -_direction.y * preset.distance;
       p2 = preset.shadow.opacity;
       p3 = preset.shadow.lag;
+      shadow ??= {
+        angle: preset.angle,
+        softness: preset.softness,
+        color: preset.shadow.color,
+        opacity: preset.shadow.opacity,
+      };
     } else if (preset.kind === 'flip') {
       kind = FLIP;
       p0 = preset.angle;
@@ -347,6 +369,7 @@ export function compileLive(
     uses3d,
     origin,
     custom,
+    shadow,
   };
 }
 

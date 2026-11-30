@@ -27,6 +27,7 @@ export {
   compileLive,
   LIVE_POSE_STRIDE,
   type LivePose,
+  type LiveShadow,
   livePoseAtInto,
   sampleLivePosesInto,
 } from './core/live';

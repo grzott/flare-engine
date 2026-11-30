@@ -53,6 +53,11 @@ interface DriverState {
  * before it. The transform list always has the same seven entries, `perspective`, `translateX`,
  * `translateY`, `rotateX`, `rotateY`, `rotate` and `scale`, whatever plays.
  *
+ * A live emerge darkens the element through `filter: [{ brightness }]`, which the style sets, and
+ * so owns, from the play of one until a preset without one plays. `shadowStyle` is for a view
+ * that fills the element with the shadow colour: its `opacity` is the opacity of that shadow, 0
+ * when no emerge plays. The shadow has no angled edge here; that is the shader variant's.
+ *
  * A play on its own clock ends through `onEnd` exactly once: `true` when the timing ran out,
  * `false` when `cancel`, `reverse` or another `play` got there first. A play that follows
  * `progress` has no end of its own; only `cancel` or another `play` ends it. `dispose` ends
@@ -66,6 +71,7 @@ interface DriverState {
 export function useNativeLiveDriver(hiddenUntilPlay = false): {
   driver: LiveDriver;
   style: AnimatedStyle<ViewStyle>;
+  shadowStyle: AnimatedStyle<ViewStyle>;
 } {
   const t = useSharedValue(0);
   const dir = useSharedValue<1 | -1>(1);
@@ -165,6 +171,8 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
     let perspective = FLAT_PERSPECTIVE;
     let scale = 1;
     let opacity = 1;
+    let brightness = 1;
+    let shadowed = false;
 
     const c = compiled.value;
     if (c !== null) {
@@ -178,6 +186,10 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
       if (c.uses3d && _pose.perspective > 0) perspective = _pose.perspective;
       scale = _pose.scale;
       opacity = _pose.opacity;
+      if (c.shadow !== null) {
+        shadowed = true;
+        brightness = _pose.brightness;
+      }
     }
 
     const pressed = pressPose.value;
@@ -188,19 +200,28 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
       opacity *= _press.opacity;
     }
 
-    return {
-      opacity: hidden.value === 1 ? 0 : opacity,
-      transform: [
-        { perspective },
-        { translateX: tx },
-        { translateY: ty },
-        { rotateX: `${rotateX}deg` },
-        { rotateY: `${rotateY}deg` },
-        { rotate: `${rotation}deg` },
-        { scale },
-      ],
-    };
+    const transform: ViewStyle['transform'] = [
+      { perspective },
+      { translateX: tx },
+      { translateY: ty },
+      { rotateX: `${rotateX}deg` },
+      { rotateY: `${rotateY}deg` },
+      { rotate: `${rotation}deg` },
+      { scale },
+    ];
+    const shown = hidden.value === 1 ? 0 : opacity;
+    if (!shadowed) return { opacity: shown, transform };
+    return { opacity: shown, transform, filter: [{ brightness }] };
   }, [progress]);
 
-  return { driver: created.current, style };
+  const shadowStyle = useAnimatedStyle((): ViewStyle => {
+    'worklet';
+    const c = compiled.value;
+    if (c === null || c.shadow === null) return { opacity: 0 };
+    const seconds = progress !== null ? progress.value * c.duration : t.value;
+    livePoseAtInto(c, seconds, dir.value, 0, _pose);
+    return { opacity: _pose.shadowOpacity };
+  }, [progress]);
+
+  return { driver: created.current, style, shadowStyle };
 }

@@ -498,6 +498,28 @@ describe('compileLive', () => {
     expect(compiled.origin).not.toBe(origin);
   });
 
+  test('shadow is the look of the first live emerge, or null without one', () => {
+    expect(compileLive(fade(), W, H, false).shadow).toBeNull();
+    expect(compileLive(flip(), W, H, false).shadow).toBeNull();
+    expect(compileLive(emerge(), W, H, false).shadow).toEqual({
+      angle: 135,
+      softness: 0.4,
+      color: '#000',
+      opacity: 0.6,
+    });
+    const entries = [
+      { start: 0, preset: fade() },
+      { start: 0, preset: emerge({ angle: 90, softness: 0, shadow: { color: 'navy' } }) },
+      { start: 0, preset: emerge({ angle: 270 }) },
+    ];
+    expect(compileLive(entries, W, H, false).shadow).toEqual({
+      angle: 90,
+      softness: 0,
+      color: 'navy',
+      opacity: 0.6,
+    });
+  });
+
   test('uses3d is false for every preset but a flip', () => {
     const presets = [fade(), slide(), slide({ path: TURN, autoRotate: true }), press(), emerge()];
     for (const preset of presets) {

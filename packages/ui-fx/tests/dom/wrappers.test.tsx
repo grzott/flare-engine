@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import type { Vec2Out } from '../../src/core/conventions';
-import { fade, flip, press, slide } from '../../src/core/presets';
+import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
 import { useFlareContext } from '../../src/runtime/provider-context';
@@ -18,6 +18,8 @@ import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate'
 
 installDom();
 const waapi = installFakeAnimate();
+// happy-dom's `CSS` has no `registerProperty`; with one, the shadow of an emerge has a moving edge.
+Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { registerProperty() {} } });
 
 /** Every module `./dom` must never load that was asked for anyway. */
 const forbiddenLoads: string[] = [];
@@ -622,6 +624,142 @@ test("the origin of a played flip gives way to the host's own once a preset with
     fx!.play(fade({ opacity: 0.5 }));
   });
   expect(find(r, 'box')!.style.transformOrigin).toBe('top left');
+});
+
+/** The shadow overlay among the children of `node`, or `null` without one. */
+const shadowOf = (node: HTMLElement | null): HTMLElement | null =>
+  node!.querySelector<HTMLElement>(':scope > [data-flare-shadow]');
+
+test('a FlareDiv with a live emerge has a shadow overlay as its last child: absolute fill, no pointer events', () => {
+  const r = mount(
+    <FlareDiv data-testid="box" enter={emerge({ angle: 90 })}>
+      <b data-testid="content" />
+    </FlareDiv>,
+  );
+  const box = find(r, 'box')!;
+  const overlay = shadowOf(box)!;
+  expect(overlay).not.toBeNull();
+  expect(box.lastElementChild).toBe(overlay);
+  expect(box.firstElementChild).toBe(find(r, 'content'));
+  expect(overlay.style.position).toBe('absolute');
+  for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+    expect(overlay.style[side]).toBe('0px');
+  }
+  expect(overlay.style.pointerEvents).toBe('none');
+  expect(overlay.getAttribute('aria-hidden')).toBe('true');
+
+  // The driver draws it: two animations on the host, one on the overlay.
+  expect(waapi.liveOn(box)).toHaveLength(2);
+  expect(waapi.liveOn(overlay)).toHaveLength(1);
+  expect(waapi.liveOn(overlay)[0]!.keyframes[0]).toEqual({ '--flare-edge': '0%', offset: 0 });
+});
+
+test('a shadow overlay appears only for a live emerge', () => {
+  const r = mount(
+    <>
+      <FlareDiv data-testid="fade" enter={fade()} />
+      <FlareDiv data-testid="slide" enter={slide()} exit={emerge()} />
+      <FlareDiv data-testid="plain" />
+    </>,
+  );
+  for (const id of ['fade', 'slide', 'plain']) expect(shadowOf(find(r, id))).toBeNull();
+  expect(r.container.querySelectorAll('[data-flare-shadow]')).toHaveLength(0);
+});
+
+test('the overlay comes with a played emerge and goes with the next preset that is not one', () => {
+  let fx: ReturnType<typeof useFlareFx<HTMLDivElement>> | null = null;
+  function Owner(): ReactNode {
+    fx = useFlareFx<HTMLDivElement>();
+    return <FlareDiv data-testid="box" ref={fx.ref} />;
+  }
+  const r = mount(<Owner />);
+  const box = find(r, 'box')!;
+  expect(shadowOf(box)).toBeNull();
+
+  act(() => {
+    fx!.play(emerge());
+  });
+  const overlay = shadowOf(box)!;
+  expect(waapi.liveOn(overlay)).toHaveLength(1);
+
+  act(() => {
+    fx!.play(emerge({ angle: 0 }));
+  });
+  expect(shadowOf(box)).toBe(overlay);
+  expect(waapi.liveOn(overlay)).toHaveLength(1);
+
+  act(() => {
+    fx!.play(fade({ opacity: 0.5 }));
+  });
+  expect(shadowOf(box)).toBeNull();
+  expect(waapi.liveOn(overlay)).toEqual([]);
+});
+
+test('the children of the host stay mounted when the overlay comes and goes', () => {
+  let mounts = 0;
+  function Child(): ReactNode {
+    useState(() => mounts++);
+    return <i />;
+  }
+  let fx: ReturnType<typeof useFlareFx<HTMLDivElement>> | null = null;
+  function Owner({ many }: { many: boolean }): ReactNode {
+    fx = useFlareFx<HTMLDivElement>();
+    return many ? (
+      <FlareDiv data-testid="box" ref={fx.ref}>
+        <Child />
+        <b />
+        <Child />
+      </FlareDiv>
+    ) : (
+      <FlareDiv data-testid="box" ref={fx.ref}>
+        <Child />
+      </FlareDiv>
+    );
+  }
+  for (const many of [true, false]) {
+    mounts = 0;
+    const r = mount(<Owner many={many} />);
+    const expected = many ? 2 : 1;
+    expect(mounts).toBe(expected);
+    act(() => {
+      fx!.play(emerge());
+    });
+    expect(shadowOf(find(r, 'box'))).not.toBeNull();
+    expect(find(r, 'box')!.querySelectorAll(':scope > i')).toHaveLength(expected);
+    act(() => {
+      fx!.play(fade());
+    });
+    expect(shadowOf(find(r, 'box'))).toBeNull();
+    expect(mounts).toBe(expected);
+  }
+});
+
+test('a host that takes no children, an <img>, emerges without an overlay', () => {
+  const r = mount(<FlareImg data-testid="img" alt="" enter={emerge()} />);
+  const img = find(r, 'img')!;
+  expect(img.children).toHaveLength(0);
+  expect(waapi.liveOn(img)).toHaveLength(2);
+  expect(waapi.animations).toHaveLength(2);
+  expect(String(waapi.animations[1]!.keyframes[0]!.filter)).toMatch(/^brightness\(/);
+});
+
+test('under StrictMode the overlay is drawn once, by the driver that is left', () => {
+  const r = mount(
+    <StrictMode>
+      <FlareDiv data-testid="box" enter={emerge()} />
+    </StrictMode>,
+  );
+  const overlay = shadowOf(find(r, 'box'))!;
+  expect(waapi.liveOn(find(r, 'box'))).toHaveLength(2);
+  expect(waapi.liveOn(overlay)).toHaveLength(1);
+});
+
+test('unmounting an emerged element removes the animation of its overlay too', () => {
+  const r = mount(<FlareDiv data-testid="box" enter={emerge()} />);
+  const overlay = shadowOf(find(r, 'box'))!;
+  r.unmount();
+  rendered.splice(rendered.indexOf(r), 1);
+  expect(waapi.liveOn(overlay)).toEqual([]);
 });
 
 test('useFlareFx is the same object on every render, and resolves false without an element', async () => {

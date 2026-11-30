@@ -76,10 +76,12 @@ describe('entries report which one they are', () => {
     expect((await import('../src/index')).UI_FX_ENTRY).toBe('rn');
   });
 
-  test('. exports the provider, the factory, the wrappers and the hook', async () => {
+  test('. exports the provider, the factory, the wrappers, the lists and the hook', async () => {
     expect(Object.keys(await import('../src/index')).sort()).toEqual([
       'FlareButton',
+      'FlareFlatList',
       'FlareImage',
+      'FlareItem',
       'FlarePressable',
       'FlareProvider',
       'FlareText',
@@ -98,13 +100,14 @@ describe('entries report which one they are', () => {
     expect((await import('../src/dom')).UI_FX_ENTRY).toBe('dom');
   });
 
-  test('./dom exports the provider, the factory, the wrappers, the hook and the FX host', async () => {
+  test('./dom exports the provider, the factory, the wrappers, the list, the hook and the FX host', async () => {
     expect(Object.keys(await import('../src/dom')).sort()).toEqual([
       'FlareButton',
       'FlareDiv',
       'FlareFxHost',
       'FlareImg',
       'FlareLi',
+      'FlareList',
       'FlareProvider',
       'FlareSpan',
       'UI_FX_ENTRY',

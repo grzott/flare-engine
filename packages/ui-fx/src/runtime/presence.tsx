@@ -9,7 +9,7 @@ import {
   useRef,
 } from 'react';
 
-interface PresenceValue {
+export interface PresenceValue {
   isPresent: boolean;
   release(): void;
 }
@@ -25,7 +25,8 @@ interface Entry {
   instance: object | null;
 }
 
-const PresenceContext = createContext<PresenceValue | null>(null);
+/** What `usePresence` reads. A list gives each of its rows one, in place of a `FlarePresence`. */
+export const PresenceContext = createContext<PresenceValue | null>(null);
 
 const noop = (): void => {};
 

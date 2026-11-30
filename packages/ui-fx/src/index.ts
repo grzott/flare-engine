@@ -5,6 +5,8 @@ export {
   type FlareComponent,
   type FlareHostProps,
 } from './rn/create-flare-component';
+export { FlareFlatList, type FlareFlatListProps } from './rn/flare-flat-list';
+export { FlareItem, type FlareItemProps } from './rn/flare-item';
 export { FlareProvider, type FlareProviderProps } from './rn/provider';
 export { type FlareFx, useFlareFx } from './rn/use-flare-fx';
 export {

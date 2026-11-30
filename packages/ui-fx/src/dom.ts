@@ -6,6 +6,7 @@ export {
   type FlareHost,
   type FlareHostProps,
 } from './dom/create-flare-component';
+export { FlareList, type FlareListProps } from './dom/flare-list';
 export { FlareProvider, type FlareProviderProps } from './dom/provider';
 export { type FlareFx, useFlareFx } from './dom/use-flare-fx';
 export { FlareButton, FlareDiv, FlareImg, FlareLi, FlareSpan } from './dom/wrappers';

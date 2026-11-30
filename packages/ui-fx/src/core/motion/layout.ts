@@ -25,7 +25,7 @@ export const VZ = 9;
 export const SRC = 10;
 export const CX = 11;
 
-/** Length of the physics block `packPhysicsInto` fills; the last two floats are spare. */
+/** Length of the physics block `packPhysicsInto` fills. */
 export const PHYS_LEN = 16;
 
 /** Gravity in px/s². */
@@ -50,3 +50,29 @@ export const OMEGA0 = 11;
 export const ZETA = 12;
 /** Seconds the whole run lasts: the latest release plus the longest life. */
 export const TOTAL = 13;
+/**
+ * How a piece moves: 0 by the closed form, 1 stepped against a floor, 2 stepped inside four
+ * walls. `packPhysicsInto` writes 0; `initCollisionInto` turns the stepping on.
+ */
+export const COLLIDE = 14;
+/** Where the collision block starts in the state buffer, after the launch rows. Unused at 0. */
+export const SIM = 15;
+
+/**
+ * The collision block opens with its walls, in element pixels: left, top, right, bottom. A wall
+ * that is not there is at infinity.
+ */
+export const SIM_HEADER = 4;
+/**
+ * Floats per piece in the collision block, after the walls: the piece as it is `SIM_STEPS` fixed
+ * steps after its release.
+ */
+export const SIM_STRIDE = 7;
+export const SIM_X = 0;
+export const SIM_Y = 1;
+export const SIM_VX = 2;
+export const SIM_VY = 3;
+export const SIM_ROTATION = 4;
+export const SIM_OMEGA = 5;
+/** Steps taken since the release; negative until the piece is first asked for. */
+export const SIM_STEPS = 6;

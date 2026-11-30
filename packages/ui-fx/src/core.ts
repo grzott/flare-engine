@@ -31,10 +31,12 @@ export {
   livePoseAtInto,
   sampleLivePosesInto,
 } from './core/live';
+export { fragmentStateLength, initCollisionInto } from './core/motion/collide';
 export { initFragmentsInto, packPhysicsInto } from './core/motion/init';
 export {
   A0,
   ADRAG,
+  COLLIDE,
   CX,
   DELAY,
   DEPTH,
@@ -55,6 +57,16 @@ export {
   REVERSE_MODE,
   SC0,
   SC1,
+  SIM,
+  SIM_HEADER,
+  SIM_OMEGA,
+  SIM_ROTATION,
+  SIM_STEPS,
+  SIM_STRIDE,
+  SIM_VX,
+  SIM_VY,
+  SIM_X,
+  SIM_Y,
   SRC,
   TOTAL,
   VX,

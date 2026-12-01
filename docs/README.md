@@ -45,6 +45,16 @@ Entry point for everything under `docs/`. Each subdirectory has a distinct purpo
 - [recipes/tilemap-collision.md](recipes/tilemap-collision.md) — load a Tiled map, draw it under the sprites, slide a body against its solid tiles.
 - [recipes/bullet-pool.md](recipes/bullet-pool.md) — fire and recycle bullets with a pre-allocated `Position` pool and a permanent ECS query.
 - [recipes/postfx-pass.md](recipes/postfx-pass.md) — bind a `@flare-engine/postfx` chain to `<GameView>` and drive it at runtime.
+- `@flare-engine/ui-fx` (private, unpublished) — one recipe per task:
+  - [recipes/ui-fx-shatter-delete-row.md](recipes/ui-fx-shatter-delete-row.md) — shatter a list row when its item is deleted.
+  - [recipes/ui-fx-disintegrate-toast.md](recipes/ui-fx-disintegrate-toast.md) — crumble a toast into grains on dismiss.
+  - [recipes/ui-fx-tooltip-emerge.md](recipes/ui-fx-tooltip-emerge.md) — a tooltip that emerges from shadow, live or shader.
+  - [recipes/ui-fx-custom-sequence.md](recipes/ui-fx-custom-sequence.md) — `sequence`, `parallel`, `stagger`, `delay`, and named presets.
+  - [recipes/ui-fx-wrap-ui-components.md](recipes/ui-fx-wrap-ui-components.md) — animate `@flare-engine/ui` components inside a `FlareView`.
+  - [recipes/ui-fx-scrub-progress.md](recipes/ui-fx-scrub-progress.md) — drive an effect from scroll or a slider with `progress`.
+  - [recipes/ui-fx-flip-card-swap.md](recipes/ui-fx-flip-card-swap.md) — a 3D flip that changes content edge-on with `swap()`.
+  - [recipes/ui-fx-iris-theme-switch.md](recipes/ui-fx-iris-theme-switch.md) — an iris that opens on the new theme with `swap()`.
+  - [recipes/ui-fx-custom-preset.md](recipes/ui-fx-custom-preset.md) — `defineLivePreset` and `shaderEffect`.
 - [history/build-plan-archive.md](history/build-plan-archive.md) — archived build plan; provenance only.
 
 ## See also

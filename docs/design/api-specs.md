@@ -490,7 +490,268 @@ const pic = renderer.endFrame();
 
 ### `@flare-engine/ui-fx` (private, unpublished)
 
-Animated wrappers for React Native, react-native-web and React DOM components. The package is a scaffold with no public API yet; the design, and the contract this section will carry, is [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Four entries: `.` (RN and react-native-web), `./dom` (React DOM), `./core` (headless maths) and `./fx` (snapshot-effect host; conditional exports resolve `react-native` to the RN-Skia file and `browser` / `default` to the CanvasKit file). Each exports only the marker `UI_FX_ENTRY` for now. Two more entries hold the list adapters, each the only one to import its optional peer: `./flash-list` (`FlareFlashList`, `@shopify/flash-list` v2) and `./legend-list` (`FlareLegendList`, `@legendapp/list` v3).
+Animated wrappers for React Native, react-native-web and React DOM components: enter, exit and press presets on an app's own components, keyed lists, a modal, a toaster and a tooltip, and snapshot effects drawn on a Skia (native) or CanvasKit (web) overlay. **The package is `"private": true` and is not on npm**; this section describes what the source exports at HEAD, and it can change before the first release. Design and rationale: [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Quickstarts and the support matrix: [packages/ui-fx/README.md](../../packages/ui-fx/README.md). Task guides: the `ui-fx-*` files in [docs/recipes/](../recipes/).
+
+Six entries. Every one also exports `UI_FX_ENTRY`, a string constant naming the entry that was resolved.
+
+| Entry | `UI_FX_ENTRY` | For | Imports |
+| --- | --- | --- | --- |
+| `.` | `'rn'` | React Native and react-native-web components | `react-native`, `react-native-reanimated`, `react-native-worklets`. Never Skia. |
+| `./dom` | `'dom'` | React DOM components | `react-dom`. Never `react-native`, Reanimated or Skia. |
+| `./core` | `'core'` | Presets, timelines, registry and the maths under them | `@flare-engine/math` only. No React. |
+| `./fx` | `'fx-native'` / `'fx-web'` | The snapshot-effect host. Conditional exports: `react-native` resolves the RN-Skia file, `browser` and `default` the CanvasKit file. | Native: `@shopify/react-native-skia`, Reanimated, worklets. Web: `canvaskit-wasm` types, `@flare-engine/render-web`. |
+| `./flash-list` | `'flash-list'` | `FlareFlashList` | The only entry that imports `@shopify/flash-list`. |
+| `./legend-list` | `'legend-list'` | `FlareLegendList` | The only entry that imports `@legendapp/list`. |
+
+**Two kinds of preset.** A _live_ preset (`fade`, `slide`, `press`, `flip`, `emerge` with `variant: 'live'`, a `defineLivePreset` preset) animates the element's own style and needs only a `FlareProvider`. A _snapshot_ preset (`shatter`, `disintegrate`, `dust`, `iris`, `emerge` with `variant: 'shader'`, a `shaderEffect`) captures the element, hides it and animates the capture on an overlay; it needs a `FlareFxHost` above the element, and on the web a rasterizer. Where a snapshot preset cannot play (no host, no capture, reduced motion) the element plays `liveFallbackOf(preset)` instead.
+
+**Conventions.** Times are seconds. Angles are degrees of travel, 0° up and clockwise, with screen y pointing down (90° is +x, 180° is +y). An `OriginSpec` is `'center'`, `'press'` (the press point, or the centre without one) or `{ x, y }` in 0..1 of the element's box. Preset factories validate their options and throw a `RangeError` naming the field; what they return is deeply frozen.
+
+#### The element options (`.` and `./dom`)
+
+Every Flare component takes its host's props plus `FlareElementOptions`:
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `enter` | `PresetRef` | Played when the element mounts. |
+| `exit` | `PresetRef` | Played when the element is removed by what owns its presence (a Flare list, `FlareModal`, `FlareToaster`, `FlareTooltip`), or pressed with `exitOn: 'press'`. A plain conditional render unmounts the element without playing it. |
+| `press` | `PresetRef` | The pose blended in while the element is pressed, and out on release. |
+| `exitOn` | `'press' \| 'never'` | `'press'` starts the exit when a press completes; the element then renders nothing once the exit has ended. Needs a host that reports presses (`onPress` on native, a click on DOM). |
+| `holdSpace` | `boolean` | Keep the element mounted and hidden, holding its space, until a snapshot exit ends. |
+| `progress` | `ProgressSource` | `{ readonly value: number }`: an external clock in 0..1 that replaces the effect's own. A scrubbed play has no end of its own. On native pass a Reanimated shared value, which the animated style reads on the UI thread; on the web any object works, read once per animation frame. Not used by `swap()`. |
+| `reduceMotion` | `'system' \| 'always' \| 'never'` | Default `'system'`, which reads the provider's `ReducedMotionSource`. A preset's own `reduceMotion` wins. |
+| `onEntered` | `() => void` | The enter ran to its end. |
+| `onExited` | `(finished: boolean) => void` | Once per exit: `true` when it completed (also when an ancestor unmounted the element mid-exit), `false` when the element came back before handoff. |
+| `onFx` | `(e: FxEvent) => void` | `FxEvent = { phase: 'start' \| 'end'; cause: 'enter' \| 'exit' \| 'play'; finished: boolean }`. |
+
+While an element exits it takes no touches or pointer events and is hidden from the accessibility tree.
+
+#### `.` — React Native and react-native-web
+
+| API | Description |
+| --- | --- |
+| `FlareProvider(props: FlareProviderProps)` | The root: gives the elements below it their preset registry, reduced-motion source and writing direction, and renders the overlay layer, an absolute fill above `children` that lets touches through. Mount it where it fills the screen. Props: `children?`, `registry?: PresetRegistry` (default: an empty one of its own), `reducedMotion?: ReducedMotionSource` (default: the OS setting), `rtl?: boolean` (default `I18nManager.isRTL`). |
+| `createFlareComponent<C>(component: C): FlareComponent<C>` | Wrap a component so it takes the element options. Call once, at module scope. `C` must pass its `ref` and the host props it is given (`style`, `pointerEvents`, `onLayout`, the touch handlers, the accessibility props) on to one host view. The animated style comes last in `style` and owns `opacity` and `transform`. The press point is read from `onTouchStart`. On react-native-web `C` is used as it is and animated through the Web Animations API; its `ref` must reach a DOM node. Under a `FlareFxHost` on native, `C` is rendered inside one more view (the capture root: `collapsable={false}`, larger than `C` by `CAPTURE_PADDING` on every side with a negative margin of the same size), so a style that places `C` against its parent places it against that view. |
+| `FlareComponent<C>` / `FlareHostProps<C>` | `FunctionComponent<FlareHostProps<C> & FlareElementOptions>`; `FlareHostProps<C>` is the props of `C`, with the `ref` of a class component. |
+| `FlareView` / `FlareText` / `FlareImage` | `createFlareComponent` of `View`, `Text` and `Image`. |
+| `FlarePressable` | A `Pressable` with the element options; the press point is read from `onPressIn`. |
+| `FlareButton(props: FlareButtonProps)` | A `FlarePressable` that can take its content as `label?: string`, rendered as an unstyled `Text` in place of `children`. |
+| `useFlareFx(): FlareFx` | Imperative effects on one Flare component. `FlareFx = { ref: RefObject<View \| null>; play(p: PresetRef): Promise<boolean>; prepare(): Promise<boolean>; swap(update: () => void, preset: PresetRef): Promise<boolean> }`. Put `ref` on the component. See "Imperative effects" below. |
+| `FlareFlatList<T>(props: FlareFlatListProps<T>)` | A `FlatList` whose rows enter and exit. `FlareFlatListProps<T> = FlatListProps<T> & { keyExtractor: (item: T, index: number) => string; enter?: PresetRef; exit?: PresetRef; stagger?: number; animateInitial?: boolean }`. See "Lists" below. |
+| `FlareItem(props: FlareItemProps)` | A list row keyed on the identity of its item: a `FlareView` around `children`. Props: `itemKey: string`, `enter?`, `exit?`, `holdSpace?`, `children?`. Inside a `FlareFlatList` it plays `enter` the first time `itemKey` is mounted in that list, not again when the list re-mounts a row scrolled away. A change of `itemKey` starts the row over. |
+| `FlareModal(props: FlareModalProps)` | `children` in a transparent React Native `Modal` over a black backdrop, with no styling of its own. See "Modal, toaster, tooltip" below. |
+| `FlareToaster(props: FlareToasterProps)` | Renders the toasts of a store in the provider's overlay layer. |
+| `toast` / `createToastStore(): ToastStore` | `toast(message, o?)` shows a toast in the default store and returns its id; `toast.dismiss(id?)` removes one, or all. `ToastFunction` is its type. |
+| `FlareTooltip(props: FlareTooltipProps)` | `content` in a bubble beside `children`. |
+| Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareButtonProps`, `FlareItemProps`, `FlareFlatListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
+
+`ReducedMotionSource = { get(): boolean; subscribe(cb: (v: boolean) => void): () => void }`.
+
+#### `./dom` — React DOM
+
+The same surface for plain React DOM. Elements are animated through the Web Animations API: the transform adds to the element's own, and the opacity replaces its own once a preset has played.
+
+| API | Description |
+| --- | --- |
+| `FlareProvider(props: FlareProviderProps)` | As on `.`, but it renders no element of its own, and its overlay portals into `document.body`. `reducedMotion` defaults to the `prefers-reduced-motion` media query and `rtl` to `false`. |
+| `FlareFxHost(props: FlareFxHostProps)` | The web snapshot-effect host, the same component `./fx` resolves to in a browser. |
+| `createFlareComponent<T extends FlareHost>(host: T): FlareComponent<T>` | `FlareHost = keyof JSX.IntrinsicElements \| JSXElementConstructor<never>`: a tag name or a component. A component must pass its `ref` and the host props it is given (`style`, `aria-hidden`, the pointer handlers, `onClick`) on to one DOM element. The press point is where `onPointerDown` landed; a click completes a press. |
+| `FlareComponent<T>` / `FlareHostProps<T>` | As on `.`; `FlareHostProps<T>` of a tag is `JSX.IntrinsicElements[T]`. |
+| `FlareDiv` / `FlareSpan` / `FlareButton` / `FlareImg` / `FlareLi` | `createFlareComponent` of `'div'`, `'span'`, `'button'`, `'img'` and `'li'`. |
+| `useFlareFx<E extends Element = HTMLElement>(): FlareFx<E>` | As on `.`, with `ref: RefObject<E \| null>`. |
+| `FlareList<T>(props: FlareListProps<T>)` | A keyed list whose rows enter and exit. `FlareListProps<T> = { items: readonly T[]; keyOf: (item: T) => string; render: (item: T, key: string) => ReactNode; as?: keyof JSX.IntrinsicElements; enter?: PresetRef; exit?: PresetRef; stagger?: number; animateInitial?: boolean }`. The container is `as` (default `'ul'`); a row is an `<li>` in a `ul`, `ol` or `menu` and a `<div>` in anything else. Rows that move into the gap a released row leaves are animated there. |
+| `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. |
+| `FlareToaster` / `toast` / `createToastStore` / `FlareTooltip` | As on `.`. The toaster's stack and the tooltip's bubble are fixed elements portalled into `document.body`, or into a modal's dialog when inside one. The bubble has `role="tooltip"` and is named by `aria-describedby`. |
+| Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareFxHostProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
+
+#### Imperative effects: `useFlareFx`
+
+| Method | Description |
+| --- | --- |
+| `play(p)` | Play a preset on the element in the exit direction. Resolves with whether it ran to its end; `false` at once when the ref is on no mounted Flare component, or the element is exiting. It is not an exit: the element stays mounted, and a snapshot preset leaves it hidden. A `play()` uses the last press point on the element. |
+| `prepare()` | Measure and capture now, for the next snapshot effect. Resolves with whether a capture is held. |
+| `swap(update, preset)` | Animate a change of the element's content. `update` makes the change and is called exactly once. A live preset plays as an exit, then `update`, then, once React has committed, as an enter; a `flip` enters from the opposite angle, so the turn goes on one way. A snapshot preset draws a capture of the old content over the element, which stays visible underneath, calls `update` after the overlay's first frame, and plays as an exit over the new content. A timeline swaps as a live preset does, a snapshot step in it as its live fallback. A swap asked for while another runs waits for it. `update` is called at once, and the swap resolves `false`, when the element cannot be captured, is unmounted or is exiting. The promise rejects, without calling `update`, when the preset names nothing registered. |
+
+#### Lists
+
+`FlareFlatList`, `FlareFlashList`, `FlareLegendList` and DOM `FlareList` share one contract:
+
+- `enter` is played by a row whose key arrives after the first render; `animateInitial` (default `false`) plays it for the first rows too. `stagger` (default 0) is the seconds between the enters of rows mounted in the same commit.
+- A row whose key left the data stays in the list while it plays `exit`, and the row renderer is still called for it with the item it last had. Until it is released it counts as a row, so the `index` given to the renderer includes it.
+- A live exit releases the row when it ends; a snapshot exit at handoff, while its overlay still plays. A key that comes back before the release keeps its row; one that comes back after is a new row, which enters.
+- The rows are rebuilt whenever the data or `keyExtractor` changes identity, so `keyExtractor` should be stable across renders.
+
+| Adapter | Entry | Notes |
+| --- | --- | --- |
+| `FlareFlatList` | `.` | On native, Reanimated's `Animated.FlatList` with `LinearTransition` as its `itemLayoutAnimation`, which moves the other rows into the gap: single column only, and a `CellRendererComponent` is not passed on. On react-native-web a plain `FlatList`; the gap closes at once. |
+| `FlareFlashList<T>(props: FlareFlashListProps<T>)` | `./flash-list` | FlashList v2. `FlareFlashListProps<T> = FlashListProps<T> & { keyExtractor: (item: T, index: number) => string; ref?: Ref<FlashListRef<T>>; enter?; exit?; stagger?; animateInitial? }`. Before every render that gives FlashList a row it did not have, or drops one, it calls `prepareForLayoutAnimationRender()`. It starts no layout animation of its own: the other rows move into a gap at once unless the caller configures one for that update. A row whose cell is recycled while it exits is released then. |
+| `FlareLegendList<T>(props: FlareLegendListProps<T>)` | `./legend-list` | Legend List v3: the `AnimatedLegendList` of `@legendapp/list/reanimated`. `FlareLegendListProps<T>` is `AnimatedLegendListProps<T>` without `data`, `renderItem`, `children` and `keyExtractor`, plus `data: readonly T[]`, `renderItem: (info: LegendListRenderItemProps<T>) => ReactNode`, `keyExtractor: (item: T, index: number) => string`, `ref?` (the handle of the `AnimatedLegendList`), `enter?`, `exit?`, `stagger?`, `animateInitial?`. It takes `data` and `renderItem`, not `children`. `itemLayoutAnimation` defaults to `LinearTransition`. With `recycleItems`, a container that is given another row starts that row over. |
+
+#### Modal, toaster, tooltip
+
+`FlareModalProps`:
+
+| Prop | Default | Description |
+| --- | --- | --- |
+| `visible: boolean` | — | Whether the modal is asked for. Once it is not, the modal stays until it has exited. |
+| `onClose(): void` | — | The user asked to close the modal (Android back, Escape) and it has exited. Set `visible` to `false` here: a modal left visible shows again. |
+| `enter` | `slide({ from: 'bottom', distance: 24 })` | Played by the content when the modal shows. |
+| `exit` | `fade()` | Played by the content before the modal is removed. |
+| `backdrop` | `fade({ opacity: 0 })` | Played by the backdrop, forwards when the modal shows and back before it is removed. |
+| `backdropOpacity` | `0.6` | How opaque the black backdrop is, 0..1. |
+
+A modal covers everything outside it. On native it therefore has a `FlareProvider` of its own, with the registry, reduced motion and direction of the one above; on both platforms, under a `FlareFxHost`, it mounts a host of its own for the snapshot presets played inside it and by it. A `FlareToaster` or `FlareTooltip` that should show over a modal is rendered inside it.
+
+`FlareToasterProps`:
+
+| Prop | Default | Description |
+| --- | --- | --- |
+| `position` | `'bottom'` | `'top' \| 'bottom' \| 'top-left' \| 'top-right' \| 'bottom-left' \| 'bottom-right'`: the edge the stack grows from, and the side it keeps to. |
+| `visibleToasts` | `3` | How many toasts show at once. The rest wait in the store. |
+| `gap` | `14` | Pixels between neighbouring toasts. |
+| `offset` | `16` | Pixels between the stack and the edges it keeps to, inside the safe area (on native, when `react-native-safe-area-context` is installed and its provider is mounted above the toaster). |
+| `duration` | `4` | Seconds a toast shows before it is dismissed, unless it has its own. The countdown pauses while a finger is down on the toast (DOM: while the pointer is over it). |
+| `enter` | `slide({ from: 'bottom' })` | Played by a toast that has no `enter` of its own. |
+| `exit` | `fade()` | Played by a toast that has no `exit` of its own. |
+| `store` | the store behind `toast()` | The toasts to render. Two toasters given the same store both render its toasts, each with timers of its own. |
+
+A toast is a `FlareView` (DOM: `FlareDiv`) around its message, with no styling of its own; on native a string or number message is put in a `Text`.
+
+| Toast API | Description |
+| --- | --- |
+| `ToastStore` | `show(message: ReactNode, o?: ToastOptions): string` adds a toast, or updates the one that already has `o.id`, and returns its id. `dismiss(id?: string): void` removes one toast, or all without an id. `subscribe(cb: () => void): () => void`. `snapshot(): readonly ToastRecord[]` returns the same array until the next change. The store holds no timers and plays nothing. |
+| `ToastOptions` | `id?: string`, `duration?: number` (seconds; an infinite duration never dismisses), `enter?: PresetRef`, `exit?: PresetRef`, `queue?: ToastQueueMode`. |
+| `ToastQueueMode` | `'standby'` (default: at the end of the queue), `'next'` (right behind the current toast), `'immediate'` (in place of the current toast, which is dismissed), `'reset'` (in place of everything). |
+| `ToastRecord` | `{ id: string; message: ReactNode; duration: number \| undefined; enter: PresetRef \| undefined; exit: PresetRef \| undefined }`. Never mutated: an update replaces it. |
+
+`FlareTooltipProps`:
+
+| Prop | Default | Description |
+| --- | --- | --- |
+| `content: ReactNode` | — | What the bubble shows. |
+| `children` | — | What the tooltip is about: the bubble is placed against the box around it. |
+| `side` | `'top'` | `'top' \| 'bottom' \| 'left' \| 'right'`. The bubble moves to the opposite side when it overflows less there, and slides along the side to stay in view. |
+| `align` | `'center'` | `'start' \| 'center' \| 'end'`. |
+| `offset` | `8` | Pixels between the anchor and the bubble. |
+| `trigger` | `'auto'` | `TooltipTrigger = 'auto' \| 'press' \| 'long-press' \| 'hover' \| 'focus'`. `'auto'` is hover and focus on the web, and a long press on native. |
+| `enter` | `emerge({ distance: 6 })` | Played by the bubble when it opens. |
+| `exit` | `fade()` | Played by the bubble when it closes, before it is removed. |
+| `openDelay` | `0.4` | Seconds a hover lasts, or a long press is held, before the bubble opens. |
+| `closeDelay` | `0.1` | Seconds the bubble stays once the hover or the long press has ended. |
+
+The bubble is placed when it opens and whenever the tooltip renders, not when the anchor scrolls. Where there is a `document`, Escape closes an open bubble.
+
+#### `./fx` — the snapshot-effect host
+
+Both files export `FlareFxHost`, `FlareFxHostProps`, `captureView`, `CAPTURE_PADDING` (24 layout pixels: how far a capture reaches beyond its element on every side, so a shadow is in the image) and the type `FxImage`. The rest differs by platform.
+
+`FxImage = { width: number; height: number; pixelRatio: number; padding: number; handle: unknown }`: a capture, in image pixels with the padding included; `handle` is the platform's image.
+
+**Native (`react-native` condition):**
+
+| API | Description |
+| --- | --- |
+| `FlareFxHost(props: FlareFxHostProps)` | Gives the elements below it the runtime that plays the snapshot presets, and draws them on one RN-Skia canvas, an absolute fill above `children` that takes no touches. Mount it inside `FlareProvider`, where it fills the screen. The nearest host plays an element's effects. Props: `children?`, `android?: { surfaceType?: 'TextureView' \| 'SurfaceView'; zOrderOnTop?: boolean }`, passed to the canvas. |
+| `captureView(ref: RefObject<unknown>, maxPx: number, padding: number): Promise<FxImage \| null>` | Capture the view behind `ref` with RN-Skia's `makeImageFromView`. Resolves `null` when no capture can be taken; never rejects. `ref` must be a view that is `collapsable={false}` and reaches `padding` beyond the element. A capture longer than `maxPx` image pixels on its longer side is redrawn to that size. |
+| `FxCaptureRoot(props: { children?: ReactNode; ref: Ref<View>; padding?: number })` | The view a native capture is taken of: larger than its child by `padding` (default `CAPTURE_PADDING`) on every side, with a negative margin of the same size, `collapsable={false}`, letting touches in the padding fall through. The wrappers of `.` render it themselves under a host. |
+| `acquireFastDisplayMode(): () => void` | Ask Android for the panel's fastest display mode until the returned function is called. Reference-counted; a release counts once. The host calls it for each run. A no-op on iOS and the web, and in an Android build without the package's Expo module (`expo-module.config.json`, `android/`), where it warns once in development. |
+| `createSpritePool(capacity: number): SpritePool` / `SPRITE_POOL_CAPACITY` | The sprites of the host's one `<Atlas>`, shared by every run that draws sprites; a host makes one of `SPRITE_POOL_CAPACITY` (4,096). `SpritePool = { capacity; transforms; rects; colors; claim(count: number): number; free(start: number, count: number): void }`, the three buffers `SharedValue<Float32Array>` of four floats per sprite. When concurrent runs need more sprites than the pool has, the run that does not fit plays its live fallback. |
+| `handOff(hidden: { value: number }, onFirstFrame: () => void): void` | A worklet for an effect layer's first frame: hides the target on that UI frame, then calls `onFirstFrame` on the JS thread. |
+| `EffectLayerProps` / `NativeRunState` | The props of a layer mounted in the host's canvas for one run (`run: NativeRunState`, `onFirstFrame()`, `onDone(finished)`), and what the layer draws from (the preset, the element's rect, the capture, direction, press point, `progress`, and the shared values that time the run). |
+
+**Web (`browser` and `default` conditions):**
+
+| API | Description |
+| --- | --- |
+| `FlareFxHost(props: FlareFxHostProps)` | The host under react-native-web and React DOM alike: it draws through CanvasKit on one canvas appended to `document.body`, fixed over the viewport, taking no pointer events. CanvasKit is not loaded, and no WebGL context made, before the first snapshot effect. Props: `children?`, `canvasKit?: CanvasKit` (a loaded full build), `wasmUrl?: string` (where the app serves `canvaskit-wasm/bin/full/canvaskit.wasm`). The host draws with `canvasKit`, else a loaded `globalThis.CanvasKit`, else what it loads from `wasmUrl`; with none of the three a snapshot preset plays its live fallback. |
+| `setWebRasterizer(r: WebRasterizer \| null): void` | Set what captures an element for a snapshot effect, or `null` for nothing. With nothing set, snapshot presets play their live fallback. |
+| `WebRasterizer` | `(el: HTMLElement, pixelRatio: number) => Promise<HTMLCanvasElement \| ImageBitmap \| null>`. It may resolve `null`, throw or reject; a capture treats all three the same way. |
+| `modernScreenshotRasterizer(): Promise<WebRasterizer>` | A rasterizer over the optional peer `modern-screenshot`, loaded on the first call. Rejects when the package is not installed. Its captures reach `CAPTURE_PADDING` beyond the element. |
+| `captureView(el: HTMLElement, maxPx: number): Promise<FxImage \| null>` | Capture `el` with the rasterizer that was set. Resolves `null` when none is set, the element has no size, or the rasterizer failed; never rejects. |
+
+A capture is at most 2,048 image pixels on its longer side on both platforms.
+
+#### `./core` — presets
+
+`FlarePreset = (LivePreset | SnapshotPreset) & PresetCommon`. `PresetCommon` is the fields every preset accepts: the timing (`duration?`, `easing?`, `spring?`, `delay?`, from `TimingInput`), `reduceMotion?: 'system' | 'always' | 'never'` and `fallback?: LivePreset`. A spring sets its own duration, so combining it with `duration` or `easing` throws.
+
+| Factory | Returns | Defaults and notes |
+| --- | --- | --- |
+| `fade(opts?)` | `FadePreset` | `opacity 0` (the away opacity), `duration 0.25`. |
+| `slide(opts?)` | `SlidePreset` | `from 'bottom'`, `distance 48`, `duration 0.35`, `easing 'easeOutCubic'`, `path null`. `from` is an `Edge` (`'left' \| 'right' \| 'top' \| 'bottom' \| 'start' \| 'end'`), `{ angle, distance }` or `{ x, y }`. With a `path` (`PathSpec`) the point `alignOrigin` (default `{ x: 0.5, y: 0.5 }`) travels the stretch `start`..`end` (default 0..1) of it, and `from` and `distance` are ignored; `autoRotate` (`boolean \| number`, default `false`) turns the element along the tangent, within ±`rotationLimit` (default 180). |
+| `press(opts?)` | `PressPreset` | `scale 0.96`, `opacity 1`, `brightness 1`, `duration 0.12`. |
+| `emerge(opts?)` | `EmergePreset` | `variant 'live'`, `angle 135`, `softness 0.4`, `falloff 'smoothstep'` (`'linear' \| 'smoothstep' \| 'exp'`), `distance 12`, `shadow { color: '#000', opacity: 0.6, lag: 0.3, blur: 8, length: 0 }`, `sheen null` (`{ width, intensity, color, delay }`), `duration 0.45`. Overloads type the result as live or snapshot by `variant`. The live variant has no angled shadow edge on native. |
+| `flip(opts?)` | `FlipPreset` | `axis 'y'` (`'x' \| 'y'`), `angle 90` (−180..180), `perspective 800` (at least 100), `origin 'center'`, `fadeAtEdge true`, `duration 0.45`, `easing 'easeOutCubic'`. |
+| `shatter(opts?)` | `ShatterPreset` | 40 `'radial-glass'` shards around the press point, one radial force of 900 px/s, gravity 1800 downward, lifetime 0.9, `reverse 'home'`, `maxFragments 300`. Takes `FragmentPresetOptions`: `duration`, `easing` and `spring` each throw, since the run length comes from `release` and `life`. |
+| `disintegrate(opts?)` | `DisintegratePreset` | `shatter` with grain-sized pieces: `pattern 'cells'` at `cell 4` px, released by a 0.5 s sweep travelling at 90°, `maxFragments 3000`. |
+| `dust(opts?)` | `DustPreset` | `sweepAngle 90`, `noiseScale 24`, `noiseAmount 0.6`, `softness 0.15`, `edgeWidth 0.04`, `edgeColor '#ffffff'`, `spread 48`, `grainsAtFront 0`, `seed 1`, `duration 1.2`. |
+| `iris(opts?)` | `IrisPreset` | `origin 'press'`, `shape 'circle'` (`'circle' \| 'rounded-rect' \| 'diamond'`), `feather 2`, `ring null` (`{ width, color }`), `duration 0.5`, `easing 'easeInOutCubic'`. An enter opens the shape, an exit closes it; in a swap the shape is a hole that opens in the old content. |
+
+A fragment preset (`shatter`, `disintegrate`) is `{ fragment: FragmentSpec; forces: readonly ForceSpec[]; release: ReleaseSpec; physics: PhysicsSpec; life: LifeSpec; reverse: FragmentReverse; maxFragments: number }`:
+
+| Type | Fields |
+| --- | --- |
+| `FragmentSpec` | `pattern: 'grid' \| 'jittered-grid' \| 'triangles' \| 'radial-glass' \| 'cells'`, `count` (2..300, or 2..3000 for `disintegrate`), `cell` (1..8 px), `distribution`, `focus: OriginSpec`, `deviation`, `jitter`, `anisotropy: { x, y }`, `gap`, `rotation`, `seed`, `subdivide: { depth, chance, select } \| null`. `generateFracture` does not read `distribution`, `deviation`, `anisotropy`, `rotation` or `subdivide`. |
+| `ForceSpec` | `kind: 'radial' \| 'directional' \| 'vortex' \| 'implode'`, `origin: OriginSpec`, `radius` (element diagonals), `strength` (px/s; negative pulls), `falloff: 'none' \| 'linear' \| 'inverse-square' \| 'smoothstep'`, `angle`, `spread`. At most two forces. |
+| `ReleaseSpec` | `order: 'radial' \| 'sweep' \| 'random'`, `duration` (the time the release front takes to cross the element), `softness`, `timingRandomness`, `angle`. |
+| `PhysicsSpec` | `gravity`, `gravityAngle`, `drag`, `angularDrag`, `spin`, `randomness`, `massVariance`, `depth`, `collide: 'none' \| 'floor' \| 'bounds'`. |
+| `LifeSpec` | `opacity: [number, number]` and `scale: [number, number]` (at birth, at death), `lifetime`, `lifetimeVariance`, `fadeStart` (a fraction of the lifetime). |
+| `FragmentReverse` | `'rewind' \| 'home' \| 'spring-home'`: how a fragment preset plays as an enter. |
+
+| Preset helper | Description |
+| --- | --- |
+| `isSnapshotPreset(p): p is SnapshotPreset` | Whether a preset animates a capture rather than the element. |
+| `liveFallbackOf(p: FlarePreset): LivePreset` | What stands in for `p` under reduced motion or without a snapshot runtime: its own `fallback`; else a `fade` stands in for itself, a `press` holds the same pose with `duration 0`, and every other preset becomes `fade({ opacity: 0, duration: 0.15 })`. |
+| `presetDuration(p: FlarePreset): number` | Seconds from trigger to rest, delay included. A spring lasts its settle time; a fragment preset lasts `release.duration + life.lifetime × (1 + life.lifetimeVariance)`. |
+| Option types | `PresetOptions<P> = DeepPartial<Omit<P, 'kind'>> & PresetCommon`; `FragmentPresetOptions<P>` is the same without `duration`, `easing` and `spring`. `DeepPartial<T>` makes plain nested objects optional key by key (merged over the defaults) and a list a list of partial elements, and leaves anything typed as a union or a tuple whole; `IsUnion<T>` is the helper it uses. |
+| Preset types | `FadePreset`, `SlidePreset`, `PressPreset`, `EmergePreset`, `FlipPreset`, `ShatterPreset`, `DisintegratePreset`, `DustPreset`, `IrisPreset`, `LivePreset`, `SnapshotPreset`, `FlarePreset`, `PresetCommon`, `PathSpec` (`{ cubic: readonly number[] } \| { points: readonly number[]; curviness?: number } \| { svg: string }`, in element pixels). |
+
+**Custom presets:**
+
+| API | Description |
+| --- | --- |
+| `defineLivePreset<P>(name: string, def: LivePresetDefinition<P>): (opts?: Partial<P> & PresetCommon) => CustomLivePreset & PresetCommon` | Define a live preset the engine does not ship; returns its factory. `LivePresetDefinition<P> = { defaults: P; duration(params: P): number; pack(params: P, out: Float32Array): Float32Array; pose(t: number, direction: 1 \| -1, w: number, h: number, params: Float32Array, out: LivePose): void }`. `pack` writes at most 16 floats. `pose` has to be a worklet that reads only its arguments and allocates nothing: on native it runs on the UI thread every frame; on the web it is sampled 60 times per second of the run into keyframes. `out` arrives at rest. Parameters must not use the names of the common fields. |
+| `shaderEffect(o: { sksl: string; uniforms?: Record<string, number \| readonly number[]>; spread?: number } & PresetCommon): CustomShaderPreset & PresetCommon` | A snapshot preset drawn by `sksl`. Defaults: no extra uniforms, `spread 0`, `duration 0.6`. The SkSL has to declare `uniform shader image; uniform float u_progress; uniform float2 u_size;`, all written by the engine: `u_progress` is 0 with the element whole and 1 with it gone. Every other uniform takes its value from `uniforms` by name and has to be of a float type. The SkSL is compiled on the first run and kept by its text; when it does not compile or breaks the contract, that run and every later one play the live fallback. |
+| `CustomLivePreset` / `CustomShaderPreset` | `{ kind: 'custom-live'; name; def; params: Float32Array }` and `{ kind: 'custom-shader'; sksl; uniforms; spread }`. |
+
+**Timelines and the registry:**
+
+| API | Description |
+| --- | --- |
+| `sequence(...items): FlareTimeline` | Items one after another: each starts when the one before it ends. An item is a `FlarePreset` or a `FlareTimeline`. |
+| `parallel(...items): FlareTimeline` | Items that all start together. |
+| `stagger(step: number, ...items): FlareTimeline` | Items that start `step` seconds apart. |
+| `delay(seconds: number): FlareTimeline` | An empty stretch, for spacing the items of a `sequence`. |
+| `FlareTimeline` / `TimelineEntry<P = FlarePreset>` | `{ kind: 'timeline'; entries: readonly TimelineEntry[]; duration: number }` and `{ start: number; preset: P }`. Nested timelines are flattened. A timeline takes one snapshot step at most, and nothing may start after it: either throws a `RangeError` when the timeline is built. |
+| `snapshotEntry(tl)` / `liveEntries(tl)` | The timeline's snapshot entry or `null`, and the live entries that start before it (all of them when there is none). |
+| `createPresetRegistry(): PresetRegistry` | A name → preset or timeline table. `register(name: string, p: FlarePreset \| FlareTimeline): void` replaces anything already there; `resolve(ref: PresetRef): FlarePreset \| FlareTimeline` returns a preset or timeline as it is and throws a `RangeError` for an unknown name. |
+| `PresetRef` | `FlarePreset \| FlareTimeline \| string`. |
+
+#### `./core` — the maths
+
+Headless building blocks the runtimes are made of. An app needs them only to build its own driver or effect. The `…Into` functions write into a caller-owned `out` and allocate nothing.
+
+| Area | API |
+| --- | --- |
+| Conventions | `directionInto(angleDeg: number, out: Vec2Out): Vec2Out` (a worklet), `resolveOriginInto(o: OriginSpec, w: number, h: number, press: Vec2Out \| null, out: Vec2Out): Vec2Out`, `resolveEdge(e: Edge, rtl: boolean): 'left' \| 'right' \| 'top' \| 'bottom'`. Types `Vec2Out` (`{ x: number; y: number }`), `OriginSpec`, `Edge`. |
+| Timing | `compileTiming(t: TimingInput, defaultDuration: number, samplesPerSecond = 120): TimingTable`, `timingAt(samples: Float32Array, delay: number, duration: number, t: number): number` (a worklet), `timingToCssLinear(table: TimingTable, maxPoints = 64): string`, `resolveSpring(s: SpringSpec): ResolvedSpring`, `springStepAt(omega0: number, zeta: number, t: number): number` (a worklet), `springSettleTime(s: ResolvedSpring, epsilon = 1e-3): number`. Types `TimingInput` (`{ duration?; easing?; spring?; delay? }`), `TimingTable` (`{ delay; duration; samples: Float32Array }`), `EasingName` (the Penner easings of `@flare-engine/math`, by name), `EasingSpec` (`EasingName \| { cubicBezier: readonly [number, number, number, number] }`), `SpringSpec` (`{ duration: number; bounce?: number } \| { stiffness: number; damping: number; mass?: number }`), `ResolvedSpring` (`{ omega0; zeta }`). |
+| Live poses | `compileLive(input: LivePreset \| readonly { start: number; preset: LivePreset }[], widthPx: number, heightPx: number, rtl: boolean): CompiledLive`, `livePoseAtInto(c: CompiledLive, t: number, direction: 1 \| -1, pressT: number, out: LivePose): LivePose` (a worklet), `sampleLivePosesInto(c: CompiledLive, direction: 1 \| -1, fps: number, out: Float32Array): number` (rows of `LIVE_POSE_STRIDE`, 11, numbers in `LivePose` field order; returns the row count). Types `LivePose` (`tx`, `ty`, `rotationDeg`, `rotateXDeg`, `rotateYDeg`, `perspective`, `scale`, `opacity`, `brightness`, `shadowEdge`, `shadowOpacity`), `CompiledLive`, `CompiledCustomPose`, `LiveShadow`. |
+| Paths | `buildArcTable(p: PathSpec, samplesPerSeg = 32): ArcTable`, `pathPoseAtInto(tbl: ArcTable, distance: number, out: PathPose): PathPose` (a worklet), `parseSvgPath(d: string): number[]` (cubic segments of 8 numbers; reads `M`, `L`, `H`, `V`, `C`, `Q`, `Z`, absolute and relative, and throws a `RangeError` for anything else, `S`, `T` and `A` included). Types `ArcTable`, `PathPose` (`{ x; y; angleDeg }`). |
+| Fracture | `generateFracture(spec: FragmentSpec, widthPx: number, heightPx: number, cache?: FractureCache): FractureMesh`, `createFractureCache(capacity = 32): FractureCache`, `cellGridFor(widthPx: number, heightPx: number, cell: number, maxFragments: number): { cols: number; rows: number; cell: number }`, `clipPolygonToUnitInto(src: Float32Array, n: number, out: Float32Array): number`, `packShardsInto(mesh: FractureMesh, widthPx: number, heightPx: number, padding = 2, maxAtlas = 2048, out: ShardPacking): ShardPacking`. Types `FractureMesh`, `FractureCache`, `ShardPacking`. A mesh that came from a cache is shared: read it, never write to it. |
+| Fragment motion | `initFragmentsInto(mesh: FractureMesh, p: ShatterPreset \| DisintegratePreset, widthPx: number, heightPx: number, press: Vec2Out \| null, out: Float32Array): number`, `packPhysicsInto(p: ShatterPreset \| DisintegratePreset, out: Float32Array): Float32Array`, `fragmentPoseInto(state: Float32Array, i: number, t: number, phys: Float32Array, out: FragmentPose): FragmentPose` (a worklet; closed form, so any `t` in any order), `fragmentStateLength(count: number, collide: PhysicsSpec['collide']): number`, `initCollisionInto(collide: 'floor' \| 'bounds', count: number, widthPx: number, heightPx: number, state: Float32Array, phys: Float32Array): void`. Type `FragmentPose` (`{ x; y; rotation; scale; alpha }`, rotation in radians). |
+| Fragment buffer layout | The state buffer holds `FRAG_STRIDE` (12) floats per piece, at the offsets `HX`, `HY`, `VX`, `VY`, `A0`, `OMEGA`, `DELAY`, `LIFE`, `MASS`, `VZ`, `SRC`, `CX`. The physics block holds `PHYS_LEN` (16) floats, at `GX`, `GY`, `DRAG`, `ADRAG`, `DEPTH`, `OP0`, `OP1`, `SC0`, `SC1`, `FADE_START`, `REVERSE_MODE`, `OMEGA0`, `ZETA`, `TOTAL`, `COLLIDE`, `SIM`. A colliding run appends a collision block: `SIM_HEADER` (4) floats of walls, then `SIM_STRIDE` (7) per piece at `SIM_X`, `SIM_Y`, `SIM_VX`, `SIM_VY`, `SIM_ROTATION`, `SIM_OMEGA`, `SIM_STEPS`. |
+| Shaders | `DUST_SKSL`, `EMERGE_SKSL`, `IRIS_SKSL`: the SkSL of the three built-in shader effects. For each: the uniform names in declaration order (`DUST_UNIFORMS`, `EMERGE_UNIFORMS`, `IRIS_UNIFORMS`), the floats each uniform takes (`DUST_UNIFORM_SIZES`, `EMERGE_UNIFORM_SIZES`, `IRIS_UNIFORM_SIZES`) and the length of the packed block (`DUST_UNIFORM_FLOATS` 15, `EMERGE_UNIFORM_FLOATS` 24, `IRIS_UNIFORM_FLOATS` 12). `packDustUniformsInto(p: DustPreset, progress: number, w: number, h: number, out: Float32Array): Float32Array`, `packEmergeUniformsInto(p: EmergePreset, progress: number, w: number, h: number, out: Float32Array): Float32Array`, `packIrisUniformsInto(p: IrisPreset, progress: number, w: number, h: number, pad: number, press: Vec2Out \| null, hole: boolean, out: Float32Array): Float32Array`. `EMERGE_SHADOW_TAPS` (24) bounds the long shadow's loop. |
+| Placement | `placeFloatingInto(anchor: RectLike, floatingW: number, floatingH: number, viewport: RectLike, o: PlacementOptions, out: Placement): Placement`. Types `RectLike` (`{ x; y; width; height }`), `PlacementOptions` (`side`, `align`, `offset`, `padding`, `flip`, `shift`, `arrow`), `Placement` (`{ x; y; side; arrowOffset }`). |
+| Toast layout | `layoutToastStackInto(heights: Float32Array, count: number, viewport: RectLike, o: ToastStackOptions, out: Float32Array): number` writes the y of each of the first `count` toasts and returns how many are visible. Type `ToastStackOptions` (`{ position; gap; offset; visible }`). |
+| PRNG | `createStream(seed: number, concern: 'sites' \| 'velocity' \| 'timing' \| 'noise'): PrngStream`, `nextUnit(st: PrngStream): number` (the next draw in [0, 1), mulberry32). Type `PrngStream` (`{ s: number }`). |
+
+**Implementation notes:**
+
+- Optional peers, by platform and entry, are listed with their ranges in the package README; `package.json` is the source of truth. `react >=19.0.0` is the only required peer.
+- The `.` entry imports no Skia, so a native app that plays live presets only does not need it. On the web, CanvasKit is loaded on the first snapshot effect, not when the host mounts.
+- On native, a live preset is an animated style computed on the UI thread, and a snapshot effect is drawn by frame worklets. On the web, a live preset is sampled into Web Animations keyframes when it starts.
+- The development warnings (no host above a snapshot preset, no web rasterizer, a failing rasterizer, a failing `shaderEffect`, a full sprite pool, a missing display-mode module) each fire once, the `shaderEffect` one once per SkSL text, and only where a `process` global exists and `process.env.NODE_ENV` is not `'production'`.
+- Verified platforms are recorded in the package README's support matrix, with the date and build of the run. Nothing there is claimed for a platform that was not run.
 
 ### `@flare-engine/engine`
 

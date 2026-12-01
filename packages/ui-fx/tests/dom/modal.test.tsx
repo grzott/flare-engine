@@ -25,6 +25,29 @@ for (const name of ['react-native', 'react-native-reanimated', '@shopify/react-n
 // happy-dom lays nothing out: every element is 100 by 40 at (10, 20).
 Element.prototype.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
 
+// A browser fires `close` from a task queued by `close()`; happy-dom fires it inside the call.
+const closeNow = HTMLDialogElement.prototype.close;
+HTMLDialogElement.prototype.close = function (this: HTMLDialogElement, returnValue?: string) {
+  const dispatch = this.dispatchEvent;
+  this.dispatchEvent = (event) => {
+    if (event.type !== 'close') return dispatch.call(this, event);
+    setTimeout(() => dispatch.call(this, event), 0);
+    return true;
+  };
+  try {
+    closeNow.call(this, returnValue);
+  } finally {
+    Reflect.deleteProperty(this, 'dispatchEvent');
+  }
+};
+
+/** Lets the `close` events queued so far be fired. */
+const closeTasks = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+
 const { FlareFxHost, FlareModal, FlareProvider, FlareToaster, createToastStore } = await import(
   '../../src/dom'
 );
@@ -223,6 +246,9 @@ test('a dialog the browser closed itself ends the modal at once', async () => {
   act(() => {
     dialog()!.close();
   });
+  // Not before the browser says so.
+  expect(onClose).not.toHaveBeenCalled();
+  await closeTasks();
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -249,13 +275,20 @@ test('StrictMode shows one open dialog, and closing it still returns focus', asy
   const opener = document.createElement('button');
   document.body.appendChild(opener);
   opener.focus();
-  const r = mount(<StrictMode>{tree()}</StrictMode>);
+  const onClose = mock(() => {});
+  const r = mount(<StrictMode>{tree({ onClose })}</StrictMode>);
   await finishAll();
   expect(document.body.querySelectorAll('dialog')).toHaveLength(1);
   expect(dialog()!.open).toBe(true);
   expect(exiting(content())).toBe(false);
 
-  r.rerender(<StrictMode>{tree({ visible: false })}</StrictMode>);
+  // The `close` of the first of the two times the ref ran arrives once the dialog shows again.
+  await closeTasks();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()!.open).toBe(true);
+  expect(exiting(content())).toBe(false);
+
+  r.rerender(<StrictMode>{tree({ onClose, visible: false })}</StrictMode>);
   await finishAll();
   expect(dialog()).toBeNull();
   expect(document.activeElement).toBe(opener);

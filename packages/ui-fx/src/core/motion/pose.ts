@@ -1,7 +1,9 @@
 import { springStepAt } from '../timing';
+import { collidePoseInto } from './collide';
 import {
   A0,
   ADRAG,
+  COLLIDE,
   DELAY,
   DEPTH,
   DRAG,
@@ -48,23 +50,27 @@ function forwardPoseInto(
   const life = state[o + LIFE]!;
   const local = t - state[o + DELAY]!;
   const tau = local < 0 ? 0 : local > life ? life : local;
-  const vx = state[o + VX]!;
-  const vy = state[o + VY]!;
-  const gx = phys[GX]!;
-  const gy = phys[GY]!;
-  const k = phys[DRAG]!;
-  const ka = phys[ADRAG]!;
 
-  if (k > 0) {
-    const decay = (1 - Math.exp(-k * tau)) / k;
-    out.x = state[o + HX]! + (gx / k) * tau + (vx - gx / k) * decay;
-    out.y = state[o + HY]! + (gy / k) * tau + (vy - gy / k) * decay;
+  if (phys[COLLIDE]! !== 0) {
+    collidePoseInto(state, i, tau, phys, out);
   } else {
-    out.x = state[o + HX]! + vx * tau + (gx * tau * tau) / 2;
-    out.y = state[o + HY]! + vy * tau + (gy * tau * tau) / 2;
+    const vx = state[o + VX]!;
+    const vy = state[o + VY]!;
+    const gx = phys[GX]!;
+    const gy = phys[GY]!;
+    const k = phys[DRAG]!;
+    const ka = phys[ADRAG]!;
+    if (k > 0) {
+      const decay = (1 - Math.exp(-k * tau)) / k;
+      out.x = state[o + HX]! + (gx / k) * tau + (vx - gx / k) * decay;
+      out.y = state[o + HY]! + (gy / k) * tau + (vy - gy / k) * decay;
+    } else {
+      out.x = state[o + HX]! + vx * tau + (gx * tau * tau) / 2;
+      out.y = state[o + HY]! + vy * tau + (gy * tau * tau) / 2;
+    }
+    out.rotation =
+      state[o + A0]! + state[o + OMEGA]! * (ka > 0 ? (1 - Math.exp(-ka * tau)) / ka : tau);
   }
-  out.rotation =
-    state[o + A0]! + state[o + OMEGA]! * (ka > 0 ? (1 - Math.exp(-ka * tau)) / ka : tau);
 
   const u = life > 0 ? tau / life : 0;
   const op0 = phys[OP0]!;
@@ -90,6 +96,11 @@ function forwardPoseInto(
  * - 2, home: from the forward pose at `total`, in a straight line to home, arriving at
  *   `t = total`.
  * - 3, spring-home: the same line, travelled by the step response of the (ω0, ζ) spring.
+ *
+ * With `phys[COLLIDE]` set by `initCollisionInto`, the position and rotation come from fixed
+ * steps kept in `state`, which this then writes to. Any `t` in any order still gives the same
+ * pose, but an earlier `t` than the last costs every step from the piece's release again, as a
+ * rewind does on each frame.
  */
 export function fragmentPoseInto(
   state: Float32Array,

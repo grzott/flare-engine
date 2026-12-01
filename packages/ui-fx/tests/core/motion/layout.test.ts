@@ -20,7 +20,7 @@ describe('fragment layout', () => {
     ]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
-  test('the physics block is 16 floats with two spare', () => {
+  test('the physics block is 16 floats', () => {
     expect(layout.PHYS_LEN).toBe(16);
     expect([
       layout.GX,
@@ -37,6 +37,22 @@ describe('fragment layout', () => {
       layout.OMEGA0,
       layout.ZETA,
       layout.TOTAL,
-    ]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+      layout.COLLIDE,
+      layout.SIM,
+    ]).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  });
+
+  test('a simulated piece is 7 floats, after the 4 walls of the collision block', () => {
+    expect(layout.SIM_HEADER).toBe(4);
+    expect(layout.SIM_STRIDE).toBe(7);
+    expect([
+      layout.SIM_X,
+      layout.SIM_Y,
+      layout.SIM_VX,
+      layout.SIM_VY,
+      layout.SIM_ROTATION,
+      layout.SIM_OMEGA,
+      layout.SIM_STEPS,
+    ]).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 });

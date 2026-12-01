@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { generateFracture } from '../../src/core/fracture/generate';
-import { FRAG_STRIDE, PHYS_LEN, REVERSE_MODE, TOTAL } from '../../src/core/motion/layout';
+import { fragmentStateLength } from '../../src/core/motion/collide';
+import {
+  COLLIDE,
+  FRAG_STRIDE,
+  HX,
+  HY,
+  PHYS_LEN,
+  REVERSE_MODE,
+  SIM,
+  TOTAL,
+} from '../../src/core/motion/layout';
+import { fragmentPoseInto } from '../../src/core/motion/pose';
 import { disintegrate, dust, emerge, presetDuration, shatter } from '../../src/core/presets';
 import {
   createFragmentRun,
@@ -8,6 +19,7 @@ import {
   grainCells,
   isFragmentPreset,
 } from '../../src/fx/fragments';
+import { newPose } from '../support/motion';
 
 describe('isFragmentPreset', () => {
   test('is true for shatter and disintegrate only', () => {
@@ -152,6 +164,53 @@ describe('createFragmentRun', () => {
       const p = shatter({ reverse });
       expect(createFragmentRun(p, mesh, 100, 40, 1, null).phys[REVERSE_MODE]).toBe(modes[reverse]);
       expect(createFragmentRun(p, mesh, 100, 40, -1, null).phys[REVERSE_MODE]).toBe(0);
+    }
+  });
+
+  test('a run without collision moves by the closed form', () => {
+    expect(createFragmentRun(preset, mesh, 100, 40, -1, null).phys[COLLIDE]).toBe(0);
+    const unknown = shatter({ physics: { collide: 'walls' as never } });
+    const run = createFragmentRun(unknown, mesh, 100, 40, -1, null);
+    expect(run.phys[COLLIDE]).toBe(0);
+    expect(fragmentPoseInto(run.state, 0, 0.5, run.phys, newPose()).x).not.toBeNaN();
+  });
+
+  test('a colliding run carries its collision block and keeps every piece above the floor', () => {
+    const p = shatter({ physics: { collide: 'floor' }, life: { lifetime: 3 } });
+    const run = createFragmentRun(p, mesh, 100, 40, -1, null);
+    expect(run.state).toHaveLength(fragmentStateLength(mesh.count, 'floor'));
+    expect(run.phys[COLLIDE]).toBe(1);
+    expect(run.phys[SIM]).toBe(mesh.count * FRAG_STRIDE);
+    const out = newPose();
+    let landed = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      for (let t = 0; t <= run.duration; t += 1 / 60) {
+        expect(fragmentPoseInto(run.state, i, t, run.phys, out).y).toBeLessThanOrEqual(40);
+      }
+      if (out.y === 40) landed++;
+    }
+    expect(landed).toBeGreaterThan(0);
+    expect(createFragmentRun(shatter(), mesh, 100, 40, -1, null).state).toHaveLength(
+      mesh.count * FRAG_STRIDE,
+    );
+  });
+
+  test("'bounds' keeps every piece of an enter inside the element until it is home", () => {
+    const p = shatter({ physics: { collide: 'bounds' }, reverse: 'rewind' });
+    const run = createFragmentRun(p, mesh, 100, 40, 1, null);
+    expect(run.phys[COLLIDE]).toBe(2);
+    const out = newPose();
+    for (let i = 0; i < mesh.count; i++) {
+      for (let t = 0; t < run.duration; t += 1 / 60) {
+        fragmentPoseInto(run.state, i, t, run.phys, out);
+        expect(out.x).toBeGreaterThanOrEqual(0);
+        expect(out.x).toBeLessThanOrEqual(100);
+        expect(out.y).toBeGreaterThanOrEqual(0);
+        expect(out.y).toBeLessThanOrEqual(40);
+      }
+      fragmentPoseInto(run.state, i, run.duration, run.phys, out);
+      expect(out.x).toBe(run.state[i * FRAG_STRIDE + HX]!);
+      expect(out.y).toBe(run.state[i * FRAG_STRIDE + HY]!);
     }
   });
 });

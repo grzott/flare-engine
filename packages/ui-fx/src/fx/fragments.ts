@@ -3,8 +3,9 @@ import { createFractureCache } from '../core/fracture/cache';
 import { cellGridFor } from '../core/fracture/cells';
 import { generateFracture } from '../core/fracture/generate';
 import type { FractureMesh } from '../core/fracture/types';
+import { fragmentStateLength, initCollisionInto } from '../core/motion/collide';
 import { initFragmentsInto, packPhysicsInto } from '../core/motion/init';
-import { FRAG_STRIDE, PHYS_LEN, REVERSE_MODE, TOTAL } from '../core/motion/layout';
+import { PHYS_LEN, REVERSE_MODE, TOTAL } from '../core/motion/layout';
 import type { FragmentPose } from '../core/motion/pose';
 import type { RectLike } from '../core/placement';
 import type {
@@ -21,7 +22,10 @@ export type FragmentPreset = (ShatterPreset | DisintegratePreset) & { delay?: nu
 /** What one fragment run moves its pieces by. Made once per run. */
 export interface FragmentRun {
   mesh: FractureMesh;
-  /** `FRAG_STRIDE` floats per piece, in layout pixels from the element's top left corner. */
+  /**
+   * `FRAG_STRIDE` floats per piece, in layout pixels from the element's top left corner. A
+   * colliding run has its collision block after them, which `fragmentPoseInto` writes to.
+   */
   state: Float32Array;
   /** The `PHYS_LEN` physics block, with `REVERSE_MODE` set for the run's direction. */
   phys: Float32Array;
@@ -102,9 +106,14 @@ export function createFragmentRun(
   direction: 1 | -1,
   press: Vec2Out | null,
 ): FragmentRun {
-  const state = new Float32Array(mesh.count * FRAG_STRIDE);
+  const { collide } = p.physics;
+  const state = new Float32Array(fragmentStateLength(mesh.count, collide));
   initFragmentsInto(mesh, p, width, height, press, state);
   const phys = packPhysicsInto(p, new Float32Array(PHYS_LEN));
+  // Anything else, an unknown word from a JSON preset included, keeps the closed form.
+  if (collide === 'floor' || collide === 'bounds') {
+    initCollisionInto(collide, mesh.count, width, height, state, phys);
+  }
   if (direction === 1) phys[REVERSE_MODE] = REVERSE[p.reverse];
   const delay = p.delay ?? 0;
   return { mesh, state, phys, delay, duration: delay + phys[TOTAL]! };

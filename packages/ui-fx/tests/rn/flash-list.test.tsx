@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { act, type ReactElement, type ReactNode } from 'react';
+import { act, type ReactElement, type ReactNode, useEffect } from 'react';
 import { fade } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import type { FlareFlashListProps } from '../../src/rn/flare-flash-list';
@@ -137,6 +137,103 @@ test('a recycled cell enters for a new row, and not for one that has been on scr
   expect(rows(r)).toEqual(['c']);
   expect(reanimated.timings).toHaveLength(1);
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
+});
+
+let rowMounts = 0;
+
+function CountedRow({ id }: { id: string }): ReactNode {
+  useEffect(() => {
+    rowMounts++;
+  }, []);
+  return <Text testID={`row-${id}`}>{id}</Text>;
+}
+
+const renderCounted = ({ item }: { item: Item }): ReactElement => <CountedRow id={item.id} />;
+
+const countedTree = (data: Item[], options: ListOptions = {}): ReactNode => (
+  <FlareContext.Provider value={ctx}>
+    <FlareFlashList
+      testID="list"
+      data={data}
+      keyExtractor={keyOf}
+      renderItem={renderCounted}
+      {...options}
+    />
+  </FlareContext.Provider>
+);
+
+/** Scrolls the one cell on screen to the row at `index`. */
+const scrollTo = (r: Rendered, index: number, data: Item[], options: ListOptions): void => {
+  rn.listWindow = { first: index, last: index };
+  r.rerender(countedTree(data, options));
+};
+
+test('the content of a cell stays mounted while the cell is recycled through other rows', () => {
+  const options = { enter: fade(), exit: fade() };
+  const data = items('a', 'b', 'c');
+  rowMounts = 0;
+  rn.listWindow = { first: 0, last: 0 };
+  const r = mount(countedTree(data, options));
+  expect(rows(r)).toEqual(['a']);
+  const host = hostOf(r, 'a');
+
+  for (const [index, id] of [
+    [1, 'b'],
+    [2, 'c'],
+    [0, 'a'],
+  ] as const) {
+    scrollTo(r, index, data, options);
+    expect(rows(r)).toEqual([id]);
+    expect(hostOf(r, id) === host).toBe(true);
+  }
+  expect(rowMounts).toBe(1);
+});
+
+test('a recycled cell that keeps its content plays the enter of a new row once', () => {
+  const options = { enter: fade() };
+  const data = items('a', 'b', 'c');
+  rowMounts = 0;
+  rn.listWindow = { first: 0, last: 0 };
+  const r = mount(countedTree(items('a', 'b'), options));
+  r.rerender(countedTree(data, options));
+  expect(reanimated.timings).toHaveLength(0);
+
+  scrollTo(r, 2, data, options);
+  expect(rows(r)).toEqual(['c']);
+  expect(hostOf(r, 'c')!.textContent).toBe('c');
+  expect(reanimated.timings).toHaveLength(1);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
+  act(() => reanimated.flush());
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
+
+  scrollTo(r, 0, data, options);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+  scrollTo(r, 2, data, options);
+  expect(rows(r)).toEqual(['c']);
+  expect(reanimated.timings).toHaveLength(1);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
+  expect(rowMounts).toBe(1);
+});
+
+test('a row that has been on screen is at rest in a cell whose last row was still entering', () => {
+  const options = { enter: fade() };
+  const data = items('a', 'b', 'c');
+  rowMounts = 0;
+  rn.listWindow = { first: 0, last: 0 };
+  const r = mount(countedTree(items('a', 'b'), options));
+  r.rerender(countedTree(data, options));
+
+  scrollTo(r, 2, data, options);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
+
+  // The enter of the row the cell held does not go on over the one it holds now.
+  scrollTo(r, 0, data, options);
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+  act(() => reanimated.flush());
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+  expect(reanimated.timings).toHaveLength(1);
+  expect(rowMounts).toBe(1);
 });
 
 test('a row whose cell is recycled while it exits is released', () => {

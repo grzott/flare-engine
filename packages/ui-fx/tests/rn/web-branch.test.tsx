@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ComponentProps, type ReactNode, StrictMode } from 'react';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
+import type { PresetRef } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
 import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
@@ -18,6 +19,7 @@ const reanimated = installReanimatedMock();
 rn.platform.OS = 'web';
 
 const { createFlareComponent, FlareButton, FlareView } = await import('../../src/index');
+const { RecycleKeyContext } = await import('../../src/runtime/element');
 const { View } = await import('react-native');
 
 const rendered: Rendered[] = [];
@@ -225,6 +227,35 @@ test('unmounting removes the animations from the host', () => {
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
   expect(waapi.liveOn(box)).toHaveLength(0);
+});
+
+test('on the web a new recycle key starts the host over on a new driver, with its node kept', () => {
+  const row = (id: string, enter?: PresetRef): ReactNode => (
+    <RecycleKeyContext.Provider value={id}>
+      <FlareView testID="box" enter={enter} />
+    </RecycleKeyContext.Provider>
+  );
+  const r = mount(row('a', slide({ from: 'right' })));
+  const box = find(r, 'box') as HTMLElement;
+  expect(waapi.liveOn(box)).toHaveLength(2);
+  // As a snapshot exit of the row leaves it.
+  box.style.visibility = 'hidden';
+
+  // A row that does not enter is at rest: nothing of the last row is left on the node.
+  r.rerender(row('b'));
+  expectSameNode(find(r, 'box'), box);
+  expect(waapi.liveOn(box)).toHaveLength(0);
+  expect(box.style.visibility).toBe('');
+
+  r.rerender(row('c', fade()));
+  expectSameNode(find(r, 'box'), box);
+  const live = waapi.liveOn(box);
+  expect(live).toHaveLength(2);
+  expect(live[1]!.keyframes[0]!.opacity).toBe(0);
+
+  r.rerender(row('c', fade()));
+  expect(waapi.liveOn(box)).toHaveLength(2);
+  expect(waapi.animations).toHaveLength(4);
 });
 
 function Card(props: { style?: unknown }): ReactNode {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ViewStyle } from 'react-native';
 import {
   type AnimatedStyle,
@@ -67,8 +67,15 @@ interface DriverState {
  * whose enter starts in a layout effect needs this: that effect runs after the first frame is
  * committed, so a driver that started visible would show the rest pose for one frame. Only the
  * mount hide is cleared; a later write to `hidden` stays until its writer clears it.
+ *
+ * A change of `resetKey` puts the driver back as it was made, with that render's
+ * `hiddenUntilPlay`: nothing plays, no press is held, and the element is at rest. The play it
+ * ends gets no `onEnd`. It happens in a layout effect, so a play started by a later one stays.
  */
-export function useNativeLiveDriver(hiddenUntilPlay = false): {
+export function useNativeLiveDriver(
+  hiddenUntilPlay = false,
+  resetKey: string | null = null,
+): {
   driver: LiveDriver;
   style: AnimatedStyle<ViewStyle>;
   shadowStyle: AnimatedStyle<ViewStyle>;
@@ -83,7 +90,7 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
   // of the style worklet instead of a value handed to it.
   const [progress, setProgress] = useState<ProgressSource | null>(null);
 
-  const created = useRef<LiveDriver | null>(null);
+  const created = useRef<{ driver: LiveDriver; reset(hide: boolean): void } | null>(null);
   if (created.current === null) {
     const state: DriverState = {
       serial: 0,
@@ -103,7 +110,22 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
       if (state.playing !== null && state.playing.id === id) endPlaying(finished);
     };
 
-    created.current = {
+    const reset = (hide: boolean): void => {
+      state.playing = null;
+      state.scrubbed = false;
+      state.pressSeconds = 0;
+      state.hiddenUntilPlay = hide;
+      cancelAnimation(t);
+      cancelAnimation(pressT);
+      t.value = 0;
+      pressT.value = 0;
+      compiled.value = null;
+      pressPose.value = null;
+      hidden.value = hide ? 1 : 0;
+      setProgress(null);
+    };
+
+    const driver: LiveDriver = {
       hidden,
       play(c, direction, o) {
         endPlaying(false);
@@ -159,7 +181,16 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
         cancelAnimation(pressT);
       },
     };
+    created.current = { driver, reset };
   }
+  const { driver, reset } = created.current;
+
+  const driven = useRef(resetKey);
+  useLayoutEffect(() => {
+    if (driven.current === resetKey) return;
+    driven.current = resetKey;
+    reset(hiddenUntilPlay);
+  }, [reset, resetKey, hiddenUntilPlay]);
 
   const style = useAnimatedStyle((): ViewStyle => {
     'worklet';
@@ -223,5 +254,5 @@ export function useNativeLiveDriver(hiddenUntilPlay = false): {
     return { opacity: _pose.shadowOpacity };
   }, [progress]);
 
-  return { driver: created.current, style, shadowStyle };
+  return { driver, style, shadowStyle };
 }

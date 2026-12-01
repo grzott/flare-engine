@@ -1,4 +1,4 @@
-import { useLayoutEffect, useReducer, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useReducer, useRef } from 'react';
 import type { Vec2Out } from '../core/conventions';
 import { type CompiledLive, compileLive } from '../core/live';
 import type { RectLike } from '../core/placement';
@@ -79,6 +79,13 @@ export interface FlareElementHandle {
    */
   swap(update: () => void, ref: PresetRef): Promise<boolean>;
 }
+
+/**
+ * The row a recycled list cell holds now, or `null` anywhere else. The nearest element below
+ * starts over when it changes, as if it had been unmounted and mounted again, and keeps what it
+ * renders mounted. That element answers `null` to everything below it.
+ */
+export const RecycleKeyContext = /* @__PURE__ */ createContext<string | null>(null);
 
 declare const process: { env: { NODE_ENV?: string } } | undefined;
 
@@ -644,8 +651,12 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
   const [isPresent, release] = usePresence();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
-  const machine = useRef<{ m: Machine; api: Api } | null>(null);
-  if (machine.current === null) {
+  const recycleKey = useContext(RecycleKeyContext);
+
+  // A new machine for a new row: the mount effect below then ends the old one as an unmount
+  // would, and starts this one.
+  const machine = useRef<{ m: Machine; api: Api; key: string | null } | null>(null);
+  if (machine.current === null || machine.current.key !== recycleKey) {
     const created: Machine = {
       o,
       p,
@@ -667,7 +678,7 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
       committed: [],
       swaps: Promise.resolve(),
     };
-    machine.current = { m: created, api: createApi(created) };
+    machine.current = { m: created, api: createApi(created), key: recycleKey };
   }
   const { m, api } = machine.current;
   const exiting = !isPresent || m.pressExit;

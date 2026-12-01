@@ -535,6 +535,49 @@ test('dispose stops the timing without calling onEnd', () => {
   expect(onEnd).not.toHaveBeenCalled();
 });
 
+test('a new reset key puts the driver back as it was made, and the play it ends gets no onEnd', () => {
+  let driver: LiveDriver | null = null;
+  let styleProp: unknown = null;
+  function Probe({ hide, resetKey }: { hide: boolean; resetKey: string }): ReactNode {
+    const live = useNativeLiveDriver(hide, resetKey);
+    driver = live.driver;
+    styleProp = live.style;
+    return null;
+  }
+  const style = (): Style => reanimated.styleOf(styleProp) as unknown as Style;
+  const r = render(<Probe hide={false} resetKey="a" />);
+  rendered.push(r);
+  const made = driver!;
+
+  const onEnd = mock((_finished: boolean) => {});
+  act(() => made.play(compiled(fade({ duration: 0.4, easing: 'linear' })), -1, { onEnd }));
+  act(() => made.setPressed(true, compiled(press({ scale: 0.9 }))));
+  act(() => reanimated.advance(0.5));
+  made.hidden.value = 1;
+
+  // The same key, whatever else changes, resets nothing.
+  r.rerender(<Probe hide={true} resetKey="a" />);
+  expect(made.hidden.value).toBe(1);
+  made.hidden.value = 0;
+  expect(style().opacity).toBeCloseTo(0.5, 5);
+  made.hidden.value = 1;
+
+  r.rerender(<Probe hide={false} resetKey="b" />);
+  expect(driver as LiveDriver | null).toBe(made);
+  expect(made.hidden.value).toBe(0);
+  expect(style().opacity).toBe(1);
+  expect(transformValue(style(), 'scale')).toBe(1);
+  act(() => reanimated.flush());
+  expect(style().opacity).toBe(1);
+  expect(onEnd).not.toHaveBeenCalled();
+
+  r.rerender(<Probe hide={true} resetKey="c" />);
+  expect(style().opacity).toBe(0);
+  act(() => made.play(compiled(slide({ from: 'bottom', distance: 30 })), 1, { onEnd() {} }));
+  expect(style().opacity).toBe(1);
+  expect(made.hidden.value).toBe(0);
+});
+
 test('the driver is the same object on every render', () => {
   const h = mount();
   act(() => h.driver.play(compiled(fade()), 1, { progress: { value: 0 }, onEnd() {} }));

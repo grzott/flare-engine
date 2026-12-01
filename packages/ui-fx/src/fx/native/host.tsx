@@ -25,6 +25,7 @@ import {
 import { makeMutable, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Vec2Out } from '../../core/conventions';
+import { isDevelopment } from '../../core/dev';
 import type { RectLike } from '../../core/placement';
 import type { SnapshotPreset } from '../../core/presets';
 import { CAPTURE_PADDING } from '../../native/capture-root';
@@ -53,8 +54,6 @@ import { emergeEffect } from './layers/emerge';
 import { irisEffect } from './layers/iris';
 import { fragmentEffect } from './layers/shatter';
 import { createSpritePool, SPRITE_POOL_CAPACITY, type SpritePool } from './pool';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
 
 // Both live outside `./fx`, where the wrappers of `.` reach them without loading Skia.
 export { CAPTURE_PADDING, FxCaptureRoot } from '../../native/capture-root';
@@ -158,7 +157,7 @@ let warnedPoolFull = false;
 
 function warnPoolFull(): void {
   if (warnedPoolFull) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warnedPoolFull = true;
   console.warn(
     `ui-fx: the snapshot effects playing at once need more than ${SPRITE_POOL_CAPACITY} sprites. Playing the live fallback.`,

@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useReducer, useState } from 'react';
 import type { Vec2Out } from '../core/conventions';
+import { isDevelopment } from '../core/dev';
 import { type CompiledLive, compileLive } from '../core/live';
 import type { RectLike } from '../core/placement';
 import {
@@ -87,8 +88,6 @@ export interface FlareElementHandle {
  */
 export const RecycleKeyContext = /* @__PURE__ */ createContext<string | null>(null);
 
-declare const process: { env: { NODE_ENV?: string } } | undefined;
-
 // The default cap on a capture's longer side (C32).
 export const CAPTURE_MAX_PX = 2048;
 
@@ -153,7 +152,7 @@ let warnedNoRuntime = false;
 
 function warnNoRuntime(): void {
   if (warnedNoRuntime) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warnedNoRuntime = true;
   console.warn(
     'ui-fx: a snapshot preset needs a <FlareFxHost> above the element. Playing its live fallback.',

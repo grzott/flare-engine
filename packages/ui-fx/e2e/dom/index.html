@@ -6,10 +6,6 @@
     <!-- No favicon request: its 404 would be a console error. -->
     <link rel="icon" href="data:," />
     <title>ui-fx e2e: React DOM</title>
-    <!-- ui-fx warns of a live fallback only where `process.env.NODE_ENV` says development. -->
-    <script>
-      window.process = { env: { NODE_ENV: 'development' } };
-    </script>
   </head>
   <body>
     <div id="root"></div>

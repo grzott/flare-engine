@@ -58,6 +58,7 @@ interface HostProps {
   ref?: Ref<unknown>;
   style?: CSSProperties;
   children?: unknown;
+  dangerouslySetInnerHTML?: unknown;
   onPointerDown?: PointerEventHandler;
   onPointerUp?: PointerEventHandler;
   onPointerCancel?: PointerEventHandler;
@@ -151,8 +152,8 @@ function withOrigin(
  * While a live `emerge` is the last preset played, the element has one more child after its own:
  * an `aria-hidden` `<div>` that fills it, takes no pointer events and draws the shadow. An element
  * whose `position` is `static` is `position: relative` for as long. A tag that takes no children,
- * such as `img`, gets no overlay, and only darkens and moves. A component must render its
- * `children` for the overlay to show.
+ * such as `img`, a `textarea`, and an element given `dangerouslySetInnerHTML` get no overlay, and
+ * only darken and move. A component must render its `children` for the overlay to show.
  *
  * The press point is where `onPointerDown` landed, measured from the top left of the element's
  * `getBoundingClientRect()`. A click completes a press, so `exitOn: 'press'` exits on a click.
@@ -162,7 +163,8 @@ function withOrigin(
  */
 export function createFlareComponent<T extends FlareHost>(host: T): FlareComponent<T> {
   const Host = host as unknown as ComponentType<HostProps>;
-  const overlaid = !VOID_TAGS.has(host);
+  // The children of a `textarea` are its value, so it holds no overlay either.
+  const overlaid = !VOID_TAGS.has(host) && host !== 'textarea';
 
   // biome-ignore lint/correctness/noComponentHookFactories: the factory runs once per component, at module scope
   function FlareHostComponent(props: HostProps & FlareElementOptions): ReactNode {
@@ -323,7 +325,8 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     const element = (
       <Host {...rest} {...handlers} {...exitA11yProps(exiting)} ref={attach} style={hostStyle} />
     );
-    if (shadow === null || !overlaid) return element;
+    // React takes `dangerouslySetInnerHTML` or children, and throws when given both.
+    if (shadow === null || !overlaid || rest.dangerouslySetInnerHTML != null) return element;
     return withOverlayChild(
       element,
       rest.children,

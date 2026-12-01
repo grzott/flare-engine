@@ -352,6 +352,24 @@ test('an element that is not positioned is, for as long as it has a shadow overl
   expect(placed.el.style.position).toBe('absolute');
 });
 
+test('dispose during a shadow gives the element its own inline position back', () => {
+  const { el, driver } = mount();
+  const overlay = document.createElement('div');
+  el.appendChild(overlay);
+  el.style.position = 'static';
+  driver.setShadow(overlay);
+  expect(el.style.position).toBe('relative');
+  driver.dispose();
+  expect(el.style.position).toBe('static');
+
+  // The next driver over the same element finds it static again, and restores it itself.
+  const next = createWebLiveDriver(el);
+  next.setShadow(overlay);
+  expect(el.style.position).toBe('relative');
+  next.setShadow(null);
+  expect(el.style.position).toBe('static');
+});
+
 /** The names of the functions in a `transform` value, in order. */
 const functionsOf = (frame: Keyframe): string[] =>
   String(frame.transform).match(/[a-zA-Z]+(?=\()/g) ?? [];

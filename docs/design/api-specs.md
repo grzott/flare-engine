@@ -490,7 +490,7 @@ const pic = renderer.endFrame();
 
 ### `@flare-engine/ui-fx` (private, unpublished)
 
-Animated wrappers for React Native, react-native-web and React DOM components. The package is a scaffold with no public API yet; the design, and the contract this section will carry, is [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Four entries: `.` (RN and react-native-web), `./dom` (React DOM), `./core` (headless maths) and `./fx` (snapshot-effect host; conditional exports resolve `react-native` to the RN-Skia file and `browser` / `default` to the CanvasKit file). Each exports only the marker `UI_FX_ENTRY` for now.
+Animated wrappers for React Native, react-native-web and React DOM components. The package is a scaffold with no public API yet; the design, and the contract this section will carry, is [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Four entries: `.` (RN and react-native-web), `./dom` (React DOM), `./core` (headless maths) and `./fx` (snapshot-effect host; conditional exports resolve `react-native` to the RN-Skia file and `browser` / `default` to the CanvasKit file). Each exports only the marker `UI_FX_ENTRY` for now. Two more entries hold the list adapters, each the only one to import its optional peer: `./flash-list` (`FlareFlashList`, `@shopify/flash-list` v2) and `./legend-list` (`FlareLegendList`, `@legendapp/list` v3).
 
 ### `@flare-engine/engine`
 

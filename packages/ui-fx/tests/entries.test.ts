@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { installFlashListMock } from './support/mock-flash-list';
+import { installLegendListMock } from './support/mock-legend-list';
 import { installReanimatedMock } from './support/mock-reanimated';
 import { installRnMock } from './support/mock-rn';
 import { installSkiaMock } from './support/mock-skia';
@@ -70,6 +72,8 @@ const isPackage = (specifier: string, name: string): boolean =>
   specifier === name || specifier.startsWith(`${name}/`);
 
 const SKIA = '@shopify/react-native-skia';
+const FLASH_LIST = '@shopify/flash-list';
+const LEGEND_LIST = '@legendapp/list';
 
 describe('entries report which one they are', () => {
   test('. is the RN and react-native-web entry', async () => {
@@ -124,6 +128,20 @@ describe('entries report which one they are', () => {
       'toast',
       'useFlareFx',
     ]);
+  });
+
+  test('./flash-list is the FlashList entry, and exports the list alone', async () => {
+    await installFlashListMock();
+    const entry = await import('../src/flash-list');
+    expect(entry.UI_FX_ENTRY).toBe('flash-list');
+    expect(Object.keys(entry).sort()).toEqual(['FlareFlashList', 'UI_FX_ENTRY']);
+  });
+
+  test('./legend-list is the Legend List entry, and exports the list alone', async () => {
+    installLegendListMock();
+    const entry = await import('../src/legend-list');
+    expect(entry.UI_FX_ENTRY).toBe('legend-list');
+    expect(Object.keys(entry).sort()).toEqual(['FlareLegendList', 'UI_FX_ENTRY']);
   });
 
   test('./fx resolves to a native and a web file', async () => {
@@ -187,6 +205,35 @@ describe('module-graph boundaries', () => {
       isPackage(specifier, SKIA),
     );
     expect(forbidden).toEqual([]);
+  });
+
+  test('only ./flash-list reaches FlashList, and only ./legend-list reaches Legend List', () => {
+    const reaches = (entry: string, name: string): boolean =>
+      bareImportsOf([join(SRC, entry)]).some((specifier) => isPackage(specifier, name));
+    const entries = [
+      'index.ts',
+      'core.ts',
+      'dom.ts',
+      'fx.native.ts',
+      'fx.web.ts',
+      'flash-list.ts',
+      'legend-list.ts',
+    ];
+    expect(entries.filter((entry) => reaches(entry, FLASH_LIST))).toEqual(['flash-list.ts']);
+    expect(entries.filter((entry) => reaches(entry, LEGEND_LIST))).toEqual(['legend-list.ts']);
+  });
+
+  test('FlashList and Legend List are optional peers', () => {
+    const manifest: {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+    } = JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8'));
+    for (const name of [FLASH_LIST, LEGEND_LIST]) {
+      expect(manifest.dependencies?.[name]).toBeUndefined();
+      expect(manifest.peerDependencies?.[name]).toBeDefined();
+      expect(manifest.peerDependenciesMeta?.[name]?.optional).toBe(true);
+    }
   });
 });
 

@@ -12,6 +12,10 @@ yet. Design: [docs/plans/ui-fx-2026-11.md](https://github.com/grzott/flare-engin
 - **`./core`** — the headless maths. Imports `@flare-engine/math` only.
 - **`./fx`** — the snapshot-effect host. Conditional exports pick the file: `react-native` resolves
   the RN-Skia host, `browser` and `default` resolve the CanvasKit host.
+- **`./flash-list`** — `FlareFlashList`, for FlashList v2. The only entry that imports
+  `@shopify/flash-list`, an optional peer.
+- **`./legend-list`** — `FlareLegendList`, for Legend List v3. The only entry that imports
+  `@legendapp/list`, an optional peer.
 
 Each entry currently exports only `UI_FX_ENTRY`, a marker naming the entry that was resolved.
 

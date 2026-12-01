@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PresetRef } from '../core/registry';
+import type { PresetRef, PresetRegistry } from '../core/registry';
 import { delay, sequence } from '../core/timeline';
 import type { PresenceEntry } from './list-presence';
 import { PresenceContext, type PresenceValue } from './presence';
@@ -76,9 +76,24 @@ export function useListScope<T>(entries: readonly PresenceEntry<T>[], stagger = 
 }
 
 /**
- * The `enter` a row plays at this mount: `enter` on the row's first mount in `scope`, after the
- * scope's stagger, and none on a later one. Without a scope it is `enter`. It is decided once per
- * mount, so key the component by `id`.
+ * The `enter` the row under `id` plays when it mounts now: `enter` on its first mount in `scope`,
+ * after the scope's stagger, and none on a later one. Without a scope it is `enter`.
+ */
+export function rowEnter(
+  scope: ListScope | null,
+  registry: PresetRegistry,
+  id: string,
+  enter: PresetRef | undefined,
+): PresetRef | undefined {
+  if (enter === undefined || scope === null) return enter;
+  if (scope.appeared(id)) return undefined;
+  const wait = scope.waitOf(id);
+  return wait > 0 ? sequence(delay(wait), registry.resolve(enter)) : enter;
+}
+
+/**
+ * The `enter` a row plays at this mount, as `rowEnter` gives it. It is decided once per mount, so
+ * key the component by `id`.
  */
 export function useRowEnter(
   scope: ListScope | null,
@@ -86,12 +101,7 @@ export function useRowEnter(
   enter: PresetRef | undefined,
 ): PresetRef | undefined {
   const { registry } = useFlareContext();
-  const [played] = useState(() => {
-    if (enter === undefined || scope === null) return enter;
-    if (scope.appeared(id)) return undefined;
-    const wait = scope.waitOf(id);
-    return wait > 0 ? sequence(delay(wait), registry.resolve(enter)) : enter;
-  });
+  const [played] = useState(() => rowEnter(scope, registry, id, enter));
   useLayoutEffect(() => {
     scope?.mounted(id);
   }, [scope, id]);

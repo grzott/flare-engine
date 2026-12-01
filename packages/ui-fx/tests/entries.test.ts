@@ -87,6 +87,7 @@ describe('entries report which one they are', () => {
       'FlareImage',
       'FlareItem',
       'FlareModal',
+      'FlarePresence',
       'FlarePressable',
       'FlareProvider',
       'FlareText',
@@ -98,6 +99,7 @@ describe('entries report which one they are', () => {
       'createToastStore',
       'toast',
       'useFlareFx',
+      'usePresence',
     ]);
   });
 
@@ -118,6 +120,7 @@ describe('entries report which one they are', () => {
       'FlareLi',
       'FlareList',
       'FlareModal',
+      'FlarePresence',
       'FlareProvider',
       'FlareSpan',
       'FlareToaster',
@@ -127,6 +130,7 @@ describe('entries report which one they are', () => {
       'createToastStore',
       'toast',
       'useFlareFx',
+      'usePresence',
     ]);
   });
 

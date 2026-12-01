@@ -514,7 +514,7 @@ Every Flare component takes its host's props plus `FlareElementOptions`:
 | Option | Type | Description |
 | --- | --- | --- |
 | `enter` | `PresetRef` | Played when the element mounts. |
-| `exit` | `PresetRef` | Played when the element is removed by what owns its presence (a Flare list, `FlareModal`, `FlareToaster`, `FlareTooltip`), or pressed with `exitOn: 'press'`. A plain conditional render unmounts the element without playing it. |
+| `exit` | `PresetRef` | Played when the element is removed by what owns its presence (a `FlarePresence`, a Flare list, `FlareModal`, `FlareToaster`, `FlareTooltip`), or pressed with `exitOn: 'press'`. A conditional render outside a `FlarePresence` unmounts the element without playing it. See "Presence" below. |
 | `press` | `PresetRef` | The pose blended in while the element is pressed, and out on release. |
 | `exitOn` | `'press' \| 'never'` | `'press'` starts the exit when a press completes; the element then renders nothing once the exit has ended. Needs a host that reports presses (`onPress` on native, a click on DOM). |
 | `holdSpace` | `boolean` | Keep the element mounted and hidden, holding its space, until a snapshot exit ends. |
@@ -539,6 +539,7 @@ While an element exits it takes no touches or pointer events and is hidden from 
 | `useFlareFx(): FlareFx` | Imperative effects on one Flare component. `FlareFx = { ref: RefObject<View \| null>; play(p: PresetRef): Promise<boolean>; prepare(): Promise<boolean>; swap(update: () => void, preset: PresetRef): Promise<boolean> }`. Put `ref` on the component. See "Imperative effects" below. |
 | `FlareFlatList<T>(props: FlareFlatListProps<T>)` | A `FlatList` whose rows enter and exit. `FlareFlatListProps<T> = FlatListProps<T> & { keyExtractor: (item: T, index: number) => string; enter?: PresetRef; exit?: PresetRef; stagger?: number; animateInitial?: boolean }`. See "Lists" below. |
 | `FlareItem(props: FlareItemProps)` | A list row keyed on the identity of its item: a `FlareView` around `children`. Props: `itemKey: string`, `enter?`, `exit?`, `holdSpace?`, `children?`. Inside a `FlareFlatList` it plays `enter` the first time `itemKey` is mounted in that list, not again when the list re-mounts a row scrolled away. A change of `itemKey` starts the row over. |
+| `FlarePresence(props: { children?: ReactNode })` / `usePresence(): [isPresent: boolean, release: () => void]` | Lets a keyed child that is rendered conditionally play its `exit` before it unmounts. See "Presence" below. |
 | `FlareModal(props: FlareModalProps)` | `children` in a transparent React Native `Modal` over a black backdrop, with no styling of its own. See "Modal, toaster, tooltip" below. |
 | `FlareToaster(props: FlareToasterProps)` | Renders the toasts of a store in the provider's overlay layer. |
 | `toast` / `createToastStore(): ToastStore` | `toast(message, o?)` shows a toast in the default store and returns its id; `toast.dismiss(id?)` removes one, or all. `ToastFunction` is its type. |
@@ -560,9 +561,22 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 | `FlareDiv` / `FlareSpan` / `FlareButton` / `FlareImg` / `FlareLi` | `createFlareComponent` of `'div'`, `'span'`, `'button'`, `'img'` and `'li'`. |
 | `useFlareFx<E extends Element = HTMLElement>(): FlareFx<E>` | As on `.`, with `ref: RefObject<E \| null>`. |
 | `FlareList<T>(props: FlareListProps<T>)` | A keyed list whose rows enter and exit. `FlareListProps<T> = { items: readonly T[]; keyOf: (item: T) => string; render: (item: T, key: string) => ReactNode; as?: keyof JSX.IntrinsicElements; enter?: PresetRef; exit?: PresetRef; stagger?: number; animateInitial?: boolean }`. The container is `as` (default `'ul'`); a row is an `<li>` in a `ul`, `ol` or `menu` and a `<div>` in anything else. Rows that move into the gap a released row leaves are animated there. |
+| `FlarePresence` / `usePresence` | As on `.`. |
 | `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. |
 | `FlareToaster` / `toast` / `createToastStore` / `FlareTooltip` | As on `.`. The toaster's stack and the tooltip's bubble are fixed elements portalled into `document.body`, or into a modal's dialog when inside one. The bubble has `role="tooltip"` and is named by `aria-describedby`. |
 | Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareFxHostProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
+
+#### Presence: `FlarePresence` and `usePresence`
+
+`FlarePresence` renders its children. When a child with a `key` is no longer among them, it keeps that child mounted, with the props it last had, until the child is released:
+
+- A Flare component under the removed child plays its `exit` and releases the child itself: when a live exit ends, or at the handoff of a snapshot exit, while its overlay still plays. A Flare component with no `exit` releases the child at once.
+- Every Flare component below one child reads the same presence, so the first of them to release unmounts the whole child. Give the `exit` to the child itself, or give each element that has to finish an exit of its own a `FlarePresence` of its own.
+- `usePresence()` gives any other component the same contract: `isPresent` turns `false` once the nearest `FlarePresence` has lost the child, and `release()` then lets it unmount. `release()` does nothing while the child is present. Outside a `FlarePresence`, `isPresent` is always `true` and `release` does nothing.
+- A key that comes back before the release keeps its mounted instance; one that comes back after is mounted anew. A removed child stays after the nearest earlier child that is still rendered. Unmounting the `FlarePresence` unmounts the children it was keeping.
+- Only the direct children of a `FlarePresence` are tracked, so the condition has to be among them, and each child needs a `key`: `<FlarePresence>{open ? <FlareView key="panel" exit={fade()} /> : null}</FlarePresence>`.
+
+A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a presence by the component that renders them and need no `FlarePresence`.
 
 #### Imperative effects: `useFlareFx`
 

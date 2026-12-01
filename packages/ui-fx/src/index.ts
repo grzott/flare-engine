@@ -23,6 +23,7 @@ export {
 export type { FxEvent, ProgressSource, ReducedMotionSource } from './runtime/contracts';
 export type { FlareElementOptions } from './runtime/element';
 export type { FlareModalProps } from './runtime/modal';
+export { FlarePresence, usePresence } from './runtime/presence';
 export {
   createToastStore,
   type ToastFunction,

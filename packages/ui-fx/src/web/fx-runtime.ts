@@ -1,6 +1,7 @@
 import { createWebSurface, type WebSurface } from '@flare-engine/render-web';
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage, Paint } from 'canvaskit-wasm';
 import type { Vec2Out } from '../core/conventions';
+import { isDevelopment } from '../core/dev';
 import type { RectLike } from '../core/placement';
 import type { SnapshotPreset } from '../core/presets';
 import type {
@@ -13,8 +14,6 @@ import type {
 } from '../runtime/contracts';
 import { CAPTURE_MAX_PX } from '../runtime/element';
 import { type AtlasPool, createAtlasPool } from './atlas';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
 
 /** What one run's effect draws from. Made once per run. */
 export interface WebRunState {
@@ -114,7 +113,7 @@ const warned = new Set<string>();
 
 function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warned.add(key);
   console.warn(`ui-fx: ${message} Snapshot effects play their live fallback.`);
 }

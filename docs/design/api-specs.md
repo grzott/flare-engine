@@ -765,7 +765,7 @@ Headless building blocks the runtimes are made of. An app needs them only to bui
 - Optional peers, by platform and entry, are listed with their ranges in the package README; `package.json` is the source of truth. `react >=19.0.0` is the only required peer.
 - The `.` entry imports no Skia, so a native app that plays live presets only does not need it. On the web, CanvasKit is loaded on the first snapshot effect, not when the host mounts.
 - On native, a live preset is an animated style computed on the UI thread, and a snapshot effect is drawn by frame worklets. On the web, a live preset is sampled into Web Animations keyframes when it starts.
-- The development warnings (no host above a snapshot preset, no web rasterizer, a failing rasterizer, a failing `shaderEffect`, a full sprite pool, a missing display-mode module) each fire once, the `shaderEffect` one once per SkSL text, and only where a `process` global exists and `process.env.NODE_ENV` is not `'production'`.
+- The development warnings (no host above a snapshot preset, no web rasterizer, a failing rasterizer, a failing `shaderEffect`, a full sprite pool, a missing display-mode module) each fire once, the `shaderEffect` one once per SkSL text, and everywhere but where `process.env.NODE_ENV` is `'production'`. A runtime with no `process` global, such as a browser page whose bundler defines none, counts as development and shows them.
 - Verified platforms are recorded in the package README's support matrix, with the date and build of the run. Nothing there is claimed for a platform that was not run.
 
 ### `@flare-engine/engine`

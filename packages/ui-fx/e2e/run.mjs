@@ -113,7 +113,11 @@ function serverConfig(fixture) {
       ],
       esbuildOptions: {
         resolveExtensions: extensions,
-        define: native ? { __DEV__: 'true', global: 'globalThis' } : {},
+        // The pages have no `process` global, and react-native-reanimated and
+        // react-native-worklets read this one when they load.
+        define: native
+          ? { __DEV__: 'true', global: 'globalThis', 'process.env.JEST_WORKER_ID': 'undefined' }
+          : {},
       },
     },
   };

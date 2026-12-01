@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
+import { isDevelopment } from '../../core/dev';
 
 /** The Expo module in `android/`. Both calls answer on the main thread, so both return promises. */
 interface DisplayModeModule {
@@ -37,7 +36,7 @@ function findModule(): DisplayModeModule | null {
 
 function warnMissing(): void {
   if (warnedMissing) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warnedMissing = true;
   console.warn(
     'ui-fx: the display-mode module is not in this build (no Expo modules, or Expo Go), so ' +

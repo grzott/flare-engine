@@ -1,8 +1,7 @@
 import type { CustomShaderPreset } from '../core/custom';
+import { isDevelopment } from '../core/dev';
 import { presetDuration } from '../core/presets';
 import { compileTiming, type TimingInput } from '../core/timing';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
 
 /** A shader effect preset, with the timing its factory may have added. */
 export type CustomShaderRunPreset = CustomShaderPreset & TimingInput;
@@ -54,7 +53,7 @@ const warned = new Set<string>();
  */
 export function warnShaderEffectOnce(sksl: string, error: unknown): void {
   if (warned.has(sksl)) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warned.add(sksl);
   const text = error instanceof Error ? error.message : String(error);
   console.warn(`${text}. Playing the live fallback.`);

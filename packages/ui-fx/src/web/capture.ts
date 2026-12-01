@@ -1,6 +1,5 @@
+import { isDevelopment } from '../core/dev';
 import type { FxImage } from '../runtime/contracts';
-
-declare const process: { env: { NODE_ENV?: string } } | undefined;
 
 /**
  * Draws `el` at `pixelRatio` image pixels per layout pixel. Resolves `null` when it has nothing
@@ -27,7 +26,7 @@ const warned = new Set<string>();
 
 function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
-  if (typeof process === 'undefined' || process.env.NODE_ENV === 'production') return;
+  if (!isDevelopment()) return;
   warned.add(key);
   console.warn(message);
 }

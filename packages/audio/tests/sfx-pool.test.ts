@@ -87,6 +87,80 @@ function mockAudioContext(): AudioContextLike {
   };
 }
 
+interface PendingSource {
+  node: AudioBufferSourceNodeLike;
+  /** `connect`, `start(...)` and `stop` calls made on the node, in order. */
+  calls: string[];
+  resolve(): void;
+  reject(reason: unknown): void;
+}
+
+interface AsyncRig {
+  ctx: AudioContextLike;
+  pending: PendingSource[];
+  /** `disconnect` calls per gain node, in creation order. */
+  gainDisconnects: number[];
+  currentTime: number;
+}
+
+/** react-native-audio-api web shape: `createBufferSource` resolves on a later tick. */
+function asyncContext(): AsyncRig {
+  const rig: AsyncRig = {
+    pending: [],
+    gainDisconnects: [],
+    currentTime: 2,
+    ctx: {
+      state: 'running',
+      get currentTime() {
+        return rig.currentTime;
+      },
+      destination: { channelCount: 2 },
+      createGain() {
+        const index = rig.gainDisconnects.length;
+        rig.gainDisconnects.push(0);
+        return {
+          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
+          connect() {},
+          disconnect() {
+            rig.gainDisconnects[index] = (rig.gainDisconnects[index] ?? 0) + 1;
+          },
+        };
+      },
+      createBufferSource() {
+        const calls: string[] = [];
+        const node: AudioBufferSourceNodeLike = {
+          buffer: null,
+          loop: false,
+          playbackRate: { value: 1 },
+          connect() {
+            calls.push('connect');
+          },
+          disconnect() {},
+          start(...args: [when?: number]) {
+            calls.push(`start(${args.join(',')})`);
+          },
+          stop() {
+            calls.push('stop');
+          },
+          onended: null,
+        };
+        return new Promise<AudioBufferSourceNodeLike>((resolve, reject) => {
+          rig.pending.push({ node, calls, resolve: () => resolve(node), reject });
+        });
+      },
+      async resume() {},
+      async suspend() {},
+      async close() {},
+    },
+  };
+  return rig;
+}
+
+/** Lets settled promises run their callbacks. */
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 describe('SFXPool', () => {
   it('starts empty', () => {
     const pool = new SFXPool();
@@ -193,7 +267,7 @@ describe('SFXPool', () => {
           loop: false,
           connect() {},
           disconnect() {},
-          start() {
+          start(this: AudioBufferSourceNodeLike) {
             capturedLoop = this.loop;
           },
           stop() {},
@@ -461,5 +535,183 @@ describe('SFXPool', () => {
 
   it('throws when maxPolyphony is negative', () => {
     expect(() => new SFXPool(-1)).toThrow('SFXPool: maxPolyphony must be > 0');
+  });
+});
+
+describe('SFXPool with an asynchronous createBufferSource', () => {
+  function asyncPool(maxPolyphony?: number): { pool: SFXPool; rig: AsyncRig } {
+    const rig = asyncContext();
+    const pool = new SFXPool(maxPolyphony);
+    pool.connect(rig.ctx, mockGainNode());
+    pool.register('a', mockBuffer());
+    return { pool, rig };
+  }
+
+  it('starts a synchronous source inside play()', () => {
+    const sink = startSink();
+    const pool = new SFXPool();
+    pool.connect(recordingContext(sink), mockGainNode());
+    pool.register('a', mockBuffer());
+
+    pool.play('a');
+
+    expect(sink.starts.length).toBe(1);
+    expect(pool.activeCount).toBe(1);
+  });
+
+  it('claims the voice at once and starts the source when it resolves', async () => {
+    const { pool, rig } = asyncPool();
+    const buffer = mockBuffer();
+    pool.register('a', buffer);
+
+    const handle = pool.play('a', { loop: true, rate: 1.5 });
+
+    expect(handle).not.toBeNull();
+    expect(pool.activeCount).toBe(1);
+    expect(rig.pending[0]?.calls).toEqual([]);
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.pending[0]?.calls).toEqual(['connect', 'start()']);
+    expect(rig.pending[0]?.node.buffer).toBe(buffer);
+    expect(rig.pending[0]?.node.loop).toBe(true);
+    expect(rig.pending[0]?.node.playbackRate?.value).toBe(1.5);
+    expect(pool.activeCount).toBe(1);
+  });
+
+  it('frees the voice when the resolved source ends', async () => {
+    const { pool, rig } = asyncPool();
+    pool.play('a');
+    rig.pending[0]?.resolve();
+    await flush();
+    const node = rig.pending[0]?.node;
+    expect(node?.onended).not.toBeNull();
+
+    node?.onended?.call(node, undefined);
+
+    expect(pool.activeCount).toBe(0);
+    expect(rig.gainDisconnects).toEqual([1]);
+  });
+
+  it('reads the options during play(), not when the source resolves', async () => {
+    const { pool, rig } = asyncPool();
+    const opts = { loop: true, rate: 2 };
+    pool.play('a', opts);
+    opts.loop = false;
+    opts.rate = 0.5;
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.pending[0]?.node.loop).toBe(true);
+    expect(rig.pending[0]?.node.playbackRate?.value).toBe(2);
+  });
+
+  it('schedules delay from the clock at play(), however late the source resolves', async () => {
+    const { pool, rig } = asyncPool();
+    pool.play('a', { delay: 0.35 });
+    rig.currentTime = 2.2;
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.pending[0]?.calls).toEqual(['connect', `start(${2 + 0.35})`]);
+  });
+
+  it('discards a source that resolves after handle.stop()', async () => {
+    const { pool, rig } = asyncPool();
+    const handle = pool.play('a');
+
+    handle?.stop();
+    expect(pool.activeCount).toBe(0);
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.pending[0]?.calls).toEqual([]);
+    expect(rig.pending[0]?.node.onended).toBeNull();
+    expect(rig.gainDisconnects).toEqual([1]);
+    expect(pool.activeCount).toBe(0);
+  });
+
+  it('discards sources that resolve after stopAll()', async () => {
+    const { pool, rig } = asyncPool();
+    pool.play('a');
+    pool.play('a');
+
+    pool.stopAll();
+    for (const pending of rig.pending) pending.resolve();
+    await flush();
+
+    expect(rig.pending.map((pending) => pending.calls)).toEqual([[], []]);
+    expect(rig.gainDisconnects).toEqual([1, 1]);
+    expect(pool.activeCount).toBe(0);
+  });
+
+  it('counts a pending voice toward polyphony and discards it once evicted', async () => {
+    const { pool, rig } = asyncPool(2);
+    pool.play('a');
+    pool.play('a');
+    expect(pool.activeCount).toBe(2);
+
+    pool.play('a');
+    expect(pool.activeCount).toBe(2);
+    for (const pending of rig.pending) pending.resolve();
+    await flush();
+
+    expect(rig.pending.map((pending) => pending.calls)).toEqual([
+      [],
+      ['connect', 'start()'],
+      ['connect', 'start()'],
+    ]);
+    expect(rig.gainDisconnects).toEqual([1, 0, 0]);
+    expect(pool.activeCount).toBe(2);
+  });
+
+  it('stops a resolved source through the handle returned before it resolved', async () => {
+    const { pool, rig } = asyncPool();
+    const handle = pool.play('a');
+    rig.pending[0]?.resolve();
+    await flush();
+
+    handle?.stop();
+
+    expect(rig.pending[0]?.calls).toEqual(['connect', 'start()', 'stop']);
+    expect(pool.activeCount).toBe(0);
+  });
+
+  it('frees the voice when createBufferSource rejects, with no unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const { pool, rig } = asyncPool();
+      pool.play('a');
+      expect(pool.activeCount).toBe(1);
+
+      rig.pending[0]?.reject(new Error('no source'));
+      await flush();
+
+      expect(pool.activeCount).toBe(0);
+      expect(rig.gainDisconnects).toEqual([1]);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('a rejection after the voice was stopped leaves later voices alone', async () => {
+    const { pool, rig } = asyncPool();
+    const handle = pool.play('a');
+    handle?.stop();
+    pool.play('a');
+
+    rig.pending[0]?.reject(new Error('no source'));
+    await flush();
+
+    expect(pool.activeCount).toBe(1);
+    expect(rig.gainDisconnects).toEqual([1, 0]);
   });
 });

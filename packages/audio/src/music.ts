@@ -4,7 +4,7 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { setSourceEndHandler } from './audio-manager.js';
+import { isPendingSource, setSourceEndHandler } from './audio-manager.js';
 
 /**
  * Music player — one track at a time, with crossfade support.
@@ -81,6 +81,9 @@ export class Music {
       this.stopFading();
       this.fadingSource = oldSource;
       this.fadingGain = oldGain;
+    } else if (this.currentGain) {
+      // The current track's source has not arrived: there is nothing to fade, so drop it.
+      this.currentGain.disconnect();
     }
 
     // Start new track fading in
@@ -98,12 +101,42 @@ export class Music {
     loop: boolean,
     prime: (gain: GainNodeLike) => void,
   ): void {
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = loop;
-
+    const created = ctx.createBufferSource();
     const gain = ctx.createGain();
     prime(gain);
+
+    if (!isPendingSource(created)) {
+      this.attach(created, gain, output, name, buffer, loop);
+      return;
+    }
+
+    // The track owns the voice until its source arrives; `currentGain` tells whether it still does.
+    this.currentSource = null;
+    this.currentGain = gain;
+    this.currentName = name;
+    created.then(
+      (source) => {
+        if (this.currentGain === gain) this.attach(source, gain, output, name, buffer, loop);
+      },
+      () => {
+        if (this.currentGain !== gain) return;
+        gain.disconnect();
+        this.currentGain = null;
+        this.currentName = null;
+      },
+    );
+  }
+
+  private attach(
+    source: AudioBufferSourceNodeLike,
+    gain: GainNodeLike,
+    output: GainNodeLike,
+    name: string,
+    buffer: AudioBufferLike,
+    loop: boolean,
+  ): void {
+    source.buffer = buffer;
+    source.loop = loop;
     source.connect(gain);
     gain.connect(output);
 

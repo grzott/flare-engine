@@ -1,5 +1,10 @@
-import type { AudioBufferLike, AudioContextLike, GainNodeLike } from './audio-manager.js';
-import { setSourceEndHandler } from './audio-manager.js';
+import type {
+  AudioBufferLike,
+  AudioBufferSourceNodeLike,
+  AudioContextLike,
+  GainNodeLike,
+} from './audio-manager.js';
+import { isPendingSource, setSourceEndHandler } from './audio-manager.js';
 
 /** Options for playing a sound effect. */
 export interface PlaySFXOptions {
@@ -19,10 +24,11 @@ export interface SFXHandle {
   stop(): void;
 }
 
-/** Tracks an active playing source. */
+/** Tracks an active voice. `source` is null until an asynchronously created source arrives. */
 interface ActiveSource {
   name: string;
-  stop(): void;
+  source: AudioBufferSourceNodeLike | null;
+  gain: GainNodeLike;
 }
 
 /**
@@ -80,58 +86,49 @@ export class SFXPool {
     // Kill oldest if at max polyphony
     while (this.active.length >= this.maxPolyphony) {
       const oldest = this.active.shift();
-      oldest?.stop();
+      if (oldest) stopVoice(oldest);
     }
 
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = opts?.loop ?? false;
-
-    // Apply playback rate when the injected node exposes the param (Web Audio shape).
-    const rateParam = source.playbackRate;
-    if (rateParam && opts?.rate !== undefined) {
-      rateParam.value = opts.rate;
-    }
+    const output = this.output;
+    const created = this.ctx.createBufferSource();
 
     // Create a per-source gain for volume control
     const gain = this.ctx.createGain();
     gain.gain.value = opts?.volume ?? 1;
-    source.connect(gain);
-    gain.connect(this.output);
 
-    const entry: ActiveSource = {
-      name,
-      stop() {
-        try {
-          source.stop();
-        } catch {
-          // Already stopped
-        }
-        gain.disconnect();
-      },
-    };
-
-    this.active.push(entry);
-
-    // Clean up when playback ends
-    setSourceEndHandler(source, () => {
-      const idx = this.active.indexOf(entry);
-      if (idx !== -1) {
-        this.active.splice(idx, 1);
-      }
-      gain.disconnect();
-    });
-
+    // Read here, not when the source arrives: the caller may reuse `opts`, and the
+    // delay counts from this call.
+    const loop = opts?.loop ?? false;
+    const rate = opts?.rate;
     const delay = opts?.delay;
-    if (delay !== undefined && Number.isFinite(delay) && delay > 0) {
-      source.start(this.ctx.currentTime + delay);
+    const when =
+      delay !== undefined && Number.isFinite(delay) && delay > 0
+        ? this.ctx.currentTime + delay
+        : undefined;
+
+    const entry: ActiveSource = { name, source: null, gain };
+
+    if (isPendingSource(created)) {
+      // Claim the voice now; being in `active` is what keeps the late source wanted.
+      this.active.push(entry);
+      created.then(
+        (source) => {
+          if (this.active.includes(entry)) {
+            this.begin(entry, source, buffer, output, loop, rate, when);
+          }
+        },
+        () => {
+          if (this.active.includes(entry)) this.release(entry);
+        },
+      );
     } else {
-      source.start();
+      this.begin(entry, created, buffer, output, loop, rate, when);
+      this.active.push(entry);
     }
 
     return {
       stop: () => {
-        entry.stop();
+        stopVoice(entry);
         const idx = this.active.indexOf(entry);
         if (idx !== -1) {
           this.active.splice(idx, 1);
@@ -143,8 +140,59 @@ export class SFXPool {
   /** Stop all active sounds. */
   stopAll(): void {
     for (const entry of this.active) {
-      entry.stop();
+      stopVoice(entry);
     }
     this.active.length = 0;
   }
+
+  private begin(
+    entry: ActiveSource,
+    source: AudioBufferSourceNodeLike,
+    buffer: AudioBufferLike,
+    output: GainNodeLike,
+    loop: boolean,
+    rate: number | undefined,
+    when: number | undefined,
+  ): void {
+    source.buffer = buffer;
+    source.loop = loop;
+
+    // Apply playback rate when the injected node exposes the param (Web Audio shape).
+    const rateParam = source.playbackRate;
+    if (rateParam && rate !== undefined) {
+      rateParam.value = rate;
+    }
+
+    source.connect(entry.gain);
+    entry.gain.connect(output);
+    entry.source = source;
+
+    // Clean up when playback ends
+    setSourceEndHandler(source, () => this.release(entry));
+
+    if (when === undefined) {
+      source.start();
+    } else {
+      source.start(when);
+    }
+  }
+
+  private release(entry: ActiveSource): void {
+    const idx = this.active.indexOf(entry);
+    if (idx !== -1) {
+      this.active.splice(idx, 1);
+    }
+    entry.gain.disconnect();
+  }
+}
+
+function stopVoice(entry: ActiveSource): void {
+  if (entry.source) {
+    try {
+      entry.source.stop();
+    } catch {
+      // Already stopped
+    }
+  }
+  entry.gain.disconnect();
 }

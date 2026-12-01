@@ -57,14 +57,13 @@ export interface AudioContextLike {
   readonly destination: AudioDestinationNodeLike;
   createGain(): GainNodeLike;
   /**
-   * Returns a new source node. In 0.5.0 the return type widens to
-   * `AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>`, so a
-   * context whose `createBufferSource()` resolves asynchronously (the
-   * `react-native-audio-api` web context) type-checks. A context that returns a
-   * node at once still satisfies it. Code that calls `createBufferSource()`
-   * itself must then await or narrow the result.
+   * Returns a new source node, either at once or as a thenable that resolves to
+   * one (the `react-native-audio-api` web context). `SFXPool` and `Music` use a
+   * node at once; given a thenable they claim the voice at once and start the
+   * source when it resolves. Code that calls `createBufferSource()` itself must
+   * await or narrow the result.
    */
-  createBufferSource(): AudioBufferSourceNodeLike;
+  createBufferSource(): AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>;
   /**
    * Allocates a writable buffer for `fillPCMBuffer`. Optional so hand-written contexts
    * keep type-checking.
@@ -73,6 +72,13 @@ export interface AudioContextLike {
   resume(): Promise<void>;
   suspend(): Promise<void>;
   close(): Promise<void>;
+}
+
+/** True when `createBufferSource()` returned a thenable instead of a node. */
+export function isPendingSource(
+  created: AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>,
+): created is PromiseLike<AudioBufferSourceNodeLike> {
+  return 'then' in created;
 }
 
 /** Registers the end-of-playback handler on whichever accessor the node exposes. */

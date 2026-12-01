@@ -16,12 +16,12 @@ This README is the way in: entry points, three quickstarts, and what was observe
 
 - **`.`** — React Native and react-native-web. `FlareProvider`, the wrappers (`FlareView`,
   `FlareText`, `FlareImage`, `FlarePressable`, `FlareButton`), `createFlareComponent`, `useFlareFx`,
-  `FlareFlatList`, `FlareItem`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`. Never
-  imports Skia.
+  `FlareFlatList`, `FlareItem`, `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and
+  `toast`, `FlareTooltip`. Never imports Skia.
 - **`./dom`** — plain React DOM. `FlareProvider`, `FlareFxHost`, the wrappers (`FlareDiv`,
   `FlareSpan`, `FlareButton`, `FlareImg`, `FlareLi`), `createFlareComponent`, `useFlareFx`,
-  `FlareList`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`. Never imports
-  `react-native`, Reanimated or Skia.
+  `FlareList`, `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and `toast`,
+  `FlareTooltip`. Never imports `react-native`, Reanimated or Skia.
 - **`./core`** — the headless part: the preset factories (`fade`, `slide`, `press`, `emerge`,
   `flip`, `shatter`, `disintegrate`, `dust`, `iris`), `defineLivePreset`, `shaderEffect`, the
   timeline combinators (`sequence`, `parallel`, `stagger`, `delay`), `createPresetRegistry`, and
@@ -227,6 +227,39 @@ The DOM `FlareProvider` renders no element of its own, and the host's canvas is 
 `document.body`, fixed over the viewport, taking no pointer events. Where there is no `document`,
 as on a server, the provider's overlay renders nothing and the host makes no canvas.
 
+## Exit on a conditional render
+
+An element you render conditionally unmounts at once, so its `exit` never plays. Put the condition
+directly inside a `FlarePresence` and give the element a `key`: the element then stays mounted
+after the condition turns false, plays its `exit`, and unmounts once that is over.
+
+```tsx
+import { FlarePresence, FlareView } from '@flare-engine/ui-fx';
+import { fade } from '@flare-engine/ui-fx/core';
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
+
+const panelExit = fade();
+
+export function Panel({ open }: { open: boolean }): ReactNode {
+  return (
+    <FlarePresence>
+      {open ? (
+        <FlareView key="panel" exit={panelExit}>
+          <Text>Fades out before it unmounts</Text>
+        </FlareView>
+      ) : null}
+    </FlarePresence>
+  );
+}
+```
+
+On React DOM, `FlarePresence` comes from `./dom` and wraps a `FlareDiv` in the same way. A
+component that is not a Flare component can do the same through `usePresence()`, which returns
+`[isPresent, release]`: once `isPresent` is false, the component stays mounted until it calls
+`release()`. List rows, `FlareModal`, toasts and tooltips keep their own content mounted through
+its exit and need no `FlarePresence`. The details are under "Presence" in the API spec.
+
 ## Virtualised lists
 
 `FlareFlatList` is in the `.` entry. The other two adapters each have an entry of their own, so
@@ -336,8 +369,9 @@ A run passes when it ends:
   the enter on mount and a `useFlareFx().play()` each report
   `onFx({ phase: 'end', finished: true })`.
 - **Components without `onFx`** (`FlareList`, `FlareFlatList`, `FlareModal`, `FlareToaster`,
-  `FlareTooltip`): the content is shown once the enter is over, and removed once the exit is. A
-  `FlareItem` outside a list has nothing to make it exit, so only its enter is checked.
+  `FlareTooltip`): the content is shown once the enter is over, and removed once the exit is. The
+  fixture's `FlareItem` is outside a list and outside a `FlarePresence`, where nothing makes it
+  exit, so only its enter is checked. No fixture renders a `FlarePresence`.
 
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.

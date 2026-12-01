@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { act, type ReactElement, type ReactNode, useEffect } from 'react';
+import {
+  act,
+  type ReactElement,
+  type ReactNode,
+  Suspense,
+  startTransition,
+  use,
+  useEffect,
+  useState,
+} from 'react';
 import { fade } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import type { FlareFlashListProps } from '../../src/rn/flare-flash-list';
+import { RecycleKeyContext } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import { installDom, type Rendered, render } from '../support/dom';
 import { createFakeFxRuntime, staticReducedMotion } from '../support/fakes';
@@ -17,6 +27,7 @@ const flashList = await installFlashListMock();
 
 // Loaded after the mocks, so the entry never reaches the real `react-native` or FlashList.
 const { FlareFlashList } = await import('../../src/flash-list');
+const { FlareView } = await import('../../src/index');
 const { Text } = await import('react-native');
 
 interface Item {
@@ -234,6 +245,53 @@ test('a row that has been on screen is at rest in a cell whose last row was stil
   expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
   expect(reanimated.timings).toHaveLength(1);
   expect(rowMounts).toBe(1);
+});
+
+// A transition whose render suspends is thrown away by React, and a later urgent render starts
+// again from what was committed. The row the thrown-away render gave the cell must not survive it.
+const never = new Promise<void>(() => {});
+
+function Suspends({ when }: { when: boolean }): ReactNode {
+  if (when) use(never);
+  return null;
+}
+
+const cell = {
+  setRow: (_row: string): void => {},
+  tick: (): void => {},
+};
+
+function Cell({ initial }: { initial: string }): ReactNode {
+  const [row, setRow] = useState(initial);
+  const [, setTick] = useState(0);
+  cell.setRow = setRow;
+  cell.tick = () => setTick((n) => n + 1);
+  return (
+    <FlareContext.Provider value={ctx}>
+      <Suspense fallback={null}>
+        <RecycleKeyContext.Provider value={row}>
+          <FlareView enter={fade()}>
+            <Text testID={`row-${row}`}>{row}</Text>
+          </FlareView>
+        </RecycleKeyContext.Provider>
+        <Suspends when={row !== initial} />
+      </Suspense>
+    </FlareContext.Provider>
+  );
+}
+
+test('a row a discarded render gave the cell does not replay the enter of the row it holds', async () => {
+  const r = mount(<Cell initial="a" />);
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.timings).toHaveLength(1);
+
+  await act(async () => startTransition(() => cell.setRow('b')));
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.timings).toHaveLength(1);
+
+  await act(async () => cell.tick());
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.timings).toHaveLength(1);
 });
 
 test('a row whose cell is recycled while it exits is released', () => {

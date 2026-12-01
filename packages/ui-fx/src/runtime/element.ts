@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useReducer, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useReducer, useState } from 'react';
 import type { Vec2Out } from '../core/conventions';
 import { type CompiledLive, compileLive } from '../core/live';
 import type { RectLike } from '../core/placement';
@@ -653,10 +653,7 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
 
   const recycleKey = useContext(RecycleKeyContext);
 
-  // A new machine for a new row: the mount effect below then ends the old one as an unmount
-  // would, and starts this one.
-  const machine = useRef<{ m: Machine; api: Api; key: string | null } | null>(null);
-  if (machine.current === null || machine.current.key !== recycleKey) {
+  const create = (): { m: Machine; api: Api; key: string | null } => {
     const created: Machine = {
       o,
       p,
@@ -678,9 +675,19 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
       committed: [],
       swaps: Promise.resolve(),
     };
-    machine.current = { m: created, api: createApi(created), key: recycleKey };
+    return { m: created, api: createApi(created), key: recycleKey };
+  };
+
+  // A new machine for a new row: the mount effect below then ends the old one as an unmount
+  // would, and starts this one. The machine is state, set while rendering, and not a ref: React
+  // drops the new one together with a render it throws away.
+  const [machine, setMachine] = useState(create);
+  let current = machine;
+  if (current.key !== recycleKey) {
+    current = create();
+    setMachine(current);
   }
-  const { m, api } = machine.current;
+  const { m, api } = current;
   const exiting = !isPresent || m.pressExit;
 
   // Declared first, so the effects below and every later callback read this render's inputs.

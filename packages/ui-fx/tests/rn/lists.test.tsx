@@ -32,8 +32,8 @@ mock.module('../../src/runtime/element', () => ({
 }));
 
 // Loaded after the mocks, so the entry never reaches the real `react-native` or Reanimated.
-const { FlareFlatList, FlareItem } = await import('../../src/index');
-const { Text } = await import('react-native');
+const { FlareFlatList, FlareItem, FlareView } = await import('../../src/index');
+const { Text, View } = await import('react-native');
 
 interface Item {
   id: string;
@@ -185,6 +185,53 @@ test('a removed row stays rendered until its exit releases it', () => {
 
   act(() => reanimated.flush());
   expect(rows(r)).toEqual(['a', 'c']);
+});
+
+test('a row holding a Flare component with no exit stays until its own exit ends', () => {
+  const nested = ({ item }: { item: Item }): ReactElement => (
+    <View testID={`row-${item.id}`}>
+      <FlareView testID={`inner-${item.id}`} />
+    </View>
+  );
+  const list = (data: Item[]): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlareFlatList data={data} keyExtractor={keyOf} renderItem={nested} exit={fade()} />
+    </FlareContext.Provider>
+  );
+  const r = mount(list(items('a', 'b')));
+
+  r.rerender(list(items('a')));
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a']);
+});
+
+test('a Flare component inside a removed row does not play its own exit', () => {
+  const onExited = mock((_finished: boolean) => {});
+  const nested = ({ item }: { item: Item }): ReactElement => (
+    <View testID={`row-${item.id}`}>
+      <FlareView testID={`inner-${item.id}`} exit={fade()} onExited={onExited} />
+    </View>
+  );
+  const list = (data: Item[]): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlareFlatList data={data} keyExtractor={keyOf} renderItem={nested} exit={fade()} />
+    </FlareContext.Provider>
+  );
+  const r = mount(list(items('a', 'b')));
+  const inner = (): Element | null => r.container.querySelector('[data-testid="inner-b"]');
+
+  r.rerender(list(items('a')));
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
+  expect(rn.props(inner()).pointerEvents).toBeUndefined();
+  expect(reanimated.timings).toHaveLength(1);
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a']);
+  expectSameNode(inner(), null);
+  expect(onExited).not.toHaveBeenCalled();
 });
 
 test('a row scrolled away while it exits is released, so it does not stay in the data', () => {

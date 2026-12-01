@@ -25,15 +25,18 @@ interface Entry {
   instance: object | null;
 }
 
-/** What `usePresence` reads. A list gives each of its rows one, in place of a `FlarePresence`. */
+/**
+ * What `usePresence` reads. A list gives each of its rows one, in place of a `FlarePresence`. A
+ * Flare component that reads one answers `null` to everything below it.
+ */
 export const PresenceContext = createContext<PresenceValue | null>(null);
 
 const noop = (): void => {};
 
 /**
  * Whether the nearest `FlarePresence` still has this child among its children, and the function
- * that lets it unmount once it does not. Outside a `FlarePresence` the child is always present
- * and `release` does nothing.
+ * that lets it unmount once it does not. Outside a `FlarePresence`, and inside a Flare component
+ * that is itself below one, the child is always present and `release` does nothing.
  */
 export function usePresence(): [isPresent: boolean, release: () => void] {
   const value = useContext(PresenceContext);

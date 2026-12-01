@@ -52,6 +52,49 @@ test('a keyed FlareView removed from a FlarePresence stays mounted until its exi
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 
+test('a child holding a Flare component with no exit stays until its own exit ends', () => {
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? (
+        <FlareView key="a" testID="row" exit={fade()}>
+          <FlareView testID="inner" />
+        </FlareView>
+      ) : null}
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+  const row = find(r, 'row');
+
+  r.rerender(tree(false));
+  expectSameNode(find(r, 'row'), row);
+
+  act(() => reanimated.flush());
+  expectSameNode(find(r, 'row'), null);
+});
+
+test('a Flare component inside a removed child does not play its own exit', () => {
+  const onExited = mock((_finished: boolean) => {});
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? (
+        <FlareView key="a" testID="row" exit={fade()}>
+          <FlareView testID="inner" exit={fade()} onExited={onExited} />
+        </FlareView>
+      ) : null}
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+
+  r.rerender(tree(false));
+  expect(rn.props(find(r, 'row')).pointerEvents).toBe('none');
+  expect(rn.props(find(r, 'inner')).pointerEvents).toBeUndefined();
+  expect(reanimated.timings).toHaveLength(1);
+
+  act(() => reanimated.flush());
+  expectSameNode(find(r, 'row'), null);
+  expect(onExited).not.toHaveBeenCalled();
+});
+
 test('usePresence reports the removal, and its release unmounts the child', () => {
   let release = (): void => {};
   function Child(): ReactNode {

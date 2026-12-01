@@ -258,7 +258,12 @@ On React DOM, `FlarePresence` comes from `./dom` and wraps a `FlareDiv` in the s
 component that is not a Flare component can do the same through `usePresence()`, which returns
 `[isPresent, release]`: once `isPresent` is false, the component stays mounted until it calls
 `release()`. List rows, `FlareModal`, toasts and tooltips keep their own content mounted through
-its exit and need no `FlarePresence`. The details are under "Presence" in the API spec.
+its exit and need no `FlarePresence`.
+
+Only the element directly inside the `FlarePresence` exits. Flare components inside it, such as a
+`FlareText` or a `FlarePressable` in the panel above, play no `exit` of their own and unmount
+with it once its exit is over. The same holds for the content of a list row, a modal, a toast and
+a tooltip. The details are under "Presence" in the API spec.
 
 ## Virtualised lists
 

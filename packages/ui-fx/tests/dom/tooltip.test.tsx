@@ -5,7 +5,7 @@ import { type Placement, placeFloatingInto, type RectLike } from '../../src/core
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { staticReducedMotion } from '../support/fakes';
 
@@ -109,13 +109,13 @@ afterEach(() => {
 
 test('the bubble is portalled into document.body, where placeFloatingInto puts it', () => {
   const r = mount(tree({ trigger: 'press' }));
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 
   click();
   const at = expected({ side: 'top', align: 'center' });
   expect(at).toMatchObject({ x: 180, y: 252, side: 'top' });
-  expect(r.container.querySelector('[data-flare-tooltip]')).toBeNull();
-  expect(slot()!.parentElement).toBe(document.body);
+  expectSameNode(r.container.querySelector('[data-flare-tooltip]'), null);
+  expectSameNode(slot()!.parentElement, document.body);
   expect(slot()!.getAttribute('data-flare-tooltip')).toBe('top');
   expect(slot()!.style.position).toBe('fixed');
   expect(slot()!.style.left).toBe(`${at.x}px`);
@@ -147,7 +147,7 @@ test('a hover opens it after openDelay and a leave closes it after closeDelay', 
   mount(tree({ openDelay: 0.12, closeDelay: 0.12 }));
   pointer('pointerover');
   await wait(30);
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 
   await wait(150);
   expect(slot()).not.toBeNull();
@@ -165,7 +165,7 @@ test('a pointer that leaves before openDelay never opens it', async () => {
   pointer('pointerover');
   pointer('pointerout');
   await wait(120);
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 });
 
 test('by default focus opens it at once and blur closes it', () => {
@@ -182,7 +182,7 @@ test('a trigger takes only its own events', async () => {
   pointer('pointerover');
   click();
   await wait(20);
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 });
 
 test('a long press opens it once it has been held for openDelay', async () => {
@@ -190,7 +190,7 @@ test('a long press opens it once it has been held for openDelay', async () => {
   pointer('pointerdown');
   pointer('pointerup');
   await wait(100);
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 
   pointer('pointerdown');
   await wait(100);
@@ -212,7 +212,7 @@ test('Escape closes it, and it is removed once its exit has played', async () =>
   expect(waapi.animations.length).toBeGreaterThan(before);
 
   await finish(waapi.liveOn(el));
-  expect(slot()).toBeNull();
+  expectSameNode(slot(), null);
 });
 
 test('a press while it is open closes it, and one while it exits brings it back', () => {
@@ -249,7 +249,7 @@ test('children that are not one element are described through the anchor', () =>
   click();
   expect(trigger().hasAttribute('aria-describedby')).toBe(false);
   expect(anchor.getAttribute('aria-describedby')).toBe(bubble().id);
-  expect(slot()!.parentElement).toBe(document.body);
+  expectSameNode(slot()!.parentElement, document.body);
 });
 
 test('an anchor inside a modal uses the modal’s own overlay', () => {
@@ -276,7 +276,7 @@ test('an anchor inside a modal uses the modal’s own overlay', () => {
   );
 
   click();
-  expect(slot()!.parentElement).toBe(dialog);
-  expect(document.body.querySelector(':scope > [data-flare-tooltip]')).toBeNull();
+  expectSameNode(slot()!.parentElement, dialog);
+  expectSameNode(document.body.querySelector(':scope > [data-flare-tooltip]'), null);
   dialog.remove();
 });

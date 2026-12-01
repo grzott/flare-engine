@@ -11,7 +11,7 @@ import {
   type WebRunState,
 } from '../../src/web/fx-runtime';
 import { settle, start } from '../fx/native/support';
-import { flushFrames, installDom, pendingFrameCount } from '../support/dom';
+import { expectSameNodes, flushFrames, installDom, pendingFrameCount } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
@@ -126,7 +126,7 @@ describe('a run', () => {
     await settle();
     expect(target.captures).toEqual([2048]);
     expect(kit).toHaveBeenCalledTimes(1);
-    expect(mk.surfaces).toEqual([canvas]);
+    expectSameNodes(mk.surfaces, [canvas]);
     expect(mk.images.map((image) => image.source)).toEqual([target.images[0]!.handle]);
     expect(mk.callsOf('drawAtlas')).toHaveLength(0);
     expect(events).toEqual([]);

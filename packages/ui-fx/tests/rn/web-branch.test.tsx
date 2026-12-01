@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ComponentProps, type ReactNode, StrictMode } from 'react';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -68,8 +68,8 @@ test('on the web a FlareView enters through the web driver, never through useAni
   expect(reanimated.timings).toEqual([]);
   expect(waapi.animations).toHaveLength(2);
   const [transform, paint] = waapi.animations;
-  expect(transform!.target).toBe(box);
-  expect(paint!.target).toBe(box);
+  expectSameNode(transform!.target, box);
+  expectSameNode(paint!.target, box);
   expect(transform!.keyframes).toHaveLength(16);
   expect(transform!.options.composite).toBe('add');
   expect(paint!.options.composite).toBe('replace');
@@ -89,7 +89,7 @@ test("on the web the host gets the caller's style, with no animated style after 
   const own = { backgroundColor: 'red' };
   const r = mount(<FlareView testID="box" style={own} />);
   expect(rn.props(find(r, 'box')).style).toBe(own);
-  expect(waapi.animations).toEqual([]);
+  expect(waapi.animations).toHaveLength(0);
 });
 
 test("on the web the origin of a flip follows the caller's style, and the flip plays in 3D", () => {
@@ -115,7 +115,7 @@ test('on the web a live emerge gets a plain overlay view, drawn by the web drive
   );
   const box = find(r, 'box')!;
   expect(box.children).toHaveLength(2);
-  expect(box.firstElementChild).toBe(find(r, 'content'));
+  expectSameNode(box.firstElementChild, find(r, 'content'));
   const overlay = box.lastElementChild as HTMLElement;
   expect(rn.props(overlay).style).toEqual({
     position: 'absolute',
@@ -150,7 +150,7 @@ const list = (show: boolean, props: Partial<ComponentProps<typeof FlareView>> = 
 test('a removed FlareView plays its exit on the web driver and unmounts when both end', async () => {
   const onExited = mock((_finished: boolean) => {});
   const r = mount(list(true, { onExited }));
-  expect(waapi.animations).toEqual([]);
+  expect(waapi.animations).toHaveLength(0);
 
   r.rerender(list(false, { onExited }));
   expect(waapi.animations).toHaveLength(2);
@@ -160,7 +160,7 @@ test('a removed FlareView plays its exit on the web driver and unmounts when bot
   await finish([waapi.animations[0]!]);
   expect(find(r, 'row')).not.toBeNull();
   await finish([waapi.animations[1]!]);
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 
@@ -188,14 +188,14 @@ test('a FlareButton exitOn="press" exits on the web driver and is released at it
 
   await finish(waapi.animations);
   expect(onExited.mock.calls).toEqual([[true]]);
-  expect(find(r, 'button')).toBeNull();
+  expectSameNode(find(r, 'button'), null);
 });
 
 test('press feedback is an added scale animation on the host', () => {
   const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
   fire(find(r, 'box'), 'onTouchStart', touch(1, 1));
   expect(waapi.animations).toHaveLength(1);
-  expect(waapi.animations[0]!.target).toBe(find(r, 'box')!);
+  expectSameNode(waapi.animations[0]!.target, find(r, 'box')!);
   expect(waapi.animations[0]!.options.composite).toBe('add');
   expect(waapi.animations[0]!.keyframes).toEqual([
     { transform: 'scale(1)' },
@@ -224,7 +224,7 @@ test('unmounting removes the animations from the host', () => {
   expect(waapi.liveOn(box)).toHaveLength(2);
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
-  expect(waapi.liveOn(box)).toEqual([]);
+  expect(waapi.liveOn(box)).toHaveLength(0);
 });
 
 function Card(props: { style?: unknown }): ReactNode {

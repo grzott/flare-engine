@@ -1,7 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
 import { act, type ReactNode, Suspense, startTransition, use, useEffect, useState } from 'react';
 import { FlarePresence, usePresence } from '../../src/runtime/presence';
-import { installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 
 installDom();
 
@@ -94,7 +100,7 @@ test('a key that returns before release keeps its instance', () => {
   expect(presentOf(r, 'a')).toBe('false');
   r.rerender(list('a'));
   expect(presentOf(r, 'a')).toBe('true');
-  expect(r.container.querySelector('[data-id="a"]')).toBe(node);
+  expectSameNode(r.container.querySelector('[data-id="a"]'), node);
   expect(mounts).toEqual(['a']);
   expect(ids(r)).toEqual(['a']);
 });
@@ -109,7 +115,7 @@ test('a key that returns after release mounts a new instance', () => {
 
   r.rerender(list('a'));
   expect(ids(r)).toEqual(['a']);
-  expect(r.container.querySelector('[data-id="a"]')).not.toBe(node);
+  expectNotSameNode(r.container.querySelector('[data-id="a"]'), node);
   expect(mounts).toEqual(['a', 'a']);
   expect(presentOf(r, 'a')).toBe('true');
 });

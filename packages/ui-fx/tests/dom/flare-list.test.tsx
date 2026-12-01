@@ -5,7 +5,13 @@ import { createPresetRegistry, type PresetRef } from '../../src/core/registry';
 import type { FlareListProps } from '../../src/dom/flare-list';
 import type { ElementPlatform } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
 
@@ -223,7 +229,7 @@ test('undo: a key re-added during a snapshot exit gives one row, which enters fr
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   const fresh = rowOf(r, 'b');
-  expect(fresh).not.toBe(old);
+  expectNotSameNode(fresh, old);
   // The new row plays its own enter, and nothing reaches the old overlay.
   const [, paint] = waapi.liveOn(fresh);
   expect(waapi.liveOn(fresh)).toHaveLength(2);
@@ -233,7 +239,7 @@ test('undo: a key re-added during a snapshot exit gives one row, which enters fr
 
   act(() => fx.end(true));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  expect(rowOf(r, 'b')).toBe(fresh);
+  expectSameNode(rowOf(r, 'b'), fresh);
   expect(run.cancelResults).toEqual([]);
 });
 
@@ -249,7 +255,7 @@ test('undo in the very commit of the handoff still gives one row, which enters',
     r.rerender(tree(items('a', 'b', 'c'), options));
   });
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  expect(rowOf(r, 'b')).not.toBe(old);
+  expectNotSameNode(rowOf(r, 'b'), old);
   expect(waapi.liveOn(rowOf(r, 'b'))).toHaveLength(2);
 });
 
@@ -262,7 +268,7 @@ test('undo before the handoff keeps the row and cancels its run', async () => {
 
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  expect(rowOf(r, 'b')).toBe(b);
+  expectSameNode(rowOf(r, 'b'), b);
   expect(fx.runs[0]!.cancelResults).toEqual([true]);
   expect(waapi.animations).toHaveLength(0);
 });

@@ -8,7 +8,7 @@ import { type ElementPlatform, useFlareElement } from '../../src/runtime/element
 import { FlarePresence } from '../../src/runtime/presence';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import { exitA11yProps, moveFocusOff, webReducedMotionSource } from '../../src/web/reduced-motion';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import {
   createFakeDriver,
   createFakeFxRuntime,
@@ -59,7 +59,7 @@ const installMatchMedia = (matches: boolean): FakeMedia => {
 // This block runs first, before anything registers a DOM.
 describe('without a window (C19)', () => {
   test('importing the module does not throw', async () => {
-    expect(Reflect.get(globalThis, 'window')).toBeUndefined();
+    expect(typeof Reflect.get(globalThis, 'window')).toBe('undefined');
     expect(Reflect.get(globalThis, 'matchMedia')).toBeUndefined();
     const loaded = await import('../../src/web/reduced-motion');
     expect(typeof loaded.webReducedMotionSource).toBe('function');
@@ -162,7 +162,7 @@ describe('moveFocusOff', () => {
   const focus = (root: HTMLElement, selector: string): HTMLElement => {
     const el = root.querySelector<HTMLElement>(selector)!;
     el.focus();
-    expect(document.activeElement).toBe(el);
+    expectSameNode(document.activeElement, el);
     return el;
   };
 
@@ -177,7 +177,7 @@ describe('moveFocusOff', () => {
     const a = focus(root, '#a');
 
     moveFocusOff(a);
-    expect(document.activeElement).toBe(root.querySelector('#b'));
+    expectSameNode(document.activeElement, root.querySelector('#b'));
   });
 
   test('a focused descendant counts, and a sibling may hold the focusable', () => {
@@ -187,7 +187,7 @@ describe('moveFocusOff', () => {
     focus(root, '#a');
 
     moveFocusOff(root.querySelector('#row-a')!);
-    expect(document.activeElement).toBe(root.querySelector('#b'));
+    expectSameNode(document.activeElement, root.querySelector('#b'));
   });
 
   test('a sibling that is itself leaving is skipped', () => {
@@ -197,7 +197,7 @@ describe('moveFocusOff', () => {
     const a = focus(root, '#a');
 
     moveFocusOff(a);
-    expect(document.activeElement).toBe(root.querySelector('#c'));
+    expectSameNode(document.activeElement, root.querySelector('#c'));
   });
 
   test('a sibling whose focusable refuses focus is skipped', () => {
@@ -207,7 +207,7 @@ describe('moveFocusOff', () => {
     const a = focus(root, '#a');
 
     moveFocusOff(a);
-    expect(document.activeElement).toBe(root.querySelector('#c'));
+    expectSameNode(document.activeElement, root.querySelector('#c'));
   });
 
   test('a hidden input is not a focus target', () => {
@@ -217,7 +217,7 @@ describe('moveFocusOff', () => {
     const a = focus(root, '#a');
 
     moveFocusOff(a);
-    expect(document.activeElement).toBe(root.querySelector('#c'));
+    expectSameNode(document.activeElement, root.querySelector('#c'));
   });
 
   test('with no focusable sibling after it, focus goes to document.body', () => {
@@ -225,7 +225,7 @@ describe('moveFocusOff', () => {
     const a = focus(root, '#a');
 
     moveFocusOff(a);
-    expect(document.activeElement).toBe(document.body);
+    expectSameNode(document.activeElement, document.body);
   });
 
   test('focus elsewhere is left alone', () => {
@@ -233,7 +233,7 @@ describe('moveFocusOff', () => {
     const c = focus(root, '#c');
 
     moveFocusOff(root.querySelector('#a')!);
-    expect(document.activeElement).toBe(c);
+    expectSameNode(document.activeElement, c);
   });
 });
 
@@ -344,7 +344,7 @@ describe('in the element runtime', () => {
     const h = harness(shatter());
     const r = h.mount(['a', 'b']);
     button(r, 'a').focus();
-    expect(document.activeElement).toBe(button(r, 'a'));
+    expectSameNode(document.activeElement, button(r, 'a'));
 
     const target = h.targets.a!;
     const focusAtHide: (Element | null)[] = [];
@@ -355,7 +355,7 @@ describe('in the element runtime', () => {
     };
 
     r.rerender(h.tree(['b']));
-    expect(document.activeElement).toBe(button(r, 'b'));
+    expectSameNode(document.activeElement, button(r, 'b'));
     expect(row(r, 'a')!.getAttribute('aria-hidden')).toBe('true');
     expect(target.hidden.value).toBe(0);
 
@@ -363,7 +363,7 @@ describe('in the element runtime', () => {
     expect(h.fx.runs).toHaveLength(1);
     act(() => h.fx.handoff());
     expect(target.hidden.value).toBe(1);
-    expect(focusAtHide).toEqual([button(r, 'b')]);
+    expectSameNodes(focusAtHide, [button(r, 'b')]);
   });
 
   test('with nothing after it, a focused exiting element hands focus to document.body', () => {
@@ -372,7 +372,7 @@ describe('in the element runtime', () => {
     button(r, 'b').focus();
 
     r.rerender(h.tree(['a']));
-    expect(document.activeElement).toBe(document.body);
+    expectSameNode(document.activeElement, document.body);
     expect(h.targets.b!.hidden.value).toBe(0);
   });
 
@@ -382,6 +382,6 @@ describe('in the element runtime', () => {
     button(r, 'b').focus();
 
     r.rerender(h.tree(['b']));
-    expect(document.activeElement).toBe(button(r, 'b'));
+    expectSameNode(document.activeElement, button(r, 'b'));
   });
 });

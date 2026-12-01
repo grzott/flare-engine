@@ -13,7 +13,7 @@ import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
 import { useFlareContext } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 
 installDom();
@@ -130,7 +130,7 @@ test('a FlareDiv enter={slide({ from: "right" })} starts 48 px to the right', ()
   const box = find(r, 'box')!;
   expect(box.tagName).toBe('DIV');
   expect(waapi.animations).toHaveLength(2);
-  expect(waapi.animations[0]!.target).toBe(box);
+  expectSameNode(waapi.animations[0]!.target, box);
   expect(waapi.animations[0]!.keyframes[0]!.transform).toBe(
     'translate(48px, 0px) rotate(0deg) scale(1)',
   );
@@ -187,7 +187,7 @@ test('a FlareButton exitOn="press" plays its exit on click, then is released', a
 
   await finish(waapi.animations);
   expect(onExited.mock.calls).toEqual([[true]]);
-  expect(find(r, 'button')).toBeNull();
+  expectSameNode(find(r, 'button'), null);
 });
 
 test('a flip sets its origin as the transform-origin of the host, and plays in 3D', () => {
@@ -242,7 +242,7 @@ test("a flip with origin 'press' turns about the centre before any press", () =>
 test('a FlareButton without exitOn="press" stays after a click', () => {
   const r = mount(<FlareButton data-testid="button" exit={fade()} />);
   click(find(r, 'button'));
-  expect(waapi.animations).toEqual([]);
+  expect(waapi.animations).toHaveLength(0);
   expect(find(r, 'button')!.style.pointerEvents).toBe('');
 });
 
@@ -267,7 +267,7 @@ test('an exiting FlareDiv has pointer-events: none until it is released (C40)', 
   await finish([waapi.animations[0]!]);
   expect(find(r, 'row')!.style.pointerEvents).toBe('none');
   await finish([waapi.animations[1]!]);
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
 });
 
 test('an exiting FlareDiv keeps the rest of its style and gets its own pointer-events back', () => {
@@ -295,7 +295,7 @@ test('an exiting FlareDiv has aria-hidden="true" until it is released', async ()
   await finish([waapi.animations[0]!]);
   expect(find(r, 'row')!.getAttribute('aria-hidden')).toBe('true');
   await finish([waapi.animations[1]!]);
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
 });
 
 test('a row that comes back during its exit reverses both animations', () => {
@@ -319,14 +319,14 @@ test('a focused FlareButton whose exit starts hands focus to the next focusable 
   );
   const first = find(r, 'first')!;
   first.focus();
-  expect(document.activeElement).toBe(first);
+  expectSameNode(document.activeElement, first);
 
   click(first);
   // The exit has only started: the button is still mounted and nothing has hidden it.
-  expect(find(r, 'first')).toBe(first);
+  expectSameNode(find(r, 'first'), first);
   expect(first.style.visibility).toBe('');
   expect(waapi.animations).toHaveLength(2);
-  expect(document.activeElement).toBe(find(r, 'second'));
+  expectSameNode(document.activeElement, find(r, 'second'));
 });
 
 test('a removed row hands on the focus one of its descendants holds', () => {
@@ -343,7 +343,7 @@ test('a removed row hands on the focus one of its descendants holds', () => {
   find(r, 'a-button')!.focus();
   r.rerender(rows(['b']));
   expect(find(r, 'a')).not.toBeNull();
-  expect(document.activeElement).toBe(find(r, 'b-button'));
+  expectSameNode(document.activeElement, find(r, 'b-button'));
 });
 
 test('an exit does not take focus from another element', () => {
@@ -360,7 +360,7 @@ test('an exit does not take focus from another element', () => {
   find(r, 'elsewhere')!.focus();
   r.rerender(tree(false));
   expect(find(r, 'leaving')!.getAttribute('aria-hidden')).toBe('true');
-  expect(document.activeElement).toBe(find(r, 'elsewhere'));
+  expectSameNode(document.activeElement, find(r, 'elsewhere'));
 });
 
 test("createFlareComponent('section') renders a <section> and forwards ref", () => {
@@ -370,7 +370,7 @@ test("createFlareComponent('section') renders a <section> and forwards ref", () 
   const section = find(r, 'section')!;
   expect(section.tagName).toBe('SECTION');
   expect(section.className).toBe('card');
-  expect(ref.current).toBe(section);
+  expectSameNode(ref.current, section);
 });
 
 test('createFlareComponent forwards a callback ref too, and runs its cleanup', () => {
@@ -386,7 +386,7 @@ test('createFlareComponent forwards a callback ref too, and runs its cleanup', (
       }}
     />,
   );
-  expect(seen).toEqual([find(r, 'section')]);
+  expectSameNodes(seen, [find(r, 'section')]);
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
   expect(cleanup).toHaveBeenCalledTimes(1);
@@ -408,7 +408,7 @@ test('createFlareComponent(Custom) animates the host its ref reaches and passes 
   const r = mount(<FlareCard ref={ref} title="Hello" enter={fade()} />);
   const card = find(r, 'card')!;
   expect(card.textContent).toBe('Hello');
-  expect(ref.current).toBe(card);
+  expectSameNode(ref.current, card);
   expect(waapi.liveOn(card)).toHaveLength(2);
 });
 
@@ -483,7 +483,7 @@ test('unmounting removes the animations from the host', () => {
   expect(waapi.liveOn(box)).toHaveLength(2);
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
-  expect(waapi.liveOn(box)).toEqual([]);
+  expect(waapi.liveOn(box)).toHaveLength(0);
 });
 
 test('the default reduced-motion source is the prefers-reduced-motion media query', () => {
@@ -568,11 +568,11 @@ test('the overlay of FlareProvider portals into document.body', () => {
   const r = mount(tree(true));
   const tip = document.querySelector('[data-testid="tip"]');
   expect(tip).not.toBeNull();
-  expect(tip!.parentElement).toBe(document.body);
+  expectSameNode(tip!.parentElement, document.body);
   expect(r.container.contains(tip)).toBe(false);
 
   r.rerender(tree(false));
-  expect(document.querySelector('[data-testid="tip"]')).toBeNull();
+  expectSameNode(document.querySelector('[data-testid="tip"]'), null);
 });
 
 test('FlareProvider adds no element of its own', () => {
@@ -582,7 +582,7 @@ test('FlareProvider adds no element of its own', () => {
     </FlareProvider>,
   );
   expect(r.container.children).toHaveLength(1);
-  expect(r.container.firstElementChild).toBe(find(r, 'app'));
+  expectSameNode(r.container.firstElementChild, find(r, 'app'));
 });
 
 function Player({ probe }: { probe(fx: ReturnType<typeof useFlareFx>): void }): ReactNode {
@@ -594,7 +594,7 @@ function Player({ probe }: { probe(fx: ReturnType<typeof useFlareFx>): void }): 
 test('useFlareFx plays a preset on the element its ref is on', async () => {
   let fx: ReturnType<typeof useFlareFx> | null = null;
   const r = mount(<Player probe={(next) => (fx = next)} />);
-  expect(fx!.ref.current).toBe(find(r, 'box'));
+  expectSameNode(fx!.ref.current, find(r, 'box'));
 
   let played: Promise<boolean> | null = null;
   act(() => {
@@ -639,8 +639,8 @@ test('a FlareDiv with a live emerge has a shadow overlay as its last child: abso
   const box = find(r, 'box')!;
   const overlay = shadowOf(box)!;
   expect(overlay).not.toBeNull();
-  expect(box.lastElementChild).toBe(overlay);
-  expect(box.firstElementChild).toBe(find(r, 'content'));
+  expectSameNode(box.lastElementChild, overlay);
+  expectSameNode(box.firstElementChild, find(r, 'content'));
   expect(overlay.style.position).toBe('absolute');
   for (const side of ['top', 'right', 'bottom', 'left'] as const) {
     expect(overlay.style[side]).toBe('0px');
@@ -662,7 +662,7 @@ test('a shadow overlay appears only for a live emerge', () => {
       <FlareDiv data-testid="plain" />
     </>,
   );
-  for (const id of ['fade', 'slide', 'plain']) expect(shadowOf(find(r, id))).toBeNull();
+  for (const id of ['fade', 'slide', 'plain']) expectSameNode(shadowOf(find(r, id)), null);
   expect(r.container.querySelectorAll('[data-flare-shadow]')).toHaveLength(0);
 });
 
@@ -674,7 +674,7 @@ test('the overlay comes with a played emerge and goes with the next preset that 
   }
   const r = mount(<Owner />);
   const box = find(r, 'box')!;
-  expect(shadowOf(box)).toBeNull();
+  expectSameNode(shadowOf(box), null);
 
   act(() => {
     fx!.play(emerge());
@@ -685,14 +685,14 @@ test('the overlay comes with a played emerge and goes with the next preset that 
   act(() => {
     fx!.play(emerge({ angle: 0 }));
   });
-  expect(shadowOf(box)).toBe(overlay);
+  expectSameNode(shadowOf(box), overlay);
   expect(waapi.liveOn(overlay)).toHaveLength(1);
 
   act(() => {
     fx!.play(fade({ opacity: 0.5 }));
   });
-  expect(shadowOf(box)).toBeNull();
-  expect(waapi.liveOn(overlay)).toEqual([]);
+  expectSameNode(shadowOf(box), null);
+  expect(waapi.liveOn(overlay)).toHaveLength(0);
 });
 
 test('the children of the host stay mounted when the overlay comes and goes', () => {
@@ -729,7 +729,7 @@ test('the children of the host stay mounted when the overlay comes and goes', ()
     act(() => {
       fx!.play(fade());
     });
-    expect(shadowOf(find(r, 'box'))).toBeNull();
+    expectSameNode(shadowOf(find(r, 'box')), null);
     expect(mounts).toBe(expected);
   }
 });
@@ -790,7 +790,7 @@ test('unmounting an emerged element removes the animation of its overlay too', (
   const overlay = shadowOf(find(r, 'box'))!;
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
-  expect(waapi.liveOn(overlay)).toEqual([]);
+  expect(waapi.liveOn(overlay)).toHaveLength(0);
 });
 
 test('useFlareFx is the same object on every render, and resolves false without an element', async () => {
@@ -833,7 +833,7 @@ test('useFlareFx swaps content: the preset plays out, update runs, and it plays 
   await finish(waapi.animations);
   expect(find(r, 'box')!.textContent).toBe('new');
   const back = waapi.animations.at(-1)!;
-  expect(back).not.toBe(out);
+  expect(back === out).toBe(false);
   expect(back.keyframes[0]!.opacity).toBeCloseTo(0.5, 6);
   expect(back.keyframes.at(-1)!.opacity).toBe(1);
 

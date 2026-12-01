@@ -6,7 +6,7 @@ import { createPresetRegistry } from '../../src/core/registry';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { FlareToasterProps } from '../../src/runtime/toaster';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { staticReducedMotion } from '../support/fakes';
 
@@ -82,12 +82,12 @@ afterEach(() => {
 
 test('the toasts are portalled into document.body, in a fixed container at the bottom', () => {
   const r = mountToaster();
-  expect(document.body.querySelector('[data-flare-toaster]')).toBeNull();
+  expectSameNode(document.body.querySelector('[data-flare-toaster]'), null);
 
   show('a');
   expect(toasts(r.container)).toEqual([]);
   const container = document.body.querySelector<HTMLElement>('[data-flare-toaster]')!;
-  expect(container.parentElement).toBe(document.body);
+  expectSameNode(container.parentElement, document.body);
   expect(toasts(container)).toEqual(['a']);
   expect(container.style.position).toBe('fixed');
   expect(container.style.flexDirection).toBe('column-reverse');
@@ -155,7 +155,7 @@ test('the exit preset plays before the toast is removed', async () => {
 
   await finish(waapi.liveOn(el));
   expect(el.isConnected).toBe(false);
-  expect(document.body.querySelector('[data-flare-toaster]')).toBeNull();
+  expectSameNode(document.body.querySelector('[data-flare-toaster]'), null);
 });
 
 test('dismiss() exits every toast, the waiting ones without showing them', async () => {
@@ -263,7 +263,7 @@ test('two toasters, the root one and one inside a modal, render independently', 
   const nested = dialog.querySelector<HTMLElement>('[data-flare-toaster]')!;
   expect(toasts(root)).toEqual(['a']);
   expect(toasts(nested)).toEqual(['b']);
-  expect(nested.parentElement).toBe(dialog);
+  expectSameNode(nested.parentElement, dialog);
 
   act(() => inner.dismiss());
   expect(exiting('b')).toBe(true);

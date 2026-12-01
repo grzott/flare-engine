@@ -4,7 +4,13 @@ import type { View } from 'react-native';
 import { emerge, shatter } from '../../../src/core/presets';
 import type { FxRuntime } from '../../../src/runtime/contracts';
 import type { FlareContextValue } from '../../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../../support/dom';
+import {
+  expectSameNode,
+  expectSameNodes,
+  installDom,
+  type Rendered,
+  render,
+} from '../../support/dom';
 import { createFakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
@@ -459,7 +465,7 @@ describe('FxCaptureRoot', () => {
     rendered.push(view);
 
     const root = view.container.firstElementChild;
-    expect<unknown>(ref.current).toBe(root);
+    expectSameNode(ref.current, root);
     const props = rn.props(root);
     expect(props.collapsable).toBe(false);
     // The margin takes back what the padding adds, so the element stays where it was.
@@ -487,7 +493,7 @@ describe('FxCaptureRoot', () => {
 
     const image = await captureView(ref, 2048, 16);
 
-    expect(skia.captured).toEqual([view.container.firstElementChild]);
+    expectSameNodes(skia.captured, [view.container.firstElementChild]);
     expect(image?.padding).toBe(16);
   });
 });

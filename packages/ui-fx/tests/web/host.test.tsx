@@ -7,7 +7,15 @@ import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
 import { ContextProbe, settle, start } from '../fx/native/support';
-import { flushFrames, installDom, pendingFrameCount, type Rendered, render } from '../support/dom';
+import {
+  expectSameNode,
+  expectSameNodes,
+  flushFrames,
+  installDom,
+  pendingFrameCount,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
@@ -106,10 +114,10 @@ describe('FlareFxHost', () => {
     rendered.push(view);
 
     expect(view.container.querySelector('[data-testid="app"]')).not.toBeNull();
-    expect(view.container.querySelector('canvas')).toBeNull();
+    expectSameNode(view.container.querySelector('canvas'), null);
     expect(canvases()).toHaveLength(1);
     const canvas = canvases()[0]!;
-    expect(canvas.parentElement).toBe(document.body);
+    expectSameNode(canvas.parentElement, document.body);
     expect(canvas.style.pointerEvents).toBe('none');
     expect(canvas.style.position).toBe('fixed');
     // happy-dom keeps '0'; a browser reads it back as '0px'.
@@ -199,10 +207,13 @@ describe('FlareFxHost', () => {
 
     expect(within?.fx).not.toBeNull();
     expect(within?.fx).not.toBe(fx);
-    expect(canvases().map((canvas) => canvas.parentElement)).toEqual([document.body, root]);
+    expectSameNodes(
+      canvases().map((canvas) => canvas.parentElement),
+      [document.body, root],
+    );
 
     unmount(nested);
-    expect(root.querySelector('canvas')).toBeNull();
+    expectSameNode(root.querySelector('canvas'), null);
     root.remove();
   });
 
@@ -297,7 +308,7 @@ describe('the CanvasKit a host draws with', () => {
     await flushFrames(1);
 
     expect(events).toEqual(['handoff']);
-    expect(prop.surfaces).toEqual([canvases()[0]]);
+    expectSameNodes(prop.surfaces, [canvases()[0]]);
     expect(prop.callsOf('drawAtlas')).toHaveLength(1);
     expect(loadCanvasKit).not.toHaveBeenCalled();
   });

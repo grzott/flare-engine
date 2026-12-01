@@ -5,7 +5,7 @@ import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
 import { ContextProbe, settle } from '../fx/native/support';
-import { flushFrames, installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, flushFrames, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
@@ -110,8 +110,8 @@ test('a host adds no element around a wrapper', () => {
   const bare = mount(<FlareDiv data-testid="box" />);
   const hosted = mount(underHost(<FlareDiv data-testid="box" />));
 
-  expect(find(bare, 'box')?.parentElement).toBe(bare.container);
-  expect(find(hosted, 'box')?.parentElement).toBe(hosted.container);
+  expectSameNode(find(bare, 'box')?.parentElement, bare.container);
+  expectSameNode(find(hosted, 'box')?.parentElement, hosted.container);
 });
 
 test('under a host a snapshot exit is captured once, of the element, and drawn by the effect', async () => {
@@ -122,19 +122,20 @@ test('under a host a snapshot exit is captured once, of the element, and drawn b
   r.rerender(list(underHost, false, onExited));
   await settle();
   expect(rasterizer).toHaveBeenCalledTimes(1);
-  expect(rasterizer.mock.calls[0]).toEqual([row, 2]);
+  expectSameNode(rasterizer.mock.calls[0]?.[0], row);
+  expect(rasterizer.mock.calls[0]?.[1]).toBe(2);
   expect(kit.images.map((image) => image.source)).toEqual([raster]);
-  expect(find(r, 'row')).toBe(row);
+  expectSameNode(find(r, 'row'), row);
   expect(row.style.visibility).toBe('');
 
   // The first frame draws the shards, hides the element through its driver and hands it off.
   await flushFrames(1);
   expect(kit.callsOf('drawAtlas')).toHaveLength(1);
   expect(row.style.visibility).toBe('hidden');
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited).not.toHaveBeenCalled();
   // The live fallback never started.
-  expect(waapi.animations).toEqual([]);
+  expect(waapi.animations).toHaveLength(0);
 
   await flushFrames(Math.ceil(presetDuration(shatter()) * 60) + 2);
   expect(onExited.mock.calls).toEqual([[true]]);
@@ -156,7 +157,7 @@ test('without a host the same exit plays its live fallback, and nothing is captu
   expect(find(r, 'row')).not.toBeNull();
 
   await finish(waapi.animations);
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 

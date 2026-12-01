@@ -5,7 +5,7 @@ import { createPresetRegistry, type PresetRef } from '../../src/core/registry';
 import type { FlareFlatListProps } from '../../src/rn/flare-flat-list';
 import type { ElementPlatform } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -275,7 +275,7 @@ test('undo before the handoff keeps the row and cancels its run', async () => {
 
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  expect(hostOf(r, 'b')).toBe(host);
+  expectSameNode(hostOf(r, 'b'), host);
   expect(fx.runs[0]!.cancelResults).toEqual([true]);
   expect(reanimated.timings).toHaveLength(0);
 });

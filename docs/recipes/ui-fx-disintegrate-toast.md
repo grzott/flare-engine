@@ -1,0 +1,77 @@
+# Disintegrate a toast
+
+How to make a `@flare-engine/ui-fx` toast crumble into grains when it is dismissed.
+
+`disintegrate` is a snapshot preset: the toaster has to be mounted under a `FlareFxHost` (see the [ui-fx quickstarts](../../packages/ui-fx/README.md#quickstarts)). Without one a toast plays the preset's live fallback, a 0.15 s fade.
+
+---
+
+## Mount one toaster
+
+`FlareToaster` renders the toasts of the store behind `toast()`. It draws no chrome: each toast is a `FlareView` around the message you give it, so style the message. A string or a number is put in a bare `Text`.
+
+```tsx
+import { FlareToaster } from '@flare-engine/ui-fx';
+import { disintegrate, slide } from '@flare-engine/ui-fx/core';
+import type { ReactNode } from 'react';
+
+const toastEnter = slide({ from: 'top', distance: 24 });
+// The grains are released by a front that crosses the toast downwards in 0.4 s. Angles are
+// degrees of travel, 0 up and clockwise, so 180 is down; the default, 90, sweeps towards +x.
+const toastExit = disintegrate({ release: { angle: 180, duration: 0.4 } });
+
+/** Render this below the app's FlareProvider and FlareFxHost. */
+export function Toasts(): ReactNode {
+  return <FlareToaster position="top" enter={toastEnter} exit={toastExit} />;
+}
+```
+
+`enter` and `exit` here are the defaults for every toast that names none of its own. The toaster's other props (`visibleToasts`, `gap`, `offset`, `duration`, `store`) and their defaults are in the [API spec](../design/api-specs.md#flare-engineui-fx-private-unpublished).
+
+Where it is mounted matters twice:
+
+- The stack is drawn in the overlay layer of the nearest `FlareProvider`, so it sits above the app whatever its place in the tree.
+- The toasts play their snapshot presets on the `FlareFxHost` above the **toaster**. A toaster mounted outside the host has none, and falls back.
+
+A native modal covers that overlay layer. `FlareModal` therefore carries a provider and a host of its own: a toaster that should show over a modal is mounted inside it.
+
+---
+
+## Show and dismiss
+
+`toast(message, options?)` works from anywhere, a component or not, and returns the toast's id. A toast can carry its own `exit`, which wins over the toaster's.
+
+```tsx
+import { toast } from '@flare-engine/ui-fx';
+import { disintegrate } from '@flare-engine/ui-fx/core';
+import { StyleSheet, Text, View } from 'react-native';
+
+const styles = StyleSheet.create({
+  toast: { padding: 12, borderRadius: 8, backgroundColor: '#1f2430' },
+  text: { color: '#ffffff' },
+});
+
+// Finer grains than the default 4 px cells, for this one toast.
+const fineGrains = disintegrate({ fragment: { cell: 2 } });
+
+export function notifySaved(): string {
+  return toast(
+    <View style={styles.toast}>
+      <Text style={styles.text}>Saved</Text>
+    </View>,
+    { duration: 3, exit: fineGrains },
+  );
+}
+
+export function dismissAll(): void {
+  toast.dismiss();
+}
+```
+
+- `duration` is in seconds. The countdown does not run while a finger is down on the toast (on React DOM, while the pointer is over it).
+- `toast.dismiss(id)` removes one toast and `toast.dismiss()` all of them; either way the removed toasts play their exit.
+- `queue` places a new toast among the waiting ones: `'standby'` (the default, at the end), `'next'`, `'immediate'` or `'reset'`.
+- `disintegrate` and `shatter` take no `duration`, `easing` or `spring`: each throws a `RangeError`. Their run length is `release.duration + life.lifetime × (1 + life.lifetimeVariance)`, which `presetDuration(preset)` returns.
+- The piece count is capped. A `cell` that would give more than `maxFragments` pieces (3,000 by default) grows a pixel at a time until the grid fits, so a large toast gets coarser grains rather than more of them.
+
+On React DOM import `FlareToaster` and `toast` from `@flare-engine/ui-fx/dom`; the props and options are the same, and each toast is a `FlareDiv`.

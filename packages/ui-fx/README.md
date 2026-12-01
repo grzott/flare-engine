@@ -1,48 +1,332 @@
 # @flare-engine/ui-fx
 
-Animated wrappers for React Native, react-native-web and React DOM components.
+Animated wrappers for React Native, react-native-web and React DOM components: enter, exit and press
+presets on your own components, lists, modals, toasts and tooltips, plus snapshot effects (shatter,
+disintegrate, dust, iris, shader emerge, your own SkSL) drawn on a Skia or CanvasKit overlay.
 
-**Status: private, not published.** The package is being built towards 0.5.0 and has no public API
-yet. Design: [docs/plans/ui-fx-2026-11.md](https://github.com/grzott/flare-engine/blob/main/docs/plans/ui-fx-2026-11.md).
+**Status: private, not published.** `package.json` is `"private": true` and the package is not on
+npm; it is being built towards 0.5.0. The API below is what the source exports today and can still
+change before the first release. Design: [docs/plans/ui-fx-2026-11.md](https://github.com/grzott/flare-engine/blob/main/docs/plans/ui-fx-2026-11.md).
+
+The full API, with every export of every entry, is the
+[`@flare-engine/ui-fx` section of the API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx-private-unpublished).
+This README is the way in: entry points, three quickstarts, and what was observed where.
 
 ## Entry points
 
-- **`.`** — React Native and react-native-web. Never imports Skia.
-- **`./dom`** — plain React DOM. Never imports `react-native`, Reanimated or Skia.
-- **`./core`** — the headless maths. Imports `@flare-engine/math` only.
-- **`./fx`** — the snapshot-effect host. Conditional exports pick the file: `react-native` resolves
-  the RN-Skia host, `browser` and `default` resolve the CanvasKit host.
+- **`.`** — React Native and react-native-web. `FlareProvider`, the wrappers (`FlareView`,
+  `FlareText`, `FlareImage`, `FlarePressable`, `FlareButton`), `createFlareComponent`, `useFlareFx`,
+  `FlareFlatList`, `FlareItem`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`. Never
+  imports Skia.
+- **`./dom`** — plain React DOM. `FlareProvider`, `FlareFxHost`, the wrappers (`FlareDiv`,
+  `FlareSpan`, `FlareButton`, `FlareImg`, `FlareLi`), `createFlareComponent`, `useFlareFx`,
+  `FlareList`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`. Never imports
+  `react-native`, Reanimated or Skia.
+- **`./core`** — the headless part: the preset factories (`fade`, `slide`, `press`, `emerge`,
+  `flip`, `shatter`, `disintegrate`, `dust`, `iris`), `defineLivePreset`, `shaderEffect`, the
+  timeline combinators (`sequence`, `parallel`, `stagger`, `delay`), `createPresetRegistry`, and
+  the maths under them. Imports `@flare-engine/math` only, and no React.
+- **`./fx`** — the snapshot-effect host, `FlareFxHost`. Conditional exports pick the file:
+  `react-native` resolves the RN-Skia host, `browser` and `default` resolve the CanvasKit host,
+  which also exports `setWebRasterizer` and `modernScreenshotRasterizer`.
 - **`./flash-list`** — `FlareFlashList`, for FlashList v2. The only entry that imports
   `@shopify/flash-list`, an optional peer.
 - **`./legend-list`** — `FlareLegendList`, for Legend List v3. The only entry that imports
   `@legendapp/list`, an optional peer.
 
-Each entry currently exports only `UI_FX_ENTRY`, a marker naming the entry that was resolved.
+Every entry also exports `UI_FX_ENTRY`, a string naming the entry that was resolved (`'rn'`,
+`'dom'`, `'core'`, `'fx-native'` or `'fx-web'`, `'flash-list'`, `'legend-list'`).
+
+There are two kinds of preset, and the split decides what you have to mount:
+
+- **Live presets** (`fade`, `slide`, `press`, `flip`, live `emerge`, a `defineLivePreset` preset)
+  animate the element's own style. They need a `FlareProvider` and nothing else.
+- **Snapshot presets** (`shatter`, `disintegrate`, `dust`, `iris`, shader `emerge`, a
+  `shaderEffect`) capture the element and animate the capture on an overlay. They need a
+  `FlareFxHost` above the element, and on the web a rasterizer. Where one cannot play, because
+  there is no host, no capture, or reduced motion is on, the element plays the preset's live
+  fallback instead: its own `fallback`, or a 0.15 s fade.
+
+## Quickstarts
+
+### React Native
+
+A screen uses the wrappers from `.` and the presets from `./core`:
+
+```tsx
+import { FlareButton, FlareView } from '@flare-engine/ui-fx';
+import { press, shatter, slide } from '@flare-engine/ui-fx/core';
+import type { ReactNode } from 'react';
+import { StyleSheet, Text } from 'react-native';
+
+const cardEnter = slide({ from: 'bottom' });
+const pressed = press();
+const burst = shatter();
+
+const styles = StyleSheet.create({
+  card: { margin: 16, padding: 16, borderRadius: 12, backgroundColor: '#1f2430' },
+  text: { color: '#ffffff' },
+});
+
+export function Screen(): ReactNode {
+  return (
+    <>
+      <FlareView enter={cardEnter} style={styles.card}>
+        <Text style={styles.text}>Slides in on mount</Text>
+      </FlareView>
+      <FlareButton label="Tap to shatter" press={pressed} exit={burst} exitOn="press" />
+    </>
+  );
+}
+```
+
+The root mounts `FlareProvider`, and `FlareFxHost` inside it. Both draw an absolute fill above
+their children, so mount them where they fill the screen.
+
+```tsx no-check
+import { FlareProvider } from '@flare-engine/ui-fx';
+import { FlareFxHost } from '@flare-engine/ui-fx/fx';
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import { Screen } from './Screen';
+
+export function App(): ReactNode {
+  return (
+    <View style={{ flex: 1 }}>
+      <FlareProvider>
+        <FlareFxHost>
+          <Screen />
+        </FlareFxHost>
+      </FlareProvider>
+    </View>
+  );
+}
+```
+
+`FlareFxHost` comes from `./fx`, the only entry that imports `@shopify/react-native-skia`. An app
+that plays live presets only can leave the host out, and Skia with it: `shatter` above then plays
+its live fallback.
+
+Peers for this setup: `react-native`, `react-native-reanimated`, `react-native-worklets`, and for
+the host `@shopify/react-native-skia`. The floors are under [Peer dependencies](#peer-dependencies).
+
+#### Native setup notes
+
+- **Worklets Bundle Mode is recommended.** `react-native-worklets` has two modes, Legacy Eval (the
+  default) and [Bundle Mode](https://docs.swmansion.com/react-native-worklets/docs/bundleMode/),
+  which the app opts into. ui-fx is written to run in both. The recommendation rests on the design
+  spike (Pixel 7, Android 17, release build): its worklets ran 1.3–1.8× faster in Bundle Mode, and
+  handing per-effect data to the UI runtime, and calling a worklet imported from another module
+  without `importForwarding`, passed in both modes.
+- **The first release build can fail once.** With Bundle Mode, a release build made after worklet
+  code changed can stop with `Failed to get the SHA-1 for …/.worklets/<id>.js`. Run the build
+  again: the second one passes.
+- **The display-mode module (Android).** On Android 15 and later the OS picks the render rate, and
+  an overlay that moves only Skia content can be given 30–60 Hz on a faster panel. While a snapshot
+  effect plays, the host asks for the panel's fastest display mode at the current resolution, and
+  clears the request when the last effect ends. The native half is a small Expo module shipped in
+  this package (`expo-module.config.json`, `android/`; the JS half is
+  `src/fx/native/display-mode.ts`):
+  - **What it needs:** an app built with Expo modules, where `expo-modules-core` (an optional peer)
+    autolinks the module into a development build or a release build. It is not in Expo Go, and
+    an app without Expo modules does not link it.
+  - **How to tell whether it is linked:** in a development build on Android, the first snapshot
+    effect logs this once when the module is missing:
+
+    ```text
+    ui-fx: the display-mode module is not in this build (no Expo modules, or Expo Go), so snapshot effects may run at 30–60 Hz on Android 15 and later.
+    ```
+
+    If a snapshot effect has played there and the warning is absent, the module was found.
+    Production builds never log it.
+  - Without the module everything still plays, at the rate the OS picks. iOS and the web need
+    nothing here.
+
+### react-native-web
+
+The same screen and the same tree, plus two things the browser needs: a rasterizer, which captures
+an element for a snapshot effect, and the CanvasKit binary the host draws with.
+
+```tsx no-check
+import { FlareProvider } from '@flare-engine/ui-fx';
+import { FlareFxHost, modernScreenshotRasterizer, setWebRasterizer } from '@flare-engine/ui-fx/fx';
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import { Screen } from './Screen';
+
+// Once, before the first snapshot effect. It loads `modern-screenshot` on this call.
+setWebRasterizer(await modernScreenshotRasterizer());
+
+// Where your bundler serves `canvaskit-wasm/bin/full/canvaskit.wasm`.
+const CANVASKIT_WASM = '/assets/canvaskit.wasm';
+
+export function App(): ReactNode {
+  return (
+    <View style={{ flex: 1 }}>
+      <FlareProvider>
+        <FlareFxHost wasmUrl={CANVASKIT_WASM}>
+          <Screen />
+        </FlareFxHost>
+      </FlareProvider>
+    </View>
+  );
+}
+```
+
+- With `react-native` aliased to `react-native-web`, the `.` entry animates through the Web
+  Animations API, and `./fx` resolves to the CanvasKit host through the `browser` condition.
+- **No rasterizer, no snapshot effects.** Until `setWebRasterizer` is given one, every snapshot
+  preset plays its live fallback. `modernScreenshotRasterizer()` needs the optional peer
+  `modern-screenshot` and rejects when it is not installed. Any function of the `WebRasterizer`
+  shape can take its place.
+- **CanvasKit has to be the full build.** The host draws with its `canvasKit` prop when given one,
+  else with a loaded `globalThis.CanvasKit`, as RN-Skia's web setup leaves one, else with what it
+  loads from `wasmUrl`: the URL of `canvaskit-wasm/bin/full/canvaskit.wasm`. The smaller
+  `bin/canvaskit.wasm` does not load. Nothing is loaded, and no WebGL context made, before the
+  first snapshot effect.
+
+### React DOM
+
+The components, the provider and the host all come from `./dom`, which imports neither
+`react-native` nor Reanimated.
+
+```tsx
+import { dust, press, slide } from '@flare-engine/ui-fx/core';
+import { FlareButton, FlareDiv, FlareFxHost, FlareProvider } from '@flare-engine/ui-fx/dom';
+import type { ReactNode } from 'react';
+
+const cardEnter = slide({ from: 'bottom' });
+const pressed = press();
+const cardExit = dust();
+
+const CANVASKIT_WASM = '/assets/canvaskit.wasm';
+
+export function App(): ReactNode {
+  return (
+    <FlareProvider>
+      <FlareFxHost wasmUrl={CANVASKIT_WASM}>
+        <FlareDiv enter={cardEnter}>Slides in on mount</FlareDiv>
+        <FlareButton type="button" press={pressed} exit={cardExit} exitOn="press">
+          Click to turn to dust
+        </FlareButton>
+      </FlareFxHost>
+    </FlareProvider>
+  );
+}
+```
+
+The rasterizer is set through `./fx`, once, before the first snapshot effect:
+
+```ts no-check
+import { modernScreenshotRasterizer, setWebRasterizer } from '@flare-engine/ui-fx/fx';
+
+setWebRasterizer(await modernScreenshotRasterizer());
+```
+
+The DOM `FlareProvider` renders no element of its own, and the host's canvas is appended to
+`document.body`, fixed over the viewport, taking no pointer events. Where there is no `document`,
+as on a server, the provider's overlay renders nothing and the host makes no canvas.
+
+## Virtualised lists
+
+`FlareFlatList` is in the `.` entry. The other two adapters each have an entry of their own, so
+that importing ui-fx never pulls in a list library you do not use:
+
+```tsx
+import { fade, slide } from '@flare-engine/ui-fx/core';
+import { FlareFlashList } from '@flare-engine/ui-fx/flash-list';
+import { FlareLegendList } from '@flare-engine/ui-fx/legend-list';
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
+
+interface Row {
+  id: string;
+  title: string;
+}
+
+const keyOfRow = (row: Row): string => row.id;
+const rowEnter = slide({ from: 'end', distance: 24 });
+const rowExit = fade();
+
+export function FlashRows({ rows }: { rows: readonly Row[] }): ReactNode {
+  return (
+    <FlareFlashList
+      data={rows}
+      keyExtractor={keyOfRow}
+      enter={rowEnter}
+      exit={rowExit}
+      renderItem={({ item }) => <Text>{item.title}</Text>}
+    />
+  );
+}
+
+export function LegendRows({ rows }: { rows: readonly Row[] }): ReactNode {
+  return (
+    <FlareLegendList
+      data={rows}
+      keyExtractor={keyOfRow}
+      recycleItems
+      enter={rowEnter}
+      exit={rowExit}
+      renderItem={({ item }) => <Text>{item.title}</Text>}
+    />
+  );
+}
+```
+
+All three take the list's own props plus `enter`, `exit`, `stagger` and `animateInitial`, and a
+`keyExtractor` that is required and returns a string. A row whose key left `data` stays in the list
+while it plays `exit`. They differ in how the other rows close the gap:
+
+| | Peer | How the gap closes |
+|---|---|---|
+| `FlareFlatList` (`.`) | `react-native-reanimated` | Reanimated's `Animated.FlatList` with `LinearTransition`, single column only. On react-native-web a plain `FlatList`: the gap closes at once |
+| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.0 | At once, unless you configure a layout animation for that update, such as `LayoutAnimation.configureNext`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
+| `FlareLegendList` (`./legend-list`) | `@legendapp/list` >= 3.7.2, `react-native-reanimated` | `itemLayoutAnimation`, which defaults to Reanimated's `LinearTransition` |
+
+`FlareLegendList` renders the `AnimatedLegendList` of `@legendapp/list/reanimated` and takes `data`
+and `renderItem`, not `children`. On React DOM the keyed list is `FlareList` from `./dom`.
+
+## Recipes
+
+Task-sized guides, each with code that is typechecked against this package's source by
+`bun run check:readme`:
+
+- [Shatter a deleted list row](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-shatter-delete-row.md)
+- [Disintegrate a toast](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-disintegrate-toast.md)
+- [A tooltip that emerges from shadow](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-tooltip-emerge.md)
+- [A custom `sequence`](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-custom-sequence.md)
+- [Animate `@flare-engine/ui` components with `FlareView`](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-wrap-ui-components.md)
+- [Scrub an effect with an external `progress`](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-scrub-progress.md)
+- [A 3D flip card swap](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-flip-card-swap.md)
+- [An iris theme switch with `swap()`](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-iris-theme-switch.md)
+- [Write a custom preset](https://github.com/grzott/flare-engine/blob/main/docs/recipes/ui-fx-custom-preset.md)
 
 ## Support matrix
 
 ### Which components can be animated
 
-| What | Live presets (slide, path, fade, live emerge, press) | Snapshot presets (shatter, grains, dust, shader emerge) |
+| What | Live presets (slide, path, fade, flip, live emerge, press) | Snapshot presets (shatter, disintegrate, dust, iris, shader emerge, `shaderEffect`) |
 |---|---|---|
-| A component whose ref reaches a host view (RN) or DOM element | Yes, through `createFlareComponent` | Yes, where capture works |
+| A component whose ref reaches a host view (RN) or DOM element, and which passes the host props on | Yes, through `createFlareComponent` | Yes, where capture works |
 | A component that takes no ref, drops host props it does not declare, or has several roots (e.g. `@flare-engine/ui`) | Yes, inside `FlareView` / `FlareDiv` | Yes, captured through the wrapper |
-| Virtualised list rows (FlatList, FlashList, Legend, any keyed DOM list) | Yes, through `FlareItem` / `FlareList`, keyed on identity | Yes, while the row is rendered |
+| Virtualised list rows (FlatList, FlashList, Legend List, any keyed DOM list) | Yes, through `FlareFlatList` / `FlareFlashList` / `FlareLegendList` / `FlareList`, keyed on identity | Yes, while the row is rendered |
 | Native surfaces: video, maps, camera, WebView, SurfaceView-backed canvases, DRM content | Yes (transform and opacity apply to the view) | **Often blank.** The Android capture special-cases TextureView and SurfaceView; falls back to live |
 | Web: cross-origin images without CORS, `<iframe>`, `<video>` frames, WebGL canvases without `preserveDrawingBuffer`, `backdrop-filter` backgrounds | Yes | **Partial or blank**; falls back to live |
 
 So every RN and React component can take every live preset. Snapshot presets work on everything
-the platform can rasterise, and fall back to a live preset where it cannot.
+the platform can rasterise, and fall back to a live preset where it cannot. This table is the
+design; the next one is what was observed.
 
 ### Observed on the web
 
-The table above is the design. This one is what `e2e/run.mjs` saw (`bun --cwd packages/ui-fx e2e`;
-the script runs under Node). It serves two Vite fixtures, React DOM on the `./dom` entry and
-react-native-web on the `.` entry with `react-native` aliased to `react-native-web`, and plays 13
-presets on every component: `fade`, `slide`, `slide` along a path, `press`, live `emerge`, `flip`,
-a `defineLivePreset` preset, `shatter`, `disintegrate`, `dust`, `iris`, shader `emerge` and a
-`shaderEffect`. Each page is loaded twice: with `modernScreenshotRasterizer()` set, and with no
-rasterizer, where every snapshot preset has to play its live fallback.
+`e2e/run.mjs` (`bun --cwd packages/ui-fx e2e`; the script runs under Node) serves two Vite
+fixtures, React DOM on the `./dom` entry and react-native-web on the `.` entry with `react-native`
+aliased to `react-native-web`, and plays 13 presets on every component: `fade`, `slide`, `slide`
+along a path, `press`, live `emerge`, `flip`, a `defineLivePreset` preset, `shatter`,
+`disintegrate`, `dust`, `iris`, shader `emerge` and a `shaderEffect`. Each page is loaded twice:
+with `modernScreenshotRasterizer()` set, and with no rasterizer, where every snapshot preset has to
+play its live fallback.
 
 A run passes when it ends:
 
@@ -58,42 +342,59 @@ A run passes when it ends:
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.
 
-Last run: 2026-12-01, Linux, headless, React 19.2.0, react-native-web 0.21.4, modern-screenshot
-4.7.0, canvaskit-wasm 0.42.0.
+Last run: 2026-12-01, `node e2e/run.mjs chromium firefox webkit` at `31bc389a`, on Windows 11,
+headless, with Playwright 1.65.1's own builds: Chromium 159.0.8154.6, Firefox 159.0 and WebKit
+27.2. All 12 pages passed in 488 s, exit 0, with no console warnings.
 
-| Browser | Fixture | Rasterizer | Runs that ended | Console errors | WebGL contexts | Snapshot runs drawn on the overlay |
-|---|---|---|---|---|---|---|
-| Chromium (Google Chrome 158.0.8127.36) | React DOM | modern-screenshot | 260 of 260 | 0 | 7 for the 7 hosts that drew | 120 of 120 |
-| Chromium (same) | React DOM | none | 260 of 260 | 0 | 0 | 0 of 120: all played the live fallback |
-| Chromium (same) | react-native-web | modern-screenshot | 273 of 273 | 0 | 7 for the 7 hosts that drew | 102 of 126 |
-| Chromium (same) | react-native-web | none | 273 of 273 | 0 | 0 | 0 of 126: all played the live fallback |
-| Firefox | both | both | **not run**: Playwright's Firefox was not installed on the machine | | | |
-| WebKit (desktop Safari's engine) | both | both | **not run**: Playwright's WebKit was not installed on the machine | | | |
-| iOS Safari | both | both | **unverified (Apple deferred)** | | | |
-| iOS, React Native | | | **unverified (Apple deferred)** | | | |
-| Android, React Native | | | not covered: this script drives browsers only | | | |
+| Fixture | Rasterizer | Runs that ended | Console errors | WebGL contexts | Snapshot runs drawn on the overlay |
+|---|---|---|---|---|---|
+| React DOM | modern-screenshot | 260 of 260 | 0 | 7 for 7 hosts that drew | 120 of 120 |
+| React DOM | none | 260 of 260 | 0 | 0 | 0 of 120 |
+| react-native-web | modern-screenshot | 273 of 273 | 0 | 7 for 7 hosts that drew | 126 of 126 |
+| react-native-web | none | 273 of 273 | 0 | 0 | 0 of 126 |
 
-What the Chromium rows do and do not show:
+Every row is the same in all three engines.
 
+Not covered by that run:
+
+| Platform | Status |
+|---|---|
+| iOS Safari | **unverified (Apple deferred)** |
+| iOS, React Native | **unverified (Apple deferred)** |
+| Android, React Native | not covered: this script drives browsers only |
+
+What the rows do and do not show:
+
+- **WebKit here is Playwright's Windows build, not Safari on macOS or iOS.** Nothing ran on Linux
+  or on a device.
 - The 7 hosts are the page's own `FlareFxHost` and the one each `FlareModal` mounts, once per
   snapshot preset.
-- **On react-native-web, `FlareToaster` and `FlareTooltip` played the live fallback of every
-  snapshot preset even with a rasterizer set**: the 24 runs missing from 126. Their content is
-  rendered in the overlay layer of `FlareProvider`, which is outside the `FlareFxHost` mounted
-  inside that provider, so it finds no host. On React DOM the same two components drew on the
-  overlay.
 - Whether a snapshot run drew on the overlay or fell back is observed (the host hides the element
-  at handoff), not asserted: a capture the browser cannot take falls back by design.
-- The run used the machine's Google Chrome through Playwright's `chrome` channel, because
-  Playwright's own Chromium was not installed either.
-- The workspace resolves `react-native-reanimated` 4.2.1 and `react-native-worklets` 0.7.4, below
-  this package's peer floors. The react-native-web fixture imports them but animates through the
-  Web Animations API, so the run says nothing about Reanimated.
+  at handoff), not asserted: a capture the browser cannot take falls back by design. With no
+  rasterizer, 0 drawn is the expected result: all of them played the live fallback.
+- The run says nothing about Reanimated. The react-native-web fixture imports
+  `react-native-reanimated`, but on the web the `.` entry animates through the Web Animations API.
+  This repository's workspace also resolves `react-native-reanimated` 4.2.1 and
+  `react-native-worklets` 0.7.4, below this package's peer floors.
 - `press` was played as an enter and through `play()`. The `press` prop, driven by a pointer, is
   not part of the run.
+- `FlareFlashList` and `FlareLegendList` are not in the fixtures.
 
 ## Peer dependencies
 
-`react >=19.0.0` is required. Every other peer is optional and belongs to one platform: `react-dom`,
-`react-native`, `react-native-reanimated`, `react-native-worklets`, `@shopify/react-native-skia`,
-`canvaskit-wasm`, `modern-screenshot`, `react-native-safe-area-context` and `expo-modules-core`.
+`react >=19.0.0` is required. Every other peer is optional, and you install the ones your platform
+and entries use. `package.json` is the source of truth for the ranges:
+
+| Peer | Range | Needed for |
+|---|---|---|
+| `react-native` | `>=0.86.0` | the `.` entry |
+| `react-native-reanimated` | `>=4.7.0` | the `.` entry and both list entries, `./fx` on native. The `.` entry imports it on react-native-web too, where it animates without it |
+| `react-native-worklets` | `>=0.13.0` | the same entries as Reanimated |
+| `@shopify/react-native-skia` | `>=2.14.0` | `./fx` on native |
+| `expo-modules-core` | `>=58.0.0` | the Android display-mode module |
+| `react-native-safe-area-context` | `>=4.0.0` | `FlareToaster` keeping to the safe area on native |
+| `react-dom` | `>=19.0.0` | `./dom`, react-native-web |
+| `canvaskit-wasm` | `>=0.40.0` | `./fx` on the web |
+| `modern-screenshot` | `*` | `modernScreenshotRasterizer()` |
+| `@shopify/flash-list` | `>=2.0.0` | `./flash-list` |
+| `@legendapp/list` | `>=3.7.2` | `./legend-list` |

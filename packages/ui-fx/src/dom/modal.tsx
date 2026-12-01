@@ -104,7 +104,10 @@ function Dialog(props: Omit<LayersProps, 'dialog'>): ReactNode {
         modal.dismiss();
       }}
       onClose={(event) => {
-        if (event.target === event.currentTarget && !closing.current) modal.closed();
+        // Not while it is open: the `close` queued by an earlier `close()` arrives after the
+        // dialog was shown again, as when StrictMode runs the ref twice.
+        if (event.target === event.currentTarget && !closing.current && !event.currentTarget.open)
+          modal.closed();
       }}
     >
       {/* Its children wait for the dialog itself: they portal into it and append a canvas to it. */}

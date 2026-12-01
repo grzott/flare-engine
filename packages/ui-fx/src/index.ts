@@ -7,6 +7,7 @@ export {
 } from './rn/create-flare-component';
 export { FlareFlatList, type FlareFlatListProps } from './rn/flare-flat-list';
 export { FlareItem, type FlareItemProps } from './rn/flare-item';
+export { FlareModal } from './rn/modal';
 export { FlareProvider, type FlareProviderProps } from './rn/provider';
 export { FlareToaster } from './rn/toaster';
 export { FlareTooltip } from './rn/tooltip';
@@ -21,6 +22,7 @@ export {
 } from './rn/wrappers';
 export type { FxEvent, ProgressSource, ReducedMotionSource } from './runtime/contracts';
 export type { FlareElementOptions } from './runtime/element';
+export type { FlareModalProps } from './runtime/modal';
 export {
   createToastStore,
   type ToastFunction,

@@ -115,8 +115,16 @@ export function MockFlatList(props: ListProps): ReactNode {
 /** The `View`: a `div`. `Animated.View` of `mock-reanimated` is the same component. */
 export const MockView = host('div');
 
+const ModalHost = host('section');
+
+/** A `Modal` that mounts its children while it is `visible`. */
+function MockModal(props: HostProps): ReactNode {
+  return props.visible === false ? null : createElement(ModalHost, props);
+}
+
 const reactNativeModule = {
   FlatList: MockFlatList,
+  Modal: MockModal,
   View: MockView,
   Text: host('span'),
   Image: host('img'),
@@ -147,7 +155,8 @@ const reactNativeModule = {
  * takes only `testID` (as `data-testid`); every other prop, `style` and the event handlers
  * included, is read back with `rn.props(node)`. Each node answers `measureInWindow` with
  * `rn.windowRect`. `FlatList` renders a `div` around its rows, with
- * no virtualization beyond `rn.listWindow`.
+ * no virtualization beyond `rn.listWindow`. `Modal` renders a `section`, in place, unless
+ * `visible` is `false`.
  */
 export const installRnMock = (): typeof rn => {
   mock.module('react-native', () => reactNativeModule);

@@ -7,6 +7,7 @@ export {
   type FlareHostProps,
 } from './dom/create-flare-component';
 export { FlareList, type FlareListProps } from './dom/flare-list';
+export { FlareModal } from './dom/modal';
 export { FlareProvider, type FlareProviderProps } from './dom/provider';
 export { FlareToaster } from './dom/toaster';
 export { FlareTooltip } from './dom/tooltip';
@@ -15,6 +16,7 @@ export { FlareButton, FlareDiv, FlareImg, FlareLi, FlareSpan } from './dom/wrapp
 export { FlareFxHost, type FlareFxHostProps } from './fx/web/host';
 export type { FxEvent, ProgressSource, ReducedMotionSource } from './runtime/contracts';
 export type { FlareElementOptions } from './runtime/element';
+export type { FlareModalProps } from './runtime/modal';
 export {
   createToastStore,
   type ToastFunction,

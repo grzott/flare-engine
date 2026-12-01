@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { ReactNode } from 'react';
 import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
+import { useFlareContext } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
 import { settle } from '../fx/native/support';
 import {
@@ -85,6 +86,41 @@ test('on the web a host adds no padded view: the element itself is captured, and
   await flushFrames(1);
   expect(kit.callsOf('drawAtlas')).toHaveLength(1);
   expect(row.style.visibility).toBe('hidden');
+  expectSameNode(find(r, 'row'), null);
+  expect(waapi.animations).toHaveLength(0);
+});
+
+/** Sends `children` through the overlay of the context it is rendered under. */
+function Sent({ children }: { children: ReactNode }): ReactNode {
+  const { overlay: Overlay } = useFlareContext();
+  return Overlay === null ? children : <Overlay>{children}</Overlay>;
+}
+
+test('on the web an element sent through the overlay is captured and drawn by the host', async () => {
+  const sent = (show: boolean): ReactNode => (
+    <FlareProvider>
+      <FlareFxHost canvasKit={kit.kit}>
+        <Sent>
+          <FlarePresence>
+            {show ? <FlareView key="a" testID="row" exit={shatter()} /> : null}
+          </FlarePresence>
+        </Sent>
+      </FlareFxHost>
+    </FlareProvider>
+  );
+  const r = render(sent(true));
+  rendered.push(r);
+  const row = find(r, 'row')!;
+  // In the provider's overlay layer, its last child.
+  expect(r.container.lastElementChild!.contains(row)).toBe(true);
+
+  r.rerender(sent(false));
+  await settle();
+  expect(rasterizer).toHaveBeenCalledTimes(1);
+  expectSameNode(rasterizer.mock.calls[0]?.[0], row);
+
+  await flushFrames(1);
+  expect(kit.callsOf('drawAtlas')).toHaveLength(1);
   expectSameNode(find(r, 'row'), null);
   expect(waapi.animations).toHaveLength(0);
 });

@@ -1,0 +1,339 @@
+/**
+ * Web parity end-to-end run for `@flare-engine/ui-fx` (UIFX-30): every preset on every component,
+ * in the React DOM fixture (`dom/`, the `./dom` entry) and the react-native-web fixture (`rnw/`,
+ * the `.` entry with `react-native` aliased to `react-native-web`), with and without a web
+ * rasterizer, in Chromium, Firefox and WebKit.
+ *
+ * Run it with `node`, never `bun`: Playwright cannot launch a browser under the Bun runtime (see
+ * the header of `apps/bench-web/scripts/browser-driver.mjs`). The package script does:
+ * `bun --cwd packages/ui-fx e2e`.
+ *
+ * Usage: node e2e/run.mjs [chromium] [firefox] [webkit]
+ *   With no engine named, all three run. It installs no browser: an engine whose binary is
+ *   missing is reported as not launched, and nothing is claimed for it.
+ *
+ * Each fixture is served by a Vite dev server this script starts on an ephemeral port and stops
+ * again. The fixtures import the package's `src` through aliases, and its `@flare-engine/*`
+ * dependencies likewise, so nothing has to be built first.
+ *
+ * A page plays its presets by itself and leaves a report on `window.__FLARE_E2E__` (see
+ * `shared/harness.ts`). This script fails a page when
+ *   - a run did not end: an `onFx` component has to report `{ phase: 'end', finished: true }` for
+ *     its enter and for its `play()`; a component without `onFx` has to show its content after
+ *     the enter and remove it after the exit,
+ *   - the page logged a console error or threw,
+ *   - the WebGL contexts are not one per FX host that drew: a host holds none before its first
+ *     snapshot effect, so without a rasterizer there are none at all.
+ * Whether a snapshot preset drew on the overlay or played its live fallback is reported, not
+ * asserted: a capture the browser cannot take falls back by design.
+ *
+ * Exit code: 0 when every page of every requested engine passed, 1 when a page failed, 2 when
+ * nothing failed but an engine did not launch.
+ */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox, webkit } from 'playwright';
+import { createServer } from 'vite';
+
+/** @typedef {{ component: string, preset: string, run: string, evidence: string, ok: boolean, detail: string, overlay: boolean }} RunRecord */
+/** @typedef {{ fixture: string, rasterizer: boolean, runs: RunRecord[], hostCanvases: number, webgl: { host: boolean, contexts: number }[], hostsThatDrew: number, problems: string[] }} Report */
+/** @typedef {{ engine: string, fixture: string, rasterizer: string, passed: number, total: number, drawn: number, snapshots: number, fellBack: RunRecord[], webgl: number, hosts: number, warnings: string[], failures: string[] }} PageResult */
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PACKAGE = resolve(HERE, '..');
+const REPO = resolve(PACKAGE, '../..');
+
+const ENGINES = { chromium, firefox, webkit };
+const FIXTURES = ['dom', 'rnw'];
+const RASTERIZER = ['on', 'off'];
+const SNAPSHOT_PRESETS = new Set([
+  'shatter',
+  'disintegrate',
+  'dust',
+  'iris',
+  'emerge-shader',
+  'custom-shader',
+]);
+
+const PAGE_TIMEOUT_MS = 10 * 60 * 1000;
+
+// Headless Chromium has no GPU, and since Chrome 137 falls back to SwiftShader for WebGL only
+// when asked to.
+const LAUNCH_ARGS = {
+  chromium: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+  firefox: [],
+  webkit: [],
+};
+
+const SOURCE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+// react-native-reanimated and react-native-worklets keep their web halves in `.web.js` files.
+const WEB_EXTENSIONS = ['.web.mjs', '.web.js', '.web.ts', '.web.tsx', ...SOURCE_EXTENSIONS];
+
+/** @param {string} fixture */
+function serverConfig(fixture) {
+  const native = fixture === 'rnw';
+  const alias = [
+    { find: /^@flare-engine\/ui-fx$/, replacement: resolve(PACKAGE, 'src/index.ts') },
+    { find: /^@flare-engine\/ui-fx\/core$/, replacement: resolve(PACKAGE, 'src/core.ts') },
+    { find: /^@flare-engine\/ui-fx\/dom$/, replacement: resolve(PACKAGE, 'src/dom.ts') },
+    { find: /^@flare-engine\/ui-fx\/fx$/, replacement: resolve(PACKAGE, 'src/fx.web.ts') },
+    { find: /^@flare-engine\/([a-z0-9-]+)$/, replacement: `${REPO}/packages/$1/src/index.ts` },
+  ];
+  // Only here: the DOM fixture must load without `react-native` being resolvable to anything
+  // a browser can run.
+  if (native) alias.push({ find: /^react-native$/, replacement: 'react-native-web' });
+  const extensions = native ? WEB_EXTENSIONS : SOURCE_EXTENSIONS;
+  return {
+    configFile: false,
+    root: resolve(HERE, fixture),
+    cacheDir: resolve(REPO, 'node_modules/.vite-ui-fx-e2e', fixture),
+    logLevel: 'warn',
+    clearScreen: false,
+    appType: 'mpa',
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      hmr: false,
+      watch: null,
+      fs: { allow: [REPO] },
+    },
+    resolve: { alias, extensions, dedupe: ['react', 'react-dom'] },
+    esbuild: { jsx: 'automatic' },
+    optimizeDeps: {
+      // Named up front: a dependency the optimizer finds mid-run reloads the page.
+      include: [
+        'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-dom',
+        'react-dom/client',
+        'modern-screenshot',
+        'canvaskit-wasm/bin/full/canvaskit.js',
+        ...(native ? ['react-native-web', 'react-native-reanimated'] : []),
+      ],
+      esbuildOptions: {
+        resolveExtensions: extensions,
+        define: native ? { __DEV__: 'true', global: 'globalThis' } : {},
+      },
+    },
+  };
+}
+
+/**
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} fixture
+ * @param {string} url
+ * @param {string} rasterizer
+ * @returns {Promise<PageResult>}
+ */
+async function runPage(browser, engine, fixture, url, rasterizer) {
+  /** @type {PageResult} */
+  const result = {
+    engine,
+    fixture,
+    rasterizer,
+    passed: 0,
+    total: 0,
+    drawn: 0,
+    snapshots: 0,
+    fellBack: [],
+    webgl: 0,
+    hosts: 0,
+    warnings: [],
+    failures: [],
+  };
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+  });
+  try {
+    const page = await context.newPage();
+    page.on('console', (message) => {
+      if (message.type() === 'error') result.failures.push(`console error: ${message.text()}`);
+      if (message.type() === 'warning') result.warnings.push(message.text());
+    });
+    page.on('pageerror', (error) => result.failures.push(`page error: ${error.message}`));
+
+    await page.goto(`${url}?rasterizer=${rasterizer}`);
+    await page.waitForFunction(() => Reflect.has(window, '__FLARE_E2E__'), undefined, {
+      timeout: PAGE_TIMEOUT_MS,
+    });
+    /** @type {Report} */
+    const report = await page.evaluate(() => Reflect.get(window, '__FLARE_E2E__'));
+
+    result.total = report.runs.length;
+    for (const run of report.runs) {
+      const name = `${run.component} x ${run.preset} (${run.run}, ${run.evidence})`;
+      if (run.ok) result.passed++;
+      else result.failures.push(`${name}: ${run.detail}`);
+      if (!SNAPSHOT_PRESETS.has(run.preset)) continue;
+      result.snapshots++;
+      if (run.overlay) result.drawn++;
+      else result.fellBack.push(run);
+    }
+    if (result.total === 0) result.failures.push('the page reported no runs');
+    result.failures.push(...report.problems);
+
+    result.webgl = report.webgl.length;
+    result.hosts = report.hostsThatDrew;
+    for (const made of report.webgl) {
+      if (!made.host) result.failures.push('a canvas that is no FX host has a WebGL context');
+      if (made.contexts !== 1) {
+        result.failures.push(`an FX host canvas has ${made.contexts} WebGL contexts`);
+      }
+    }
+    if (result.webgl !== result.hosts) {
+      result.failures.push(
+        `${result.webgl} WebGL context(s) for ${result.hosts} FX host(s) that drew (${report.hostCanvases} host canvas(es) mounted)`,
+      );
+    }
+  } catch (error) {
+    result.failures.push(`the page did not finish: ${String(error)}`);
+  } finally {
+    await context.close();
+  }
+  return result;
+}
+
+/**
+ * @param {string} engine
+ * @param {string | undefined} channel  A browser installed on the machine, in place of the build
+ *   Playwright downloads.
+ */
+function launch(engine, channel) {
+  return ENGINES[engine].launch({ headless: true, args: LAUNCH_ARGS[engine], channel });
+}
+
+/** @param {PageResult} r */
+function line(r) {
+  const verdict = r.failures.length === 0 ? 'PASS' : 'FAIL';
+  return (
+    `${verdict}  ${r.engine.padEnd(8)} ${r.fixture.padEnd(3)} rasterizer=${r.rasterizer.padEnd(3)} ` +
+    `runs ${r.passed}/${r.total}  snapshot runs on the overlay ${r.drawn}/${r.snapshots}  ` +
+    `WebGL contexts ${r.webgl} for ${r.hosts} host(s) that drew  console errors ` +
+    `${r.failures.filter((f) => f.startsWith('console error') || f.startsWith('page error')).length}`
+  );
+}
+
+async function main() {
+  const asked = process.argv.slice(2);
+  for (const name of asked) {
+    if (!(name in ENGINES)) throw new Error(`unknown engine "${name}"`);
+  }
+  const engines = asked.length > 0 ? asked : Object.keys(ENGINES);
+
+  /** @type {Record<string, import('vite').ViteDevServer>} */
+  const servers = {};
+  /** @type {PageResult[]} */
+  const results = [];
+  /** @type {{ engine: string, version: string | null, error: string | null }[]} */
+  const launches = [];
+
+  try {
+    for (const fixture of FIXTURES) {
+      const server = await createServer(serverConfig(fixture));
+      await server.listen();
+      servers[fixture] = server;
+    }
+
+    for (const engine of engines) {
+      let browser;
+      let build = "Playwright's build";
+      try {
+        browser = await launch(engine, undefined);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.log(`\n${engine}: did not launch\n${message}`);
+        // Never a download: only a Chrome the machine already has.
+        if (engine === 'chromium') {
+          try {
+            browser = await launch(engine, 'chrome');
+            build = 'the system Google Chrome, as Playwright has no Chromium here';
+          } catch (second) {
+            console.log(`chromium: no system Google Chrome either\n${String(second)}`);
+          }
+        }
+        if (browser === undefined) {
+          launches.push({ engine, version: null, error: message });
+          continue;
+        }
+      }
+      launches.push({ engine, version: `${browser.version()} (${build})`, error: null });
+      console.log(`\n${engine} ${browser.version()} (${build}): launched`);
+      try {
+        for (const fixture of FIXTURES) {
+          const url = servers[fixture]?.resolvedUrls?.local[0];
+          if (url === undefined) throw new Error(`the ${fixture} server has no URL`);
+          for (const rasterizer of RASTERIZER) {
+            const result = await runPage(browser, engine, fixture, url, rasterizer);
+            results.push(result);
+            console.log(line(result));
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await Promise.all(Object.values(servers).map((server) => server.close()));
+  }
+
+  console.log('\n== summary ==');
+  for (const launch of launches) {
+    console.log(
+      launch.error === null
+        ? `${launch.engine} ${launch.version}: launched`
+        : `${launch.engine}: NOT LAUNCHED, nothing observed (${launch.error.split('\n')[0]})`,
+    );
+  }
+  for (const result of results) console.log(line(result));
+
+  const withFallbacks = results.filter((r) => r.rasterizer === 'on' && r.fellBack.length > 0);
+  if (withFallbacks.length > 0) {
+    console.log('\n== snapshot runs that played their live fallback with a rasterizer set ==');
+    for (const r of withFallbacks) {
+      /** @type {Map<string, Set<string>>} */
+      const byComponent = new Map();
+      for (const run of r.fellBack) {
+        const presets = byComponent.get(run.component) ?? new Set();
+        byComponent.set(run.component, presets.add(`${run.preset} ${run.run}`));
+      }
+      for (const [component, presets] of byComponent) {
+        console.log(`${r.engine} ${r.fixture} ${component}: ${[...presets].join(', ')}`);
+      }
+    }
+  }
+  const warnings = new Set(results.flatMap((r) => r.warnings.map((w) => `${r.engine}: ${w}`)));
+  if (warnings.size > 0) {
+    console.log('\n== console warnings (not failures) ==');
+    for (const warning of warnings) console.log(warning);
+  }
+
+  const failed = results.filter((r) => r.failures.length > 0);
+  if (failed.length > 0) {
+    console.log(`\n${failed.length} of ${results.length} page(s) FAILED`);
+    for (const r of failed) {
+      console.log(`\n${r.engine} ${r.fixture} rasterizer=${r.rasterizer}`);
+      for (const failure of r.failures) console.log(`  ${failure}`);
+    }
+    return 1;
+  }
+  const missing = launches.filter((launch) => launch.error !== null);
+  if (missing.length > 0) {
+    console.log(
+      `\n${results.length} page(s) passed, but ${missing.map((l) => l.engine).join(', ')} did not launch: no result for them.`,
+    );
+    return 2;
+  }
+  console.log(`\nall ${results.length} page(s) passed in ${launches.length} engine(s)`);
+  return 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (error) => {
+    console.error(error);
+    process.exit(1);
+  },
+);

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en" style="height: 100%">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- No favicon request: its 404 would be a console error. -->
+    <link rel="icon" href="data:," />
+    <title>ui-fx e2e: react-native-web</title>
+    <!-- ui-fx warns of a live fallback only where `process.env.NODE_ENV` says development. -->
+    <script>
+      window.process = { env: { NODE_ENV: 'development' } };
+    </script>
+  </head>
+  <body style="height: 100%; margin: 0">
+    <div id="root" style="display: flex; height: 100%"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

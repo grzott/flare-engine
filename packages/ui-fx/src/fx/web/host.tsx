@@ -1,6 +1,7 @@
 import type { CanvasKit } from 'canvaskit-wasm';
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ElementCapture, FxRun, FxRunOptions, FxRuntime } from '../../runtime/contracts';
+import { useHostOverlay } from '../../runtime/host-overlay';
 import {
   FlareContext,
   type FlareContextValue,
@@ -142,9 +143,10 @@ export function WebFxHost({
       nestedHost(canvasKit, wasmUrl, effects, nested, isElement(root) ? root : null),
     [canvasKit, wasmUrl, effects],
   );
+  const overlay = useHostOverlay(parent.overlay);
   const value = useMemo<FlareContextValue>(
-    () => ({ ...parent, fx, capture: captureElement, hostFactory }),
-    [parent, fx, hostFactory],
+    () => ({ ...parent, fx, capture: captureElement, overlay, hostFactory }),
+    [parent, fx, overlay, hostFactory],
   );
 
   return <FlareContext.Provider value={value}>{children}</FlareContext.Provider>;

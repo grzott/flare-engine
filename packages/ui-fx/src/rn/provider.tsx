@@ -46,6 +46,7 @@ function changed(store: OverlayStore): void {
 
 // React Native has no portal, so the content is handed to the layer and rendered there. It
 // therefore sees the contexts above the provider, not those around the component that sent it.
+// An FX host passes its own `FlareContext` value along with the content: see `useHostOverlay`.
 function OverlayPortal({ children }: { children: ReactNode }): ReactNode {
   const store = useContext(OverlayContext);
   const id = useId();

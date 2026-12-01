@@ -38,6 +38,7 @@ import type {
   ProgressSource,
 } from '../../runtime/contracts';
 import { CAPTURE_MAX_PX } from '../../runtime/element';
+import { useHostOverlay } from '../../runtime/host-overlay';
 import {
   FlareContext,
   type FlareContextValue,
@@ -397,9 +398,10 @@ export function NativeFxHost({
     (nested?: ReactNode): ReactNode => nestedHost(surface, effects, nested),
     [surface, effects],
   );
+  const overlay = useHostOverlay(parent.overlay);
   const value = useMemo<FlareContextValue>(
-    () => ({ ...parent, fx, capture: captureElement, hostFactory }),
-    [parent, fx, hostFactory],
+    () => ({ ...parent, fx, capture: captureElement, overlay, hostFactory }),
+    [parent, fx, overlay, hostFactory],
   );
 
   return (

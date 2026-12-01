@@ -6,6 +6,7 @@ import {
   type Ref,
   type RefAttributes,
   useCallback,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -33,6 +34,7 @@ import type { LiveDriver } from '../runtime/contracts';
 import {
   type ElementPlatform,
   type FlareElementOptions,
+  RecycleKeyContext,
   useFlareElement,
 } from '../runtime/element';
 import { withOverlayChild, withShadow } from '../runtime/live-shadow';
@@ -198,7 +200,8 @@ type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
  * react-native-web: the driver is made from the mounted node instead, so a render owns none and
  * Reanimated is never asked for a style.
  */
-const useNoLiveDriver = (_hiddenUntilPlay: boolean): HostLive => NO_HOST_LIVE;
+const useNoLiveDriver = (_hiddenUntilPlay: boolean, _resetKey: string | null): HostLive =>
+  NO_HOST_LIVE;
 
 const isAnimatable = (host: unknown): host is HTMLElement =>
   typeof host === 'object' &&
@@ -236,7 +239,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     : createAnimatedComponent(
         component as unknown as FunctionComponent<HostProps>,
       )) as unknown as ComponentType<HostProps>;
-  const useLiveDriver: (hiddenUntilPlay: boolean) => HostLive = web
+  const useLiveDriver: (hiddenUntilPlay: boolean, resetKey: string | null) => HostLive = web
     ? useNoLiveDriver
     : useNativeLiveDriver;
   // A `Text` lays its children out as text and an `Image` takes none: neither can hold an overlay.
@@ -270,6 +273,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     } = props;
 
     const [isPresent] = usePresence();
+    const recycleKey = useContext(RecycleKeyContext);
     // `useFlareElement` starts the enter under this condition, from a layout effect, so the host
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
@@ -277,7 +281,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       driver,
       style: animated,
       shadowStyle,
-    } = useLiveDriver(enter !== undefined && isPresent);
+    } = useLiveDriver(enter !== undefined && isPresent, recycleKey);
     const { capture } = useFlareContext();
     const host = useRef<unknown>(null);
     const captureRoot = useRef<View>(null);
@@ -293,14 +297,26 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       size: () => layout.current ?? measuredSize(host.current),
     };
     const platform = created.current;
+    const drivenKey = useRef(recycleKey);
 
     // Declared before `useFlareElement`, so its mount effect already finds the driver. This is
     // the seam where a platform swaps its own in: on native every host is driven by the
     // Reanimated driver its component owns. On react-native-web there is none to own, and the
     // host, a DOM node, gets a Web Animations driver of its own.
     useLayoutEffect(() => {
+      // A recycled cell was given another row. The native driver has put itself back and the web
+      // one is made anew below; what the last row's plays and presses left here goes too.
+      const recycled = drivenKey.current !== recycleKey;
+      drivenKey.current = recycleKey;
+      if (recycled) {
+        pressPoint.current = null;
+        setOrigin(null);
+        setShadow(null);
+      }
       const own =
         driver === null && isAnimatable(host.current) ? createWebLiveDriver(host.current) : null;
+      // A snapshot exit of the last row may have left the node hidden.
+      if (recycled) own?.hideSync();
       const made = driver ?? own;
       platform.driver =
         made === null ? null : withShadow(withOrigin(made, pressPoint, setOrigin), setShadow);
@@ -312,10 +328,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         webLive.current = null;
         own.dispose();
       };
-    }, [platform, driver]);
+    }, [platform, driver, recycleKey]);
 
     // After the effect above, whose driver hides the element, and before `useFlareElement`, whose
     // mount effect may already play a snapshot preset. Without a host the target stays `null`.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the effect above makes the web driver anew for each `recycleKey`, and the target hides through the driver it read
     useLayoutEffect(() => {
       const made = platform.driver;
       if (capture === null || made === null) return;
@@ -330,7 +347,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       return () => {
         platform.target = null;
       };
-    }, [platform, capture]);
+    }, [platform, capture, recycleKey]);
 
     const handle = useFlareElement(
       {
@@ -463,8 +480,15 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             ),
           );
     // Only under an FX host, so an app without one keeps the layout it has.
-    if (web || capture === null) return element;
-    return <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>;
+    const rooted =
+      web || capture === null ? (
+        element
+      ) : (
+        <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>
+      );
+    if (recycleKey === null) return rooted;
+    // The row's content is not started over with the row, so no element in it sees the key.
+    return <RecycleKeyContext.Provider value={null}>{rooted}</RecycleKeyContext.Provider>;
   }
 
   return FlareHost as unknown as FlareComponent<C>;

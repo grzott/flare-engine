@@ -15,6 +15,7 @@ import {
   useRef,
 } from 'react';
 import type { PresetRef } from '../core/registry';
+import { RecycleKeyContext } from '../runtime/element';
 import { useFlarePresenceList } from '../runtime/list-presence';
 import { ListRow, ListScopeContext, rowEnter, rowId, useListScope } from '../runtime/list-rows';
 import { useFlareContext } from '../runtime/provider-context';
@@ -56,7 +57,9 @@ function rowsDiffer(previous: readonly string[], next: readonly string[]): boole
 
 /**
  * The row of a FlashList cell. FlashList gives a recycled cell another row without mounting it
- * again, so what the cell decided for its last row, the `enter` to play, is reset by row id.
+ * again, so what the cell decided for its last row, the `enter` to play, is reset by row id. The
+ * row's element starts over by row id too, through `RecycleKeyContext`, and what `renderItem`
+ * gave stays mounted.
  */
 function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNode {
   const scope = useContext(ListScopeContext);
@@ -66,9 +69,11 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
     scope?.mounted(id);
   }, [scope, id]);
   return (
-    <FlareView key={id} enter={played} exit={exit}>
-      {children}
-    </FlareView>
+    <RecycleKeyContext.Provider value={id}>
+      <FlareView enter={played} exit={exit}>
+        {children}
+      </FlareView>
+    </RecycleKeyContext.Provider>
   );
 }
 
@@ -81,6 +86,9 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
  * exit at handoff, while its overlay still plays. A key that comes back before the release keeps
  * its row; one that comes back after is a new row, which enters. A row whose cell is recycled
  * while it exits is released then.
+ *
+ * A recycled cell keeps what `renderItem` rendered mounted, as in a plain FlashList, and only
+ * the row around it starts over. State in it that belongs to one row needs `useRecyclingState`.
  *
  * Before every render that gives FlashList a row it did not have, or drops one it had, the list
  * calls `prepareForLayoutAnimationRender()` on it, which keeps FlashList from recycling cells in

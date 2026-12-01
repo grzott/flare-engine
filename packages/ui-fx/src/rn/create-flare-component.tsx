@@ -38,7 +38,7 @@ import {
   useFlareElement,
 } from '../runtime/element';
 import { withOverlayChild, withShadow } from '../runtime/live-shadow';
-import { usePresence } from '../runtime/presence';
+import { PresenceContext, usePresence } from '../runtime/presence';
 import { useFlareContext } from '../runtime/provider-context';
 import { createWebLiveDriver, type WebLiveDriver } from '../web/live-driver';
 import { bindFlareFx } from './use-flare-fx';
@@ -273,6 +273,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     } = props;
 
     const [isPresent] = usePresence();
+    const underPresence = useContext(PresenceContext) !== null;
     const recycleKey = useContext(RecycleKeyContext);
     // `useFlareElement` starts the enter under this condition, from a layout effect, so the host
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
@@ -486,9 +487,16 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       ) : (
         <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>
       );
-    if (recycleKey === null) return rooted;
     // The row's content is not started over with the row, so no element in it sees the key.
-    return <RecycleKeyContext.Provider value={null}>{rooted}</RecycleKeyContext.Provider>;
+    const keyed =
+      recycleKey === null ? (
+        rooted
+      ) : (
+        <RecycleKeyContext.Provider value={null}>{rooted}</RecycleKeyContext.Provider>
+      );
+    if (!underPresence) return keyed;
+    // Only this element exits with the row or child it is in: what it holds unmounts with it.
+    return <PresenceContext.Provider value={null}>{keyed}</PresenceContext.Provider>;
   }
 
   return FlareHost as unknown as FlareComponent<C>;

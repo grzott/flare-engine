@@ -43,7 +43,7 @@ mock.module('../../src/runtime/element', () => ({
   },
 }));
 
-const { FlareList } = await import('../../src/dom');
+const { FlareList, FlareSpan } = await import('../../src/dom');
 
 interface Item {
   id: string;
@@ -184,6 +184,57 @@ test('a removed row stays rendered until its exit releases it, then the rows bel
   ]);
   expect(reflow!.options.composite).toBe('add');
   expect(reflowsOn(rowOf(r, 'a'))).toHaveLength(0);
+});
+
+test('a row holding a Flare component with no exit stays until its own exit ends', async () => {
+  const nested = (item: Item, key: string): ReactNode => (
+    <span data-row={key}>
+      <FlareSpan>{item.id}</FlareSpan>
+    </span>
+  );
+  const list = (data: Item[]): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlareList items={data} keyOf={keyOf} render={nested} exit={fade()} />
+    </FlareContext.Provider>
+  );
+  const r = mount(list(items('a', 'b')));
+  const b = rowOf(r, 'b');
+
+  r.rerender(list(items('a')));
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(b.getAttribute('aria-hidden')).toBe('true');
+
+  await finish(waapi.liveOn(b));
+  expect(rows(r)).toEqual(['a']);
+});
+
+test('a Flare component inside a removed row does not play its own exit', async () => {
+  const onExited = mock((_finished: boolean) => {});
+  const nested = (item: Item, key: string): ReactNode => (
+    <span data-row={key}>
+      <FlareSpan data-inner={key} exit={fade()} onExited={onExited}>
+        {item.id}
+      </FlareSpan>
+    </span>
+  );
+  const list = (data: Item[]): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlareList items={data} keyOf={keyOf} render={nested} exit={fade()} />
+    </FlareContext.Provider>
+  );
+  const r = mount(list(items('a', 'b')));
+  const b = rowOf(r, 'b');
+  const inner = r.container.querySelector('[data-inner="b"]')!;
+
+  r.rerender(list(items('a')));
+  expect(waapi.liveOn(inner)).toHaveLength(0);
+  expect(inner.getAttribute('aria-hidden')).toBeNull();
+  expect(waapi.liveOn(b).length).toBeGreaterThan(0);
+
+  await finish(waapi.liveOn(b));
+  expect(rows(r)).toEqual(['a']);
+  expect(inner.isConnected).toBe(false);
+  expect(onExited).not.toHaveBeenCalled();
 });
 
 test('a removed row without an exit leaves at once, and the rows below reflow', () => {

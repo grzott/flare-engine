@@ -11,6 +11,7 @@ import {
   type Ref,
   type RefAttributes,
   useCallback,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import {
   useFlareElement,
 } from '../runtime/element';
 import { withOverlayChild, withShadow } from '../runtime/live-shadow';
+import { PresenceContext } from '../runtime/presence';
 import { useFlareContext } from '../runtime/provider-context';
 import { createWebLiveDriver, type WebLiveDriver } from '../web/live-driver';
 import { exitA11yProps, moveFocusOff } from '../web/reduced-motion';
@@ -190,6 +192,7 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     } = props;
 
     const { capture } = useFlareContext();
+    const underPresence = useContext(PresenceContext) !== null;
     const node = useRef<unknown>(null);
     const pressed = useRef(false);
     const pressPoint = useRef<Vec2Out | null>(null);
@@ -322,22 +325,27 @@ export function createFlareComponent<T extends FlareHost>(host: T): FlareCompone
     if (origin !== null) hostStyle = { ...hostStyle, transformOrigin: origin };
     if (exiting) hostStyle = { ...hostStyle, pointerEvents: 'none' };
 
-    const element = (
+    const bare = (
       <Host {...rest} {...handlers} {...exitA11yProps(exiting)} ref={attach} style={hostStyle} />
     );
-    // React takes `dangerouslySetInnerHTML` or children, and throws when given both.
-    if (shadow === null || !overlaid || rest.dangerouslySetInnerHTML != null) return element;
-    return withOverlayChild(
-      element,
-      rest.children,
-      <div
-        key="flare-shadow"
-        ref={attachShadow}
-        data-flare-shadow=""
-        aria-hidden
-        style={SHADOW_STYLE}
-      />,
-    );
+    const element =
+      // React takes `dangerouslySetInnerHTML` or children, and throws when given both.
+      shadow === null || !overlaid || rest.dangerouslySetInnerHTML != null
+        ? bare
+        : withOverlayChild(
+            bare,
+            rest.children,
+            <div
+              key="flare-shadow"
+              ref={attachShadow}
+              data-flare-shadow=""
+              aria-hidden
+              style={SHADOW_STYLE}
+            />,
+          );
+    if (!underPresence) return element;
+    // Only this element exits with the row or child it is in: what it holds unmounts with it.
+    return <PresenceContext.Provider value={null}>{element}</PresenceContext.Provider>;
   }
 
   return FlareHostComponent as unknown as FlareComponent<T>;

@@ -570,13 +570,14 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 
 `FlarePresence` renders its children. When a child with a `key` is no longer among them, it keeps that child mounted, with the props it last had, until the child is released:
 
-- A Flare component under the removed child plays its `exit` and releases the child itself: when a live exit ends, or at the handoff of a snapshot exit, while its overlay still plays. A Flare component with no `exit` releases the child at once.
-- Every Flare component below one child reads the same presence, so the first of them to release unmounts the whole child. Give the `exit` to the child itself, or give each element that has to finish an exit of its own a `FlarePresence` of its own.
-- `usePresence()` gives any other component the same contract: `isPresent` turns `false` once the nearest `FlarePresence` has lost the child, and `release()` then lets it unmount. `release()` does nothing while the child is present. Outside a `FlarePresence`, `isPresent` is always `true` and `release` does nothing.
+- The removed child, when it is a Flare component, plays its `exit` and releases itself: when a live exit ends, or at the handoff of a snapshot exit, while its overlay still plays. With no `exit` it releases at once.
+- A Flare component hides the presence it reads from everything it renders. Flare components inside the child therefore do not exit when the child is removed: they play no `exit` of their own, do not release the child, and unmount with it. To let an inner element finish an exit of its own, give it a `FlarePresence` of its own.
+- When the child is not a Flare component, the first Flare component on each branch below it reads the presence instead. If there are several, the first of them to release unmounts the whole child.
+- `usePresence()` gives any other component the same contract: `isPresent` turns `false` once the nearest `FlarePresence` has lost the child, and `release()` then lets it unmount. `release()` does nothing while the child is present. Outside a `FlarePresence`, and inside a Flare component that is below one, `isPresent` is always `true` and `release` does nothing.
 - A key that comes back before the release keeps its mounted instance; one that comes back after is mounted anew. A removed child stays after the nearest earlier child that is still rendered. Unmounting the `FlarePresence` unmounts the children it was keeping.
 - Only the direct children of a `FlarePresence` are tracked, so the condition has to be among them, and each child needs a `key`: `<FlarePresence>{open ? <FlareView key="panel" exit={fade()} /> : null}</FlarePresence>`.
 
-A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a presence by the component that renders them and need no `FlarePresence`.
+A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a presence by the component that renders them and need no `FlarePresence`. Each is a Flare component, so the same rule holds for its content: a Flare component inside a row stays until the row's own `exit` has released it, and plays no `exit` of its own.
 
 #### Imperative effects: `useFlareFx`
 

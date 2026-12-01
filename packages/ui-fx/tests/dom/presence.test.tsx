@@ -6,7 +6,7 @@ import { installFakeAnimate } from '../support/fake-animate';
 installDom();
 const waapi = installFakeAnimate();
 
-const { FlareDiv, FlarePresence, usePresence } = await import('../../src/dom');
+const { FlareDiv, FlarePresence, FlareSpan, usePresence } = await import('../../src/dom');
 const { fade } = await import('../../src/core');
 
 const rendered: Rendered[] = [];
@@ -48,6 +48,54 @@ test('a keyed FlareDiv removed from a FlarePresence stays mounted until its exit
   });
   expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
+});
+
+test('a child holding a Flare component with no exit stays until its own exit ends', async () => {
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? (
+        <FlareDiv key="a" data-testid="row" exit={fade()}>
+          <FlareSpan data-testid="inner" />
+        </FlareDiv>
+      ) : null}
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+  const row = find(r, 'row');
+
+  r.rerender(tree(false));
+  expectSameNode(find(r, 'row'), row);
+
+  await act(async () => {
+    for (const animation of waapi.animations) animation.finish();
+  });
+  expectSameNode(find(r, 'row'), null);
+});
+
+test('a Flare component inside a removed child does not play its own exit', async () => {
+  const onExited = mock((_finished: boolean) => {});
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? (
+        <FlareDiv key="a" data-testid="row" exit={fade()}>
+          <FlareSpan data-testid="inner" exit={fade()} onExited={onExited} />
+        </FlareDiv>
+      ) : null}
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+  const inner = find(r, 'inner')!;
+
+  r.rerender(tree(false));
+  expect(waapi.liveOn(inner)).toHaveLength(0);
+  expect(inner.getAttribute('aria-hidden')).toBeNull();
+  expect(waapi.liveOn(find(r, 'row')!).length).toBeGreaterThan(0);
+
+  await act(async () => {
+    for (const animation of waapi.animations) animation.finish();
+  });
+  expectSameNode(find(r, 'row'), null);
+  expect(onExited).not.toHaveBeenCalled();
 });
 
 test('usePresence reports the removal, and its release unmounts the child', () => {

@@ -210,7 +210,7 @@ AABB pass.
 
 `AudioContextLike.createBuffer?` is optional so hand-written contexts keep type-checking; it returns a `PCMBufferLike`, which adds `copyToChannel` to `AudioBufferLike`.
 
-`AudioContextLike.createBufferSource()` returns an `AudioBufferSourceNodeLike`. In 0.5.0 its return type widens to `AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>` ([ADR-0012](adr-0012-0-5-0-breaking-set.md)): a context that returns a node at once still satisfies it, and code that calls `createBufferSource()` itself must await or narrow the result.
+`AudioContextLike.createBufferSource()` returns `AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>` ([ADR-0012](adr-0012-0-5-0-breaking-set.md)): a node at once, or a thenable that resolves to one (the `react-native-audio-api` web context). Code that calls `createBufferSource()` itself must await or narrow the result. `SFXPool` and `Music` use a node at once. Given a thenable they claim the voice at once (`SFXPool.play` returns its handle and the voice counts toward polyphony; `Music.playing` reports the track) and start the source when it resolves. A source that resolves after its voice was stopped, evicted or replaced is never connected or started, and a rejected thenable frees the voice. A `delay` and a crossfade's ramps are timed from the call, not from the moment the source resolves.
 
 Lifecycle is manual — the package wires no automatic listener. Call `AudioManager.suspend()`/`resume()` from your own `AppState` (native) or `visibilitychange` (web) handler.
 

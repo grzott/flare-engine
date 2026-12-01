@@ -167,9 +167,9 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/audio": {
-      "ceiling": 19534,
-      "measured": 17758,
-      "measuredAt": "2026-11-06"
+      "ceiling": 22358,
+      "measured": 20325,
+      "measuredAt": "2026-12-01"
     },
     "@flare-engine/cli": {
       "ceiling": 23521,
@@ -560,6 +560,10 @@
     {
       "date": "2026-11-26",
       "reason": "Issue #506: byte ceilings raised for the five game-service packages (each measured x1.1), pending the owner's approval of the PR: achievements 12098 -> 13312 B (measured 12101), analytics 9914 -> 11149 B (10135), haptics 15352 -> 18853 B (17139), iap 12142 -> 14464 B (13149), leaderboards 11048 -> 12284 B (11167). Each package declares sideEffects: false but shipped a single dist/index.mjs that imports react and calls createContext at the top level, so a bundle using only a React-free export kept both. The createContext call is now annotated pure and tsdown builds with unbundle: true, one output file per source module, so a bundler can drop the context module and its react import whole; the annotation alone removed the call but left the import. The growth is packaging, not code: the same modules ship as separate .mjs, .js, source-map and declaration files, each with its own overhead in the tarball. Against the last recorded measurements (2026-09-08; haptics 2026-11-12) the tarballs grow 1103, 1123, 3183, 2115 and 1248 B. No exported symbol, exports-map entry or .d.ts signature changes. A defect fix, not a regression."
+    },
+    {
+      "date": "2026-12-01",
+      "reason": "Issue #178: audio ceiling raised 19534 -> 22358 B (measured 20325 x1.1), pending the owner's approval of the PR. AudioContextLike.createBufferSource() may now return a thenable (ADR-0012 row 10), so SFXPool and Music each gained a second path: the voice is claimed at the call, the source is wired and started when the thenable resolves, a source whose voice was stopped in the meantime is discarded, and a rejection frees the voice. A node returned at once takes the same path as before. The tarball is 2567 B above the last recorded measurement (17758 B, 2026-11-06). main was not re-measured in this run, so that figure also holds whatever #595's JSDoc on createBufferSource added, the only other source change to the package since; both stayed under the old ceiling. The new code ships in index.mjs, index.js and both source maps' sourcesContent, comments included. Added behaviour, not a regression."
     }
   ]
 }

@@ -11,7 +11,13 @@ import {
 } from '../../src/runtime/element';
 import { FlarePresence } from '../../src/runtime/presence';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import {
   createFakeDriver,
   createFakeFxRuntime,
@@ -168,7 +174,7 @@ test('re-adding during live exit reverses', () => {
   r.rerender(h.tree(true, options));
   expect(h.driver.reversed).toBe(1);
   expect(h.onExited.mock.calls).toEqual([[false]]);
-  expect(boxes(r)[0]).toBe(node);
+  expectSameNode(boxes(r)[0], node);
   expect(phaseOf(r)).toBe('present');
 
   // The reversed animation ending is not the exit ending.
@@ -249,7 +255,7 @@ test('cancel before handoff restores element', async () => {
 
   expect(h.fx.runs).toHaveLength(1);
   expect(h.fx.runs[0]!.cancelResults).toEqual([true]);
-  expect(boxes(r)[0]).toBe(node);
+  expectSameNode(boxes(r)[0], node);
   expect(phaseOf(r)).toBe('present');
   expect(h.target.hidden.value).toBe(0);
   // The cancelled run's own onEnd(false) has already arrived and added nothing.
@@ -275,7 +281,7 @@ test('same key returns after handoff enters fresh', async () => {
   expect(h.driver.plays).toHaveLength(1);
   expect(h.fx.runs[0]!.cancelResults).toEqual([]);
   expect(boxes(r)).toHaveLength(1);
-  expect(boxes(r)[0]).not.toBe(first);
+  expectNotSameNode(boxes(r)[0], first);
 
   act(() => h.fx.end(true));
   expect(h.onExited.mock.calls).toEqual([[true]]);

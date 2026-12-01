@@ -61,6 +61,75 @@ export const render = (el: ReactNode): Rendered => {
   };
 };
 
+const MAX_NAME_CHARS = 60;
+const MAX_MARKUP_CHARS = 200;
+
+const clip = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text;
+
+const isNode = (value: unknown): value is Node =>
+  typeof value === 'object' && value !== null && typeof Reflect.get(value, 'nodeType') === 'number';
+
+/** A node as a tag, its `data-testid` and the start of its markup. Other values by type alone. */
+const describeNode = (value: unknown): string => {
+  if (value === null || value === undefined) return String(value);
+  if (!isNode(value)) {
+    return `not a node (${typeof value === 'object' ? value.constructor?.name : typeof value})`;
+  }
+  if (value.nodeType !== 1) {
+    return `${value.nodeName} ${clip(value.textContent ?? '', MAX_MARKUP_CHARS)}`;
+  }
+  const element = value as Element;
+  const testId = element.getAttribute('data-testid');
+  const name =
+    testId === null ? element.localName : `${element.localName}[data-testid="${testId}"]`;
+  return `${clip(name, MAX_NAME_CHARS)} ${clip(element.outerHTML, MAX_MARKUP_CHARS)}`;
+};
+
+// A failed `expect(node).toBe(other)` makes bun print both nodes, and with them the document and
+// window they hang off: megabytes at best. These checks compare with `===` and throw an `Error`
+// that holds text only.
+const nodeFailure = (title: string, expected: string, received: string): Error =>
+  new Error(`${title}\n  expected: ${expected}\n  received: ${received}`);
+
+/**
+ * Passes when `actual` is `expected` itself. Use it for every comparison of a DOM node, `null` and
+ * `undefined` included: `expectSameNode(find('row'), null)` for a node that must be gone.
+ */
+export const expectSameNode = (actual: unknown, expected: Node | null | undefined): void => {
+  if (actual === expected) return;
+  throw nodeFailure('expected the same node', describeNode(expected), describeNode(actual));
+};
+
+/** Passes when `actual` is anything but `unexpected` itself. */
+export const expectNotSameNode = (actual: unknown, unexpected: Node | null | undefined): void => {
+  if (actual !== unexpected) return;
+  throw nodeFailure(
+    'expected a different node',
+    `not ${describeNode(unexpected)}`,
+    describeNode(actual),
+  );
+};
+
+/**
+ * Passes when `actual` holds the nodes of `expected`, each one itself, in the same order. A failure
+ * describes the first index that differs, never the lists.
+ */
+export const expectSameNodes = (
+  actual: ArrayLike<unknown>,
+  expected: readonly (Node | null | undefined)[],
+): void => {
+  const shared = Math.min(actual.length, expected.length);
+  let at = 0;
+  while (at < shared && actual[at] === expected[at]) at++;
+  if (at === actual.length && at === expected.length) return;
+  throw nodeFailure(
+    `expected the same nodes (expected ${expected.length}, received ${actual.length}), first difference at index ${at}`,
+    at < expected.length ? describeNode(expected[at]) : 'nothing',
+    at < actual.length ? describeNode(actual[at]) : 'nothing',
+  );
+};
+
 /** How many animation frames are requested and not yet run or cancelled. */
 export const pendingFrameCount = (): number => pendingFrames.size;
 

@@ -5,7 +5,15 @@ import type { FlareModalProps } from '../../src/runtime/modal';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { WebRasterizer } from '../../src/web/capture';
 import { settle } from '../fx/native/support';
-import { flushFrames, installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  expectSameNodes,
+  flushFrames,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { staticReducedMotion } from '../support/fakes';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
@@ -130,14 +138,14 @@ test('a visible modal is a dialog shown with showModal(), in place, around a bac
   const r = mount(tree());
 
   const el = dialog()!;
-  expect(el.parentElement).toBe(r.container);
+  expectSameNode(el.parentElement, r.container);
   expect(showModal).toHaveBeenCalledTimes(1);
   showModal.mockRestore();
   expect(el.open).toBe(true);
   expect(el.style.background).toBe('transparent');
   expect(backdrop().style.backgroundColor.replaceAll(' ', '')).toBe('rgba(0,0,0,0.6)');
   expect(backdrop().style.position).toBe('fixed');
-  expect(content().parentElement).toBe(el);
+  expectSameNode(content().parentElement, el);
   // The enter of each: animations that were never cancelled.
   expect(waapi.liveOn(content()).length).toBeGreaterThan(0);
   expect(waapi.liveOn(backdrop()).length).toBeGreaterThan(0);
@@ -146,8 +154,8 @@ test('a visible modal is a dialog shown with showModal(), in place, around a bac
 
 test('a modal that is not visible renders nothing', () => {
   mount(tree({ visible: false }));
-  expect(dialog()).toBeNull();
-  expect(waapi.animations).toEqual([]);
+  expectSameNode(dialog(), null);
+  expect(waapi.animations).toHaveLength(0);
 });
 
 test('backdropOpacity sets how dark the backdrop is', () => {
@@ -188,7 +196,7 @@ test('a modal made visible again while it exits stays', async () => {
   r.rerender(tree({ visible: false }));
   r.rerender(tree());
   await finishAll();
-  expect(dialog()).toBe(el);
+  expectSameNode(dialog(), el);
   expect(el.open).toBe(true);
   expect(exiting(content())).toBe(false);
 });
@@ -256,18 +264,18 @@ test('focus returns to the opener when the modal has closed', async () => {
   const opener = document.createElement('button');
   document.body.appendChild(opener);
   opener.focus();
-  expect(document.activeElement).toBe(opener);
+  expectSameNode(document.activeElement, opener);
 
   const r = mount(tree());
   await finishAll();
   inside()!.focus();
-  expect(document.activeElement).toBe(inside());
+  expectSameNode(document.activeElement, inside());
 
   r.rerender(tree({ visible: false }));
-  expect(document.activeElement).not.toBe(opener);
+  expectNotSameNode(document.activeElement, opener);
   await finishAll();
-  expect(dialog()).toBeNull();
-  expect(document.activeElement).toBe(opener);
+  expectSameNode(dialog(), null);
+  expectSameNode(document.activeElement, opener);
   opener.remove();
 });
 
@@ -290,8 +298,8 @@ test('StrictMode shows one open dialog, and closing it still returns focus', asy
 
   r.rerender(<StrictMode>{tree({ onClose, visible: false })}</StrictMode>);
   await finishAll();
-  expect(dialog()).toBeNull();
-  expect(document.activeElement).toBe(opener);
+  expectSameNode(dialog(), null);
+  expectSameNode(document.activeElement, opener);
   opener.remove();
 });
 
@@ -312,7 +320,7 @@ test('a toaster inside the modal draws in the dialog, not in document.body', () 
   });
 
   const toaster = document.body.querySelector('[data-flare-toaster]')!;
-  expect(toaster.parentElement).toBe(dialog());
+  expectSameNode(toaster.parentElement, dialog());
 });
 
 test('without an FX host the modal mounts none, and a shatter exit plays its live fallback', async () => {
@@ -324,7 +332,7 @@ test('without an FX host the modal mounts none, and a shatter exit plays its liv
   await settle();
   expect(rasterizer).not.toHaveBeenCalled();
   await finishAll();
-  expect(dialog()).toBeNull();
+  expectSameNode(dialog(), null);
 });
 
 test('a shatter exit inside the modal draws on the nested host, whose canvas is in the dialog', async () => {
@@ -349,12 +357,12 @@ test('a shatter exit inside the modal draws on the nested host, whose canvas is 
   r.rerender(hosted({ visible: false }));
   await settle();
   expect(rasterizer).toHaveBeenCalledTimes(1);
-  expect(rasterizer.mock.calls[0]?.[0]).toBe(card);
+  expectSameNode(rasterizer.mock.calls[0]?.[0], card);
 
   await flushFrames(1);
   expect(kit.callsOf('drawAtlas')).toHaveLength(1);
   // The only surface made is the nested canvas's: the root host drew nothing.
-  expect(kit.surfaces).toEqual([nested]);
+  expectSameNodes(kit.surfaces, [nested]);
   // The modal outlives the handoff: its host is what draws the shards.
   await finish(waapi.liveOn(backdrop()));
   expect(el.isConnected).toBe(true);

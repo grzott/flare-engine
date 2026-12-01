@@ -5,7 +5,13 @@ import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import { ContextProbe, done, firstFrame, settle } from '../fx/native/support';
-import { installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -125,7 +131,7 @@ test('the backdrop takes the size of the view that fills the modal', () => {
 
 test('a modal that is not visible renders nothing', () => {
   mount(tree({ visible: false }));
-  expect(sheet()).toBeNull();
+  expectSameNode(sheet(), null);
   expect(reanimated.timings).toEqual([]);
 });
 
@@ -147,7 +153,7 @@ test('visible=false keeps the modal mounted until the exit ends', () => {
   expect(reanimated.timings).toHaveLength(before + 2);
 
   flush();
-  expect(sheet()).toBeNull();
+  expectSameNode(sheet(), null);
   // The caller closed it, so there is nothing to tell them.
   expect(onClose).not.toHaveBeenCalled();
 });
@@ -187,7 +193,7 @@ test('the back button routes through the exit, then onClose is called', () => {
   back();
   flush();
   expect(closed).toBe(1);
-  expect(sheet()).toBeNull();
+  expectSameNode(sheet(), null);
 });
 
 test('a caller that keeps the modal visible after onClose gets it back, entering', () => {
@@ -200,7 +206,7 @@ test('a caller that keeps the modal visible after onClose gets it back, entering
   flush();
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(sheet()).not.toBeNull();
-  expect(sheet()).not.toBe(first);
+  expectNotSameNode(sheet(), first);
   expect(exiting(content())).toBe(false);
 });
 
@@ -216,7 +222,7 @@ test('StrictMode changes nothing: the modal shows, and exits once', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
   r.rerender(<StrictMode>{tree({ onClose, visible: false })}</StrictMode>);
   flush();
-  expect(sheet()).toBeNull();
+  expectSameNode(sheet(), null);
 });
 
 test('the modal has an overlay of its own, which a toaster inside it draws in', () => {
@@ -306,7 +312,7 @@ test('a shatter exit inside the modal draws on the nested host, not the root hos
   expect(skia.captured).toHaveLength(1);
   expect(layers).toHaveLength(1);
   expect(nested.querySelector('[data-fx-layer]')).not.toBeNull();
-  expect(root.querySelector('[data-fx-layer]')).toBeNull();
+  expectSameNode(root.querySelector('[data-fx-layer]'), null);
 
   // The modal outlives the handoff: its host is what draws the shards.
   firstFrame(layers[0]!);
@@ -315,6 +321,6 @@ test('a shatter exit inside the modal draws on the nested host, not the root hos
   expect(nested.querySelector('[data-fx-layer]')).not.toBeNull();
 
   done(layers[0]!, true);
-  expect(sheet()).toBeNull();
+  expectSameNode(sheet(), null);
   expect(root.isConnected).toBe(true);
 });

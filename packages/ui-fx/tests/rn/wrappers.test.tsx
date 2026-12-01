@@ -17,7 +17,13 @@ import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
 import { useFlareContext } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import {
+  expectNotSameNode,
+  expectSameNode,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 
@@ -242,7 +248,7 @@ test('a FlareView with a live emerge has a shadow overlay as its last child: abs
   );
   const box = find(r, 'box')!;
   expect(box.children).toHaveLength(2);
-  expect(box.firstElementChild).toBe(find(r, 'content'));
+  expectSameNode(box.firstElementChild, find(r, 'content'));
   const overlay = box.lastElementChild;
   expect(plainStyleOf(overlay)).toEqual({
     position: 'absolute',
@@ -347,7 +353,7 @@ test('a FlareText and a FlareImage emerge without an overlay, and so does a pres
   expect(find(r, 'text')!.textContent).toBe('Hi');
   expect(find(r, 'image')!.children).toHaveLength(0);
   expect(find(r, 'pressable')!.children).toHaveLength(1);
-  expect(find(r, 'pressable')!.firstElementChild).toBe(find(r, 'label'));
+  expectSameNode(find(r, 'pressable')!.firstElementChild, find(r, 'label'));
   for (const id of ['text', 'image', 'pressable']) {
     expect('filter' in styleOf(find(r, id))).toBe(true);
   }
@@ -378,7 +384,7 @@ test('a FlareButton exitOn="press" plays its exit on press, then calls onExited(
   act(() => reanimated.flush());
   expect(onExited.mock.calls).toEqual([[true]]);
   // Released: the button is gone, though its owner still renders it.
-  expect(find(r, 'button')).toBeNull();
+  expectSameNode(find(r, 'button'), null);
 });
 
 test('the press origin passed to the runtime is the locationX/Y of onPressIn', () => {
@@ -490,7 +496,7 @@ test('a removed FlareView unmounts once its exit ends', () => {
   expect(find(r, 'row')).not.toBeNull();
 
   act(() => reanimated.flush());
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 
@@ -529,7 +535,7 @@ test('on Android a press exit moves no focus, and still leaves the accessibility
   expect(rn.props(button).pointerEvents).toBe('none');
   expect(rn.props(button).importantForAccessibility).toBe('no-hide-descendants');
   act(() => reanimated.flush());
-  expect(find(r, 'button')).toBeNull();
+  expectSameNode(find(r, 'button'), null);
   expect(rn.focused).toEqual([]);
 });
 
@@ -550,7 +556,7 @@ test('a list removal never moves accessibility focus', () => {
   // A press on a row that is already leaving starts nothing.
   fire(find(r, 'button'), 'onPress');
   act(() => reanimated.flush());
-  expect(find(r, 'button')).toBeNull();
+  expectSameNode(find(r, 'button'), null);
   expect(rn.focused).toEqual([]);
 });
 
@@ -659,7 +665,7 @@ test('FlareProvider renders an overlay layer that children can portal into', () 
   const r = mount(tree(true));
   const app = find(r, 'app')!;
   const layer = r.container.lastElementChild!;
-  expect(layer).not.toBe(app);
+  expectNotSameNode(layer, app);
   expect(rn.props(layer).pointerEvents).toBe('box-none');
   expect(rn.props(layer).style).toEqual({
     position: 'absolute',
@@ -675,8 +681,8 @@ test('FlareProvider renders an overlay layer that children can portal into', () 
   expect(app.contains(tip)).toBe(false);
 
   r.rerender(tree(false));
-  expect(find(r, 'tip')).toBeNull();
-  expect(r.container.lastElementChild).toBe(layer);
+  expectSameNode(find(r, 'tip'), null);
+  expectSameNode(r.container.lastElementChild, layer);
 });
 
 test('content portalled into the overlay follows its updates', () => {
@@ -735,7 +741,7 @@ test('createFlareComponent(Custom) forwards ref to the host and passes props thr
   const r = mount(<FlareCard ref={ref} title="Hello" enter={fade()} />);
   const card = find(r, 'card');
   expect(card).not.toBeNull();
-  expect(ref.current as unknown).toBe(card);
+  expectSameNode(ref.current, card);
   expect(find(r, 'title')!.textContent).toBe('Hello');
   expect(styleOf(card).opacity).toBe(0);
   // The element options stay with the wrapper.
@@ -743,13 +749,13 @@ test('createFlareComponent(Custom) forwards ref to the host and passes props thr
 
   r.unmount();
   rendered.splice(rendered.indexOf(r), 1);
-  expect(ref.current).toBeNull();
+  expectSameNode(ref.current, null);
 });
 
 test('createFlareComponent forwards a callback ref too', () => {
   const seen: unknown[] = [];
   const r = mount(<FlareCard ref={(node) => void seen.push(node)} title="Hello" />);
-  expect(seen.at(-1)).toBe(find(r, 'card'));
+  expectSameNode(seen.at(-1), find(r, 'card'));
 });
 
 test('createAnimatedComponent is applied once per wrapped component, never during a render', () => {
@@ -827,7 +833,7 @@ test('useFlareFx plays a preset on the element its ref is on', async () => {
   let fx: ReturnType<typeof useFlareFx> | null = null;
   const r = mount(<Player probe={(next) => (fx = next)} />);
   const ref: RefObject<RNView | null> = fx!.ref;
-  expect(ref.current as unknown).toBe(find(r, 'box'));
+  expectSameNode(ref.current, find(r, 'box'));
 
   let played: Promise<boolean> | null = null;
   act(() => {

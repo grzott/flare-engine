@@ -3,7 +3,7 @@ import { act, type ReactNode } from 'react';
 import { placeFloatingInto, type RectLike } from '../../src/core/placement';
 import { fade } from '../../src/core/presets';
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -142,7 +142,7 @@ test('by default a long press opens it, and lifting the finger closes it after c
   mount(tree({ openDelay: 0.12, closeDelay: 0.12, exit: fade({ duration: 0.3 }) }));
   fire('onTouchStart');
   await wait(30);
-  expect(tip()).toBeNull();
+  expectSameNode(tip(), null);
 
   await wait(150);
   expect(tip()).not.toBeNull();
@@ -156,7 +156,7 @@ test('by default a long press opens it, and lifting the finger closes it after c
   expect(reanimated.timings.at(-1)!.duration).toBe(300);
 
   act(() => reanimated.flush());
-  expect(tip()).toBeNull();
+  expectSameNode(tip(), null);
 });
 
 test('a touch that ends or is cancelled before openDelay never opens it', async () => {
@@ -166,13 +166,13 @@ test('a touch that ends or is cancelled before openDelay never opens it', async 
   fire('onTouchStart');
   fire('onTouchCancel');
   await wait(120);
-  expect(tip()).toBeNull();
+  expectSameNode(tip(), null);
 });
 
 test('a press toggles it under trigger="press" only', () => {
   mount(tree({ trigger: 'press' }));
   fire('onTouchStart');
-  expect(tip()).toBeNull();
+  expectSameNode(tip(), null);
   fire('onTouchEnd');
   expect(tip()).not.toBeNull();
   fire('onTouchEnd');
@@ -182,7 +182,7 @@ test('a press toggles it under trigger="press" only', () => {
 test('hover and focus open it when they are the trigger', async () => {
   const r = mount(tree({ trigger: 'focus' }));
   fire('onPointerEnter');
-  expect(tip()).toBeNull();
+  expectSameNode(tip(), null);
   fire('onFocus');
   expect(tip()).not.toBeNull();
   fire('onBlur');

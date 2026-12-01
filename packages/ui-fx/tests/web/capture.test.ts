@@ -6,7 +6,7 @@ import {
   setWebRasterizer,
   type WebRasterizer,
 } from '../../src/web/capture';
-import { installDom } from '../support/dom';
+import { expectNotSameNode, expectSameNode, installDom } from '../support/dom';
 
 installDom();
 
@@ -61,9 +61,11 @@ test('the rasterizer gets the element and the screen pixel ratio, and its result
 
   const image = await captureView(el, 2048);
 
-  expect(rasterizer.mock.calls).toEqual([[el, 2]]);
+  expect(rasterizer).toHaveBeenCalledTimes(1);
+  expectSameNode(rasterizer.mock.calls[0]?.[0], el);
+  expect(rasterizer.mock.calls[0]?.[1]).toBe(2);
   expect(image).toEqual({ width: 200, height: 80, pixelRatio: 2, padding: 0, handle: source });
-  expect(image?.handle).toBe(source);
+  expectSameNode(image?.handle, source);
   expect(warn).not.toHaveBeenCalled();
 });
 
@@ -134,8 +136,8 @@ test('a result longer than asked for is redrawn at 2048 px, and its pixel ratio 
   expect(image?.width).toBe(1152);
   expect(image?.height).toBe(2048);
   expect(image?.pixelRatio).toBeCloseTo((2048 / 1920) * (2048 / 5760), 10);
-  expect(image?.handle).not.toBe(source);
-  expect(image?.handle).toBeInstanceOf(HTMLCanvasElement);
+  expectNotSameNode(image?.handle, source);
+  expect(image?.handle instanceof HTMLCanvasElement).toBe(true);
   expect(drawn).toEqual([[source, 0, 0, 1152, 2048]]);
 });
 
@@ -158,9 +160,14 @@ test('the modern-screenshot adapter captures the element with its padding on eve
   const image = await captureView(el, 2048);
 
   expect(CAPTURE_PADDING).toBe(24);
-  expect(domToCanvas.mock.calls).toEqual([
-    [el, { scale: 2, width: 148, height: 88, style: { margin: '24px' } }],
-  ]);
+  expect(domToCanvas).toHaveBeenCalledTimes(1);
+  expectSameNode(domToCanvas.mock.calls[0]?.[0], el);
+  expect(domToCanvas.mock.calls[0]?.[1]).toEqual({
+    scale: 2,
+    width: 148,
+    height: 88,
+    style: { margin: '24px' },
+  });
   expect(image?.padding).toBe(24);
   expect(image?.width).toBe(296);
   expect(image?.height).toBe(176);

@@ -15,7 +15,7 @@ import {
   poseRowsToKeyframes,
   type WebLiveDriver,
 } from '../../src/web/live-driver';
-import { flushFrames, installDom } from '../support/dom';
+import { expectSameNode, flushFrames, installDom } from '../support/dom';
 import { installFakeAnimate } from '../support/fake-animate';
 
 installDom();
@@ -197,7 +197,7 @@ test('--flare-edge follows the shadow edge of the pose, from 0% to 100% across a
 
   expect(waapi.animations).toHaveLength(3);
   const shadow = waapi.animations[2]!;
-  expect(shadow.target).toBe(overlay);
+  expectSameNode(shadow.target, overlay);
   expect(shadow.options).toEqual({ duration: 250, fill: 'both', easing: 'linear' });
 
   const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
@@ -236,7 +236,7 @@ test('without CSS.registerProperty the shadow is one colour, and its opacity is 
   const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
   sampleLivePosesInto(c, 1, 60, rows);
   const shadow = waapi.animations[2]!;
-  expect(shadow.target).toBe(overlay);
+  expectSameNode(shadow.target, overlay);
   expect(shadow.keyframes).toHaveLength(16);
   shadow.keyframes.forEach((frame, i) => {
     expect(Object.keys(frame).sort()).toEqual(['offset', 'opacity']);
@@ -261,7 +261,7 @@ test('a preset with no shadow animates nothing on the overlay, and ends the shad
   driver.play(compiled(fade()), -1, { onEnd() {} });
   expect(waapi.animations).toHaveLength(5);
   expect(waapi.animations[2]!.calls).toEqual(['cancel']);
-  expect(waapi.liveOn(overlay)).toEqual([]);
+  expect(waapi.liveOn(overlay)).toHaveLength(0);
 });
 
 test('an overlay attached after the play starts where the play is, and a removed one is let go', () => {
@@ -276,7 +276,7 @@ test('an overlay attached after the play starts where the play is, and a removed
   typed.reverse();
   typed.setShadow(overlay);
   const shadow = waapi.animations[2]!;
-  expect(shadow.target).toBe(overlay);
+  expectSameNode(shadow.target, overlay);
   expect(shadow.currentTime).toBe(100);
   expect(shadow.playbackRate).toBe(-1);
   expect(shadow.calls).toEqual([]);
@@ -318,7 +318,7 @@ test('the shadow is scrubbed, reversed, held and disposed with the play', async 
   const late = document.createElement('div');
   held.el.appendChild(late);
   held.driver.setShadow(late);
-  expect(waapi.animations[3]!.target).toBe(late);
+  expectSameNode(waapi.animations[3]!.target, late);
   expect(waapi.animations[3]!.calls).toEqual(['pause']);
 });
 
@@ -478,8 +478,8 @@ test('play(fade, 1) calls animate twice, with 16 keyframes for 0.25 s at 60 fps'
 
   expect(waapi.animations).toHaveLength(2);
   const [transform, paint] = waapi.animations;
-  expect(transform!.target).toBe(el);
-  expect(paint!.target).toBe(el);
+  expectSameNode(transform!.target, el);
+  expectSameNode(paint!.target, el);
   expect(transform!.keyframes).toHaveLength(16);
   expect(paint!.keyframes).toHaveLength(16);
   expect(transform!.options).toEqual({
@@ -686,7 +686,7 @@ test('setPressed blends a scale animation in over the press duration, and back o
 
   expect(waapi.animations).toHaveLength(1);
   const pressed = waapi.animations[0]!;
-  expect(pressed.target).toBe(el);
+  expectSameNode(pressed.target, el);
   expect(pressed.options.fill).toBe('both');
   expect(pressed.options.easing).toBe('linear');
   expect(pressed.options.composite).toBe('add');
@@ -726,7 +726,7 @@ test('a press that fades or darkens multiplies through an added filter', () => {
 test('a release with no press pose given does nothing', () => {
   const { driver } = mount();
   driver.setPressed(false, null);
-  expect(waapi.animations).toEqual([]);
+  expect(waapi.animations).toHaveLength(0);
 });
 
 test('dispose cancels every animation without calling onEnd, and stops scrubbing', async () => {
@@ -738,7 +738,7 @@ test('dispose cancels every animation without calling onEnd, and stops scrubbing
   driver.dispose();
   driver.dispose();
 
-  expect(waapi.liveOn(el)).toEqual([]);
+  expect(waapi.liveOn(el)).toHaveLength(0);
   await flushFrames(2);
   await settle();
   expect(onEnd).not.toHaveBeenCalled();
@@ -762,7 +762,7 @@ test('flipReflow plays each moved child from where it was to where it is', () =>
 
   expect(waapi.animations).toHaveLength(1);
   const flip = waapi.animations[0]!;
-  expect(flip.target).toBe(moved);
+  expectSameNode(flip.target, moved);
   expect(flip.keyframes).toEqual([
     { transform: 'translate(10px, 60px)' },
     { transform: 'translate(0px, 0px)' },

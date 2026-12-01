@@ -4,7 +4,14 @@ import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { WebRasterizer } from '../../src/web/capture';
 import { settle } from '../fx/native/support';
-import { flushFrames, installDom, type Rendered, render } from '../support/dom';
+import {
+  expectSameNode,
+  expectSameNodes,
+  flushFrames,
+  installDom,
+  type Rendered,
+  render,
+} from '../support/dom';
 import { installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 import { installReanimatedMock } from '../support/mock-reanimated';
@@ -70,13 +77,14 @@ test('on the web a host adds no padded view: the element itself is captured, and
   r.rerender(list(false));
   await settle();
   expect(rasterizer).toHaveBeenCalledTimes(1);
-  expect(rasterizer.mock.calls[0]).toEqual([row, 2]);
+  expectSameNode(rasterizer.mock.calls[0]?.[0], row);
+  expect(rasterizer.mock.calls[0]?.[1]).toBe(2);
   // Measured from the DOM, not through `measureInWindow`.
-  expect(rn.measured).toEqual([]);
+  expectSameNodes(rn.measured, []);
 
   await flushFrames(1);
   expect(kit.callsOf('drawAtlas')).toHaveLength(1);
   expect(row.style.visibility).toBe('hidden');
-  expect(find(r, 'row')).toBeNull();
-  expect(waapi.animations).toEqual([]);
+  expectSameNode(find(r, 'row'), null);
+  expect(waapi.animations).toHaveLength(0);
 });

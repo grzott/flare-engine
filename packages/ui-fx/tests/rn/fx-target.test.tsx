@@ -4,7 +4,7 @@ import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import { ContextProbe, settle } from '../fx/native/support';
-import { installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
@@ -96,7 +96,7 @@ test('without a host a wrapper renders its host view and nothing around it', () 
   const box = find(r, 'box');
 
   expect(r.container.children).toHaveLength(1);
-  expect(r.container.firstElementChild).toBe(box);
+  expectSameNode(r.container.firstElementChild, box);
 });
 
 test('a FlareProvider alone adds no view around a wrapper either', () => {
@@ -135,8 +135,8 @@ test('under a host a snapshot exit is captured once, of the padded view, and pla
   await settle();
 
   // Measured through `measureInWindow`, on the element itself and not on the padded view.
-  expect(rn.measured).toEqual([row!]);
-  expect(skia.captured).toEqual([root]);
+  expectSameNodes(rn.measured, [row!]);
+  expectSameNodes(skia.captured, [root]);
   // The layer of a shatter: it mounted, and the live fallback never started.
   expect(skia.vertices.mounts).toBe(1);
   expect(reanimated.timings).toEqual([]);
@@ -145,7 +145,7 @@ test('under a host a snapshot exit is captured once, of the padded view, and pla
 
   // The first frame hands the element off: the overlay has replaced it.
   frame(0);
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited).not.toHaveBeenCalled();
 
   frame(60);
@@ -179,18 +179,18 @@ test('without a host the same exit plays its live fallback, and nothing is captu
   const onExited = mock((_finished: boolean) => {});
   skia.nextImage = createMockImage(148, 88);
   const r = mount(list(underProvider, true, onExited));
-  expect(find(r, 'row')?.parentElement).toBe(r.container);
+  expectSameNode(find(r, 'row')?.parentElement, r.container);
 
   r.rerender(list(underProvider, false, onExited));
 
-  expect(skia.captured).toEqual([]);
-  expect(rn.measured).toEqual([]);
+  expectSameNodes(skia.captured, []);
+  expectSameNodes(rn.measured, []);
   expect(skia.vertices.mounts).toBe(0);
   expect(reanimated.timings).toHaveLength(1);
   expect(find(r, 'row')).not.toBeNull();
 
   act(() => reanimated.flush());
-  expect(find(r, 'row')).toBeNull();
+  expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 

@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "paths": {
+      "@flare-engine/ui-fx": ["../src/index.ts"],
+      "@flare-engine/ui-fx/core": ["../src/core.ts"],
+      "@flare-engine/ui-fx/dom": ["../src/dom.ts"],
+      "@flare-engine/ui-fx/fx": ["../src/fx.web.ts"]
+    }
+  },
+  "include": ["shared", "dom", "rnw"]
+}

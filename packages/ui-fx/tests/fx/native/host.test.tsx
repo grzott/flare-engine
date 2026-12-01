@@ -125,6 +125,29 @@ describe('FlareFxHost', () => {
     expect(skia.canvas.mounts).toBe(2);
   });
 
+  test('the nested host wraps the children it is given, with a runtime of its own', () => {
+    const { ctx, fx } = mount();
+    const factory = ctx().hostFactory;
+    if (factory === null) throw new Error('no factory');
+    let inner: FlareContextValue | null = null;
+    const nested = render(
+      factory(
+        <ContextProbe
+          onContext={(seen) => {
+            inner = seen;
+          }}
+        />,
+      ),
+    );
+    rendered.push(nested);
+    const within = inner as FlareContextValue | null;
+
+    expect(within?.fx).not.toBeNull();
+    expect(within?.fx).not.toBe(fx);
+    // The canvas comes after the children, so it draws above them.
+    expect(nested.container.lastElementChild?.getAttribute('data-skia')).toBe('canvas');
+  });
+
   test('passes the android surface options to the canvas, and omits them without any', () => {
     mount();
     expect(skia.canvas.props !== null && 'android' in skia.canvas.props).toBe(false);

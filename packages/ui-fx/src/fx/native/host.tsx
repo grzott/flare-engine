@@ -394,7 +394,7 @@ export function NativeFxHost({
     [surfaceType, zOrderOnTop],
   );
   const hostFactory = useCallback(
-    (): ReactNode => nestedHost(surface, effects),
+    (nested?: ReactNode): ReactNode => nestedHost(surface, effects, nested),
     [surface, effects],
   );
   const value = useMemo<FlareContextValue>(
@@ -420,8 +420,16 @@ export function NativeFxHost({
   );
 }
 
-function nestedHost(android: FlareFxHostProps['android'], effects: NativeEffects): ReactNode {
-  return <NativeFxHost android={android} effects={effects} />;
+function nestedHost(
+  android: FlareFxHostProps['android'],
+  effects: NativeEffects,
+  children: ReactNode,
+): ReactNode {
+  return (
+    <NativeFxHost android={android} effects={effects}>
+      {children}
+    </NativeFxHost>
+  );
 }
 
 // A preset without a native effect plays its live fallback.

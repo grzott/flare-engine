@@ -179,6 +179,33 @@ describe('FlareFxHost', () => {
     expect(canvases()).toHaveLength(2);
   });
 
+  test('the nested host wraps the children it is given, with a runtime of its own, and puts its canvas in the root it is given', () => {
+    const { ctx, fx } = mount();
+    const factory = ctx().hostFactory;
+    if (factory === null) throw new Error('no factory');
+    const root = document.createElement('dialog');
+    document.body.appendChild(root);
+    let inner: FlareContextValue | null = null;
+    const probe = (
+      <ContextProbe
+        onContext={(seen) => {
+          inner = seen;
+        }}
+      />
+    );
+    const nested = render(factory(probe, root));
+    rendered.push(nested);
+    const within = inner as FlareContextValue | null;
+
+    expect(within?.fx).not.toBeNull();
+    expect(within?.fx).not.toBe(fx);
+    expect(canvases().map((canvas) => canvas.parentElement)).toEqual([document.body, root]);
+
+    unmount(nested);
+    expect(root.querySelector('canvas')).toBeNull();
+    root.remove();
+  });
+
   test('with no effect for a preset, the run falls back and no kit is loaded', async () => {
     let fx: FxRuntime | null = null;
     rendered.push(

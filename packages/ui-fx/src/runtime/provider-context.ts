@@ -13,8 +13,12 @@ export interface FlareContextValue {
   /** Captures an element for the nearest FX host's effects, or `null` without a host. */
   capture: ElementCapture | null;
   overlay: OverlayPortal | null;
-  /** Mounts a nested FX host, for content that draws above the app's own (a modal). */
-  hostFactory: (() => ReactNode) | null;
+  /**
+   * Mounts a nested FX host around `children`, for content that draws above the app's own (a
+   * modal). On the web `root` is the element its canvas is appended to, in place of
+   * `document.body`: what is in the top layer covers a canvas outside it.
+   */
+  hostFactory: ((children?: ReactNode, root?: unknown) => ReactNode) | null;
   rtl: boolean;
 }
 

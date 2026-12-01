@@ -33,6 +33,8 @@ interface Host {
   canvasKit: CanvasKit | undefined;
   wasmUrl: string | undefined;
   effects: WebEffects;
+  /** What the canvas is appended to. `null` is `document.body`. */
+  root: HTMLElement | null;
   canvas: HTMLCanvasElement | null;
   runtime: (FxRuntime & { dispose(): void }) | null;
   /** Unmounted. A host that has not mounted yet is not gone: its runtime is made on demand. */
@@ -54,7 +56,7 @@ function open(host: Host): FxRuntime | null {
   style.width = '100%';
   style.height = '100%';
   style.pointerEvents = 'none';
-  document.body.appendChild(canvas);
+  (host.root ?? document.body).appendChild(canvas);
   host.canvas = canvas;
   host.runtime = createWebFxRuntime({
     canvas,
@@ -88,18 +90,31 @@ function endedRun(o: FxRunOptions): FxRun {
   return { cancel: () => false, resume() {} };
 }
 
-/** `FlareFxHost` with the effect table given. `FlareFxHost` is the public form. */
+/**
+ * `FlareFxHost` with the effect table given, and with the element its canvas is appended to when
+ * that is not `document.body`. It is read once, when the host mounts. `FlareFxHost` is the public
+ * form.
+ */
 export function WebFxHost({
   children,
   canvasKit,
   wasmUrl,
   effects,
-}: FlareFxHostProps & { effects: WebEffects }): ReactNode {
+  root = null,
+}: FlareFxHostProps & { effects: WebEffects; root?: HTMLElement | null }): ReactNode {
   const parent = useFlareContext();
 
   const created = useRef<{ host: Host; fx: FxRuntime } | null>(null);
   if (created.current === null) {
-    const host: Host = { canvasKit, wasmUrl, effects, canvas: null, runtime: null, gone: false };
+    const host: Host = {
+      canvasKit,
+      wasmUrl,
+      effects,
+      root,
+      canvas: null,
+      runtime: null,
+      gone: false,
+    };
     created.current = {
       host,
       fx: { run: (t, p, o) => open(host)?.run(t, p, o) ?? endedRun(o) },
@@ -123,7 +138,8 @@ export function WebFxHost({
   }, [host]);
 
   const hostFactory = useCallback(
-    (): ReactNode => nestedHost(canvasKit, wasmUrl, effects),
+    (nested?: ReactNode, root?: unknown): ReactNode =>
+      nestedHost(canvasKit, wasmUrl, effects, nested, isElement(root) ? root : null),
     [canvasKit, wasmUrl, effects],
   );
   const value = useMemo<FlareContextValue>(
@@ -138,8 +154,14 @@ function nestedHost(
   canvasKit: CanvasKit | undefined,
   wasmUrl: string | undefined,
   effects: WebEffects,
+  children: ReactNode,
+  root: HTMLElement | null,
 ): ReactNode {
-  return <WebFxHost canvasKit={canvasKit} wasmUrl={wasmUrl} effects={effects} />;
+  return (
+    <WebFxHost canvasKit={canvasKit} wasmUrl={wasmUrl} effects={effects} root={root}>
+      {children}
+    </WebFxHost>
+  );
 }
 
 // A preset without a web effect plays its live fallback. `grid` and `cells` are the patterns

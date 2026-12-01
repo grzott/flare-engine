@@ -743,6 +743,37 @@ test('a host that takes no children, an <img>, emerges without an overlay', () =
   expect(String(waapi.animations[1]!.keyframes[0]!.filter)).toMatch(/^brightness\(/);
 });
 
+test('a host with dangerouslySetInnerHTML emerges without an overlay', () => {
+  const host = (html: string): ReactNode => (
+    <FlareDiv
+      data-testid="box"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: the prop this test is about
+      dangerouslySetInnerHTML={{ __html: html }}
+      enter={emerge()}
+    />
+  );
+  const r = mount(host('<b>Hi</b>'));
+  const box = find(r, 'box')!;
+  expect(box.innerHTML).toBe('<b>Hi</b>');
+  // React sets the markup again, now that the emerge has played.
+  r.rerender(host('<i>Ho</i>'));
+  expect(box.innerHTML).toBe('<i>Ho</i>');
+  expect(r.container.querySelectorAll('[data-flare-shadow]')).toHaveLength(0);
+  expect(waapi.liveOn(box)).toHaveLength(2);
+  expect(waapi.animations).toHaveLength(2);
+});
+
+const FlareTextarea = createFlareComponent('textarea');
+
+test('a <textarea>, whose children are its value, emerges without an overlay', () => {
+  const r = mount(<FlareTextarea data-testid="area" defaultValue="Hi" enter={emerge()} />);
+  const area = find(r, 'area') as HTMLTextAreaElement;
+  expect(area.value).toBe('Hi');
+  expect(area.children).toHaveLength(0);
+  expect(waapi.liveOn(area)).toHaveLength(2);
+  expect(waapi.animations).toHaveLength(2);
+});
+
 test('under StrictMode the overlay is drawn once, by the driver that is left', () => {
   const r = mount(
     <StrictMode>

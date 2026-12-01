@@ -122,7 +122,17 @@ function MockModal(props: HostProps): ReactNode {
   return props.visible === false ? null : createElement(ModalHost, props);
 }
 
+/** `StyleSheet.flatten`: the objects of a nested `style`, merged in order. */
+const flattenStyle = (style: unknown): Record<string, unknown> | undefined => {
+  if (typeof style !== 'object' || style === null) return undefined;
+  if (!Array.isArray(style)) return style as Record<string, unknown>;
+  const flat: Record<string, unknown> = {};
+  for (const part of style) Object.assign(flat, flattenStyle(part));
+  return flat;
+};
+
 const reactNativeModule = {
+  StyleSheet: { flatten: flattenStyle },
   FlatList: MockFlatList,
   Modal: MockModal,
   View: MockView,

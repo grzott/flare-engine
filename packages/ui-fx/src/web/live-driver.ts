@@ -176,7 +176,8 @@ export interface WebLiveDriver extends LiveDriver {
   /**
    * The element that draws the shadow, a child of the driven one that fills it, or `null` once
    * it is gone. While it has one, a driven element whose `position` is `static` is given an
-   * inline `position: relative`, so that the child fills it and not an ancestor.
+   * inline `position: relative`, so that the child fills it and not an ancestor. `null` puts its
+   * own inline `position` back, and so does `dispose`.
    */
   setShadow(el: HTMLElement | null): void;
 }
@@ -416,6 +417,8 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
       paint = null;
       shadow = null;
       pressAnimation = null;
+      if (ownPosition !== null) el.style.position = ownPosition;
+      ownPosition = null;
     },
   };
 }

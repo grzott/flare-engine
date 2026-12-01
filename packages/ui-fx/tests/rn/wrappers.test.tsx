@@ -261,6 +261,48 @@ test('a FlareView with a live emerge has a shadow overlay as its last child: abs
   expect((styleOf(box) as Style & { filter: unknown }).filter).toEqual([{ brightness: 1 }]);
 });
 
+test("the overlay has the host's corner radii, from its flattened style", () => {
+  const r = mount(
+    <>
+      <FlareView
+        testID="round"
+        style={[{ borderRadius: 12, padding: 8 }, [{ borderTopLeftRadius: 4 }, null]]}
+        enter={emerge()}
+      />
+      <FlareView
+        testID="corners"
+        style={{
+          borderTopRightRadius: 1,
+          borderBottomRightRadius: 2,
+          borderBottomLeftRadius: 3,
+          borderTopStartRadius: '50%',
+        }}
+        enter={emerge()}
+      />
+      <FlareView testID="square" style={{ padding: 8 }} enter={emerge()} />
+    </>,
+  );
+  expect(plainStyleOf(find(r, 'round')!.lastElementChild)).toEqual({
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    pointerEvents: 'none',
+    backgroundColor: '#000',
+    borderRadius: 12,
+    borderTopLeftRadius: 4,
+  });
+  expect(plainStyleOf(find(r, 'corners')!.lastElementChild)).toMatchObject({
+    borderTopRightRadius: 1,
+    borderBottomRightRadius: 2,
+    borderBottomLeftRadius: 3,
+    borderTopStartRadius: '50%',
+  });
+  const square = plainStyleOf(find(r, 'square')!.lastElementChild);
+  expect(Object.keys(square).filter((key) => key.endsWith('Radius'))).toEqual([]);
+});
+
 test('a shadow overlay appears only for a live emerge', () => {
   const r = mount(
     <>

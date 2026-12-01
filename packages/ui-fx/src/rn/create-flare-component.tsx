@@ -16,8 +16,11 @@ import {
   Image,
   type LayoutChangeEvent,
   Platform,
+  type StyleProp,
+  StyleSheet,
   Text,
   View,
+  type ViewStyle,
 } from 'react-native';
 import Animated, { createAnimatedComponent } from 'react-native-reanimated';
 import type { Vec2Out } from '../core/conventions';
@@ -158,6 +161,36 @@ const SHADOW_FILL = {
   left: 0,
   pointerEvents: 'none',
 } as const;
+
+const RADIUS_KEYS = [
+  'borderRadius',
+  'borderTopLeftRadius',
+  'borderTopRightRadius',
+  'borderBottomLeftRadius',
+  'borderBottomRightRadius',
+  'borderTopStartRadius',
+  'borderTopEndRadius',
+  'borderBottomStartRadius',
+  'borderBottomEndRadius',
+  'borderStartStartRadius',
+  'borderStartEndRadius',
+  'borderEndStartRadius',
+  'borderEndEndRadius',
+] as const;
+
+/**
+ * The corner radii `style` gives a host, once flattened. A native view does not clip its children
+ * to its corners unless it hides its overflow, so the overlay rounds its own.
+ */
+function cornerRadiiOf(style: unknown): Record<string, unknown> {
+  const flat = StyleSheet.flatten(style as StyleProp<ViewStyle>);
+  const radii: Record<string, unknown> = {};
+  if (flat == null) return radii;
+  for (const key of RADIUS_KEYS) {
+    if (flat[key] !== undefined) radii[key] = flat[key];
+  }
+  return radii;
+}
 
 type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
 
@@ -420,7 +453,12 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             ) : (
               <Shadow
                 key="flare-shadow"
-                style={[SHADOW_FILL, { backgroundColor: shadow.color }, shadowStyle]}
+                style={[
+                  SHADOW_FILL,
+                  cornerRadiiOf(style),
+                  { backgroundColor: shadow.color },
+                  shadowStyle,
+                ]}
               />
             ),
           );
@@ -445,10 +483,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * `'press'` is the last press point on the element, or the centre before any press.
  *
  * While a live `emerge` is the last preset played, `C` is given one more child after its own: a
- * view in the shadow colour that fills it and takes no touches, whose opacity is the shadow's;
- * and the animated style also sets `filter`, to a brightness, over the caller's own. The shadow
- * has no angled edge on native. `C` must render its `children` for the overlay to show. A `Text`,
- * an `Image`, and a host whose `children` are a function get no overlay, and only darken and move.
+ * view in the shadow colour that fills it, has the corner radii of `style` and takes no touches,
+ * whose opacity is the shadow's; and the animated style also sets `filter`, to a brightness, over
+ * the caller's own. The shadow has no angled edge on native. `C` must render its `children` for
+ * the overlay to show. A `Text`, an `Image`, and a host whose `children` are a function get no
+ * overlay, and only darken and move.
  *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the

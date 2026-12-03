@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import type { Vec2 } from '@flare-engine/math';
 import { findPath, octileDistance } from '../src/astar.js';
 import type { Grid } from '../src/grid.js';
@@ -227,8 +229,8 @@ describe('findPathJPS successor buffer (#124)', () => {
 
 describe('findPathJPS jump scan is iterative (#125)', () => {
   // The recursive scan overflowed V8 at a 1x8192 corridor; this is 8x that.
-  // Bun's JSC does proper tail calls, so it never overflowed here — the pin is
-  // for engines without them (V8, Hermes).
+  // Bun's JSC does proper tail calls, so it never overflowed here — the pin for
+  // engines without them (V8, Hermes) is the last test, which runs under Node.
   const N = 1 << 16;
 
   test(`a 1x${N} open corridor is one expansion`, () => {
@@ -247,6 +249,34 @@ describe('findPathJPS jump scan is iterative (#125)', () => {
     expect(result!.path[N - 1]).toEqual({ x: 0, y: N - 1 });
     expect(result!.cost).toBe(N - 1);
     expect(result!.explored).toBe(1);
+  });
+
+  test('both corridors complete under Node, which has no tail calls', async () => {
+    // The two tests above pass under Bun with a tail-recursive scan too, so this one bundles the
+    // source in memory and runs it on V8. A missing `node` fails the test rather than skipping it.
+    const built = await Bun.build({
+      entrypoints: [join(import.meta.dir, 'fixtures', 'jump-corridor.ts')],
+      target: 'node',
+      format: 'esm',
+    });
+    expect(built.success).toBe(true);
+    const script = await built.outputs[0]!.text();
+
+    const run = spawnSync('node', ['--input-type=module', '-'], {
+      input: script,
+      encoding: 'utf8',
+    });
+    if (run.error) throw run.error;
+    if (run.status !== 0) throw new Error(`node exited ${run.status}: ${run.stderr}`);
+
+    const corridor = { length: N, cost: N - 1, explored: 1 };
+    // `bun: null` proves the child was not Bun standing in for `node`.
+    expect(JSON.parse(run.stdout)).toEqual({
+      bun: null,
+      n: N,
+      horizontal: corridor,
+      vertical: corridor,
+    });
   });
 });
 

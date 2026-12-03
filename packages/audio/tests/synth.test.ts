@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
 import type { AudioContextLike, PCMBufferLike } from '../src/audio-manager.js';
 import {
@@ -146,15 +147,30 @@ describe('renderSynth', () => {
       for (let i = 0; i < 200; i++) renderSynth(sound, RATE, out);
     }
 
-    Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
-    for (const sound of sounds) {
-      for (let i = 0; i < 2_000; i++) renderSynth(sound, RATE, out);
-    }
-    Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    // Count objects, not bytes. `objectTypeCounts` walks every cell still in the heap, and no
+    // collection is forced between the two readings, so an object a call allocated is still in
+    // the second one. A heap-size delta taken after a forced GC only sees what was retained.
+    const objectsCreatedBy = (calls: number, sound: SynthSound): number => {
+      Bun.gc(true);
+      const before = heapStats().objectTypeCounts;
+      for (let i = 0; i < calls; i++) renderSynth(sound, RATE, out);
+      const after = heapStats().objectTypeCounts;
+      let created = 0;
+      for (const type in after) {
+        const grown = (after[type] ?? 0) - (before[type] ?? 0);
+        if (grown > 0) created += grown;
+      }
+      return created;
+    };
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    // The two readings allocate their own result objects; a window of zero calls measures that.
+    // The window is kept short so the garbage a per-call allocation would leave cannot itself
+    // trigger the collection that hides it.
+    const calls = 200;
+    for (const sound of sounds) {
+      const readingCost = objectsCreatedBy(0, sound);
+      expect(objectsCreatedBy(calls, sound) - readingCost).toBeLessThan(calls / 2);
+    }
   });
 });
 

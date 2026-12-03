@@ -176,12 +176,16 @@ describe('moveAndSlideInto', () => {
   });
 
   test('blocked x with free y: x unchanged, y applied (slides along wall)', () => {
-    // solid wall at col=1 (x=16..31).  Start at x=8 (tile 0), try dx=+16 which would land center at 24 → inside col=1.
-    const grid = makeGrid([{ row: 0, col: 1 }]);
+    // Wall down col=1 (x=16..31) over rows 0 and 1. Start at (8,8): dx=+16 would put the box at
+    // x 20..28, inside the wall. dy=+8 is free — the box then spans x 4..12, y 12..20, all in col 0.
+    const grid = makeGrid([
+      { row: 0, col: 1 },
+      { row: 1, col: 1 },
+    ]);
     const out = { x: 0, y: 0 };
-    moveAndSlideInto(grid, 8, 8, 16, 0, halfW, halfH, out);
+    moveAndSlideInto(grid, 8, 8, 16, 8, halfW, halfH, out);
     expect(out.x).toBe(8); // x blocked
-    expect(out.y).toBe(8); // y unchanged (dy=0)
+    expect(out.y).toBe(16); // y still applied
   });
 
   test('free x with blocked y: y unchanged, x applied', () => {

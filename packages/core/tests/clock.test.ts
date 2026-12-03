@@ -192,4 +192,50 @@ describe('Clock re-entrancy', () => {
     expect(bCount).toBe(1);
     expect(aCount).toBe(0);
   });
+
+  it('a repeat that cancels an earlier schedule ticks once in that update', () => {
+    const clock = new Clock();
+    let aCount = 0;
+    let bCount = 0;
+    // Every value is a binary fraction, so the arithmetic below is exact.
+    const cancelA = clock.schedule(0.25, () => {
+      aCount++;
+    });
+    clock.repeat(0.5, () => {
+      bCount++;
+      cancelA();
+    });
+    // Cancelling A moves the repeat from index 1 to index 0, the slot the loop visits next.
+    clock.update(0.75);
+    expect(bCount).toBe(1);
+    expect(aCount).toBe(0);
+    // One dt consumed: 0.5 - 0.75 + 0.5 leaves 0.25. A second decrement would leave 0.
+    clock.update(0.125);
+    expect(bCount).toBe(1);
+    clock.update(0.125);
+    expect(bCount).toBe(2);
+    expect(aCount).toBe(0);
+  });
+
+  it('a one-shot that cancels an earlier schedule does not re-tick a later repeat', () => {
+    const clock = new Clock();
+    let aCount = 0;
+    let repeatCount = 0;
+    const cancelA = clock.schedule(0.25, () => {
+      aCount++;
+    });
+    clock.schedule(0.25, () => {
+      cancelA();
+    });
+    clock.repeat(1, () => {
+      repeatCount++;
+    });
+    // The repeat is visited first (0.5 left). The one-shot then removes A and itself,
+    // which moves the repeat from index 2 to index 0.
+    clock.update(0.5);
+    expect(repeatCount).toBe(0);
+    expect(aCount).toBe(0);
+    clock.update(0.5);
+    expect(repeatCount).toBe(1);
+  });
 });

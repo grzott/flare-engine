@@ -223,10 +223,17 @@ describe('CollisionWorld.raycast — allocation contract', () => {
   test('repeated casts do not grow the candidate buffer without bound', () => {
     const world = new CollisionWorld();
     for (let i = 0; i < 20; i++) world.add(i, AABB(4, 4), i * 10, 0);
+    const candidates = (world as unknown as { raycastCandidates: unknown[] }).raycastCandidates;
+
+    expect(world.raycast(-50, 0, 1, 0, 500)).not.toBeNull();
+    const afterFirst = candidates.length;
+    expect(afterFirst).toBeGreaterThan(0);
+
     for (let i = 0; i < 200; i++) {
       const hit = world.raycast(-50, 0, 1, 0, 500);
       expect(hit).not.toBeNull();
     }
+    expect(candidates.length).toBe(afterFirst);
     // Nearest collider is entity 0 at x = 0.
     expect(world.raycast(-50, 0, 1, 0, 500)!.entity).toBe(0);
   });

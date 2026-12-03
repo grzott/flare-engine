@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'bun:test';
 import { type AudioContextLike, AudioManager } from '../src/audio-manager.js';
 
-function mockAudioContext(initialState: 'running' | 'suspended' = 'running'): AudioContextLike {
+type MockAudioContext = AudioContextLike & {
+  suspendCalls: number;
+  resumeCalls: number;
+  closeCalls: number;
+};
+
+function mockAudioContext(initialState: 'running' | 'suspended' = 'running'): MockAudioContext {
   let state = initialState as 'running' | 'suspended' | 'closed';
   return {
+    suspendCalls: 0,
+    resumeCalls: 0,
+    closeCalls: 0,
     get state() {
       return state;
     },
@@ -28,12 +37,15 @@ function mockAudioContext(initialState: 'running' | 'suspended' = 'running'): Au
       };
     },
     async resume() {
+      this.resumeCalls++;
       state = 'running';
     },
     async suspend() {
+      this.suspendCalls++;
       state = 'suspended';
     },
     async close() {
+      this.closeCalls++;
       state = 'closed';
     },
   };
@@ -78,22 +90,29 @@ describe('AudioManager', () => {
 
   it('suspend is no-op when already suspended', async () => {
     const mgr = new AudioManager();
-    mgr.init(() => mockAudioContext('suspended'));
-    await mgr.suspend(); // Should not throw
+    const ctx = mockAudioContext('suspended');
+    mgr.init(() => ctx);
+    await mgr.suspend();
+    expect(ctx.suspendCalls).toBe(0);
     expect(mgr.state).toBe('suspended');
   });
 
   it('resume is no-op when already running', async () => {
     const mgr = new AudioManager();
-    mgr.init(() => mockAudioContext('running'));
-    await mgr.resume(); // Should not throw
+    const ctx = mockAudioContext('running');
+    mgr.init(() => ctx);
+    await mgr.resume();
+    expect(ctx.resumeCalls).toBe(0);
     expect(mgr.state).toBe('running');
   });
 
   it('closes the context', async () => {
     const mgr = new AudioManager();
-    mgr.init(() => mockAudioContext());
+    const ctx = mockAudioContext();
+    mgr.init(() => ctx);
     await mgr.close();
+    expect(ctx.closeCalls).toBe(1);
+    expect(ctx.state).toBe('closed');
     expect(mgr.state).toBe('uninitialized');
     expect(mgr.context).toBeNull();
   });

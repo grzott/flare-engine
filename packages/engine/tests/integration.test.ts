@@ -116,7 +116,7 @@ describe('ECS + Physics: entity positions drive collision world', () => {
         cworld.setPosition(id, pos.x, pos.y);
       }
     });
-    world.addSystem(syncSystem._worldFn);
+    world.addSystem(syncSystem.worldFn);
 
     // Move e2 to overlap
     const pos2 = world.get(e2, Position)!;

@@ -41,7 +41,7 @@ function buildWorld(entities: number): World {
         }
       }
     });
-    world.addSystem(moveSys._worldFn);
+    world.addSystem(moveSys.worldFn);
 
     return world;
   } finally {

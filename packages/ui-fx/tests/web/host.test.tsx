@@ -169,13 +169,17 @@ describe('FlareFxHost', () => {
   });
 
   test('the runtime is the same object on every render', () => {
-    const { fx, ctx, view } = mount();
+    const { fx, view } = mount({ wasmUrl: '/first.wasm' });
+    const after: FlareContextValue[] = [];
+    // A changed prop, so a runtime keyed on its props would be built again.
     view.rerender(
-      <WebFxHost effects={effects}>
-        <ContextProbe onContext={() => {}} />
+      <WebFxHost wasmUrl="/second.wasm" effects={effects}>
+        <ContextProbe onContext={(ctx) => after.push(ctx)} />
       </WebFxHost>,
     );
-    expect(ctx().fx).toBe(fx);
+    // The probe has to have rendered again, or this compares the first render with itself.
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.at(-1)?.fx).toBe(fx);
   });
 
   test('the nested-host factory mounts a second canvas', () => {

@@ -785,6 +785,10 @@ describe('dispose', () => {
     fx.dispose();
     fx.dispose();
 
+    // A handler still attached would keep the context restorable by preventing the default.
+    const lost = new Event('webglcontextlost', { cancelable: true });
+    canvas.dispatchEvent(lost);
+    expect(lost.defaultPrevented).toBe(false);
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     expect(mk.surfaces).toHaveLength(1);
 

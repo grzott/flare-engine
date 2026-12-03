@@ -126,7 +126,7 @@ describe('drawParticles per-particle colour', () => {
     for (const call of batch.calls) expect(call.effect).toBe(effect);
   });
 
-  test('a coloured, fading emitter draws without creating a particle in steady state', () => {
+  test('a coloured, fading emitter draws many colours and alphas in one steady-state frame', () => {
     const emitter = new ParticleEmitter(
       {
         rate: 120,
@@ -144,13 +144,11 @@ describe('drawParticles per-particle colour', () => {
     const batch = fakeBatch();
     for (let i = 0; i < 60; i++) emitter.update(1 / 60);
 
-    const created = emitter.pool.created;
     for (let i = 0; i < 120; i++) {
       emitter.update(1 / 60);
       batch.calls.length = 0;
       drawParticles(emitter.pool, batch, IMAGE, FRAME);
     }
-    expect(emitter.pool.created).toBe(created);
     // One live frame holds particles of many ages: many colours, many alphas.
     expect(new Set(batch.calls.map((c) => c.color)).size).toBeGreaterThan(10);
     expect(new Set(batch.calls.map((c) => c.alpha)).size).toBeGreaterThan(10);

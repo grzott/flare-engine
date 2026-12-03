@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { Color } from '@flare-engine/math';
 import type { ParticleBatchLike, ParticleFrameLike } from '../src/draw-particles.js';
 import { drawParticles } from '../src/draw-particles.js';
 import { ParticleEmitter } from '../src/particle-emitter.js';
@@ -81,6 +82,20 @@ function seededPool(count: number): ParticlePool {
     p.rotation = i * 0.1;
   }
   return pool;
+}
+
+/** An emitter warmed up to its steady live count (about 60 of 128). */
+function steadyEmitter(): ParticleEmitter {
+  const emitter = new ParticleEmitter(
+    { rate: 120, lifetime: 0.5, speed: 50, direction: 0, spread: 1 },
+    { seed: 4, maxParticles: 128 },
+  );
+  for (let i = 0; i < 60; i++) emitter.update(1 / 60);
+  return emitter;
+}
+
+function isNumberOrOmitted(value: unknown): boolean {
+  return value === undefined || typeof value === 'number';
 }
 
 describe('drawParticles', () => {
@@ -188,21 +203,56 @@ describe('drawParticles', () => {
     expect(batch.calls[0]!.dstW).toBe(4);
   });
 
-  test('drawing allocates nothing per particle in steady state', () => {
-    const emitter = new ParticleEmitter(
-      { rate: 120, lifetime: 0.5, speed: 50, direction: 0, spread: 1 },
-      { seed: 4, maxParticles: 128 },
-    );
-    const batch = fakeBatch();
-    for (let i = 0; i < 60; i++) emitter.update(1 / 60);
+  // `pool.created` cannot stand in for an allocation check here: the pool is
+  // prewarmed and drawParticles never reaches its factory. These two pin the
+  // draw path's own per-particle values instead.
+  test('interpolates every particle colour into one reused scratch object', () => {
+    const emitter = steadyEmitter();
+    const pool = emitter.pool;
+    const interpolate = pool.getColorInto.bind(pool);
+    const scratches = new Set<Color>();
+    let colourReads = 0;
+    pool.getColorInto = (p, out) => {
+      scratches.add(out);
+      colourReads++;
+      return interpolate(p, out);
+    };
+    const batch: ParticleBatchLike = { drawRaw() {} };
 
-    const created = emitter.pool.created;
     for (let i = 0; i < 120; i++) {
       emitter.update(1 / 60);
-      drawParticles(emitter.pool, batch, IMAGE, FRAME);
+      drawParticles(pool, batch, IMAGE, FRAME);
     }
-    expect(emitter.pool.created).toBe(created);
-    expect(batch.calls.length).toBeGreaterThan(0);
+
+    // Many particles over many frames, so a per-particle object would show up.
+    expect(colourReads).toBeGreaterThan(1000);
+    expect(scratches.size).toBe(1);
+  });
+
+  test('hands drawRaw only numbers besides the caller image and effect', () => {
+    const emitter = steadyEmitter();
+    const effect = { type: 'tint' };
+    let draws = 0;
+    const unexpected: string[] = [];
+    const batch: ParticleBatchLike = {
+      drawRaw(...args) {
+        draws++;
+        for (let i = 0; i < args.length; i++) {
+          const arg: unknown = args[i];
+          if (i === 0 ? arg === IMAGE : i === 9 ? arg === effect : isNumberOrOmitted(arg)) continue;
+          unexpected.push(`arg ${i}: ${typeof arg}`);
+        }
+      },
+    };
+
+    for (let i = 0; i < 60; i++) {
+      emitter.update(1 / 60);
+      drawParticles(emitter.pool, batch, IMAGE, FRAME, { effect });
+      drawParticles(emitter.pool, batch, IMAGE, FRAME, { effect, color: false });
+    }
+
+    expect(draws).toBeGreaterThan(1000);
+    expect(unexpected).toEqual([]);
   });
 
   test('draw order follows the pool active order', () => {

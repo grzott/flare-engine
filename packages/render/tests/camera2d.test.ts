@@ -160,15 +160,23 @@ describe('Camera2D', () => {
     });
 
     it('shake decays over time', () => {
-      const cam = new Camera2D();
-      cam.shake(10, 0.5);
-      cam.update(0.1);
-      const earlyOffset = Math.abs(cam.effectiveX - cam.x);
-      cam.update(0.35);
-      const lateOffset = Math.abs(cam.effectiveX - cam.x);
-      // Late offset should generally be smaller due to decay
-      // (pseudo-random, but decay factor ensures it)
-      expect(lateOffset).toBeLessThanOrEqual(earlyOffset + 10);
+      // The jitter depends on the shake's ordinal and its elapsed time, not on its
+      // duration, so the first shake of two fresh cameras differs only by decay.
+      for (const elapsed of [0.1, 0.25, 0.45]) {
+        const short = new Camera2D();
+        const long = new Camera2D();
+        short.shake(10, 0.5);
+        long.shake(10, 5);
+        short.update(elapsed);
+        long.update(elapsed);
+
+        const ratio = (1 - elapsed / 0.5) / (1 - elapsed / 5);
+        // A jitter near zero would make the comparison below vacuous.
+        expect(Math.abs(long.effectiveX)).toBeGreaterThan(0.1);
+        expect(Math.abs(long.effectiveY)).toBeGreaterThan(0.1);
+        expect(short.effectiveX).toBeCloseTo(long.effectiveX * ratio, 9);
+        expect(short.effectiveY).toBeCloseTo(long.effectiveY * ratio, 9);
+      }
     });
 
     it('shake ends after duration', () => {

@@ -284,16 +284,21 @@ describe('ParticleEmitter — shape integration', () => {
     }
   });
 
-  test('a shaped emitter still allocates nothing in steady state', () => {
+  test('a shaped emitter held at its cap never grows the pool', () => {
+    // 600/s for 0.5 s wants 300 live particles against a cap of 128, so the
+    // emitter asks a full pool for more on every update. Below the cap the
+    // prewarmed pool could not create anything and `created` would prove nothing.
     const emitter = new ParticleEmitter(
-      { ...baseConfig, rate: 120, lifetime: 0.5, shape: { kind: 'circle', radius: 8 } },
+      { ...baseConfig, rate: 600, lifetime: 0.5, shape: { kind: 'circle', radius: 8 } },
       { seed: 11, maxParticles: 128 },
     );
-    // Warm up so the pool has handed out its objects.
-    for (let i = 0; i < 60; i++) emitter.update(1 / 60);
-    const created = emitter.pool.created;
-    for (let i = 0; i < 120; i++) emitter.update(1 / 60);
-    expect(emitter.pool.created).toBe(created);
+    let framesAtCap = 0;
+    for (let i = 0; i < 180; i++) {
+      emitter.update(1 / 60);
+      if (emitter.pool.activeCount >= 128) framesAtCap++;
+    }
+    expect(framesAtCap).toBeGreaterThan(100);
+    expect(emitter.pool.created).toBe(0);
   });
 
   test('a shaped emitter replays identically for the same seed', () => {

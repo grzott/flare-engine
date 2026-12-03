@@ -15,14 +15,17 @@ import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { outline, water } from '../src/sprite-effects.js';
 
-// A PaintLike with an extra `_shaderSet` flag for assertions.
-type TrackPaint = PaintLike & { _shaderSet: boolean };
+// A PaintLike with extra `_shaderSet` / `_colorFilterSet` flags for assertions.
+type TrackPaint = PaintLike & { _shaderSet: boolean; _colorFilterSet: boolean };
 
 function makePaint(): TrackPaint {
   const p: TrackPaint = {
     _shaderSet: false,
+    _colorFilterSet: false,
     setAlphaf() {},
-    setColorFilter() {},
+    setColorFilter() {
+      p._colorFilterSet = true;
+    },
     setShader() {
       p._shaderSet = true;
     },
@@ -170,9 +173,15 @@ describe('frame-renderer — stretch branch effect routing', () => {
         effect: outline({ r: 0, g: 0, b: 0, a: 1 }, 2),
       }),
     ]);
+    renderer.drawAtlas({} as SkImageLike, [stretchCmd({ effect: undefined })]);
 
-    expect(drawImageRectPaints).toHaveLength(1);
+    expect(drawImageRectPaints).toHaveLength(2);
     expect(drawImageRectPaints[0]!._shaderSet).toBe(false);
+    // The outline paint carries the SRC_IN silhouette colour filter; drawing the
+    // stretched image with it would paint a flat outline-coloured sprite.
+    expect(drawImageRectPaints[0]!._colorFilterSet).toBe(false);
+    // The same paint the renderer uses for a stretched sprite with no effect.
+    expect(drawImageRectPaints[0]).toBe(drawImageRectPaints[1]!);
   });
 
   it('stretch + undefined effect: plain stretchPaint — no shader on drawImageRect paint', () => {

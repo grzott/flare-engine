@@ -145,8 +145,8 @@ describe('composite / dispose behavior (mock, empty chain)', () => {
     const surface = createPostFxSurface(kit, canvas, new EffectChain())!;
     surface.dispose();
 
-    // 2 offscreen surfaces (scene + pong) must be deleted; the onscreen is also deleted
-    expect(deletedSurfaces.length).toBeGreaterThanOrEqual(2);
+    // The mock numbers surfaces in creation order: onscreen 1, scene 2, pong 3.
+    expect([...deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3]);
     // 2 paints (fade + fx) must be deleted
     expect(deletedPaints.length).toBe(2);
   });
@@ -188,8 +188,9 @@ describe('multi-pass ping-pong (mock with runtime support)', () => {
     expect(deletedShaders.length).toBe(2);
     // Two srcShaders (one per pass) deleted
     expect(deletedSrcShaders.length).toBe(2);
-    // First pass produced a pong snapshot that was used as src then deleted
-    expect(deletedSnapshots.length).toBeGreaterThanOrEqual(1);
+    // snap-1 is the scene snapshot composite() always frees; snap-2 is the pong
+    // snapshot the first pass produced, used as the second pass's src.
+    expect([...deletedSnapshots].sort()).toEqual(['snap-1', 'snap-2']);
   });
 
   it('dispose after multi-pass composite does not throw', () => {
@@ -245,16 +246,10 @@ describe('multi-pass ping-pong (mock with runtime support)', () => {
 
 describe('real CanvasKit CPU: shader compilation and pixel output', () => {
   it('CanvasKit loads and MakeSurface is callable', () => {
-    // ck may be a partial instance when loaded concurrently with another file that also
-    // loads CanvasKit WASM (second WASM instantiation gets reduced capabilities).
-    if (!ck?.MakeSurface) return;
     expect(typeof ck.MakeSurface).toBe('function');
-    // RuntimeEffect requires a GPU context and may be absent in headless CPU test runners.
   });
 
   it('grayscale-flash shader compiles and equalizes R/G on a red source', () => {
-    // RuntimeEffect requires GPU; skip gracefully in headless CPU mode.
-    if (!ck?.MakeSurface || !ck.RuntimeEffect) return;
     // Build a 4x4 red source image.
     const src = ck.MakeSurface(4, 4);
     expect(src).not.toBeNull();
@@ -326,7 +321,6 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
   });
 
   it('vignette shader compiles and darkens corners relative to center', () => {
-    if (!ck?.MakeSurface || !ck.RuntimeEffect) return;
     const w = 16;
     const h = 16;
     const src = ck.MakeSurface(w, h);
@@ -337,6 +331,7 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
     const srcImg = src.makeImageSnapshot();
 
     const effect = ck.RuntimeEffect.Make(VIGNETTE_SKSL);
+    expect(effect).not.toBeNull();
     if (!effect) {
       srcImg.delete();
       src.delete();
@@ -355,6 +350,7 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
     expect(shader).not.toBeNull();
 
     const dst = ck.MakeSurface(w, h);
+    expect(dst).not.toBeNull();
     if (!dst || !shader) {
       srcShader.delete();
       srcImg.delete();
@@ -397,8 +393,8 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
 
   it('color-grading-lut binds src+lut and grades a red source toward the LUT', () => {
     // The two-child (src + lut) LUT shape — the exact case blit() now binds.
-    if (!ck?.MakeSurface || !ck.RuntimeEffect || !ck.MakeImage) return;
     const red = ck.MakeSurface(4, 4);
+    expect(red).not.toBeNull();
     if (!red) return;
     red.getCanvas().clear(ck.Color4f(1, 0, 0, 1));
     const srcImg = red.makeImageSnapshot();
@@ -424,6 +420,8 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
       lutW * 4,
     );
     const effect = ck.RuntimeEffect.Make(COLOR_GRADING_LUT_SKSL);
+    expect(lutImg).not.toBeNull();
+    expect(effect).not.toBeNull();
     if (!effect || !lutImg) {
       lutImg?.delete();
       srcImg.delete();
@@ -449,6 +447,7 @@ describe('real CanvasKit CPU: shader compilation and pixel output', () => {
     expect(shader).not.toBeNull();
 
     const dst = ck.MakeSurface(4, 4);
+    expect(dst).not.toBeNull();
     if (!dst || !shader) {
       srcShader.delete();
       lutShader.delete();
@@ -855,9 +854,8 @@ describe('real CanvasKit CPU: composite weather clouds', () => {
       H,
     );
 
-  // Flat mid-grey source through COMPOSITE_SKSL → RGBA bytes. Null when RuntimeEffect is absent.
+  // Flat mid-grey source through COMPOSITE_SKSL → RGBA bytes. Null when a step fails.
   function renderComposite(uniforms: Float32Array): Uint8Array | null {
-    if (!ck?.MakeSurface || !ck.RuntimeEffect) return null;
     const src = ck.MakeSurface(W, H);
     if (!src) return null;
     src.getCanvas().clear(ck.Color4f(0.5, 0.5, 0.5, 1));
@@ -904,7 +902,8 @@ describe('real CanvasKit CPU: composite weather clouds', () => {
 
   it('weatherDirection changes the rendered clouds, as it does in WEATHER_CLOUDS_SKSL', () => {
     const along = renderComposite(cloudsUniforms(0));
-    if (!along) return; // headless runner without RuntimeEffect — skip like the sibling tests
+    expect(along).not.toBeNull();
+    if (!along) return;
     const across = renderComposite(cloudsUniforms(90));
     expect(across).not.toBeNull();
     // Clouds must actually modulate the flat source, or the comparison below is vacuous.

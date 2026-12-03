@@ -114,21 +114,20 @@ describe('drawParticles against a real SpriteBatch', () => {
     for (const run of runs) expect(run.colored).toBe(false);
   });
 
-  it('neither the pool nor the batch allocates across steady-state frames', () => {
+  it('the batch command pool does not grow across steady-state frames', () => {
     const emitter = new ParticleEmitter(
       { rate: 120, lifetime: 0.5, speed: 40, direction: 0, spread: 1 },
       { seed: 8, maxParticles: 128 },
     );
     const batch = new SpriteBatch();
 
-    // Warm both pools: particles and the batch's own command pool.
+    // Warm the batch's own command pool up to the emitter's steady live count.
     for (let i = 0; i < 60; i++) {
       emitter.update(1 / 60);
       drawParticles(emitter.pool, batch, IMAGE, FRAME);
       batch.clear();
     }
 
-    const poolCreated = emitter.pool.created;
     const batchAllocs = batch.allocCount;
     for (let i = 0; i < 120; i++) {
       emitter.update(1 / 60);
@@ -136,7 +135,6 @@ describe('drawParticles against a real SpriteBatch', () => {
       batch.clear();
     }
 
-    expect(emitter.pool.created).toBe(poolCreated);
     expect(batch.allocCount).toBe(batchAllocs);
   });
 

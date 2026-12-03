@@ -47,13 +47,3 @@ export function defineComponent<T = undefined>(name: string, defaults?: () => T)
     create: defaults ?? (() => undefined as T),
   };
 }
-
-/**
- * Reset the component ID counter. Only for testing.
- * @internal
- * @deprecated Removed in 0.5.0 together with the global counter it resets. Each `World` keys
- * storage by the definition object, so isolating storage between tests needs no reset.
- */
-export function _resetComponentIds(): void {
-  nextComponentId = 0;
-}

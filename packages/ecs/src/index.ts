@@ -1,5 +1,5 @@
 export type { ComponentDef } from './component.js';
-export { _resetComponentIds, defineComponent } from './component.js';
+export { defineComponent } from './component.js';
 export { Follower, Lifetime, Parent, Position, Rotation, Scale, Velocity } from './components.js';
 export type { State } from './fsm.js';
 export { FSM } from './fsm.js';

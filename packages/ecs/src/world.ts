@@ -100,8 +100,8 @@ export class World {
    * The slot a definition holds in this World, assigned on first use. Within one
    * copy of the package ids are unique, so every definition keeps its own `bit`
    * and query masks stay the OR of `def.bit`. Only a definition whose bit is
-   * already held here (a second copy of the package, a hand-built literal, reuse
-   * after `_resetComponentIds`) gets another one, where it used to share storage.
+   * already held here (a second copy of the package, a hand-built literal) gets
+   * another one, where it used to share storage.
    */
   private slotFor(def: ComponentDef<unknown>): ComponentSlot {
     const known = this.slots.get(def);

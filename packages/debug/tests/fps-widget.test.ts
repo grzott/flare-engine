@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createFpsWidget } from '../src/fps-widget.js';
-import { StatsTracker } from '../src/stats.js';
+import { createStatsTracker } from '../src/stats.js';
 
 describe('FpsWidget', () => {
   test('update formats compact one-line summary from stats', () => {
     const widget = createFpsWidget();
-    const tracker = new StatsTracker();
+    const tracker = createStatsTracker();
     tracker.updateFromClock(60, 1 / 60, 1 / 60, 123);
     tracker.setEntityCount(42);
     tracker.setDrawCalls(8);
@@ -15,7 +15,7 @@ describe('FpsWidget', () => {
 
   test('rounds fps and rounds dt to configurable precision', () => {
     const widget = createFpsWidget({ msPrecision: 2 });
-    const tracker = new StatsTracker();
+    const tracker = createStatsTracker();
     tracker.updateFromClock(59.4, 0.01678, 0.01678, 1);
     widget.update(tracker.stats);
     expect(widget.line.startsWith('59 FPS | 16.78ms')).toBe(true);
@@ -23,7 +23,7 @@ describe('FpsWidget', () => {
 
   test('optional flags suppress entity / draw call segments', () => {
     const widget = createFpsWidget({ showEntities: false, showDrawCalls: false });
-    const tracker = new StatsTracker();
+    const tracker = createStatsTracker();
     tracker.updateFromClock(60, 1 / 60, 1 / 60, 1);
     tracker.setEntityCount(999);
     tracker.setDrawCalls(999);
@@ -33,7 +33,7 @@ describe('FpsWidget', () => {
 
   test('multi-line breakdown exposes every stat', () => {
     const widget = createFpsWidget();
-    const tracker = new StatsTracker();
+    const tracker = createStatsTracker();
     tracker.updateFromClock(60, 1 / 60, 1 / 60, 7);
     tracker.setEntityCount(3);
     tracker.setDrawCalls(2);
@@ -44,7 +44,7 @@ describe('FpsWidget', () => {
   test('lines array is reused across updates (no alloc per frame)', () => {
     const widget = createFpsWidget();
     const first = widget.lines;
-    const tracker = new StatsTracker();
+    const tracker = createStatsTracker();
     tracker.updateFromClock(60, 1 / 60, 1 / 60, 1);
     widget.update(tracker.stats);
     widget.update(tracker.stats);

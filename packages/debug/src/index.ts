@@ -28,7 +28,6 @@ export {
 export {
   createStatsTracker,
   type DebugStats,
-  StatsTracker,
   type StatsTrackerHandle,
 } from './stats.js';
 export { TimeControl } from './time-control.js';

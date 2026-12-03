@@ -54,7 +54,8 @@ run_case() {
     { [ -z "$needle" ] || grep -q -- "$needle" "$TMP/out"; }; then
     PASS=$((PASS + 1))
   else
-    printf '  FAIL  %s: exit %s (want %s), calls %s (want %s)\n' "$name" "$got" "$want_exit" "$calls" "$want_calls"
+    printf '  FAIL  %s: exit %s (want %s), calls %s (want %s), probes %s (want %s)\n' \
+      "$name" "$got" "$want_exit" "$calls" "$want_calls" "$probes" "${WANT_PROBES:-any}"
     sed 's/^/        /' "$TMP/out"
     FAIL=$((FAIL + 1))
   fi
@@ -76,7 +77,7 @@ run_case "gives up after 12 usage-limit retries" 4 13 20 "" -- "${limits[@]}"
 run_case "stops after max opened PRs" 0 2 2 "" -- "RUNNER: PR OPENED #1" "RUNNER: PR OPENED #2" "RUNNER: QUEUE EMPTY"
 run_case "output without a sentinel is an error" 5 1 20 "" -- "something went sideways"
 INFLIGHT="inflight inflight free" WANT_PROBES=3 run_case "waits in bash, starting no session, while a PR is in flight" 0 1 20 "" -- "RUNNER: QUEUE EMPTY"
-INFLIGHT="blocked" run_case "a blocked PR still starts a session so /start can ping the owner" 3 1 20 "#9" -- "RUNNER: BLOCKED #9"
+INFLIGHT="blocked" WANT_PROBES=1 run_case "a blocked PR still starts a session so /start can ping the owner" 3 1 20 "#9" -- "RUNNER: BLOCKED #9"
 
 echo
 if [ "$FAIL" -eq 0 ]; then

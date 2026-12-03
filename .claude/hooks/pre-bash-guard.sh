@@ -15,7 +15,8 @@
 # so this is now an ALLOWLIST of read-only git subcommands: anything not proven
 # read-only is refused, and a git call reached through a wrapper is unwrapped first.
 #
-# Protocol: exit 0 -> allow. Non-zero exit + stderr message -> block with that reason.
+# Protocol: exit 0 -> allow. Exit 2 + stderr message -> block with that reason. Any other
+# non-zero exit is a hook error, and Claude Code runs the command anyway.
 set -u
 
 INPUT=$(cat)
@@ -166,7 +167,9 @@ def tokens(seg):
         return [t.strip(q) for t in seg.split() if t.strip(q)]
 
 def basename(tok):
-    return re.split(r"[\\\\/]", tok)[-1]
+    # Windows resolves git.exe, GIT.EXE and git to the same program.
+    name = re.split(r"[\\\\/]", tok)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
 
 # The agent PR flow (2026-11): agents stage, commit, and push claude/* branches,
 # then open a PR. main is protected by a ruleset; these rules keep a local agent
@@ -230,9 +233,13 @@ def check_add(tail):
 GH_WRITE_FORBIDDEN = re.compile(
     r"/(reviews|merges?|statuses|check-runs|check-suites|rulesets|protection|collaborators"
     r"|hooks|keys|secrets|variables|environments|actions|dispatches|automated-security-fixes"
-    r"|git|contents)(/|$|[?])"
+    r"|git|contents|releases)(/|$|[?])"
 )
+# A write to repos/<owner>/<repo> itself edits or deletes the repository.
+GH_REPO_ROOT = re.compile(r"^/repos/[^/?]+/[^/?]+/?([?].*)?$")
 GH_FIELD_FLAGS = {"-f", "-F", "--field", "--raw-field", "--input"}
+# Releases go through CI only (AGENTS.md); these gh release subcommands only read.
+GH_RELEASE_READ = {"view", "list", "download"}
 
 def check_gh(args):
     if not args:
@@ -248,6 +255,8 @@ def check_gh(args):
         return "gh %s changes repository settings or workflows" % group
     if group == "pr" and rest[:1] and rest[0] in ("merge", "review"):
         return "gh pr %s is for the owner and the gate to decide" % rest[0]
+    if group == "release" and rest[:1] and rest[0] not in GH_RELEASE_READ:
+        return "gh release %s changes a release - releases go through CI only" % rest[0]
     if group == "api":
         if "graphql" in rest:
             return "gh api graphql is not allowed for agents"
@@ -265,8 +274,13 @@ def check_gh(args):
         )
         if (method is not None and method != "GET") or fields:
             for a in rest:
-                if not a.startswith("-") and GH_WRITE_FORBIDDEN.search("/" + a.lstrip("/")):
-                    return "gh api write to %s touches merges, reviews, checks, refs or settings" % a
+                if a.startswith("-"):
+                    continue
+                path = "/" + a.lstrip("/")
+                if GH_WRITE_FORBIDDEN.search(path):
+                    return "gh api write to %s touches merges, reviews, checks, refs, releases or settings" % a
+                if GH_REPO_ROOT.match(path):
+                    return "gh api write to %s changes the repository itself - settings belong to the owner" % a
     return None
 
 def check_git(args, env_names=()):
@@ -328,16 +342,21 @@ def check_git(args, env_names=()):
         return "git %s %s writes repo state" % (sub, rest.strip().split()[0])
     return "git subcommand %r is not on the read-only allowlist" % sub
 
-def walk(seg, depth=0):
+# Keywords that can stand in front of a command once split_segments has cut at ; and newlines:
+# `if true; then git push` leaves the segment `then git push`.
+SHELL_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "{", "!"}
+
+def walk(seg, depth=0, suffixes=True):
     if depth > 6:
         return None
     tok = tokens(seg)
     if not tok:
         return None
-    # Peel leading VAR=value assignments, remembering their names.
+    # Peel leading shell keywords and VAR=value assignments, remembering the names.
     env_names = []
-    while tok and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0]):
-        env_names.append(tok[0].split("=", 1)[0])
+    while tok and (tok[0] in SHELL_KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
+        if tok[0] not in SHELL_KEYWORDS:
+            env_names.append(tok[0].split("=", 1)[0])
         tok = tok[1:]
     if not tok:
         return None
@@ -345,13 +364,23 @@ def walk(seg, depth=0):
     args = tok[1:]
 
     if head in WRAPPER_ALL_ARGS:
+        if not suffixes:
+            # Reached as a suffix of an outer wrapper, whose own scan covers these arguments.
+            return None
         # Re-analyse everything that follows as a command in its own right.
         for a in args:
             for sub in split_segments(a):
                 r = walk(sub, depth + 1)
                 if r:
                     return r
-        return walk(" ".join(args), depth + 1) if args else None
+        # A wrapper takes options and values of its own (timeout 5, nice -n 10, xargs -n1)
+        # before the command, and the guard keeps no per-wrapper option table. So every
+        # suffix of the arguments is walked as a command: one of them starts at the real one.
+        for k in range(len(args)):
+            r = walk(shlex.join(args[k:]), depth + 1, suffixes=False)
+            if r:
+                return r
+        return None
 
     if head in WRAPPER_FLAG:
         flags = WRAPPER_FLAG[head]
@@ -382,7 +411,7 @@ def walk(seg, depth=0):
 
     if head == "rm":
         joined = " ".join(args)
-        if re.search(r"(^|\s)(/|~|\$HOME)(\s|$)", joined) or "--no-preserve-root" in joined:
+        if re.search(r"(^|\s)(/|~|\$HOME|\$\{HOME\})/*\*?(\s|$)", joined) or "--no-preserve-root" in joined:
             return "destructive rm against a root or home path"
 
     return None

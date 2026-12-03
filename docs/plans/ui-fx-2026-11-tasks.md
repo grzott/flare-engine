@@ -1870,8 +1870,16 @@ interface LivePresetDefinition<P> {
   - `sampleLivePosesInto` for a 0.35 s slide
   - The Android capture-latency row joins the device bench on owned hardware (#162). TestingBot
     was dropped on 2026-11-19, so rows beyond the Pixel 7 wait for the Q1 2027 devices (#454).
-- [ ] Add a web lane row: a 2k-grain disintegrate in Chromium, pinned per the web-lane rules.
-- [ ] Promote the baselines. Replace spec §6.9's planning budgets with the measured numbers.
+- **Deferred: the web lane row** (a 2k-grain disintegrate in Chromium). The owner deferred it on
+  2026-12-01 (#646) until after ui-fx publishes in 0.5.0.
+  - The web lanes run only the Render suite's 18 scenarios (`apps/bench-web/scripts/run.ts` and the
+    dashboard schema check the names).
+  - ui-fx's web grains draw through its own runtime and atlas pool, not render-web's `SpriteBatch`,
+    so a row needs either a separate ui-fx web lane or a second suite in every web lane.
+  - Until then the node rows (#642) measure the maths, and the browser's draw cost is unmeasured.
+  - Revisit it with #438's capacity mode for bench-web.
+- [ ] Promote the baselines. Spec §6.9's planning budgets are for a mid-range Android phone at
+  60 fps, so they wait for the device measurements of #380 (G2), not the node rows.
 - [ ] Commit `perf(ui-fx): add fracture, pose and capture bench rows`.
 
 ### Task 30: web parity end-to-end, react-native-web and DOM (UIFX-30)

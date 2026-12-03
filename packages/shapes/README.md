@@ -45,7 +45,7 @@ function demo(skia: Skia, canvas: SkCanvas, paint: SkPaint): void {
 
 ## Primitives
 
-13 spec kinds covering every common 2D shape. All accept optional `fill` (ARGB int), `stroke`, `strokeWidth`, `ox`/`oy` (local offset), `rot` (radians), and `glow: 'friendly' | 'hazard' | { color, width }`.
+13 spec kinds covering every common 2D shape. All accept optional `fill` (ARGB int), `stroke`, `strokeWidth`, `ox`/`oy` (local offset), `rot` (radians), and `glow: { color, width }`.
 
 | Kind | Fields | Use case |
 |---|---|---|
@@ -100,9 +100,8 @@ declare const playerShip: ShapeSpec;
 
 // For atlas tile sizing — max half-extent across a composition. Includes each
 // shape's ox/oy offset, a stroke-width margin where a stroke is actually
-// painted, and the full extent of a glow ring (+5.5 friendly, +2.25 hazard,
-// +2.5 + width for a themed ring), so a tile sized from this fully contains
-// what `drawShape` paints.
+// painted, and the full extent of a glow ring (+2.5 + width), so a tile sized
+// from this fully contains what `drawShape` paints.
 const tileRadius = shapeBoundsRadius([playerShip]);
 
 // For hitboxes — per-axis extents with the same margins, so an asymmetric
@@ -118,7 +117,7 @@ const glowR = singleShapeRadius({ kind: 'circle', r: 14 });
 
 ## Baking an atlas
 
-`drawShape` costs one Skia draw per fill, one per stroke and one or two per glow ring, so a scene of shape-built entities pays several draw calls per entity. `bakeShapeAtlas` rasterizes each spec once into one image; the instances then draw as sprites through `SpriteBatch`, and N of them are one draw call.
+`drawShape` costs one Skia draw per fill, one per stroke and one per glow ring, so a scene of shape-built entities pays several draw calls per entity. `bakeShapeAtlas` rasterizes each spec once into one image; the instances then draw as sprites through `SpriteBatch`, and N of them are one draw call.
 
 ```ts
 import { SpriteBatch } from '@flare-engine/render';
@@ -195,17 +194,7 @@ Three ways, in order of friction:
 
 ## Glow
 
-Set `glow` on any primitive and `drawShape` paints a ring behind the body. Two named halos come for free, and a `GlowSpec` object paints a ring in your own palette:
-
-| Glow | Color | Use |
-|---|---|---|
-| `'friendly'` | safe-green `#6FA66B` at α=0.25, single 3 px ring at `r+4` | Player ships, pickups, safe markers |
-| `'hazard'` | hazard-orange `#E84B2A` at α=0.6, double 0.5 px ring at `r+1` and `r+2` | Enemy bullets, danger cues |
-| `{ color, width }` | one `width` px ring in `color` (ARGB), inner edge 2.5 px outside the body | Any theme |
-
-`{ color: friendlyGlowArgb(), width: 3 }` paints exactly what `'friendly'` paints. The bounds helpers widen by `2.5 + width` for the object form, so an atlas tile or hitbox grows with the ring. A non-finite or negative `width` paints no ring and adds no reach. `applyGlow(canvas, paint, cx, cy, r, color, width)` draws the themed ring directly for custom compositing.
-
-**The `'friendly'` and `'hazard'` strings are deprecated and removed in 0.5.0.** Pass a `GlowSpec` instead: `'friendly'` becomes `{ color: friendlyGlowArgb(), width: 3 }`, which paints the same pixels; `'hazard'` becomes `{ color: hazardGlowArgb(), width: 1 }`, which keeps the colour and the 1 px of stroke but paints one ring instead of two, its inner edge 2.5 px outside the body instead of 0.75 px. `applyHazardGlow` stays exported for drawing the two-ring look yourself.
+Set `glow` to a `GlowSpec`, `{ color, width }`, on any primitive and `drawShape` paints a ring behind the body: one `width` px stroke in `color` (ARGB), its inner edge 2.5 px outside the body.
 
 ```ts
 import type { GlowSpec, ShapeSpec } from '@flare-engine/shapes';
@@ -213,6 +202,19 @@ import type { GlowSpec, ShapeSpec } from '@flare-engine/shapes';
 const brandGlow: GlowSpec = { color: 0x40c9a24a, width: 4 };
 const relic: ShapeSpec = { kind: 'star', points: 5, rOuter: 12, rInner: 5, fill: 0xffc9a24a, glow: brandGlow };
 ```
+
+The bounds helpers widen by `2.5 + width`, so an atlas tile or hitbox grows with the ring. A non-finite or negative `width` paints no ring and adds no reach. `applyGlow(canvas, paint, cx, cy, r, color, width)` draws the same ring directly for custom compositing.
+
+Two ready-made colours are exported: `friendlyGlowArgb()` (safe-green `#6FA66B` at α≈0.25) and `hazardGlowArgb()` (hazard-orange `#E84B2A` at α≈0.6). `applyFriendlyGlow` and `applyHazardGlow` draw their rings imperatively: one 3 px ring centred at `r + 4`, and two 0.5 px rings at `r + 1` and `r + 2`.
+
+**Migrating from the `'friendly'` and `'hazard'` strings.** Before 0.5.0, `glow` also took those two strings. They are removed, and a spec that passes one no longer compiles. Untyped code that still passes one gets no ring and no extra bounds reach; nothing throws.
+
+| Before | After | What changes |
+|---|---|---|
+| `glow: 'friendly'` | `glow: { color: friendlyGlowArgb(), width: 3 }` | Nothing: the same ring and the same bounds. |
+| `glow: 'hazard'` | `glow: { color: hazardGlowArgb(), width: 1 }` | The same colour and the same 1 px of stroke, but one ring instead of two. Its inner edge moves from `r + 0.75` to `r + 2.5`, and the bounds helpers widen by 3.5 instead of 2.25. |
+
+A `GlowSpec` cannot paint two rings. To keep the two-ring hazard look, call `applyHazardGlow(canvas, paint, cx, cy, r)` yourself before drawing the body.
 
 ## License
 

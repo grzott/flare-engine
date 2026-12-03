@@ -325,6 +325,20 @@ describe('Button + FocusProvider (reactive focus)', () => {
     for (const c of cleanups) c();
     expect(mgr.getOrder().includes('x')).toBe(false);
   });
+
+  it('unmounting the focused Button leaves focus null, not on a remaining node', () => {
+    const mgr = createFocusManager();
+    setFocusContext({ manager: mgr, focusedId: null });
+    mgr.register({ id: 'other', tabIndex: 0 });
+    resetHookIndices();
+    Button({ label: 'A', focusId: 'x' });
+    const cleanups = flushEffects();
+    mgr.focus('x');
+
+    for (const c of cleanups) c();
+    expect(mgr.getOrder()).toEqual(['other']);
+    expect(mgr.getFocused()).toBe(null);
+  });
 });
 
 describe('Button re-renders keep focus registration in place', () => {

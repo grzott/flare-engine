@@ -548,14 +548,19 @@ describe('drawShape — ship composite', () => {
         kind: 'ship',
         hull: { kind: 'circle', r: 14 },
         weapons: [],
-        engine: { kind: 'square', size: 10, oy: 40, glow: 'friendly' },
+        engine: {
+          kind: 'square',
+          size: 10,
+          oy: 40,
+          glow: { color: friendlyGlowArgb(), width: 3 },
+        },
       },
       0,
       0,
       0,
     );
     // Hull has no fill/stroke, so it draws nothing — the only drawCircle is
-    // the engine's glow ring. gr = max(10,10)*0.6 = 6; friendly ring = gr+4 = 10.
+    // the engine's glow ring. gr = max(10,10)*0.6 = 6; ring = gr + 2.5 + 3/2 = 10.
     const drawCircles = calls.filter((c) => c.method === 'canvas.drawCircle');
     expect(drawCircles).toHaveLength(1);
     expect(drawCircles[0]?.args).toEqual([0, 40, 10]);
@@ -583,26 +588,24 @@ describe('drawShape — ship composite', () => {
 });
 
 describe('drawShape — glow halo', () => {
-  test('friendly glow emits one extra drawCircle behind the body', () => {
+  test('a glow emits one extra drawCircle behind the body', () => {
     const { Skia, canvas, paint, calls } = createStubSkia();
-    const spec: ShapeSpec = { kind: 'circle', r: 10, fill: 0xff00ff00, glow: 'friendly' };
+    const spec: ShapeSpec = {
+      kind: 'circle',
+      r: 10,
+      fill: 0xff00ff00,
+      glow: { color: friendlyGlowArgb(), width: 3 },
+    };
     drawShape(Skia as never, canvas as never, paint as never, spec, 0, 0, 0);
     // 1 glow ring + 1 body = 2 drawCircle
     expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(2);
-    // First is the glow at r+4
+    // First is the glow, centred at r + 2.5 + 3/2
     expect(calls.find((c) => c.method === 'canvas.drawCircle')?.args).toEqual([0, 0, 14]);
   });
 
-  test('hazard glow emits two drawCircle rings + body', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    const spec: ShapeSpec = { kind: 'circle', r: 10, fill: 0xff00ff00, glow: 'hazard' };
-    drawShape(Skia as never, canvas as never, paint as never, spec, 0, 0, 0);
-    // 2 glow rings (r+1, r+2) + 1 body = 3 drawCircle
-    expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(3);
-  });
-
-  test("'friendly' output is unchanged: one 3 px #6FA66B@0x40 stroke at r + 4", () => {
-    const { calls, paintCalls } = record({ kind: 'circle', r: 10, glow: 'friendly' });
+  test('applyFriendlyGlow paints one 3 px #6FA66B@0x40 stroke at r + 4', () => {
+    const { canvas, paint, calls, paintCalls } = createStubSkia();
+    applyFriendlyGlow(canvas as never, paint as never, 0, 0, 10);
     expect(calls).toEqual([{ method: 'canvas.drawCircle', args: [0, 0, 14] }]);
     expect(paintCalls).toEqual([
       { method: 'paint.setColor', args: argb((0x40 << 24) | 0x6fa66b) },
@@ -611,8 +614,9 @@ describe('drawShape — glow halo', () => {
     ]);
   });
 
-  test("'hazard' output is unchanged: two 0.5 px #E84B2A@0x99 strokes at r + 1 and r + 2", () => {
-    const { calls, paintCalls } = record({ kind: 'circle', r: 10, glow: 'hazard' });
+  test('applyHazardGlow paints two 0.5 px #E84B2A@0x99 strokes at r + 1 and r + 2', () => {
+    const { canvas, paint, calls, paintCalls } = createStubSkia();
+    applyHazardGlow(canvas as never, paint as never, 0, 0, 10);
     expect(calls).toEqual([
       { method: 'canvas.drawCircle', args: [0, 0, 11] },
       { method: 'canvas.drawCircle', args: [0, 0, 12] },
@@ -623,6 +627,34 @@ describe('drawShape — glow halo', () => {
       { method: 'paint.setStrokeWidth', args: [0.5] },
     ]);
   });
+
+  test('{ color: hazardGlowArgb(), width: 1 } paints one 1 px ring at r + 3, not the two hazard rings', () => {
+    const { calls, paintCalls } = record({
+      kind: 'circle',
+      r: 10,
+      glow: { color: hazardGlowArgb(), width: 1 },
+    });
+    // inner edge r + 2.5, outer edge r + 3.5
+    expect(calls).toEqual([{ method: 'canvas.drawCircle', args: [0, 0, 13] }]);
+    expect(paintCalls).toEqual([
+      { method: 'paint.setColor', args: argb((0x99 << 24) | 0xe84b2a) },
+      { method: 'paint.setStyle', args: [1] },
+      { method: 'paint.setStrokeWidth', args: [1] },
+    ]);
+  });
+
+  // The strings `glow` took before 0.5.0 no longer typecheck. Untyped code that
+  // still passes one reads an undefined width, which paints nothing.
+  test.each(['friendly', 'hazard'])(
+    'an untyped glow: %p paints no ring and does not throw',
+    (glow) => {
+      const spec = { kind: 'circle', r: 10, fill: 0xff00ff00, glow } as unknown as ShapeSpec;
+      const { calls, paintCalls } = record(spec);
+      // only the body
+      expect(calls).toEqual([{ method: 'canvas.drawCircle', args: [0, 0, 10] }]);
+      expect(paintCalls.filter((c) => c.method === 'paint.setStrokeWidth')).toHaveLength(0);
+    },
+  );
 });
 
 describe('drawShape — glow object form', () => {
@@ -663,14 +695,15 @@ describe('drawShape — glow object form', () => {
     ]);
   });
 
-  test("{ color: friendlyGlowArgb(), width: 3 } issues the same calls as 'friendly'", () => {
-    const named = record({ kind: 'circle', r: 10, fill: 0xff00ff00, glow: 'friendly' });
+  test('{ color: friendlyGlowArgb(), width: 3 } issues the same calls as applyFriendlyGlow', () => {
+    const named = createStubSkia();
+    applyFriendlyGlow(named.canvas as never, named.paint as never, 0, 0, 10);
     const themed = record({
       kind: 'circle',
       r: 10,
-      fill: 0xff00ff00,
       glow: { color: friendlyGlowArgb(), width: 3 },
     });
+    expect(named.calls).toHaveLength(1);
     expect(themed.calls).toEqual(named.calls);
     expect(themed.paintCalls).toEqual(named.paintCalls);
   });
@@ -990,7 +1023,7 @@ describe('drawShape — path building across react-native-skia versions', () => 
   test('kinds that build no path never touch PathBuilder or Path.Make', () => {
     const stub = createBuilderSkia(false);
     const specs: readonly ShapeSpec[] = [
-      { kind: 'circle', r: 10, fill: FILL, glow: 'hazard' },
+      { kind: 'circle', r: 10, fill: FILL, glow: { color: hazardGlowArgb(), width: 1 } },
       { kind: 'ring', r: 10, stroke: STROKE },
       { kind: 'rect', w: 20, h: 10, fill: FILL },
       { kind: 'gradient-rect', w: 40, h: 10, colorA: FILL, colorB: STROKE, axis: 0 },

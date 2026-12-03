@@ -2,6 +2,8 @@ import { createFrameRenderer, type FrameRenderer, SpriteBatch } from '@flare-eng
 import {
   bakeShapeAtlas,
   drawBakedShape,
+  friendlyGlowArgb,
+  hazardGlowArgb,
   type ShapeAtlas,
   type ShapeAtlasSkia,
   type ShapeSpec,
@@ -17,9 +19,16 @@ const VIEW_H = 600;
 const SPEC_POOL: readonly ShapeSpec[] = [
   { kind: 'circle', r: 10, fill: 0xffc9a24a },
   { kind: 'rect', w: 18, h: 8, fill: 0xff4a90c9, stroke: 0xff102030, strokeWidth: 2 },
-  { kind: 'triangle', size: 12, fill: 0xffc94a4a, glow: 'hazard' },
+  { kind: 'triangle', size: 12, fill: 0xffc94a4a, glow: { color: hazardGlowArgb(), width: 1 } },
   { kind: 'ngon', n: 6, r: 10, fill: 0xff6fa66b },
-  { kind: 'star', points: 5, rOuter: 12, rInner: 5, fill: 0xffffd24a, glow: 'friendly' },
+  {
+    kind: 'star',
+    points: 5,
+    rOuter: 12,
+    rInner: 5,
+    fill: 0xffffd24a,
+    glow: { color: friendlyGlowArgb(), width: 3 },
+  },
   { kind: 'ring', r: 9, stroke: 0xffffffff, strokeWidth: 2 },
   { kind: 'annulus', rOuter: 11, rInner: 7, fill: 0xff8844cc },
   {

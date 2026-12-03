@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createStatsTracker, StatsTracker } from '../src/stats.js';
+import { createStatsTracker } from '../src/stats.js';
 
 describe('createStatsTracker', () => {
   test('starts with zero stats', () => {
@@ -74,69 +74,13 @@ describe('createStatsTracker', () => {
     expect(a.stats).not.toBe(b.stats);
   });
 
-  test('has the same members as the deprecated class and tracks it call for call', () => {
+  test('exposes stats and the four methods, and nothing else', () => {
     const handle = createStatsTracker();
-    const legacy = new StatsTracker();
     const methods = ['updateFromClock', 'setEntityCount', 'setDrawCalls', 'reset'] as const;
     for (const name of methods) expect(typeof handle[name]).toBe('function');
     expect(Object.keys(handle).sort()).toEqual([...methods, 'stats'].sort());
-
-    handle.updateFromClock(59.5, 0.0168, 0.0084, 12);
-    legacy.updateFromClock(59.5, 0.0168, 0.0084, 12);
-    handle.setEntityCount(42);
-    legacy.setEntityCount(42);
-    handle.setDrawCalls(6);
-    legacy.setDrawCalls(6);
-    expect(handle.stats).toEqual(legacy.stats);
-    handle.reset();
-    legacy.reset();
-    expect(handle.stats).toEqual(legacy.stats);
-  });
-});
-
-describe('StatsTracker', () => {
-  test('starts with zero stats', () => {
-    const tracker = new StatsTracker();
-    expect(tracker.stats.fps).toBe(0);
-    expect(tracker.stats.rawDt).toBe(0);
-    expect(tracker.stats.dt).toBe(0);
-    expect(tracker.stats.frame).toBe(0);
-    expect(tracker.stats.entityCount).toBe(0);
-    expect(tracker.stats.drawCalls).toBe(0);
-  });
-
-  test('updateFromClock sets timing stats', () => {
-    const tracker = new StatsTracker();
-    tracker.updateFromClock(60, 0.0167, 0.0167, 42);
-    expect(tracker.stats.fps).toBe(60);
-    expect(tracker.stats.rawDt).toBe(0.0167);
-    expect(tracker.stats.dt).toBe(0.0167);
-    expect(tracker.stats.frame).toBe(42);
-  });
-
-  test('setEntityCount updates entity count', () => {
-    const tracker = new StatsTracker();
-    tracker.setEntityCount(150);
-    expect(tracker.stats.entityCount).toBe(150);
-  });
-
-  test('setDrawCalls updates draw call count', () => {
-    const tracker = new StatsTracker();
-    tracker.setDrawCalls(8);
-    expect(tracker.stats.drawCalls).toBe(8);
-  });
-
-  test('reset clears all stats', () => {
-    const tracker = new StatsTracker();
-    tracker.updateFromClock(60, 0.016, 0.016, 100);
-    tracker.setEntityCount(50);
-    tracker.setDrawCalls(4);
-    tracker.reset();
-    expect(tracker.stats.fps).toBe(0);
-    expect(tracker.stats.rawDt).toBe(0);
-    expect(tracker.stats.dt).toBe(0);
-    expect(tracker.stats.frame).toBe(0);
-    expect(tracker.stats.entityCount).toBe(0);
-    expect(tracker.stats.drawCalls).toBe(0);
+    expect(Object.keys(handle.stats).sort()).toEqual(
+      ['fps', 'rawDt', 'dt', 'frame', 'entityCount', 'drawCalls'].sort(),
+    );
   });
 });

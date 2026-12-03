@@ -37,7 +37,7 @@ time.setTimescale(0.5);
 
 Tree-shaken in production via `__DEV__` guard at the call site.
 
-The `StatsTracker` class is deprecated and removed in 0.5.0: replace `new StatsTracker()` with `createStatsTracker()`, and a `StatsTracker` type annotation with `StatsTrackerHandle`.
+The `StatsTracker` class was removed in 0.5.0: replace `new StatsTracker()` with `createStatsTracker()`, and a `StatsTracker` type annotation with `StatsTrackerHandle`.
 
 See [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-enginedebug-tree-shaken-in-prod).
 

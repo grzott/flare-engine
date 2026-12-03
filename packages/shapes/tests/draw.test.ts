@@ -374,15 +374,22 @@ describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
       Skia as never,
       canvas as never,
       paint as never,
-      { kind: 'arc', r: 10, startAngle: 0, endAngle: Math.PI, fill: 0xff000000, sector: true },
+      {
+        kind: 'arc',
+        r: 10,
+        startAngle: Math.PI / 6,
+        endAngle: Math.PI,
+        fill: 0xff000000,
+        sector: true,
+      },
       0,
       0,
       0,
     );
     const arc = calls.find((c) => c.method === 'path.addArc');
-    // startDeg = 0, sweepDeg = π * 180/π = 180
-    expect(arc?.args[1]).toBeCloseTo(0, 5);
-    expect(arc?.args[2]).toBeCloseTo(180, 5);
+    // A non-zero start, so the start (30°), the end (180°) and the sweep (150°) all differ.
+    expect(arc?.args[1]).toBeCloseTo(30, 5);
+    expect(arc?.args[2]).toBeCloseTo(150, 5);
   });
 
   test('annulus (full) emits one stroked drawCircle at midRadius', () => {
@@ -423,6 +430,29 @@ describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
     expect(calls.filter((c) => c.method === 'path.addArc')).toHaveLength(1);
     expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(0);
     expect(calls.filter((c) => c.method === 'canvas.drawPath')).toHaveLength(1);
+  });
+
+  test('annulus (partial) converts radians to degrees (sweep = endAngle - startAngle)', () => {
+    const { Skia, canvas, paint, calls } = createStubSkia();
+    drawShape(
+      Skia as never,
+      canvas as never,
+      paint as never,
+      {
+        kind: 'annulus',
+        rOuter: 30,
+        rInner: 20,
+        startAngle: Math.PI / 6,
+        endAngle: Math.PI,
+        fill: 0xff8844cc,
+      },
+      0,
+      0,
+      0,
+    );
+    const arc = calls.find((c) => c.method === 'path.addArc');
+    expect(arc?.args[1]).toBeCloseTo(30, 5);
+    expect(arc?.args[2]).toBeCloseTo(150, 5);
   });
 
   test('trapezoid builds a 4-point path', () => {
@@ -512,8 +542,12 @@ describe('drawShape — ship composite', () => {
       0,
     );
     // engine = drawRect (square delegates to rect), hull = drawCircle, 2 weapon = 2× drawRect
-    expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(1);
-    expect(calls.filter((c) => c.method === 'canvas.drawRect')).toHaveLength(3); // engine + 2 weapons
+    expect(calls.map((c) => c.method).filter((m) => m.startsWith('canvas.draw'))).toEqual([
+      'canvas.drawRect',
+      'canvas.drawCircle',
+      'canvas.drawRect',
+      'canvas.drawRect',
+    ]);
   });
 
   test('ship engine paints at its ox/oy offset, not the hull centre (F016)', () => {

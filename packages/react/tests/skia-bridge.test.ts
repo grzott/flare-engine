@@ -1431,21 +1431,29 @@ describe('createSkiaFrameRenderer — buildPostFxPasses', () => {
   it('mixed scalar and vector uniforms pack correctly', () => {
     const bridge = createSkiaFrameRenderer(makeMockSkia());
     bridge.beginFrame(800, 600);
-    // composite-like: scalar 'vignetteIntensity', vec3 'vignetteColor'
+    // The vector sits after a scalar and a scalar sits after the vector, with
+    // every value distinct, so each uniform's slot differs from both 0 and its
+    // own index: vignetteColor is index 1 at slot 1, vignetteSoftness index 2 at slot 4.
     const pass = makePassWithUniforms(
       'composite',
       [
         { name: 'vignetteIntensity', columns: 1, rows: 1 },
         { name: 'vignetteColor', columns: 3, rows: 1 },
+        { name: 'vignetteSoftness', columns: 1, rows: 1 },
       ],
-      [0.35, 0.0, 0.0, 0.0],
+      [0.35, 0.1, 0.2, 0.3, 0.9],
     );
     const runtime: PostFxRuntimeLike = { supported: true, buildPass: () => [pass] };
     const [desc] = bridge.buildPostFxPasses(runtime, makeMockChain(), 800, 600);
     const u = desc?.uniforms as Record<string, unknown>;
     expect(u.vignetteIntensity).toBeCloseTo(0.35);
     expect(Array.isArray(u.vignetteColor)).toBe(true);
-    expect((u.vignetteColor as number[]).length).toBe(3);
+    const color = u.vignetteColor as number[];
+    expect(color).toHaveLength(3);
+    expect(color[0]).toBeCloseTo(0.1);
+    expect(color[1]).toBeCloseTo(0.2);
+    expect(color[2]).toBeCloseTo(0.3);
+    expect(u.vignetteSoftness).toBeCloseTo(0.9);
   });
 
   it('uses setPostFxBinding when runtime/chain args are null', () => {

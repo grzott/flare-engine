@@ -59,10 +59,29 @@ describe('createFetchAssetLoader', () => {
     expect(Array.from(received[0] ?? [])).toEqual([5, 6, 7, 8]);
   });
 
+  // Every body below is one the loader could parse, so only the `ok` check can reject.
   it('throws (fail-fast) on a non-OK response', async () => {
-    const fetchFn: FetchLike = async () => new Response(null, { status: 500 });
+    const fetchFn: FetchLike = async () => new Response('{}', { status: 500 });
     const loader = createFetchAssetLoader({ decodeImage: () => image(1, 1), fetch: fetchFn });
-    await expect(loader({ key: 'x', type: 'json', path: 'x.json' })).rejects.toThrow();
+    await expect(loader({ key: 'x', type: 'json', path: 'x.json' })).rejects.toThrow(
+      /fetch failed.*500/,
+    );
+  });
+
+  it('throws (fail-fast) on a non-OK binary response', async () => {
+    const fetchFn: FetchLike = async () => new Response(new Uint8Array([1, 2, 3]), { status: 404 });
+    const loader = createFetchAssetLoader({ decodeImage: () => image(1, 1), fetch: fetchFn });
+    await expect(loader({ key: 'lvl', type: 'binary', path: 'lvl.bin' })).rejects.toThrow(
+      /fetch failed.*404/,
+    );
+  });
+
+  it('throws (fail-fast) on a non-OK texture response', async () => {
+    const fetchFn: FetchLike = async () => new Response(new Uint8Array([0x89]), { status: 404 });
+    const loader = createFetchAssetLoader({ decodeImage: () => image(1, 1), fetch: fetchFn });
+    await expect(loader({ key: 'hero', type: 'texture', path: 'hero.png' })).rejects.toThrow(
+      /fetch failed.*404/,
+    );
   });
 
   it('throws when image decode returns null', async () => {

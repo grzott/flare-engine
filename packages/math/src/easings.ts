@@ -1,5 +1,5 @@
 // Easing functions — all (t: number) => number, t in [0,1]
-// Robert Penner easings + spring, bounce, elastic variants.
+// Robert Penner easings + bounce, elastic variants.
 // Tree-shakeable named exports.
 
 const PI = Math.PI;
@@ -161,42 +161,6 @@ export function easeInBounce(t: number): number {
 }
 export function easeInOutBounce(t: number): number {
   return t < 0.5 ? 0.5 * easeInBounce(t * 2) : 0.5 * easeOutBounce(t * 2 - 1) + 0.5;
-}
-
-// ─── Back aliases (spring names) ────────────────────────────
-// The `spring*` names are the Back curves above, kept for compatibility: one
-// overshoot, no oscillation. They are not damped springs.
-
-/**
- * Alias of {@link easeInBack}, kept for compatibility. A Back curve, not a damped spring.
- * @deprecated Removed in 0.5.0. Use {@link easeInBack}, which returns the same value.
- */
-export function springIn(t: number): number {
-  return easeInBack(t);
-}
-/**
- * Alias of {@link easeOutBack}, kept for compatibility. A Back curve, not a damped spring.
- * @deprecated Removed in 0.5.0. Use {@link easeOutBack}, which returns the same value.
- */
-export function springOut(t: number): number {
-  return easeOutBack(t);
-}
-/**
- * The Back in-out curve under a second name, kept for compatibility. A Back
- * curve, not a damped spring.
- * @deprecated Removed in 0.5.0. Use {@link easeInOutBack}, the same curve: the two
- * round differently only where the result is subnormal.
- */
-export function springInOut(t: number): number {
-  if (t < 0.5) {
-    const t2 = 2 * t;
-    // Not delegated to `easeInOutBack`: this multiplies `0.5 * t2 * t2` left to
-    // right where that one halves the finished product, and the two orders
-    // round differently once the result is subnormal.
-    return 0.5 * t2 * t2 * ((S2 + 1) * t2 - S2);
-  }
-  const t2 = 2 * t - 2;
-  return 0.5 * (t2 * t2 * ((S2 + 1) * t2 + S2) + 2);
 }
 
 // ─── Type ───────────────────────────────────────────────────

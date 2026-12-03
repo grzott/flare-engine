@@ -44,9 +44,6 @@ export {
   easeOutQuint,
   easeOutSine,
   linear,
-  springIn,
-  springInOut,
-  springOut,
   step,
 } from './easings.js';
 export {

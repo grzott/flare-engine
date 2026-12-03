@@ -73,6 +73,47 @@ describe('drawParticles against a real SpriteBatch', () => {
     expect(batch.count).toBe(6);
   });
 
+  it('draws coloured sprites by default: one run of its own, whatever the alphas', () => {
+    const emitter = new ParticleEmitter(
+      {
+        rate: 0,
+        lifetime: 0.5,
+        lifetimeMax: 2,
+        speed: 0,
+        direction: 0,
+        spread: 0,
+        startAlpha: 1,
+        endAlpha: 0,
+      },
+      { seed: 2, maxParticles: 64 },
+    );
+    emitter.burst(12);
+    emitter.update(0.25);
+    const batch = new SpriteBatch();
+    const runs: { count: number; colored: boolean }[] = [];
+    const record = (_image: unknown, commands: unknown[], colors?: Uint32Array): void => {
+      runs.push({ count: commands.length, colored: colors !== undefined });
+    };
+
+    batch.drawRaw(IMAGE, 0, 0, 8, 8, 0, 0, 8, 8);
+    drawParticles(emitter.pool, batch, IMAGE, FRAME);
+    batch.flush(record);
+
+    expect(runs).toEqual([
+      { count: 1, colored: false },
+      { count: 12, colored: true },
+    ]);
+
+    // `color: false` queues uncoloured sprites, which split on each distinct alpha.
+    runs.length = 0;
+    batch.drawRaw(IMAGE, 0, 0, 8, 8, 0, 0, 8, 8);
+    drawParticles(emitter.pool, batch, IMAGE, FRAME, { color: false });
+    batch.flush(record);
+
+    expect(runs.length).toBeGreaterThan(2);
+    for (const run of runs) expect(run.colored).toBe(false);
+  });
+
   it('neither the pool nor the batch allocates across steady-state frames', () => {
     const emitter = new ParticleEmitter(
       { rate: 120, lifetime: 0.5, speed: 40, direction: 0, spread: 1 },

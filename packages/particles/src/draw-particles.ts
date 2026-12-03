@@ -59,9 +59,9 @@ export interface DrawParticlesOptions {
    * frame, which is exactly what this package exists to avoid — pass a constant
    * here, or build the loop yourself over `pool.particles`.
    *
-   * Per-particle colour needs no effect: with `color: true` it is passed as a
-   * number. Use this for what a colour multiplier cannot express, such as a
-   * flash, an outline or grayscale.
+   * Per-particle colour needs no effect: it is passed as a number unless
+   * `color` is `false`. Use this for what a colour multiplier cannot express,
+   * such as a flash, an outline or grayscale.
    */
   effect?: unknown;
   /** Anchor within the destination rect. Defaults to the centre (0.5, 0.5). */
@@ -69,17 +69,16 @@ export interface DrawParticlesOptions {
   anchorY?: number;
   /**
    * Pass each particle's interpolated `startR/G/B → endR/G/B` to `drawRaw` as its
-   * trailing `color` argument. Defaults to `false`, which draws exactly as before
-   * this option existed: no colour argument, and colour not applied.
+   * trailing `color` argument. Defaults to `true`.
    *
-   * With `true` and `@flare-engine/render`'s `SpriteBatch`, each particle is
-   * tinted by its colour, and coloured sprites share one run per image whatever
-   * their colours and alphas — a fading, colour-shifting emitter becomes one draw
-   * call instead of one per distinct alpha. The batch's renderer must support
-   * per-sprite colours (both of the engine's backends do).
+   * With `@flare-engine/render`'s `SpriteBatch`, each particle is tinted by its
+   * colour, and coloured sprites share one run per image whatever their colours
+   * and alphas — a fading, colour-shifting emitter is one draw call instead of
+   * one per distinct alpha. The batch's renderer must support per-sprite colours
+   * (both of the engine's backends do).
    *
-   * The default becomes `true` in 0.5.0. Pass `color: false` to keep today's
-   * colourless draw after that release.
+   * `false` makes the shorter call that was the default before 0.5.0: no colour
+   * argument, colour not applied, and each distinct alpha its own run.
    */
   color?: boolean;
 }
@@ -97,8 +96,8 @@ function channelByte(value: number): number {
  *
  * Zero-alloc: the loop reads the pool's active list directly, allocates nothing
  * per particle, and hands each one to `drawRaw` — so a steady-state emitter adds
- * no garbage. Size, alpha and (with `color: true`) colour come from the pool's
- * own interpolators, and rotation from the particle.
+ * no garbage. Size, alpha and colour come from the pool's own interpolators,
+ * and rotation from the particle.
  *
  * The batch is passed in rather than owned so particles share one batch, and one
  * flush, with the rest of the scene — the `drawInto` idiom used elsewhere in the
@@ -111,16 +110,16 @@ function channelByte(value: number): number {
  * drawParticles(emitter.pool, batch, atlas.image, frame);
  * ```
  *
- * **Colour is opt-in** (`{ color: true }`). Then each particle's interpolated
+ * **Colour is on by default.** Each particle's interpolated
  * `startR/G/B → endR/G/B` goes to `drawRaw` as its trailing `color` argument: an
  * opaque packed ARGB that multiplies the frame's texels, so a white frame takes
  * the colour exactly and a particle left at the default white draws unchanged.
  * Alpha stays the separate `alpha` argument. With `@flare-engine/render`'s
  * `SpriteBatch`, sprites drawn with a colour share one run per image whatever
  * their colours and alphas, so a fading, colour-shifting emitter is one draw
- * call rather than one per distinct alpha. Without the option, colour is not
- * applied and each distinct alpha is its own run, as before. From 0.5.0 colour
- * is on by default, and `{ color: false }` turns it off.
+ * call rather than one per distinct alpha. `{ color: false }` turns colour off:
+ * it is not passed or applied, and each distinct alpha is its own run, as in
+ * every call before 0.5.0 that did not pass `{ color: true }`.
  *
  * `image` and `frame` are separate parameters because they are separate
  * everywhere else in the engine — a frame is a rectangle within a texture and
@@ -140,7 +139,7 @@ export function drawParticles(
   const effect = options?.effect;
   const anchorX = options?.anchorX ?? 0.5;
   const anchorY = options?.anchorY ?? 0.5;
-  const colored = options?.color === true;
+  const colored = options?.color !== false;
   const srcX = frame.x;
   const srcY = frame.y;
   const srcW = frame.w;

@@ -21,17 +21,14 @@ describe('built-in components', () => {
     expect(Follower.name).toBe('Follower');
   });
 
-  it('all have unique IDs', () => {
-    const ids = new Set([
-      Position.id,
-      Velocity.id,
-      Rotation.id,
-      Scale.id,
-      Parent.id,
-      Lifetime.id,
-      Follower.id,
-    ]);
-    expect(ids.size).toBe(7);
+  it('are seven distinct component types', () => {
+    const all = [Position, Velocity, Rotation, Scale, Parent, Lifetime, Follower];
+    const world = new World();
+    const e = world.spawn();
+    world.add(e, Position);
+
+    expect(new Set(all).size).toBe(7);
+    expect(all.filter((def) => world.has(e, def))).toEqual([Position]);
   });
 
   it('Position defaults to { x: 0, y: 0 }', () => {

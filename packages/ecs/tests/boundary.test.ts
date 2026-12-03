@@ -1,59 +1,25 @@
 import { describe, expect, it } from 'bun:test';
+import type { ComponentDef } from '../src/component.js';
+import { defineComponent } from '../src/component.js';
 import { World } from '../src/world.js';
 
-// Boundary tests for the 32-component bitmask cap.
-//
-// The id counter is module-global and Bun runs every test file in one process,
-// so these tests cannot spend the shared counter: the next file to define a
-// component would throw. Each test instead loads its own instance of
-// component.ts, whose counter starts at 0, which also lets it observe exact id
-// and bit values. A distinct query string is what makes Bun evaluate the module
-// again instead of returning the cached one.
-type ComponentModule = typeof import('../src/component.js');
+// Boundary tests for the 32nd and 33rd component type of one World: the last
+// bit of an archetype's first word (the sign bit of an int32) and the first bit
+// of its second word.
 
-let instances = 0;
-
-async function freshComponentModule(): Promise<ComponentModule> {
-  const specifier = `../src/component.ts?boundary=${instances++}`;
-  const mod: ComponentModule = await import(specifier);
-  return mod;
+function register(world: World, count: number, prefix: string): ComponentDef<undefined>[] {
+  const defs = Array.from({ length: count }, (_, i) => defineComponent(`${prefix}${i}`));
+  const e = world.spawn();
+  for (const def of defs) world.add(e, def);
+  world.destroy(e);
+  return defs;
 }
 
 describe('32-component boundary', () => {
-  it('each loaded instance of the module counts from 0', async () => {
-    const a = await freshComponentModule();
-    const b = await freshComponentModule();
-    expect(a.defineComponent).not.toBe(b.defineComponent);
-    expect(a.defineComponent('BndFreshA').id).toBe(0);
-    expect(b.defineComponent('BndFreshB').id).toBe(0);
-  });
-
-  it('32 defineComponent calls succeed with ids 0..31', async () => {
-    const { defineComponent } = await freshComponentModule();
-    const defs = Array.from({ length: 32 }, (_, i) => defineComponent(`Bnd${i}`));
-    expect(defs[0]!.id).toBe(0);
-    expect(defs[31]!.id).toBe(31);
-    expect(defs).toHaveLength(32);
-  });
-
-  it('slot 31 bit is -2147483648 (1 << 31 in signed int32)', async () => {
-    const { defineComponent } = await freshComponentModule();
-    for (let i = 0; i < 31; i++) defineComponent(`Bnd31a${i}`);
-    const comp31 = defineComponent('BndSlot31');
-    expect(comp31.id).toBe(31);
-    // 1 << 31 is a signed int32 operation in JS — the result is negative.
-    // All bitwise ops (&, |, ~) are also int32, so query matching still works.
-    expect(comp31.bit).toBe(-2147483648);
-  });
-
-  it('slot 31 round-trips through world.add / world.has / world.query / world.remove', async () => {
-    const { defineComponent } = await freshComponentModule();
-    for (let i = 0; i < 31; i++) defineComponent(`Bnd31b${i}`);
-    const Comp31 = defineComponent('BndSlot31RT');
-    expect(Comp31.id).toBe(31);
-    expect(Comp31.bit).toBe(-2147483648);
-
+  it('the 32nd type round-trips through world.add / world.has / world.query / world.remove', () => {
     const world = new World();
+    register(world, 31, 'Bnd31a');
+    const Comp31 = defineComponent('BndSlot31RT');
     const e = world.spawn();
 
     world.add(e, Comp31);
@@ -68,11 +34,50 @@ describe('32-component boundary', () => {
     expect(q.count).toBe(0);
   });
 
-  it('33rd defineComponent throws naming the component', async () => {
-    const { defineComponent } = await freshComponentModule();
-    for (let i = 0; i < 32; i++) defineComponent(`BndOvf${i}`);
-    expect(() => defineComponent('Overflow')).toThrow(
-      'Maximum 32 component types exceeded (defining "Overflow")',
-    );
+  it('the 32nd type is told apart from each of the 31 before it', () => {
+    const world = new World();
+    const lower = register(world, 31, 'Bnd31b');
+    const Comp31 = defineComponent('BndSlot31');
+    const e = world.spawn();
+    world.add(e, Comp31);
+
+    for (const def of lower) expect(world.has(e, def)).toBe(false);
+    expect(world.query(...lower).has(e)).toBe(false);
+  });
+
+  it('the 33rd type registers and round-trips like any other', () => {
+    const world = new World();
+    const lower = register(world, 32, 'BndOvf');
+    const Comp32 = defineComponent('BndSlot32');
+    const e = world.spawn();
+
+    world.add(e, Comp32);
+    expect(world.has(e, Comp32)).toBe(true);
+    for (const def of lower) expect(world.has(e, def)).toBe(false);
+
+    const q = world.query(Comp32);
+    expect([...q]).toEqual([e]);
+
+    world.remove(e, Comp32);
+    expect(world.has(e, Comp32)).toBe(false);
+    expect(q.count).toBe(0);
+  });
+
+  it('the 32nd and 33rd types do not alias', () => {
+    const world = new World();
+    register(world, 31, 'BndAlias');
+    const Comp31 = defineComponent('BndAlias31');
+    const Comp32 = defineComponent('BndAlias32');
+    const a = world.spawn();
+    const b = world.spawn();
+    world.add(a, Comp31);
+    world.add(b, Comp32);
+
+    expect(world.has(a, Comp32)).toBe(false);
+    expect(world.has(b, Comp31)).toBe(false);
+    expect([...world.query(Comp31)]).toEqual([a]);
+    expect([...world.query(Comp32)]).toEqual([b]);
+    expect(world.queryBuilder().with(Comp31).without(Comp32).build().has(a)).toBe(true);
+    expect(world.queryBuilder().with(Comp32).without(Comp31).build().has(b)).toBe(true);
   });
 });

@@ -1,12 +1,15 @@
 import type { ComponentDef } from './component.js';
-import { bindMaskResolver, Query, QueryBuilder } from './query.js';
+import { bindQueryFactory, type Query, QueryBuilder, WorldQuery } from './query.js';
 
 interface ComponentSlot {
+  /** Which 32-bit word of an archetype holds this type: its registration index / 32. */
+  readonly word: number;
   readonly bit: number;
   readonly store: Map<number, unknown>; // entityId → data
 }
 
-const MAX_COMPONENT_TYPES = 32;
+const INITIAL_ROWS = 64;
+const NO_DEFS: readonly ComponentDef<unknown>[] = [];
 
 /**
  * World is the central ECS container.
@@ -15,17 +18,28 @@ const MAX_COMPONENT_TYPES = 32;
  * Archetype bitmasks enable fast query matching.
  */
 export class World {
+  // An archetype is as many 32-bit words as the World's registered component types
+  // need. Word 0 lives in `archetypes` as a plain number, so a World with 32 types
+  // or fewer works on numbers alone. Once a 33rd type is registered, every live
+  // entity also owns a row of `highWords` words in the `high` buffer, holding
+  // words 1 and up; rows are recycled, so add and remove never allocate.
   private nextId = 1;
-  private archetypes = new Map<number, number>(); // entityId → bitmask
+  private archetypes = new Map<number, number>(); // entityId → word 0 of its archetype
   private slots = new Map<ComponentDef<unknown>, ComponentSlot>();
-  private usedBits = 0;
   private stores = new Map<ComponentDef<unknown>, Map<number, unknown>>();
-  private storesByBit: (Map<number, unknown> | undefined)[] = new Array(MAX_COMPONENT_TYPES).fill(
-    undefined,
-  );
-  private queries: Query[] = [];
+  /** Stores in registration order, so a type's index is `word * 32 + bit position`. */
+  private storesByBit: Map<number, unknown>[] = [];
+  /** Archetype words beyond the first; 0 until a 33rd type is registered. */
+  private highWords = 0;
+  /** Row-major: the entity in row `r` has word `w` (1 and up) at `r * highWords + w - 1`. */
+  private high = new Int32Array(0);
+  private rows = new Map<number, number>(); // entityId → row, filled only while highWords > 0
+  private freeRows: number[] = [];
+  private rowCount = 0;
+  private rowCapacity = 0;
+  private queries: WorldQuery[] = [];
   private queryIterDepth = 0;
-  private pendingQueryRemove: Query[] | null = null;
+  private pendingQueryRemove: WorldQuery[] | null = null;
   private systems: {
     fn: (world: World, dt: number) => void;
     priority: number;
@@ -36,6 +50,7 @@ export class World {
   spawn(): number {
     const id = this.nextId++;
     this.archetypes.set(id, 0);
+    if (this.highWords !== 0) this.claimRow(id);
     return id;
   }
 
@@ -48,6 +63,7 @@ export class World {
     for (let m = arch; m !== 0; m &= m - 1) {
       this.storesByBit[31 - Math.clz32(m & -m)]?.delete(entityId);
     }
+    if (this.highWords !== 0) this.releaseRow(entityId);
 
     this.archetypes.delete(entityId);
 
@@ -62,10 +78,15 @@ export class World {
     const slot = this.slotFor(def);
     slot.store.set(entityId, data !== undefined ? data : def.create());
 
-    const newArch = arch | slot.bit;
-    this.archetypes.set(entityId, newArch);
-
-    this.notifyQueries(entityId, newArch, false);
+    if (slot.word === 0) {
+      const newArch = arch | slot.bit;
+      this.archetypes.set(entityId, newArch);
+      this.notifyQueries(entityId, newArch, false);
+    } else {
+      const at = this.highOffset(entityId) + slot.word - 1;
+      this.high[at] = (this.high[at] as number) | slot.bit;
+      this.notifyQueries(entityId, arch, false);
+    }
   }
 
   /** Remove a component from an entity. */
@@ -77,10 +98,15 @@ export class World {
     if (slot === undefined) return;
     slot.store.delete(entityId);
 
-    const newArch = arch & ~slot.bit;
-    this.archetypes.set(entityId, newArch);
-
-    this.notifyQueries(entityId, newArch, false);
+    if (slot.word === 0) {
+      const newArch = arch & ~slot.bit;
+      this.archetypes.set(entityId, newArch);
+      this.notifyQueries(entityId, newArch, false);
+    } else {
+      const at = this.highOffset(entityId) + slot.word - 1;
+      this.high[at] = (this.high[at] as number) & ~slot.bit;
+      this.notifyQueries(entityId, arch, false);
+    }
   }
 
   /** Get component data for an entity. */
@@ -93,50 +119,111 @@ export class World {
     const slot = this.slots.get(def);
     if (slot === undefined) return false;
     const arch = this.archetypes.get(entityId);
-    return arch !== undefined && (arch & slot.bit) !== 0;
+    if (arch === undefined) return false;
+    if (slot.word === 0) return (arch & slot.bit) !== 0;
+    return ((this.high[this.highOffset(entityId) + slot.word - 1] as number) & slot.bit) !== 0;
   }
 
   /**
-   * The slot a definition holds in this World, assigned on first use. Within one
-   * copy of the package ids are unique, so every definition keeps its own `bit`
-   * and query masks stay the OR of `def.bit`. Only a definition whose bit is
-   * already held here (a second copy of the package, a hand-built literal) gets
-   * another one, where it used to share storage.
+   * The slot a definition holds in this World, assigned on first use, in order:
+   * the n-th definition a World meets gets bit `n % 32` of word `n / 32`. The
+   * definition object is the key, so two definitions never share a slot,
+   * whichever copy of the package made them.
    */
   private slotFor(def: ComponentDef<unknown>): ComponentSlot {
     const known = this.slots.get(def);
     if (known !== undefined) return known;
 
-    const free = ~this.usedBits;
-    if (free === 0) throw capacityError(def);
-    const own = def.bit | 0;
-    const isFreeSingleBit = own !== 0 && (own & (own - 1)) === 0 && (own & free) !== 0;
-    const bit = isFreeSingleBit ? own : free & -free;
+    const index = this.storesByBit.length;
+    const word = index >>> 5;
+    if (word > this.highWords) this.widen();
 
-    const slot: ComponentSlot = { bit, store: new Map() };
+    const slot: ComponentSlot = { word, bit: 1 << (index & 31), store: new Map() };
     this.slots.set(def, slot);
     this.stores.set(def, slot.store);
-    this.usedBits |= bit;
-    this.storesByBit[31 - Math.clz32(bit)] = slot.store;
+    this.storesByBit.push(slot.store);
     return slot;
   }
 
-  /** Mask for a set of definitions. Checks room for all of them before assigning any slot. */
-  private maskOf(defs: readonly ComponentDef<unknown>[]): number {
-    let room = MAX_COMPONENT_TYPES - this.slots.size;
-    let i = 0;
-    for (const def of defs) {
-      if (!this.slots.has(def) && defs.indexOf(def) === i && room-- === 0) {
-        throw capacityError(def);
+  /**
+   * Add one word to every archetype. Existing queries need no update: a query's
+   * masks end at the last word it names, and the new word is zero for every entity.
+   */
+  private widen(): void {
+    const stride = this.highWords;
+    if (stride === 0) {
+      for (const entityId of this.archetypes.keys()) {
+        this.rows.set(entityId, this.rowCount++);
       }
-      i++;
+      this.rowCapacity = Math.max(INITIAL_ROWS, this.rowCount);
     }
+    const next = new Int32Array(this.rowCapacity * (stride + 1));
+    for (let row = 0; row < this.rowCount; row++) {
+      for (let w = 0; w < stride; w++) {
+        next[row * (stride + 1) + w] = this.high[row * stride + w] as number;
+      }
+    }
+    this.high = next;
+    this.highWords = stride + 1;
+  }
 
-    let mask = 0;
+  /** Give a new entity a zeroed row, reusing a released one when there is one. */
+  private claimRow(entityId: number): void {
+    const stride = this.highWords;
+    let row = this.freeRows.pop();
+    if (row === undefined) {
+      // Rows at and past rowCount have never been written, so they are still zero.
+      row = this.rowCount++;
+      if (row === this.rowCapacity) {
+        this.rowCapacity *= 2;
+        const next = new Int32Array(this.rowCapacity * stride);
+        next.set(this.high);
+        this.high = next;
+      }
+    } else {
+      this.high.fill(0, row * stride, (row + 1) * stride);
+    }
+    this.rows.set(entityId, row);
+  }
+
+  /** Empty the stores named by a destroyed entity's words 1 and up, and recycle its row. */
+  private releaseRow(entityId: number): void {
+    const row = this.rows.get(entityId) as number;
+    const offset = row * this.highWords;
+    for (let w = 0; w < this.highWords; w++) {
+      const base = (w + 1) * 32;
+      for (let m = this.high[offset + w] as number; m !== 0; m &= m - 1) {
+        this.storesByBit[base + 31 - Math.clz32(m & -m)]?.delete(entityId);
+      }
+    }
+    this.rows.delete(entityId);
+    this.freeRows.push(row);
+  }
+
+  /** Where a live entity's words 1 and up start in `high`. Only valid while `highWords > 0`. */
+  private highOffset(entityId: number): number {
+    return (this.rows.get(entityId) as number) * this.highWords;
+  }
+
+  /** One element per archetype word, word 0 first. */
+  private maskOf(defs: readonly ComponentDef<unknown>[]): Int32Array {
+    const mask = new Int32Array(this.highWords + 1);
     for (const def of defs) {
-      mask |= this.slotFor(def).bit;
+      const slot = this.slotFor(def);
+      mask[slot.word] = (mask[slot.word] as number) | slot.bit;
     }
     return mask;
+  }
+
+  /** Build an unregistered query. */
+  private createQuery(
+    required: readonly ComponentDef<unknown>[],
+    excluded: readonly ComponentDef<unknown>[],
+  ): WorldQuery {
+    // Assign every slot before sizing either mask, so both come out at the final width.
+    for (const def of required) this.slotFor(def);
+    for (const def of excluded) this.slotFor(def);
+    return new WorldQuery(this.maskOf(required), this.maskOf(excluded));
   }
 
   /** Check if entity exists. */
@@ -170,21 +257,30 @@ export class World {
    *   world.queryBuilder().with(Position).without(Dead).build()
    */
   query(...components: ComponentDef<unknown>[]): Query {
-    const q = new Query(this.maskOf(components), 0);
+    const q = this.createQuery(components, NO_DEFS);
     this.register(q);
     return q;
   }
 
   /** Create a QueryBuilder for complex queries (with/without). */
   queryBuilder(): QueryBuilder {
-    return bindMaskResolver(new QueryBuilder((q) => this.register(q)), (defs) => this.maskOf(defs));
+    return bindQueryFactory(new QueryBuilder((q) => this.register(q)), (required, excluded) =>
+      this.createQuery(required, excluded),
+    );
   }
 
-  /** Track a query and populate it with the entities that already match. */
+  /** Track a query this World built and populate it with the entities that already match. */
   private register(q: Query): void {
+    if (!(q instanceof WorldQuery)) return;
     this.queries.push(q);
-    for (const [entityId, arch] of this.archetypes) {
-      q._check(entityId, arch);
+    if (this.highWords === 0) {
+      for (const [entityId, arch] of this.archetypes) {
+        q._check(entityId, arch);
+      }
+    } else {
+      for (const [entityId, arch] of this.archetypes) {
+        q._checkWide(entityId, arch, this.high, this.highOffset(entityId));
+      }
     }
   }
 
@@ -198,6 +294,7 @@ export class World {
    * the in-progress mutation finishes iterating, so no other query is skipped.
    */
   removeQuery(q: Query): void {
+    if (!(q instanceof WorldQuery)) return;
     if (this.queryIterDepth > 0) {
       if (this.pendingQueryRemove === null) this.pendingQueryRemove = [];
       this.pendingQueryRemove.push(q);
@@ -215,9 +312,17 @@ export class World {
         for (const query of this.queries) {
           query._remove(entityId);
         }
-      } else {
+      } else if (this.highWords === 0) {
         for (const query of this.queries) {
           query._check(entityId, arch);
+        }
+      } else {
+        // Read once, like `arch`: a signal handler that registers a 33rd, 65th, … type
+        // swaps `high` for a wider buffer, and this offset belongs to the current one.
+        const high = this.high;
+        const offset = this.highOffset(entityId);
+        for (const query of this.queries) {
+          query._checkWide(entityId, arch, high, offset);
         }
       }
     } finally {
@@ -259,8 +364,4 @@ export class World {
       sys.fn(this, dt);
     }
   }
-}
-
-function capacityError(def: ComponentDef<unknown>): Error {
-  return new Error(`A World holds at most 32 component types (registering "${def.name}")`);
 }

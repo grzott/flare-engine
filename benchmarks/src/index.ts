@@ -6,6 +6,7 @@ import { animationBenches } from './animation.bench.js';
 import { type CurtainProbeOutput, parseCurtainProbeOutput } from './curtain-probe.js';
 import { applyBenchDevFlag, assertDevFlagDefined, devFlagState } from './dev-flag.js';
 import { ecsBenches } from './ecs.bench.js';
+import { ecsWideBenches } from './ecs-wide.bench.js';
 import {
   type BenchStats,
   formatStats,
@@ -117,6 +118,7 @@ function runAll(): { groups: Group[]; childCpuMs: number } {
     { title: 'ParticlesDraw', results: particlesDrawBenches() },
     { title: 'ShapesDraw', results: shapesDrawBenches() },
     { title: 'UiFx', results: uiFxBenches() },
+    { title: 'EcsWide', results: ecsWideBenches() },
   ];
   // Last, as before, but out of process: in here its `step` row read the history the suites
   // above left in `CollisionWorld.step`, not the curtain (#617, `curtain-probe.ts`).
@@ -605,6 +607,9 @@ function renderMarkdown(device: DeviceReport | null, capture: MicrobenchReport):
   );
   lines.push(
     "- **UiFx** — the pure maths of `@flare-engine/ui-fx/core`, with no capture, no Skia and no worklet runtime. `generateFracture` is one uncached radial-glass mesh for a 320×200 element at the `count` named (the mesh may hold fewer pieces); its typed arrays are the engine's own allocation. `fragmentPoseInto` is one frame: the pose of every piece of a forward run, on frames that cycle 16 evenly spaced times from the start of the run to its end, so the row is the mean frame of a run. The 300 row flies `shatter`'s default motion, the 2000 and 5000 rows `disintegrate`'s. `sampleLivePosesInto` is one direction of the default 0.35 s `slide` sampled at 60 fps into a reused buffer, which the web driver does once per run, not per frame.",
+  );
+  lines.push(
+    '- **EcsWide** — a `World` with 128 component types, all registered before the measurement, so each archetype spans four 32-bit mask words; the `ECS` suite above stays at 32 types or fewer. Every entity holds four tag components, one from each word, and 16 live queries each require one type and exclude another two words away. `churn` is one step that destroys the oldest 5% of the entities and spawns their successors with the same components; `toggle` removes the last-word component of 5% of the entities and adds it back. There is no system and no payload: "op" is the mutations and the query updates they cause. Recorded, not budgeted.',
   );
   lines.push('');
   lines.push('## Gating native (C++) acceleration');

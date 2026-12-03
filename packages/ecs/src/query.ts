@@ -2,10 +2,9 @@ import { Signal } from '@flare-engine/events';
 import type { ComponentDef } from './component.js';
 
 /**
- * Query matches entities based on component archetypes.
- *
- * Uses bitmask matching: entity archetype & requiredMask === requiredMask
- * and entity archetype & excludedMask === 0.
+ * The entities of one World that hold every required component and none of the
+ * excluded ones. A World creates it (`world.query()`, `world.queryBuilder()`)
+ * and keeps it up to date; it cannot be constructed directly.
  *
  * Two ways to walk the matches:
  * - `entities` — the live id array, for an indexed `for` loop. Allocates
@@ -14,24 +13,70 @@ import type { ComponentDef } from './component.js';
  *   (React Native) one `{ value, done }` object per entity per pass, so keep
  *   it off the frame path.
  */
-export class Query {
-  /**
-   * Bitmask of required components.
-   * @deprecated Leaves the public API in 0.5.0, which sizes masks per World. Build queries with
-   * `world.query()` / `world.queryBuilder()` and test membership with `query.has(entity)`.
-   */
-  readonly requiredMask: number;
-  /**
-   * Bitmask of excluded components.
-   * @deprecated Leaves the public API in 0.5.0, which sizes masks per World. Build queries with
-   * `world.query()` / `world.queryBuilder()` and test membership with `query.has(entity)`.
-   */
-  readonly excludedMask: number;
-
+export abstract class Query {
   /** Fires when an entity is added to this query's results. */
-  readonly onEntityAdded = new Signal<number>();
+  abstract readonly onEntityAdded: Signal<number>;
   /** Fires when an entity is removed from this query's results. */
+  abstract readonly onEntityRemoved: Signal<number>;
+
+  /**
+   * Matching entity IDs — the live array, not a copy, so reading it allocates
+   * nothing and it reflects every add and remove as it happens. Walk it by
+   * index on hot paths:
+   *
+   *   const ids = query.entities;
+   *   for (let i = 0; i < ids.length; i++) { const id = ids[i]!; ... }
+   *
+   * Because it is live, destroying an entity or changing its components mid-walk
+   * swap-removes from this array under the loop and skips an entity: collect
+   * first and act after, as the built-in systems do.
+   *
+   * Order is not guaranteed. Entities are appended as they begin matching and
+   * removed by swapping the last element into the hole, so the order reflects
+   * match history, not id. It was previously documented as "sorted", which was
+   * never true: an entity that starts matching later has always landed after
+   * entities with higher ids (spawn 1,2,3 then add the missing component to 3
+   * first and the array reads `[3, 1, 2]`).
+   *
+   * The one consumer that cares is `render-system`, whose `sortByDrawOrder` is
+   * a *stable* insertion sort on `z` alone — so this order is the tie-break
+   * between equal-`z` sprites. It is deliberately not a guarantee: depend on
+   * `z`, not on the order entities happen to occupy here.
+   */
+  abstract get entities(): readonly number[];
+
+  /**
+   * Iterate matching entity IDs. Convenience form: it allocates an iterator,
+   * and on Hermes a result object per entity — walk `entities` by index on
+   * hot paths.
+   */
+  abstract [Symbol.iterator](): IterableIterator<number>;
+
+  /** Number of matching entities. */
+  abstract get count(): number;
+
+  /** Check if an entity matches this query. */
+  abstract has(entityId: number): boolean;
+}
+
+/**
+ * The Query a World builds (not exported from the package). It carries the
+ * masks, whose shape is the World's business: bit `i` of word `w` stands for the
+ * World's `w * 32 + i`-th registered component type.
+ *
+ * Word 0 is a plain number, so a World with 32 types or fewer matches with two
+ * integer ANDs. `requiredHigh` / `excludedHigh` hold words 1 and up, and stop at
+ * the last word this query names; both are null when it names none. A word past
+ * their end is all zeros, which is why a query stays correct as its World widens.
+ */
+export class WorldQuery extends Query {
+  readonly onEntityAdded = new Signal<number>();
   readonly onEntityRemoved = new Signal<number>();
+
+  private readonly required: number;
+  private readonly excluded: number;
+  private readonly requiredHigh: Int32Array | null;
+  private readonly excludedHigh: Int32Array | null;
 
   private ids: number[] = [];
   /**
@@ -42,29 +87,58 @@ export class Query {
    */
   private index = new Map<number, number>();
 
-  /**
-   * @deprecated Leaves the public API in 0.5.0, which sizes masks per World, so a raw mask stops
-   * being a valid argument. Build queries with `world.query()` / `world.queryBuilder()`.
-   */
-  constructor(requiredMask: number, excludedMask: number) {
-    this.requiredMask = requiredMask;
-    this.excludedMask = excludedMask;
+  /** Both masks are one element per World word, word 0 first, and equally long. */
+  constructor(required: Int32Array, excluded: Int32Array) {
+    super();
+    this.required = required[0] as number;
+    this.excluded = excluded[0] as number;
+    let words = required.length;
+    while (words > 1 && required[words - 1] === 0 && excluded[words - 1] === 0) words--;
+    this.requiredHigh = words > 1 ? required.slice(1, words) : null;
+    this.excludedHigh = words > 1 ? excluded.slice(1, words) : null;
   }
 
-  /**
-   * Check if an archetype matches this query.
-   * @deprecated Leaves the public API in 0.5.0, which sizes masks per World, so a raw archetype
-   * mask stops being a valid argument. Test membership with `query.has(entity)`.
-   */
-  matches(archetype: number): boolean {
-    return (
-      (archetype & this.requiredMask) === this.requiredMask && (archetype & this.excludedMask) === 0
+  /** Called by a one-word World when an entity's archetype changes. */
+  _check(entityId: number, archetype: number): void {
+    this.settle(
+      entityId,
+      (archetype & this.required) === this.required && (archetype & this.excluded) === 0,
     );
   }
 
-  /** @internal — called by World when an entity's archetype changes. */
-  _check(entityId: number, archetype: number): void {
-    const isMatch = this.matches(archetype);
+  /**
+   * `_check` for a World of more than one word: `archetype` is word 0, and the
+   * entity's words 1 and up start at `high[offset]`.
+   */
+  _checkWide(entityId: number, archetype: number, high: Int32Array, offset: number): void {
+    let isMatch =
+      (archetype & this.required) === this.required && (archetype & this.excluded) === 0;
+    const required = this.requiredHigh;
+    const excluded = this.excludedHigh;
+    if (isMatch && required !== null && excluded !== null) {
+      for (let w = 0; w < required.length; w++) {
+        const bits = high[offset + w] as number;
+        if (
+          (bits & (required[w] as number)) !== required[w] ||
+          (bits & (excluded[w] as number)) !== 0
+        ) {
+          isMatch = false;
+          break;
+        }
+      }
+    }
+    this.settle(entityId, isMatch);
+  }
+
+  /** Called by World when an entity is removed entirely. */
+  _remove(entityId: number): void {
+    if (this.index.has(entityId)) {
+      this.swapRemove(entityId);
+      this.onEntityRemoved.emit(entityId);
+    }
+  }
+
+  private settle(entityId: number, isMatch: boolean): void {
     const wasMatch = this.index.has(entityId);
 
     if (isMatch && !wasMatch) {
@@ -72,14 +146,6 @@ export class Query {
       this.ids.push(entityId);
       this.onEntityAdded.emit(entityId);
     } else if (!isMatch && wasMatch) {
-      this.swapRemove(entityId);
-      this.onEntityRemoved.emit(entityId);
-    }
-  }
-
-  /** @internal — called by World when an entity is removed entirely. */
-  _remove(entityId: number): void {
-    if (this.index.has(entityId)) {
       this.swapRemove(entityId);
       this.onEntityRemoved.emit(entityId);
     }
@@ -105,49 +171,18 @@ export class Query {
     this.index.delete(entityId);
   }
 
-  /**
-   * Matching entity IDs — the live array, not a copy, so reading it allocates
-   * nothing and it reflects every add and remove as it happens. Walk it by
-   * index on hot paths:
-   *
-   *   const ids = query.entities;
-   *   for (let i = 0; i < ids.length; i++) { const id = ids[i]!; ... }
-   *
-   * Because it is live, destroying an entity or changing its components mid-walk
-   * swap-removes from this array under the loop and skips an entity: collect
-   * first and act after, as the built-in systems do.
-   *
-   * Order is not guaranteed. Entities are appended as they begin matching and
-   * removed by swapping the last element into the hole, so the order reflects
-   * match history, not id. It was previously documented as "sorted", which was
-   * never true: `_check` has always plain-`push`ed, so an entity that starts
-   * matching later lands after entities with higher ids (spawn 1,2,3 then add
-   * the missing component to 3 first and the array reads `[3, 1, 2]`).
-   *
-   * The one consumer that cares is `render-system`, whose `sortByDrawOrder` is
-   * a *stable* insertion sort on `z` alone — so this order is the tie-break
-   * between equal-`z` sprites. It is deliberately not a guarantee: depend on
-   * `z`, not on the order entities happen to occupy here.
-   */
   get entities(): readonly number[] {
     return this.ids;
   }
 
-  /**
-   * Iterate matching entity IDs. Convenience form: it allocates an iterator,
-   * and on Hermes a result object per entity — walk `entities` by index on
-   * hot paths.
-   */
   [Symbol.iterator](): IterableIterator<number> {
     return this.ids[Symbol.iterator]();
   }
 
-  /** Number of matching entities. */
   get count(): number {
     return this.ids.length;
   }
 
-  /** Check if an entity matches this query. */
   has(entityId: number): boolean {
     return this.index.has(entityId);
   }
@@ -160,10 +195,12 @@ export class Query {
  * the World it came from, which is what keeps it populated; the registration
  * hook is a required constructor argument so a builder cannot exist without a
  * World behind it, and the orphan `new QueryBuilder().build()` does not compile.
+ * Only a World can turn component definitions into a Query, so `build()` on a
+ * builder constructed by hand throws.
  */
 export class QueryBuilder {
-  private required = 0;
-  private excluded = 0;
+  private readonly required: ComponentDef<unknown>[] = [];
+  private readonly excluded: ComponentDef<unknown>[] = [];
   private readonly register: (q: Query) => void;
 
   constructor(register: (q: Query) => void) {
@@ -171,40 +208,41 @@ export class QueryBuilder {
   }
 
   with(...components: ComponentDef<unknown>[]): this {
-    this.required |= (maskResolvers.get(this) ?? orBits)(components);
+    for (const c of components) this.required.push(c);
     return this;
   }
 
   without(...components: ComponentDef<unknown>[]): this {
-    this.excluded |= (maskResolvers.get(this) ?? orBits)(components);
+    for (const c of components) this.excluded.push(c);
     return this;
   }
 
   /** Build the query and register it with the owning World. */
   build(): Query {
-    const q = new Query(this.required, this.excluded);
+    const create = queryFactories.get(this);
+    if (create === undefined) {
+      throw new Error(
+        'QueryBuilder.build(): no World is behind this builder. Get one from world.queryBuilder().',
+      );
+    }
+    const q = create(this.required, this.excluded);
     this.register(q);
     return q;
   }
 }
 
-type MaskOf = (defs: readonly ComponentDef<unknown>[]) => number;
+type QueryFactory = (
+  required: readonly ComponentDef<unknown>[],
+  excluded: readonly ComponentDef<unknown>[],
+) => Query;
 
 // Kept off QueryBuilder's public surface: the mask representation is not part of
-// the contract (#173), so the World attaches its resolver here, not through the
-// constructor. A builder without one ORs each `def.bit`.
-const maskResolvers = new WeakMap<QueryBuilder, MaskOf>();
+// the contract (#173), so the World attaches the step that turns definitions
+// into a Query here, not through the constructor.
+const queryFactories = new WeakMap<QueryBuilder, QueryFactory>();
 
-/** World-only (not exported from the package): route a builder's masks through the World's registry. */
-export function bindMaskResolver(builder: QueryBuilder, maskOf: MaskOf): QueryBuilder {
-  maskResolvers.set(builder, maskOf);
+/** World-only (not exported from the package): let a builder create its World's queries. */
+export function bindQueryFactory(builder: QueryBuilder, create: QueryFactory): QueryBuilder {
+  queryFactories.set(builder, create);
   return builder;
-}
-
-function orBits(defs: readonly ComponentDef<unknown>[]): number {
-  let mask = 0;
-  for (const c of defs) {
-    mask |= c.bit;
-  }
-  return mask;
 }

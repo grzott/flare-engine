@@ -78,17 +78,13 @@ describe('serializeScene', () => {
     expect(queryCalls).toBe(afterFirst);
   });
 
-  test('keeps two definitions that share an id apart', () => {
-    // Two copies of @flare-engine/ecs each number their definitions from 0.
+  test('keeps two hand-built definitions apart', () => {
+    // What a second copy of @flare-engine/ecs hands over: objects this copy never defined.
     const Health: ComponentDef<{ hp: number }> = {
-      id: 0,
-      bit: 1,
       name: 'Health',
       create: () => ({ hp: 0 }),
     };
     const Mana: ComponentDef<{ mp: number }> = {
-      id: 0,
-      bit: 1,
       name: 'Mana',
       create: () => ({ mp: 0 }),
     };

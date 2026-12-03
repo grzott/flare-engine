@@ -9,6 +9,13 @@ import {
   buildTweens,
 } from '../src/animation.bench.js';
 import { ecsBenches } from '../src/ecs.bench.js';
+import {
+  buildEcsWideState,
+  ecsWideBenches,
+  ecsWideChurnRun,
+  ecsWideToggleRun,
+  ecsWideTypeOf,
+} from '../src/ecs-wide.bench.js';
 import { type BenchStats, P99_MIN_SAMPLES, SMOKE_OVERRIDES } from '../src/harness.js';
 import { runHeapProbe } from '../src/heap-probe.js';
 import {
@@ -56,6 +63,7 @@ import {
   EXPECTED_SUITE_TITLES,
   findContractViolations,
 } from '../src/scenario-contract.js';
+import { ECS_WIDE_SCENARIOS, ECS_WIDE_STRIDES, ECS_WIDE_TYPES } from '../src/scenarios/ecs-wide.js';
 import { POSE_FRAME_CYCLE, UI_FX_SCENARIOS } from '../src/scenarios/ui-fx.js';
 import {
   buildShapesDrawState,
@@ -97,6 +105,7 @@ const SUITES: Record<string, () => BenchStats[]> = {
   ParticlesDraw: () => particlesDrawBenches(SMOKE_OVERRIDES),
   ShapesDraw: () => shapesDrawBenches(SMOKE_OVERRIDES),
   UiFx: () => uiFxBenches(SMOKE_OVERRIDES),
+  EcsWide: () => ecsWideBenches(SMOKE_OVERRIDES),
   PhysicsCurtain: () => physicsCurtainBenches(SMOKE_OVERRIDES),
 };
 
@@ -367,6 +376,41 @@ describe('workload stationarity', () => {
       expect(snapshot[(scenario.n - 1) * LIVE_POSE_STRIDE + 1]).toBeCloseTo(0, 6);
       liveSamplesRun(state);
       expect(Array.from(state.out)).toEqual(snapshot);
+    }
+  });
+
+  // The EcsWide rows exist to time a World past 32 component types. A world
+  // that stayed narrower, or a ring whose population drifted, would time
+  // something else under the row's name.
+  test('ecs.wide rows keep 128 types, four per entity, and a constant population', () => {
+    expect(ECS_WIDE_TYPES).toBeGreaterThan(32);
+    for (const scenario of ECS_WIDE_SCENARIOS) {
+      const state = buildEcsWideState(scenario);
+      const run = scenario.kind === 'churn' ? ecsWideChurnRun : ecsWideToggleRun;
+      const held = (slot: number): number[] => {
+        const id = state.alive[slot] as number;
+        return state.defs.flatMap((def, t) => (state.world.has(id, def) ? [t] : []));
+      };
+      const expected = (slot: number): number[] =>
+        ECS_WIDE_STRIDES.map((_, word) => ecsWideTypeOf(slot, word));
+
+      expect(state.defs.length).toBe(ECS_WIDE_TYPES);
+      expect(state.world.entityCount).toBe(scenario.n);
+      // Every type is held by some entity, so every word of the archetype is in use.
+      for (const def of state.defs) expect(state.world.query(def).count).toBeGreaterThan(0);
+      const counts = state.queries.map((q) => q.count);
+      expect(counts.every((c) => c > 0)).toBe(true);
+
+      // Enough ops for the ring to wrap, so every slot has been churned or toggled.
+      const ops = Math.ceil(scenario.n / scenario.changed) + 3;
+      for (let i = 0; i < ops; i++) {
+        run(state);
+        expect(state.world.entityCount).toBe(scenario.n);
+        expect(state.queries.map((q) => q.count)).toEqual(counts);
+      }
+      for (const slot of [0, 1, 31, 32, scenario.n - 1]) {
+        expect(held(slot)).toEqual(expected(slot));
+      }
     }
   });
 });

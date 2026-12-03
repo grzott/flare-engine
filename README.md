@@ -154,7 +154,7 @@ for a contributor.
 | `@flare-engine/math` | shipping | Vec2, Rect, Transform, Mat3, Color, Penner easings, seeded RNG, intersections |
 | `@flare-engine/events` | shipping | Type-safe `EventEmitter` and `Signal` |
 | `@flare-engine/core` | shipping | `GameLoop`, `Clock`, `AppLifecycle`, `ScreenManager`, coroutines, pool |
-| `@flare-engine/ecs` | shipping | ECS with numeric entities, Map-backed components and bitmask-matched queries — `World`, `Query`, systems, prefabs, FSM (32-type cap) |
+| `@flare-engine/ecs` | shipping | ECS with numeric entities, Map-backed components and bitmask-matched queries — `World`, `Query`, systems, prefabs, FSM |
 | `@flare-engine/scene` | shipping | `SceneManager`, lifecycle, fade/slide transitions |
 | `@flare-engine/input` | shipping | `InputManager`, pointer/touch, gestures, joystick/button state |
 | `@flare-engine/assets` | shipping | `AssetManager`, TexturePacker/Aseprite parser, procedural atlas |
@@ -213,8 +213,6 @@ for a contributor.
 | `@flare-engine/testing` | shipping | Deterministic fake clock, test world, mock input, scene snapshots |
 | `@flare-engine/debug` | shipping | FPS widget, stats, time controls, overlay |
 | `@flare-engine/devtools` | shipping | Entity inspector + time scrub + pause/step (broader profiling post-launch) |
-
-**One constraint to know before adopting `@flare-engine/ecs`:** it supports a maximum of **32 component types**, and the component-id bitmask is **module-global — shared across every `World` in the process**, not per-`World`. Two worlds in one process draw on the same 32-slot budget. Seven slots are spent by the built-ins (`Position`, `Velocity`, `Rotation`, `Scale`, `Parent`, `Lifetime`, `Follower`), leaving 25. Defining a 33rd throws at definition time and names the offending component — it never corrupts silently. For scale, Pan Tvardowski, the largest consumer, uses 16, so it sits at 23 of 32.
 
 Full API contracts live in [docs/design/api-specs.md](docs/design/api-specs.md).
 

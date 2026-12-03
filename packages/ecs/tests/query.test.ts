@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { defineComponent } from '../src/component.js';
-import { type Query, QueryBuilder } from '../src/query.js';
+import { Query, QueryBuilder } from '../src/query.js';
 import { World } from '../src/world.js';
 
 // Shared at module scope — each test builds a fresh World (see world.test.ts).
@@ -192,14 +192,26 @@ describe('Query.entities (zero-alloc walk)', () => {
 });
 
 describe('QueryBuilder', () => {
-  it('build() hands the finished query to the registration callback', () => {
+  it('build() throws for a builder that did not come from a World', () => {
+    // Only a World can turn definitions into a Query, so a hand-built builder
+    // fails loudly instead of returning a query nothing would ever populate.
     const registered: Query[] = [];
     const builder = new QueryBuilder((q) => registered.push(q));
-    const q = builder.with(Pos).without(Vel).build();
-    expect(registered.length).toBe(1);
-    expect(registered[0]).toBe(q);
-    expect(q.requiredMask).toBe(Pos.bit);
-    expect(q.excludedMask).toBe(Vel.bit);
+    expect(() => builder.with(Pos).without(Vel).build()).toThrow('world.queryBuilder()');
+    expect(registered.length).toBe(0);
+  });
+
+  it('Query has no public constructor', () => {
+    // Type-level pin: `Query` is abstract, so `new Query(...)` does not compile.
+    type Constructible = typeof Query extends new (...args: never[]) => unknown ? true : false;
+    const constructible: Constructible = false;
+    expect(constructible).toBe(false);
+  });
+
+  it('a query from a World is an instance of the exported Query', () => {
+    const w = new World();
+    expect(w.query(Pos)).toBeInstanceOf(Query);
+    expect(w.queryBuilder().with(Pos).build()).toBeInstanceOf(Query);
   });
 
   it('cannot be constructed without a registration callback', () => {

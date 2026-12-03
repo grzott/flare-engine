@@ -28,11 +28,8 @@ describe('defineSnapshot', () => {
   it('ids are sorted for stability across calls', () => {
     const world = new World();
     const e1 = world.spawn();
-    world.add(e1, Health, { hp: 10 });
     const e2 = world.spawn();
-    world.add(e2, Health, { hp: 20 });
     const e3 = world.spawn();
-    world.add(e3, Health, { hp: 30 });
 
     const snap = defineSnapshot({
       hps: {
@@ -40,6 +37,13 @@ describe('defineSnapshot', () => {
         project: (w, id) => w.get(id, Health)!.hp,
       },
     });
+
+    // The first call builds the query, and a new query fills in spawn order. Build it
+    // while nothing matches, so the adds below leave it holding ids in the order 3, 1, 2.
+    expect(snap(world).hps).toEqual([]);
+    world.add(e3, Health, { hp: 30 });
+    world.add(e1, Health, { hp: 10 });
+    world.add(e2, Health, { hp: 20 });
 
     const r1 = snap(world);
     const r2 = snap(world);

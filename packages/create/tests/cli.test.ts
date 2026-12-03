@@ -19,7 +19,9 @@ describe('buildProgram', () => {
   test('name is required positional argument', () => {
     const program = buildProgram();
     const args = program.registeredArguments ?? [];
-    expect(args.length).toBeGreaterThan(0);
+    expect(args.length).toBe(1);
+    expect(args[0]?.name()).toBe('name');
+    expect(args[0]?.required).toBe(true);
   });
 
   test('version matches package.json', () => {

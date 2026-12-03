@@ -8,6 +8,7 @@ interface ScheduleEntry {
   remaining: number;
   callback: () => void;
   interval: number; // 0 = one-shot
+  tick: number; // scheduleTick of the last update that visited this entry
 }
 
 export class Clock {
@@ -34,6 +35,7 @@ export class Clock {
 
   private schedules: ScheduleEntry[] = [];
   private fpsAlpha = 0.9;
+  private scheduleTick = 0;
 
   /** Called once per frame by the GameLoop with raw unscaled dt. */
   update(rawDt: number): void {
@@ -55,7 +57,7 @@ export class Clock {
 
   /** Schedule a one-shot callback after `delay` seconds (scaled time). */
   schedule(delay: number, callback: () => void): () => void {
-    const entry: ScheduleEntry = { remaining: delay, callback, interval: 0 };
+    const entry: ScheduleEntry = { remaining: delay, callback, interval: 0, tick: 0 };
     this.schedules.push(entry);
     return () => {
       const idx = this.schedules.indexOf(entry);
@@ -65,7 +67,7 @@ export class Clock {
 
   /** Schedule a repeating callback every `interval` seconds (scaled time). */
   repeat(interval: number, callback: () => void): () => void {
-    const entry: ScheduleEntry = { remaining: interval, callback, interval };
+    const entry: ScheduleEntry = { remaining: interval, callback, interval, tick: 0 };
     this.schedules.push(entry);
     return () => {
       const idx = this.schedules.indexOf(entry);
@@ -85,9 +87,14 @@ export class Clock {
   }
 
   private tickSchedules(dt: number): void {
+    const tick = ++this.scheduleTick;
     for (let i = this.schedules.length - 1; i >= 0; i--) {
       const entry = this.schedules[i];
       if (entry === undefined) continue;
+      // A callback that cancels a lower-index entry shifts already-visited entries down
+      // into slots the loop has yet to reach; the stamp keeps them from ticking twice.
+      if (entry.tick === tick) continue;
+      entry.tick = tick;
       entry.remaining -= dt;
       if (entry.remaining <= 0) {
         entry.callback();

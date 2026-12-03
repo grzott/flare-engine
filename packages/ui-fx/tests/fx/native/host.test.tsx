@@ -112,13 +112,16 @@ describe('FlareFxHost', () => {
   });
 
   test('the runtime is the same object on every render', () => {
-    const { fx, ctx, view } = mount();
+    const { fx, view } = mount();
+    const after: FlareContextValue[] = [];
     view.rerender(
       <NativeFxHost effects={layerEffects()}>
-        <ContextProbe onContext={() => {}} />
+        <ContextProbe onContext={(ctx) => after.push(ctx)} />
       </NativeFxHost>,
     );
-    expect(ctx().fx).toBe(fx);
+    // The probe has to have rendered again, or this compares the first render with itself.
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.at(-1)?.fx).toBe(fx);
   });
 
   test('the nested-host factory mounts a second canvas', () => {

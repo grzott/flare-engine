@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { shapeBoundsRadius, singleShapeRadius } from '../src/bounds.js';
-import { friendlyGlowArgb } from '../src/draw.js';
+import { friendlyGlowArgb, hazardGlowArgb } from '../src/draw.js';
 import type { ShapeSpec } from '../src/types.js';
 
 describe('singleShapeRadius — atomic primitive bounds', () => {
@@ -203,25 +203,35 @@ describe('shapeBoundsRadius — stroke-width margin (F017)', () => {
 });
 
 describe('shapeBoundsRadius — glow-ring margin (F017)', () => {
-  test('friendly glow adds +5.5 beyond the base margin, containing the ring drawShape paints', () => {
-    const r = shapeBoundsRadius([{ kind: 'circle', r: 10, glow: 'friendly' }]);
-    expect(r).toBe(17.5); // 10 + 2 + 5.5
-    // drawShape's friendly ring outer edge is r + 4 + (strokeWidth 3)/2 = 15.5.
+  test('the friendly recipe adds +5.5 beyond the base margin, containing the ring drawShape paints', () => {
+    const r = shapeBoundsRadius([
+      { kind: 'circle', r: 10, glow: { color: friendlyGlowArgb(), width: 3 } },
+    ]);
+    expect(r).toBe(17.5); // 10 + 2 + (2.5 + 3)
+    // The ring's outer edge is r + 4 + (strokeWidth 3)/2 = 15.5, as applyFriendlyGlow's is.
     expect(r).toBeGreaterThan(10 + 4 + 1.5);
   });
 
-  test('hazard glow adds +2.25 beyond the base margin, containing the outer ring', () => {
-    const r = shapeBoundsRadius([{ kind: 'circle', r: 10, glow: 'hazard' }]);
-    expect(r).toBe(14.25); // 10 + 2 + 2.25
-    // drawShape's hazard outer ring edge is r + 2 + (strokeWidth 0.5)/2 = 12.25.
-    expect(r).toBeGreaterThan(10 + 2 + 0.25);
+  test('the one-ring hazard recipe adds +3.5 beyond the base margin, containing its ring', () => {
+    const r = shapeBoundsRadius([
+      { kind: 'circle', r: 10, glow: { color: hazardGlowArgb(), width: 1 } },
+    ]);
+    expect(r).toBe(15.5); // 10 + 2 + (2.5 + 1)
+    // The ring's outer edge is r + 3 + (strokeWidth 1)/2 = 13.5.
+    expect(r).toBeGreaterThan(10 + 3 + 0.5);
   });
 
   test('stroke and glow margins stack', () => {
     const r = shapeBoundsRadius([
-      { kind: 'circle', r: 10, stroke: 0xff000000, strokeWidth: 4, glow: 'hazard' },
+      {
+        kind: 'circle',
+        r: 10,
+        stroke: 0xff000000,
+        strokeWidth: 4,
+        glow: { color: hazardGlowArgb(), width: 1 },
+      },
     ]);
-    expect(r).toBe(16.25); // 10 + 2 (base) + max(2, 2) (stroke) + 2.25 (glow)
+    expect(r).toBe(17.5); // 10 + 2 (base) + max(2, 2) (stroke) + 3.5 (glow)
   });
 
   test('a GlowSpec adds exactly 2.5 + width, the outer edge of the ring applyGlow paints', () => {
@@ -229,15 +239,6 @@ describe('shapeBoundsRadius — glow-ring margin (F017)', () => {
     expect(r).toBe(22.5); // 10 + 2 + (2.5 + 8)
     // drawShape's ring centre is r + 2.5 + 4 = 16.5, outer edge 20.5.
     expect(r).toBeGreaterThan(10 + 2.5 + 8);
-  });
-
-  test("{ color: friendlyGlowArgb(), width: 3 } reaches exactly as far as 'friendly'", () => {
-    const named = shapeBoundsRadius([{ kind: 'circle', r: 10, glow: 'friendly' }]);
-    const themed = shapeBoundsRadius([
-      { kind: 'circle', r: 10, glow: { color: friendlyGlowArgb(), width: 3 } },
-    ]);
-    expect(themed).toBe(named);
-    expect(themed).toBe(17.5);
   });
 
   test.each([Number.NaN, -1, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
@@ -248,12 +249,24 @@ describe('shapeBoundsRadius — glow-ring margin (F017)', () => {
     },
   );
 
+  // The strings `glow` took before 0.5.0 no longer typecheck. Untyped code that
+  // still passes one reads an undefined width, which adds no reach.
+  test.each(['friendly', 'hazard'])('an untyped glow: %p adds nothing', (glow) => {
+    const spec = { kind: 'circle', r: 10, glow } as unknown as ShapeSpec;
+    expect(shapeBoundsRadius([spec])).toBe(12);
+  });
+
   test('a ship engine glow ring widens the ship tile relative to no glow', () => {
     const glowedShip: ShapeSpec = {
       kind: 'ship',
       hull: { kind: 'circle', r: 8 },
       weapons: [],
-      engine: { kind: 'square', size: 10, oy: 40, glow: 'friendly' },
+      engine: {
+        kind: 'square',
+        size: 10,
+        oy: 40,
+        glow: { color: friendlyGlowArgb(), width: 3 },
+      },
     };
     const plainShip: ShapeSpec = {
       kind: 'ship',

@@ -5,7 +5,11 @@ import {
   shapeBoundsBoxInto,
   shapeBoundsRadius,
 } from '../src/bounds.js';
-import type { ShapeSpec, ShipSpec } from '../src/types.js';
+import { friendlyGlowArgb, hazardGlowArgb } from '../src/draw.js';
+import type { GlowSpec, ShapeSpec, ShipSpec } from '../src/types.js';
+
+const FRIENDLY: GlowSpec = { color: friendlyGlowArgb(), width: 3 };
+const HAZARD_RING: GlowSpec = { color: hazardGlowArgb(), width: 1 };
 
 function reach(box: ShapeBoundsBox): number {
   return Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
@@ -40,10 +44,10 @@ function variants(s: ShapeSpec): readonly ShapeSpec[] {
     s,
     { ...s, ox: 7, oy: -3 },
     { ...s, stroke: 0xff000000, strokeWidth: 3 },
-    { ...s, glow: 'friendly' },
-    { ...s, ox: -11, oy: 5, stroke: 0xff000000, strokeWidth: 6, glow: 'hazard' },
+    { ...s, glow: FRIENDLY },
+    { ...s, ox: -11, oy: 5, stroke: 0xff000000, strokeWidth: 6, glow: HAZARD_RING },
     { ...s, rot: 0.7 },
-    { ...s, rot: 0.7, ox: 7, oy: -3, glow: 'friendly' },
+    { ...s, rot: 0.7, ox: 7, oy: -3, glow: FRIENDLY },
     { ...s, glow: { color: 0xff00ffff, width: 8 } },
     { ...s, rot: 0.7, ox: 7, oy: -3, glow: { color: 0xff00ffff, width: 8 } },
   ];
@@ -127,7 +131,7 @@ describe('shapeBoundsBox — ship', () => {
   });
 
   test('ship offset and glow translate and pad the union', () => {
-    const box = shapeBoundsBox([{ ...asymmetricShip, ox: 5, oy: -3, glow: 'friendly' }]);
+    const box = shapeBoundsBox([{ ...asymmetricShip, ox: 5, oy: -3, glow: FRIENDLY }]);
     expect(box).toEqual({ minX: -16.5, minY: -42.5, maxX: 47.5, maxY: 34.5 });
   });
 
@@ -142,12 +146,12 @@ describe('shapeBoundsBox — ship', () => {
           oy: 22,
           stroke: 0xff000000,
           strokeWidth: 6,
-          glow: 'hazard',
+          glow: HAZARD_RING,
         },
       },
     ]);
-    // engine box y max 30 + 3 (stroke) + 2.25 (glow) = 35.25, +2 ship margin
-    expect(glowed.maxY).toBe(37.25);
+    // engine box y max 30 + 3 (stroke) + 3.5 (glow) = 36.5, +2 ship margin
+    expect(glowed.maxY).toBe(38.5);
     expect(glowed.minY).toBe(plain.minY);
     expect(glowed.maxX).toBe(plain.maxX);
   });
@@ -188,16 +192,24 @@ describe('shapeBoundsBox — margins match shapeBoundsRadius', () => {
     expect(d.box).toEqual([3, 3, 3, 3]);
   });
 
-  test('friendly glow widens every side by 5.5', () => {
-    const d = deltas({ ...rect, glow: 'friendly' });
+  test('the friendly recipe widens every side by 5.5', () => {
+    const d = deltas({ ...rect, glow: FRIENDLY });
     expect(d.radius).toBe(5.5);
     expect(d.box).toEqual([5.5, 5.5, 5.5, 5.5]);
   });
 
-  test('hazard glow widens every side by 2.25', () => {
-    const d = deltas({ ...rect, glow: 'hazard' });
-    expect(d.radius).toBe(2.25);
-    expect(d.box).toEqual([2.25, 2.25, 2.25, 2.25]);
+  test('the one-ring hazard recipe widens every side by 3.5', () => {
+    const d = deltas({ ...rect, glow: HAZARD_RING });
+    expect(d.radius).toBe(3.5);
+    expect(d.box).toEqual([3.5, 3.5, 3.5, 3.5]);
+  });
+
+  // The strings `glow` took before 0.5.0 no longer typecheck; untyped code
+  // that still passes one reads an undefined width.
+  test.each(['friendly', 'hazard'])('an untyped glow: %p widens nothing', (glow) => {
+    const d = deltas({ ...rect, glow } as unknown as ShapeSpec);
+    expect(d.radius).toBe(0);
+    expect(d.box).toEqual([0, 0, 0, 0]);
   });
 
   test('a GlowSpec widens every side by exactly 2.5 + width', () => {
@@ -268,7 +280,7 @@ describe('shapeBoundsBox — never exceeds the radius on any axis', () => {
 describe('shapeBoundsBoxInto', () => {
   const specs: readonly ShapeSpec[] = [
     asymmetricShip,
-    { ...asymmetricShip, rot: 0.3, ox: 5, glow: 'friendly' },
+    { ...asymmetricShip, rot: 0.3, ox: 5, glow: FRIENDLY },
     { kind: 'polyline', points: [0, 0, 10, 0, 10, 5], strokeWidth: 2 },
     { kind: 'star', points: 5, rOuter: 18, rInner: 7, ox: -40 },
     { kind: 'ngon', n: 6, r: 12, oy: 30, stroke: 0xff000000 },

@@ -12,6 +12,8 @@ import { createFrameRenderer, Renderer, SpriteBatch } from '@flare-engine/render
 import {
   bakeShapeAtlas,
   drawBakedShape,
+  friendlyGlowArgb,
+  hazardGlowArgb,
   type ShapeAtlas,
   type ShapeAtlasSkia,
   type ShapeSpec,
@@ -116,8 +118,21 @@ describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
   it('bakes every spec kind without throwing, glow included', () => {
     const specs: ShapeSpec[] = [
       { kind: 'ngon', n: 6, r: 10, fill: 0xffffffff, stroke: 0xff000000 },
-      { kind: 'star', points: 5, rOuter: 10, rInner: 4, fill: 0xffffffff, glow: 'hazard' },
-      { kind: 'ring', r: 8, stroke: 0xffffffff, strokeWidth: 2, glow: 'friendly' },
+      {
+        kind: 'star',
+        points: 5,
+        rOuter: 10,
+        rInner: 4,
+        fill: 0xffffffff,
+        glow: { color: hazardGlowArgb(), width: 1 },
+      },
+      {
+        kind: 'ring',
+        r: 8,
+        stroke: 0xffffffff,
+        strokeWidth: 2,
+        glow: { color: friendlyGlowArgb(), width: 3 },
+      },
       { kind: 'polyline', points: [-5, 0, 0, 5, 5, 0], stroke: 0xffffffff },
       { kind: 'gradient-rect', w: 20, h: 6, colorA: 0xffff0000, colorB: 0xff0000ff, axis: 0 },
       { kind: 'annulus', rOuter: 10, rInner: 6, fill: 0xffffffff },
@@ -149,7 +164,7 @@ describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
       fill: 0xffffffff,
       stroke: 0xffff0000,
       strokeWidth: 3,
-      glow: 'friendly',
+      glow: { color: friendlyGlowArgb(), width: 3 },
     };
     // Two copies of an equal spec, as separate objects, sit side by side.
     const atlas = bakeShapeAtlas(createWebShapeSkia(kit), [spec, { ...spec }], 2, { padding: 4 });
@@ -224,7 +239,14 @@ describe('createWebShapeSkia — baked instances through the CanvasKit frame ren
     const specs: ShapeSpec[] = [
       { kind: 'circle', r: 6, fill: 0xffff0000 },
       { kind: 'triangle', size: 8, fill: 0xff00ff00 },
-      { kind: 'star', points: 5, rOuter: 8, rInner: 3, fill: 0xff0000ff, glow: 'hazard' },
+      {
+        kind: 'star',
+        points: 5,
+        rOuter: 8,
+        rInner: 3,
+        fill: 0xff0000ff,
+        glow: { color: hazardGlowArgb(), width: 1 },
+      },
     ];
     const atlas = bakeShapeAtlas(createWebShapeSkia(kit), specs, 1);
     const frameRenderer = createFrameRenderer(createWebSkiaModule(kit));

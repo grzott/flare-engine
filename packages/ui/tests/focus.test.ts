@@ -94,12 +94,28 @@ describe('FocusManager', () => {
     expect(calls).toEqual(['a', 'b']);
   });
 
-  test('unregistering the focused node shifts focus to the next one', () => {
+  test('unregistering the focused node clears focus to null and notifies once', () => {
+    const calls: (string | null)[] = [];
     mgr.register({ id: 'a', tabIndex: 0 });
     mgr.register({ id: 'b', tabIndex: 1 });
     mgr.focus('a');
+    mgr.subscribe((id) => calls.push(id));
     mgr.unregister('a');
-    expect(mgr.getFocused()).toBe('b');
+    expect(mgr.getFocused()).toBe(null);
+    expect(calls).toEqual([null]);
+  });
+
+  test('after the focused node unregisters, next() / prev() start from the first / last node', () => {
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+    mgr.register({ id: 'c', tabIndex: 2 });
+    mgr.focus('b');
+    mgr.unregister('b');
+    mgr.next();
+    expect(mgr.getFocused()).toBe('a');
+    mgr.blur();
+    mgr.prev();
+    expect(mgr.getFocused()).toBe('c');
   });
 
   test('unregistering a non-focused node leaves focus untouched', () => {
@@ -205,48 +221,51 @@ describe('FocusManager', () => {
   });
 });
 
-describe('createFocusManager({ refocusOnUnregister: false })', () => {
-  test('unregistering the focused node leaves focus null and notifies once', () => {
-    const m = createFocusManager({ refocusOnUnregister: false });
+describe('createFocusManager({ refocusOnUnregister: true })', () => {
+  test('unregistering the focused node moves focus to the tab-order first node and notifies once', () => {
+    const m = createFocusManager({ refocusOnUnregister: true });
+    const log: string[] = [];
     const calls: (string | null)[] = [];
-    m.register({ id: 'a', tabIndex: 0 });
-    m.register({ id: 'b', tabIndex: 1 });
+    m.register({ id: 'a', tabIndex: 2 });
+    m.register({ id: 'b', tabIndex: 1, onFocus: () => log.push('focus-b') });
+    m.register({ id: 'c', tabIndex: 0, disabled: true });
     m.focus('a');
     m.subscribe((id) => calls.push(id));
     m.unregister('a');
+    expect(m.getFocused()).toBe('b');
+    expect(calls).toEqual(['b']);
+    expect(log).toEqual(['focus-b']);
+  });
+
+  test('unregistering the last node leaves focus null', () => {
+    const m = createFocusManager({ refocusOnUnregister: true });
+    m.register({ id: 'a', tabIndex: 0 });
+    m.focus('a');
+    m.unregister('a');
     expect(m.getFocused()).toBe(null);
-    expect(calls).toEqual([null]);
   });
 
   test('unregistering a non-focused node leaves focus untouched', () => {
-    const m = createFocusManager({ refocusOnUnregister: false });
+    const m = createFocusManager({ refocusOnUnregister: true });
     m.register({ id: 'a', tabIndex: 0 });
     m.register({ id: 'b', tabIndex: 1 });
     m.focus('b');
     m.unregister('a');
     expect(m.getFocused()).toBe('b');
   });
+});
 
-  test('a later next() / prev() starts from the first / last node', () => {
-    const m = createFocusManager({ refocusOnUnregister: false });
-    m.register({ id: 'a', tabIndex: 0 });
-    m.register({ id: 'b', tabIndex: 1 });
-    m.register({ id: 'c', tabIndex: 2 });
-    m.focus('b');
-    m.unregister('b');
-    m.next();
-    expect(m.getFocused()).toBe('a');
-    m.blur();
-    m.prev();
-    expect(m.getFocused()).toBe('c');
-  });
-
-  test('an empty options bag keeps the re-home default', () => {
-    const m = createFocusManager({});
+describe('createFocusManager — refocusOnUnregister default', () => {
+  test.each([
+    ['an empty options bag', {}],
+    ['an explicit false', { refocusOnUnregister: false }],
+    ['an explicit undefined', { refocusOnUnregister: undefined }],
+  ])('%s clears focus like no options at all', (_name, opts) => {
+    const m = createFocusManager(opts);
     m.register({ id: 'a', tabIndex: 0 });
     m.register({ id: 'b', tabIndex: 1 });
     m.focus('a');
     m.unregister('a');
-    expect(m.getFocused()).toBe('b');
+    expect(m.getFocused()).toBe(null);
   });
 });

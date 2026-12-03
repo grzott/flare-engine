@@ -239,15 +239,13 @@ function strokeMargin(spec: Part): number {
 
 /**
  * Extra reach for the glow ring `drawShape` paints outside the body (see
- * `applyFriendlyGlow`/`applyHazardGlow`/`applyGlow`). A `GlowSpec` ring sits
- * 2.5 px out and is `width` wide, so its outer edge is `2.5 + width` beyond
- * the body; a width `applyGlow` refuses to paint adds nothing.
+ * `applyGlow`). The ring sits 2.5 px out and is `width` wide, so its outer
+ * edge is `2.5 + width` beyond the body; a width `applyGlow` refuses to paint
+ * adds nothing.
  */
 function glowMargin(spec: BaseSpec): number {
   const glow = spec.glow;
   if (glow === undefined) return 0;
-  if (glow === 'friendly') return 5.5;
-  if (glow === 'hazard') return 2.25;
   return Number.isFinite(glow.width) && glow.width >= 0 ? 2.5 + glow.width : 0;
 }
 

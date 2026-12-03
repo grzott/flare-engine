@@ -42,13 +42,11 @@ export interface FocusManager {
 
 export interface FocusManagerOptions {
   /**
-   * When the focused node unregisters, move focus to the first node in tab
-   * order (`true`, the default — keyboard users keep a focus target) or clear
-   * it to `null` (`false`). Subscribers are notified either way, and a later
-   * `next()` / `prev()` starts from the first / last node as it does from `null`.
-   *
-   * The default becomes `false` in 0.5.0. Pass `true` to keep today's re-home
-   * after that release.
+   * When the focused node unregisters, clear focus to `null` (`false`, the
+   * default) or move it to the first node in tab order (`true` — keyboard
+   * users keep a focus target). Subscribers are notified either way, and a
+   * later `next()` / `prev()` starts from the first / last node as it does
+   * from `null`.
    */
   refocusOnUnregister?: boolean;
 }
@@ -58,7 +56,7 @@ interface Entry extends FocusNode {
 }
 
 export function createFocusManager(opts?: FocusManagerOptions): FocusManager {
-  const refocusOnUnregister = opts?.refocusOnUnregister ?? true;
+  const refocusOnUnregister = opts?.refocusOnUnregister ?? false;
   const nodes = new Map<string, Entry>();
   let seqCounter = 0;
   let focusedId: string | null = null;

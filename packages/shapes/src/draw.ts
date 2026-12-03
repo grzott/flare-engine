@@ -168,14 +168,7 @@ export function drawShape(
   const r = rot + (spec.rot ?? 0);
 
   if (spec.glow !== undefined) {
-    const gr = singleShapeRadius(spec);
-    if (spec.glow === 'friendly') {
-      applyFriendlyGlow(canvas, paint, cx, cy, gr);
-    } else if (spec.glow === 'hazard') {
-      applyHazardGlow(canvas, paint, cx, cy, gr);
-    } else {
-      applyGlow(canvas, paint, cx, cy, gr, spec.glow.color, spec.glow.width);
-    }
+    applyGlow(canvas, paint, cx, cy, singleShapeRadius(spec), spec.glow.color, spec.glow.width);
   }
 
   switch (spec.kind) {

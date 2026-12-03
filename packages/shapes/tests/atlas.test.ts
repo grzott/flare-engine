@@ -16,6 +16,7 @@ import {
   shapeAtlasNeedsRebake,
 } from '../src/atlas.js';
 import { shapeBoundsBox } from '../src/bounds.js';
+import { friendlyGlowArgb } from '../src/draw.js';
 import type { ShapeSpec } from '../src/types.js';
 
 interface Call {
@@ -94,7 +95,7 @@ const RING: ShapeSpec = {
   r: 8,
   stroke: 0xff0000ff,
   strokeWidth: 2,
-  glow: 'friendly',
+  glow: { color: friendlyGlowArgb(), width: 3 },
 };
 
 describe('bakeShapeAtlas — cells', () => {

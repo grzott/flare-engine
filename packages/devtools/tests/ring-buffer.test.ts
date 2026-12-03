@@ -74,7 +74,7 @@ describe('createSnapshotRingBuffer', () => {
     expect(buf.latest).toBe(3);
   });
 
-  test('does not allocate on capture after first fill', () => {
+  test('capture past capacity keeps length capped and latest current', () => {
     const objs: { v: number }[] = [];
     const buf = createSnapshotRingBuffer(4, () => {
       const o = { v: objs.length };

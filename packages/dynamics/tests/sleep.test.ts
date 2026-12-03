@@ -320,13 +320,27 @@ describe('sleeping', () => {
       }
     });
 
-    it('accepts zero thresholds and steps 1, and copies the options', () => {
-      const sleep = { linearThreshold: 0, angularThreshold: 0, steps: 1 };
-      const world = createWorld({ sleep });
+    it('accepts zero thresholds and steps 1', () => {
+      const world = createWorld({ sleep: { linearThreshold: 0, angularThreshold: 0, steps: 1 } });
       const b = addBody(world, box(0, 0));
-      sleep.steps = 0;
       settle(world, 10);
       expect(isSleeping(world, b)).toBe(false);
+    });
+
+    it('copies the options: mutating them after createWorld does not change the world', () => {
+      const sleep = { ...SLEEP };
+      const world = floorWorld(sleep);
+      const b = addBody(world, box(0, 0));
+
+      // Either change alone would keep the box awake forever if the world read this object.
+      sleep.linearThreshold = 0;
+      sleep.angularThreshold = 0;
+      sleep.steps = 1e9;
+
+      // Measured 91, as in the first sleeping test.
+      const slept = stepsUntil(world, () => isSleeping(world, b), 120);
+      expect(slept).toBeGreaterThan(30);
+      expect(slept).toBeLessThanOrEqual(120);
     });
   });
 

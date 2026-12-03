@@ -20,6 +20,14 @@ function at(absoluteMinutes: number, extra?: Partial<GameClockConfig>) {
   return createGameClock({ ...config, ...extra }, { absoluteMinutes, paused: false });
 }
 
+/** Largest double strictly below a positive finite `x`. */
+function nextDown(x: number): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, x);
+  view.setBigUint64(0, view.getBigUint64(0) - 1n);
+  return view.getFloat64(0);
+}
+
 describe('createGameClock — update', () => {
   it('runs the day segment at its own rate and lands exactly on 20:00', () => {
     const clock = at(360);
@@ -177,13 +185,30 @@ describe('createGameClock — advanceMinutes', () => {
   });
 
   it('an update that rounds onto a boundary crosses it', () => {
+    let rounded = 0;
     for (let k = 1; k < 1000; k++) {
       const start = 360 + (k / 1000) * 839;
-      const clock = at(start);
-      clock.update(((1200 - start) * 86) / 60);
-      if (clock.absoluteMinutes === 1200) expect([start, clock.segment]).toEqual([start, 'dusk']);
-      else expect([start, clock.segment]).toEqual([start, 'day']);
+      const changes: string[] = [];
+      const clock = at(start, { onSegmentChange: (s) => changes.push(s) });
+      // One ulp short of the seconds the clock computes for the stretch to 20:00, so the
+      // step is not an exact one; only the minute conversion rounding can reach 1200.
+      const cost = ((1200 - start) * 86) / 60;
+      const dt = nextDown(cost);
+      expect(dt).toBeLessThan(cost);
+      clock.update(dt);
+      if (clock.absoluteMinutes < 1200) {
+        expect([start, clock.segment, changes.join()]).toEqual([start, 'day', '']);
+        continue;
+      }
+      rounded++;
+      expect([start, clock.absoluteMinutes, clock.segment, changes.join()]).toEqual([
+        start,
+        1200,
+        'dusk',
+        'dusk',
+      ]);
     }
+    expect(rounded).toBeGreaterThan(0);
   });
 });
 

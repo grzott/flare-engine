@@ -93,16 +93,21 @@ not merely assumed.
 The loop allocates nothing per particle, and skips any particle whose interpolated size or alpha has
 reached zero rather than paying for an invisible draw call.
 
-**Per-particle colour is opt-in:** `drawParticles(pool, batch, image, frame, { color: true })`.
-The default becomes `true` in 0.5.0; pass `{ color: false }` to keep the colourless draw. Each particle's interpolated `startR/G/B → endR/G/B` then goes to `drawRaw` as its trailing `color`
-argument, an opaque packed ARGB (`0xAARRGGBB`) that multiplies the frame's texels: a white frame
-takes the colour exactly, and a particle left at the default white draws unchanged. Alpha stays the
-separate `alpha` argument. With a `@flare-engine/render` `SpriteBatch`, sprites drawn with a colour
-share one run per image whatever their colours and alphas, so a fading, colour-shifting emitter is
-one draw call rather than one per distinct alpha — the reason to turn it on even for white
-particles. Without the option, `drawParticles` draws exactly as before: colour is not applied and
-each distinct alpha is its own run. The constant `effect` option is still there for what a
-multiplier cannot express (flash, outline, grayscale).
+**Per-particle colour is on by default.** Each particle's interpolated `startR/G/B → endR/G/B` goes
+to `drawRaw` as its trailing `color` argument, an opaque packed ARGB (`0xAARRGGBB`) that multiplies
+the frame's texels: a white frame takes the colour exactly, and a particle left at the default white
+draws unchanged. So an emitter with a non-white `startColor` or `endColor` draws tinted. Alpha stays
+the separate `alpha` argument. With a `@flare-engine/render` `SpriteBatch`, sprites drawn with a
+colour share one run per image whatever their colours and alphas, so a fading, colour-shifting
+emitter is one draw call rather than one per distinct alpha. That run is separate from uncoloured
+sprites queued next to it.
+
+Pass `{ color: false }` for the colourless draw that was the default before 0.5.0:
+`drawParticles(pool, batch, image, frame, { color: false })`. Colour is then not passed or applied,
+and each distinct alpha is its own run. Use it when your `flush` callback or draw surface does not
+read per-sprite colours, because a coloured run carries each particle's alpha in its colour. The
+constant `effect` option is still there for what a multiplier cannot express (flash, outline,
+grayscale).
 
 See [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineparticles).
 

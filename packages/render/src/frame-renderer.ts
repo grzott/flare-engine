@@ -177,10 +177,10 @@ export interface DrawSurfaceLike {
    * and a coloured one at `colors`.
    *
    * A coloured run exists only when a caller passes a `color` to
-   * `SpriteBatch.draw` / `drawRaw` (or `drawParticles` with `color: true`).
-   * Without one, every call this surface receives is the same as before these
-   * parameters were ever filled, so a surface that ignores them keeps working
-   * for every caller that does not opt in.
+   * `SpriteBatch.draw` / `drawRaw` — which `drawParticles` does unless called
+   * with `color: false`. Without one, every call this surface receives is the
+   * same as before these parameters were ever filled, so a surface that ignores
+   * them keeps working for every caller that passes no colour.
    */
   drawAtlas(
     image: unknown,

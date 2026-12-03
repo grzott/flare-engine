@@ -33,14 +33,17 @@ export interface BitmapFont {
   /** Glyph map by character code. */
   glyphs: Map<number, Glyph>;
   /**
-   * Kerning map. Key = `first << 16 | second`.
-   *
-   * The key changes in 0.5.0 to `first * 0x200000 + second`, so that glyph ids
-   * above 0xFFFF stop aliasing. A map built by `parseBMFontJSON` and read
-   * through `getKerning` is unaffected. Code that fills or reads this map with
-   * the formula above has to change with it.
+   * Kerning map. Key = `first * 0x200000 + second`, where both are glyph ids
+   * (code points). `parseBMFontJSON` fills it and `getKerning` reads it; a map
+   * filled or read by hand has to use the same key.
    */
   kernings: Map<number, number>;
+}
+
+// A code point needs 21 bits, so the pair cannot be packed with 32-bit
+// bitwise operators. The multiply keeps it an exact integer below 2^42.
+function kerningKey(first: number, second: number): number {
+  return first * 0x200000 + second;
 }
 
 /**
@@ -79,7 +82,7 @@ export function parseBMFontJSON(json: unknown): BitmapFont {
   const kernings = new Map<number, number>();
   if (data.kernings) {
     for (const k of data.kernings) {
-      kernings.set((k.first << 16) | k.second, k.amount);
+      kernings.set(kerningKey(k.first, k.second), k.amount);
     }
   }
 
@@ -93,7 +96,7 @@ export function parseBMFontJSON(json: unknown): BitmapFont {
 
 /** Get kerning between two characters. */
 export function getKerning(font: BitmapFont, first: number, second: number): number {
-  return font.kernings.get((first << 16) | second) ?? 0;
+  return font.kernings.get(kerningKey(first, second)) ?? 0;
 }
 
 /** Measure the width of a text string in pixels. */
@@ -101,7 +104,9 @@ export function measureText(font: BitmapFont, text: string): number {
   let width = 0;
   let prevCode = -1;
   for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
+    const code = text.codePointAt(i) ?? 0;
+    // A code point above 0xFFFF takes two UTF-16 units.
+    if (code > 0xffff) i++;
     const glyph = font.glyphs.get(code);
     if (!glyph) continue;
     if (prevCode >= 0) {
@@ -130,7 +135,9 @@ export function drawText(
   let prevCode = -1;
 
   for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
+    const code = text.codePointAt(i) ?? 0;
+    // A code point above 0xFFFF takes two UTF-16 units.
+    if (code > 0xffff) i++;
     const glyph = font.glyphs.get(code);
     if (!glyph) continue;
 

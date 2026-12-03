@@ -124,11 +124,13 @@ describe('GameLoop.start/stop', () => {
 
   it('start is idempotent', () => {
     const loop = new GameLoop();
-    // Mock tick to prevent actual rAF
-    loop.tick = () => 1;
+    let requested = 0;
+    loop.tick = () => ++requested;
     loop.cancelTick = () => {};
     loop.start();
-    loop.start(); // Should not throw
+    loop.start();
+    // A second frame request would start a second frame chain.
+    expect(requested).toBe(1);
     loop.stop();
   });
 });

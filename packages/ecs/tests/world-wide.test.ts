@@ -179,12 +179,10 @@ describe('World with more than 32 component types', () => {
     world.add(e, at(types, 99));
 
     const original = Map.prototype.delete;
-    let storeDeletes = 0;
+    let deletesOfEntity = 0;
     try {
       Map.prototype.delete = function (this: Map<unknown, unknown>, key: unknown): boolean {
-        if (key === e && this.get(key) !== undefined && typeof this.get(key) === 'object') {
-          storeDeletes++;
-        }
+        if (key === e) deletesOfEntity++;
         return original.call(this, key);
       };
       world.destroy(e);
@@ -192,7 +190,8 @@ describe('World with more than 32 component types', () => {
       Map.prototype.delete = original;
     }
 
-    expect(storeDeletes).toBe(3);
+    // The three stores it was in, its archetype entry and its row entry; no query is registered.
+    expect(deletesOfEntity).toBe(5);
   });
 
   it('a new entity starts empty where a destroyed one held high-word types', () => {

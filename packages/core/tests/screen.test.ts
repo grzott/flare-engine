@@ -225,9 +225,13 @@ describe('ScreenManager.resize', () => {
   });
 
   it('defaults to fit mode', () => {
-    const sm = new ScreenManager({ designWidth: 400, designHeight: 300 });
-    sm.resize(800, 600);
-    expect(sm.scaleX).toBe(2);
-    expect(sm.scaleY).toBe(2);
+    const sm = new ScreenManager({ designWidth: 800, designHeight: 600 });
+    expect(sm.scaleMode).toBe('fit');
+    // Twice as wide as the design: fit letterboxes, fill and stretch scale X by 2.
+    sm.resize(1600, 600);
+    expect(sm.scaleX).toBe(1);
+    expect(sm.scaleY).toBe(1);
+    expect(sm.offsetX).toBe(400);
+    expect(sm.offsetY).toBe(0);
   });
 });

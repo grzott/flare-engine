@@ -70,7 +70,26 @@ describe('World.add/get/has/remove', () => {
 
   it('add to non-existent entity is no-op', () => {
     const world = new World();
-    world.add(999, Position); // Should not throw
+    const q = world.query(Position);
+    world.add(999, Position, { x: 1, y: 2 });
+    expect(world.exists(999)).toBe(false);
+    expect(world.entityCount).toBe(0);
+    expect(world.get(999, Position)).toBeUndefined();
+    expect(world.has(999, Position)).toBe(false);
+    expect(q.count).toBe(0);
+  });
+
+  it('add to a destroyed entity is no-op', () => {
+    const world = new World();
+    const q = world.query(Position);
+    const e = world.spawn();
+    world.destroy(e);
+    world.add(e, Position, { x: 1, y: 2 });
+    expect(world.exists(e)).toBe(false);
+    expect(world.entityCount).toBe(0);
+    expect(world.get(e, Position)).toBeUndefined();
+    expect(world.has(e, Position)).toBe(false);
+    expect(q.count).toBe(0);
   });
 });
 

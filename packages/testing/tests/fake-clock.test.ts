@@ -55,15 +55,14 @@ describe('createFakeClock', () => {
 
   test('reset clears time and callbacks', () => {
     const c = createFakeClock();
-    c.requestFrame(() => {});
     c.advance(1);
-    c.reset();
-    expect(c.now).toBe(0);
     let fired = false;
     c.requestFrame(() => {
       fired = true;
     });
+    c.reset();
+    expect(c.now).toBe(0);
     c.advance(1);
-    expect(fired).toBe(true);
+    expect(fired).toBe(false);
   });
 });

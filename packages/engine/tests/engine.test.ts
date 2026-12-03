@@ -36,9 +36,19 @@ describe('createGame', () => {
     expect(game.loop.isRunning).toBe(false);
   });
 
-  it('accepts config with fixedDt and maxDt', () => {
-    const game = createGame({ fixedDt: 1 / 30, maxDt: 0.5 });
+  it('passes fixedDt to the loop', () => {
+    const game = createGame({ fixedDt: 1 / 30 });
     expect(game.loop.clock.fixedDt).toBeCloseTo(1 / 30);
+  });
+
+  it('passes maxDt to the loop', () => {
+    const game = createGame({ maxDt: 0.5 });
+    const dts: number[] = [];
+    game.loop.onUpdate.add((dt) => {
+      dts.push(dt);
+    });
+    game.loop.step(1);
+    expect(dts).toEqual([0.5]);
   });
 
   it('creates independent instances', () => {

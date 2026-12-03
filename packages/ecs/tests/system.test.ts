@@ -48,52 +48,24 @@ describe('defineSystem', () => {
     expect(receivedDt).toBeCloseTo(0.016);
   });
 
-  it('system can be removed via _worldFn', () => {
+  it('system can be removed via worldFn', () => {
     const world = new World();
     const q = world.query(SysTag);
     let count = 0;
     const sys = defineSystem(q, () => {
       count++;
     });
-    world.addSystem(sys._worldFn);
-    world.step(0);
-    expect(count).toBe(1);
-    world.removeSystem(sys._worldFn);
-    world.step(0);
-    expect(count).toBe(1);
-  });
-
-  it('worldFn and _worldFn are the same reference', () => {
-    const world = new World();
-    const sys = defineSystem(world.query(SysTag), () => {});
-    expect(sys.worldFn).toBe(sys._worldFn);
-  });
-
-  it('a system added via worldFn is removed via _worldFn', () => {
-    const world = new World();
-    let count = 0;
-    const sys = defineSystem(world.query(SysTag), () => {
-      count++;
-    });
     world.addSystem(sys.worldFn);
-    world.step(0);
-    expect(count).toBe(1);
-    world.removeSystem(sys._worldFn);
-    world.step(0);
-    expect(count).toBe(1);
-  });
-
-  it('a system added via _worldFn is removed via worldFn', () => {
-    const world = new World();
-    let count = 0;
-    const sys = defineSystem(world.query(SysTag), () => {
-      count++;
-    });
-    world.addSystem(sys._worldFn);
     world.step(0);
     expect(count).toBe(1);
     world.removeSystem(sys.worldFn);
     world.step(0);
     expect(count).toBe(1);
+  });
+
+  it('returns exactly query, fn and worldFn', () => {
+    const world = new World();
+    const sys = defineSystem(world.query(SysTag), () => {});
+    expect(Object.keys(sys).sort()).toEqual(['fn', 'query', 'worldFn']);
   });
 });

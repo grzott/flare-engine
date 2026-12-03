@@ -13,8 +13,6 @@ export interface SystemDef {
    * pass the same reference to `removeSystem`.
    */
   readonly worldFn: (world: World, dt: number) => void;
-  /** @deprecated Use `worldFn` — the same function reference. Removed in the next planned minor. */
-  readonly _worldFn: (world: World, dt: number) => void;
 }
 
 /**
@@ -40,5 +38,5 @@ export function defineSystem(query: Query, fn: SystemFn): SystemDef {
   const worldFn = (world: World, dt: number) => {
     fn(query, dt, world);
   };
-  return { query, fn, worldFn, _worldFn: worldFn };
+  return { query, fn, worldFn };
 }

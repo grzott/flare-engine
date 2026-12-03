@@ -82,7 +82,7 @@ export function buildState(entityCount: number, strict = false): IntegrationStat
         }
       }
     });
-    world.addSystem(moveSys._worldFn);
+    world.addSystem(moveSys.worldFn);
 
     const posQuery = world.query(Position);
 

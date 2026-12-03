@@ -22,7 +22,7 @@ describe('createMovementSystem', () => {
     world.add(e, Velocity, { x: 3, y: -2 });
 
     const sys = createMovementSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     const pos = world.get(e, Position)!;
@@ -36,7 +36,7 @@ describe('createMovementSystem', () => {
     world.add(e, Position, { x: 5, y: 7 });
 
     const sys = createMovementSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     const pos = world.get(e, Position)!;
@@ -51,7 +51,7 @@ describe('createMovementSystem', () => {
     world.add(e, Velocity, { x: 2, y: 1 });
 
     const sys = createMovementSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(0.5);
     world.step(0.5);
 
@@ -63,7 +63,7 @@ describe('createMovementSystem', () => {
   it('no-op with zero matching entities', () => {
     const world = new World();
     const sys = createMovementSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
   });
 });
@@ -78,7 +78,7 @@ describe('createLifetimeSystem', () => {
     world.add(e, Lifetime, { remaining: 2 });
 
     const sys = createLifetimeSystem(world, () => {});
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(0.5);
 
     expect(world.get(e, Lifetime)!.remaining).toBeCloseTo(1.5);
@@ -94,7 +94,7 @@ describe('createLifetimeSystem', () => {
       expired.push(id);
       w.destroy(id);
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(expired).toContain(e);
@@ -115,7 +115,7 @@ describe('createLifetimeSystem', () => {
       destroyed.push(id);
       w.destroy(id);
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(destroyed.length).toBe(5);
@@ -135,7 +135,7 @@ describe('createLifetimeSystem', () => {
       receivedId = id;
       receivedWorld = w;
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(0.2);
 
     expect(receivedId).toBe(e);
@@ -145,7 +145,7 @@ describe('createLifetimeSystem', () => {
   it('no-op with zero matching entities', () => {
     const world = new World();
     const sys = createLifetimeSystem(world, () => {});
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
   });
 });
@@ -162,7 +162,7 @@ describe('createBoundsCullSystem', () => {
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).not.toContain(e);
@@ -176,7 +176,7 @@ describe('createBoundsCullSystem', () => {
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(e);
@@ -190,7 +190,7 @@ describe('createBoundsCullSystem', () => {
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(e);
@@ -204,7 +204,7 @@ describe('createBoundsCullSystem', () => {
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(e);
@@ -218,7 +218,7 @@ describe('createBoundsCullSystem', () => {
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(e);
@@ -232,7 +232,7 @@ describe('createBoundsCullSystem', () => {
     const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
 
     world.step(1);
     expect(culled).not.toContain(e);
@@ -258,7 +258,7 @@ describe('createBoundsCullSystem', () => {
       culled.push(id);
       w.destroy(id);
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled.length).toBe(5);
@@ -277,7 +277,7 @@ describe('createBoundsCullSystem', () => {
     const culled: number[] = [];
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).not.toContain(onMin);
@@ -289,7 +289,7 @@ describe('createBoundsCullSystem', () => {
     const world = new World();
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const sys = createBoundsCullSystem(world, bounds, () => {});
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
   });
 });
@@ -308,7 +308,7 @@ describe('createFollowerSystem', () => {
     world.add(follower, Follower, { target, offsetX: 5, offsetY: -3 });
 
     const sys = createFollowerSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     const pos = world.get(follower, Position)!;
@@ -328,8 +328,8 @@ describe('createFollowerSystem', () => {
 
     const moveSys = createMovementSystem(world);
     const followSys = createFollowerSystem(world);
-    world.addSystem(moveSys._worldFn, 0);
-    world.addSystem(followSys._worldFn, 1);
+    world.addSystem(moveSys.worldFn, 0);
+    world.addSystem(followSys.worldFn, 1);
     world.step(1);
 
     const pos = world.get(follower, Position)!;
@@ -349,7 +349,7 @@ describe('createFollowerSystem', () => {
     world.destroy(target);
 
     const sys = createFollowerSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
 
     const pos = world.get(follower, Position)!;
@@ -360,7 +360,7 @@ describe('createFollowerSystem', () => {
   it('no-op with zero matching entities', () => {
     const world = new World();
     const sys = createFollowerSystem(world);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
   });
 });
@@ -384,7 +384,7 @@ describe('createOrphanCullSystem', () => {
       orphaned.push(id);
       w.destroy(id);
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(orphaned.length).toBe(1);
@@ -402,7 +402,7 @@ describe('createOrphanCullSystem', () => {
 
     const orphaned: number[] = [];
     const sys = createOrphanCullSystem(world, (id) => orphaned.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(orphaned.length).toBe(0);
@@ -422,7 +422,7 @@ describe('createOrphanCullSystem', () => {
     const sys = createOrphanCullSystem(world, () => {
       callCount++;
     });
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
     world.step(1);
 
@@ -433,7 +433,7 @@ describe('createOrphanCullSystem', () => {
   it('no-op with zero matching entities', () => {
     const world = new World();
     const sys = createOrphanCullSystem(world, () => {});
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     expect(() => world.step(1)).not.toThrow();
   });
 });
@@ -449,7 +449,7 @@ describe('createLifetimeSystem — caller-supplied query', () => {
 
     const expired: number[] = [];
     const sys = createLifetimeSystem(world, (id) => expired.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(expired).toContain(a);
@@ -469,7 +469,7 @@ describe('createLifetimeSystem — caller-supplied query', () => {
 
     const expired: number[] = [];
     const sys = createLifetimeSystem(world, (id) => expired.push(id), narrowQuery);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(expired).toContain(narrow);
@@ -498,7 +498,7 @@ describe('createBoundsCullSystem — caller-supplied query', () => {
     const culled: number[] = [];
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(e);
@@ -519,7 +519,7 @@ describe('createBoundsCullSystem — caller-supplied query', () => {
     const culled: number[] = [];
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id), narrowQuery);
-    world.addSystem(sys._worldFn);
+    world.addSystem(sys.worldFn);
     world.step(1);
 
     expect(culled).toContain(narrow);

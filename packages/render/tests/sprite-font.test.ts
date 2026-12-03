@@ -109,6 +109,102 @@ describe('SpriteFont', () => {
     });
   });
 
+  describe('glyph ids above 0xFFFF', () => {
+    const EMOJI = 0x1f600;
+    const EMOJI_TEXT = String.fromCodePoint(EMOJI);
+
+    // Adds an astral glyph, and the BMP glyph whose id is its low 16 bits.
+    function makeAstralFontJSON() {
+      const json = makeFontJSON();
+      json.chars.push(
+        { id: EMOJI, x: 30, y: 0, width: 16, height: 16, xoffset: 0, yoffset: 0, xadvance: 18 },
+        { id: 0xf600, x: 46, y: 0, width: 8, height: 16, xoffset: 0, yoffset: 0, xadvance: 9 },
+      );
+      json.kernings.push(
+        { first: EMOJI, second: 65, amount: -3 },
+        { first: 0xf600, second: 65, amount: -7 },
+        { first: 66, second: EMOJI, amount: -2 },
+      );
+      return json;
+    }
+
+    it('measures an astral glyph by its own advance', () => {
+      const json = makeAstralFontJSON();
+      json.kernings = [];
+      const font = parseBMFontJSON(json);
+      expect(measureText(font, EMOJI_TEXT)).toBe(18);
+      // emoji = 18, "C" = 10
+      expect(measureText(font, `${EMOJI_TEXT}C`)).toBe(28);
+    });
+
+    it('draws an astral glyph exactly once', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      const batch = new SpriteBatch();
+
+      drawText(batch, font, mockImage(), EMOJI_TEXT, 0, 0);
+      expect(batch.count).toBe(1);
+
+      const commands: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => commands.push(...cmds));
+      expect(commands[0]?.srcX).toBe(30);
+      expect(commands[0]?.srcW).toBe(16);
+    });
+
+    it('keeps the kerning of an astral pair apart from the pair of its low 16 bits', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      expect(font.kernings.size).toBe(4);
+      expect(getKerning(font, EMOJI, 65)).toBe(-3);
+      expect(getKerning(font, 0xf600, 65)).toBe(-7);
+      expect(getKerning(font, 66, EMOJI)).toBe(-2);
+      expect(getKerning(font, 65, EMOJI)).toBe(0);
+    });
+
+    it('applies kerning between an astral and a BMP glyph when measuring', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      // emoji = 18, kerning(emoji,A) = -3, "A" = 12
+      expect(measureText(font, `${EMOJI_TEXT}A`)).toBe(27);
+      // "B" = 11, kerning(B,emoji) = -2, emoji = 18
+      expect(measureText(font, `B${EMOJI_TEXT}`)).toBe(27);
+    });
+
+    it('applies kerning between an astral and a BMP glyph when drawing', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      const batch = new SpriteBatch();
+
+      drawText(batch, font, mockImage(), `${EMOJI_TEXT}A`, 0, 0, 2);
+      expect(batch.count).toBe(2);
+
+      const commands: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => commands.push(...cmds));
+      // (emoji advance 18 + kern -3) * 2 = 30
+      expect(commands[1]?.dstX).toBeCloseTo(30);
+    });
+
+    it('treats an unpaired surrogate as a missing glyph', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      // high surrogate alone, low surrogate alone, and a high surrogate at the end
+      const text = 'A\ud83dB\ude00C\ud83d';
+      // "A" = 12, kerning(A,B) = -1, "B" = 11, "C" = 10
+      expect(measureText(font, text)).toBe(32);
+
+      const batch = new SpriteBatch();
+      drawText(batch, font, mockImage(), text, 0, 0);
+      expect(batch.count).toBe(3);
+    });
+
+    it('measures and draws a BMP string as before', () => {
+      const font = parseBMFontJSON(makeAstralFontJSON());
+      // 12 + (-1) + 11 + 10 = 32
+      expect(measureText(font, 'ABC')).toBe(32);
+
+      const batch = new SpriteBatch();
+      drawText(batch, font, mockImage(), 'ABC', 0, 0);
+      const commands: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => commands.push(...cmds));
+      expect(commands.map((c) => c.dstX)).toEqual([0, 12, 22]);
+    });
+  });
+
   describe('drawText', () => {
     it('draws characters via SpriteBatch', () => {
       const font = parseBMFontJSON(makeFontJSON());

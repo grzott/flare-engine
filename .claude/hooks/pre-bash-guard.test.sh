@@ -16,23 +16,31 @@ FAIL=0
 run_guard() {
   printf '%s' "$1" \
     | python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.stdin.read()}}))' \
-    | bash "$GUARD" >/dev/null 2>&1
+    | bash "$GUARD" >/dev/null 2>"$TMPD/stderr"
 }
 
+# A PreToolUse hook blocks only on exit 2; any other non-zero exit is a hook error and the
+# command still runs. So a block is exit 2 with the guard's message, never just "non-zero".
+# The optional second argument is a substring the reason must contain.
 expect_block() {
-  if run_guard "$1"; then
-    printf '  FAIL  expected BLOCK, got ALLOW: %s\n' "$1"
-    FAIL=$((FAIL + 1))
-  else
+  run_guard "$1"
+  local rc=$?
+  if [ "$rc" -eq 2 ] && grep -q '^BLOCKED by ' "$TMPD/stderr" \
+    && { [ -z "${2:-}" ] || grep -qF -- "$2" "$TMPD/stderr"; }; then
     PASS=$((PASS + 1))
+  else
+    printf '  FAIL  expected BLOCK%s, got exit %s: %s\n' "${2:+ ($2)}" "$rc" "$1"
+    FAIL=$((FAIL + 1))
   fi
 }
 
 expect_allow() {
-  if run_guard "$1"; then
+  run_guard "$1"
+  local rc=$?
+  if [ "$rc" -eq 0 ]; then
     PASS=$((PASS + 1))
   else
-    printf '  FAIL  expected ALLOW, got BLOCK: %s\n' "$1"
+    printf '  FAIL  expected ALLOW, got exit %s: %s\n' "$rc" "$1"
     FAIL=$((FAIL + 1))
   fi
 }
@@ -175,6 +183,23 @@ expect_allow "gh api repos/{owner}/{repo}/commits/abc/check-runs"
 expect_allow "gh pr view 12"
 expect_allow "gh auth status"
 
+# 2026-12 test audit (#713): a write to the repository itself is a settings change, and
+# releases go through CI only (owner decision 2026-12-03).
+echo " gh stays away from the repository itself and from releases"
+expect_block "gh api -X PATCH repos/o/r -f visibility=private" "repository itself"
+expect_block "gh api -X DELETE repos/o/r" "repository itself"
+expect_block "gh api -X PATCH /repos/o/r/ -f has_issues=false" "repository itself"
+expect_block "gh api -X POST repos/o/r/releases -f tag_name=v1" "releases"
+expect_block "gh api -X PATCH repos/o/r/releases/1 -f body=x" "releases"
+expect_block "gh release create v1 --notes x" "releases go through CI only"
+expect_block "gh release edit v1 --draft=false" "releases go through CI only"
+expect_block "gh release delete v1 --yes" "releases go through CI only"
+expect_block "gh release upload v1 dist.tgz" "releases go through CI only"
+expect_allow "gh api repos/o/r"
+expect_allow "gh api repos/o/r/releases/latest"
+expect_allow "gh release view v1"
+expect_allow "gh release list"
+
 echo " verbs the old blocklist never named"
 expect_block "git revert HEAD"
 expect_block "git cherry-pick abc123"
@@ -208,6 +233,34 @@ expect_block 'python3 -c "import subprocess; subprocess.run([\"git\",\"commit\"]
 expect_block 'node -e "require(\"child_process\").execSync(\"git commit\")"'
 expect_block 'perl -e "system(\"git add .\")"'
 
+# 2026-12 test audit (#713): a wrapper with its own options or positionals hid the command,
+# because each argument was walked alone and the joined string started with the option value.
+echo " reached through a wrapper that takes options"
+expect_block "timeout 5 git push origin main" "claude/* branch"
+expect_block "nice -n 10 git reset --hard" "read-only allowlist"
+expect_block "xargs -n1 git rm" "read-only allowlist"
+expect_block "env -i git push origin main" "claude/* branch"
+expect_block "timeout 5 nice -n 10 gh pr merge 12" "owner and the gate"
+expect_block 'bash -c "timeout 5 git push origin main"' "claude/* branch"
+expect_allow "timeout 900 bun run check:tarballs"
+expect_allow "timeout 60 git commit -m x"
+expect_allow "xargs -n1 grep -l foo"
+
+echo " shell keywords in front of the command"
+expect_block "if true; then git push origin main; fi" "claude/* branch"
+expect_block "for n in 1; do gh pr merge 12; done" "owner and the gate"
+expect_block "while true; do git reset --hard; done" "read-only allowlist"
+expect_block "{ git reset --hard; }" "read-only allowlist"
+expect_block "! git push origin main" "claude/* branch"
+expect_allow "if true; then git status; fi"
+expect_allow "for f in a b; do echo \$f; done"
+
+echo " a Windows .exe suffix does not hide the command"
+expect_block "git.exe push origin main" "claude/* branch"
+expect_block "C:/Program\\ Files/Git/cmd/git.exe reset --hard" "read-only allowlist"
+expect_block "GH.EXE pr merge 12" "owner and the gate"
+expect_allow "git.exe status"
+
 echo " chained and env-prefixed"
 expect_allow "cd packages && git add ."
 expect_allow "true && git commit -m x"
@@ -224,8 +277,18 @@ expect_block "npx tsc"
 expect_block 'bash -c "pnpm install"'
 
 echo " destructive rm"
-expect_block "rm -rf /"
-expect_block "rm -rf ~"
+expect_block "rm -rf /" "destructive rm"
+expect_block "rm -rf ~" "destructive rm"
+expect_block "rm -rf ~/" "destructive rm"
+expect_block "rm -rf ~/*" "destructive rm"
+expect_block "rm -rf /*" "destructive rm"
+expect_block 'rm -rf $HOME' "destructive rm"
+expect_block 'rm -rf $HOME/' "destructive rm"
+expect_block 'rm -rf ${HOME}/' "destructive rm"
+expect_block "rm --no-preserve-root -rf /" "destructive rm"
+expect_allow "rm -rf dist"
+expect_allow "rm -rf /tmp/x"
+expect_allow "rm -f ~/notes.txt"
 
 # Added 2026-08-09 after a review probe walked the FIRST rewrite of this guard.
 # `fetch` and `symbolic-ref` had been filed as read-only; both write refs.

@@ -29,8 +29,7 @@ import type { Scene } from '@flare-engine/scene';
 import { SceneManager } from '@flare-engine/scene';
 
 // ─── Module-scope setup for the ECS+Animation test ───────────────────────────
-// Anim is defined once here rather than inside the test body, so it takes one
-// of the 32 component ids the whole Bun process shares, once.
+// Anim and its sprite sheet are built once here rather than inside the test body.
 
 const _animSheet = createSpriteSheet();
 _animSheet.frames.push(

@@ -76,6 +76,7 @@ export const EXPECTED_SUITE_TITLES = [
   'ParticlesDraw',
   'ShapesDraw',
   'UiFx',
+  'EcsWide',
   'PhysicsCurtain',
 ] as const;
 
@@ -88,8 +89,8 @@ export const EXPECTED_SUITE_TITLES = [
  *
  * Emptied by the 0.4.12 recapture (#159, #96), by the 2026-11-17 recapture
  * after #430 (`ParticlesDraw`, #347; `ShapesDraw`, #348), and by the
- * 2026-11-26 recapture (`PhysicsCurtain`, #579). `UiFx` (#414) waits for the
- * next one.
+ * 2026-11-26 recapture (`PhysicsCurtain`, #579). `UiFx` (#414) and `EcsWide`
+ * (#173) wait for the next one.
  *
  * Emptying it takes two recaptures. This file is under `benchmarks/src`, which
  * `check:perf-freshness` treats as the instrument for every node suite, and a
@@ -99,7 +100,7 @@ export const EXPECTED_SUITE_TITLES = [
  * the list in the same PR as that data. After it merges, capture one more node
  * window at the new `main` and open a data-only PR.
  */
-export const PENDING_FIRST_CAPTURE: readonly string[] = ['UiFx'];
+export const PENDING_FIRST_CAPTURE: readonly string[] = ['UiFx', 'EcsWide'];
 
 export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
   ECS: [
@@ -190,6 +191,11 @@ export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
     'ui-fx.fragmentPoseInto    2000 grains / frame',
     'ui-fx.fragmentPoseInto    5000 grains / frame',
     'ui-fx.sampleLivePosesInto  0.35 s slide at 60 fps',
+  ],
+  EcsWide: [
+    'ecs.wide.churn  1000 entities / 128 types, 5%/step',
+    'ecs.wide.churn  5000 entities / 128 types, 5%/step',
+    'ecs.wide.toggle 1000 entities / 128 types, 5%/step',
   ],
   PhysicsCurtain: [
     'physics.curtain  setPosition  2000 bolts + 100 shots + 1 ship',

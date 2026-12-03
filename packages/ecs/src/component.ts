@@ -1,33 +1,17 @@
 /**
  * Component definition and factory.
  *
- * Components are plain data objects. Each component type gets a unique
- * bit for archetype-based query matching.
+ * Components are plain data objects. A definition carries no id: each `World`
+ * keys storage and query matching by the definition object itself.
  */
 
 /** A unique component definition. */
 export interface ComponentDef<T> {
-  /**
-   * Internal unique ID (auto-assigned).
-   * @deprecated Removed in 0.5.0. A `World` no longer keys storage by it, and it comes from a
-   * module-global counter, so it depends on import order and must never be persisted. Key by the
-   * definition object itself instead (e.g. a `Map<ComponentDef<unknown>, …>`).
-   */
-  readonly id: number;
-  /**
-   * Bitmask for this component (1 << id).
-   * @deprecated Removed in 0.5.0, which lifts the 32-type cap: `1 << id` wraps from the 33rd
-   * definition on. A `World` no longer keys storage by it. Key by the definition object itself
-   * instead (e.g. a `Map<ComponentDef<unknown>, …>`).
-   */
-  readonly bit: number;
   /** Component name for debugging. */
   readonly name: string;
   /** Create a new instance with default values. */
   create(): T;
 }
-
-let nextComponentId = 0;
 
 /**
  * Define a new component type.
@@ -36,13 +20,7 @@ let nextComponentId = 0;
  * @param defaults Factory function returning default values, or undefined for tag components.
  */
 export function defineComponent<T = undefined>(name: string, defaults?: () => T): ComponentDef<T> {
-  const id = nextComponentId++;
-  if (id >= 32) {
-    throw new Error(`Maximum 32 component types exceeded (defining "${name}")`);
-  }
   return {
-    id,
-    bit: 1 << id,
     name,
     create: defaults ?? (() => undefined as T),
   };

@@ -7,10 +7,11 @@ documented as for testing only, and `@deprecated` since 0.4.14. `@flare-engine/e
 exports it, so an import of it fails to compile.
 
 **Migration:** delete the call and its import. A `World` keys component storage by the
-`ComponentDef` object, so a new `World` per test starts with no component data whatever ids its
-definitions hold.
+`ComponentDef` object, so a new `World` per test starts with no component data.
 
-Nothing rewinds the id counter any more, so every `defineComponent` call spends one of the 32
-definitions a copy of the package allows, and the 33rd still throws. A test that called
-`defineComponent` in its body after a reset has to define that component once at module scope
-instead.
+There is no id counter left to rewind: the same release removes `ComponentDef.id` and the cap on
+component definitions (#173, ADR-0012 rows 2 and 3), so a test can call `defineComponent` in its
+body as often as it likes.
+
+<!-- symbols-ok: ComponentDef.id -->
+<!-- `ComponentDef.id` is the member the #173 changeset removes in this same release. -->

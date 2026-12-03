@@ -207,9 +207,9 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/ecs": {
-      "ceiling": 49830,
-      "measured": 45300,
-      "measuredAt": "2026-11-18"
+      "ceiling": 56449,
+      "measured": 51317,
+      "measuredAt": "2026-12-03"
     },
     "@flare-engine/engine": {
       "ceiling": 14832,
@@ -375,7 +375,8 @@
       "Pathfinding": ["@flare-engine/pathfinding", "@flare-engine/testing"],
       "Math": ["@flare-engine/math", "@flare-engine/testing"],
       "RenderSystem": ["@flare-engine/ecs", "@flare-engine/render"],
-      "UiFx": ["@flare-engine/ui-fx"]
+      "UiFx": ["@flare-engine/ui-fx"],
+      "EcsWide": ["@flare-engine/ecs"]
     },
     "heapSuites": {
       "integration.heap": "Integration"
@@ -564,6 +565,10 @@
     {
       "date": "2026-12-01",
       "reason": "Issue #178: audio ceiling raised 19534 -> 22358 B (measured 20325 x1.1), pending the owner's approval of the PR. AudioContextLike.createBufferSource() may now return a thenable (ADR-0012 row 10), so SFXPool and Music each gained a second path: the voice is claimed at the call, the source is wired and started when the thenable resolves, a source whose voice was stopped in the meantime is discarded, and a rejection frees the voice. A node returned at once takes the same path as before. The tarball is 2567 B above the last recorded measurement (17758 B, 2026-11-06). main was not re-measured in this run, so that figure also holds whatever #595's JSDoc on createBufferSource added, the only other source change to the package since; both stayed under the old ceiling. The new code ships in index.mjs, index.js and both source maps' sourcesContent, comments included. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-03",
+      "reason": "Issue #173 (ADR-0012 rows 2 and 3), two changes, both pending the owner's approval of the PR. (1) freshness.suites gains \"EcsWide\" -> @flare-engine/ecs, the one engine import of the new benchmarks/src/ecs-wide.bench.ts suite (three rows: ecs.wide.churn at 1000 and 5000 entities and ecs.wide.toggle at 1000, in a World with 128 component types). No counter changed. The suite has no captured number: microbench.json predates it, it is listed in PENDING_FIRST_CAPTURE beside UiFx, and check:perf-freshness reports it as mapped but absent from the capture until the next recapture (#414). (2) ecs ceiling raised 49830 -> 56449 B (measured 51317 x1.1). A World now sizes its archetype masks to its registered component types: word 0 stays a plain number per entity, and from the 33rd type on each entity also owns a recycled row of an Int32Array for the further words, with the growth, row claim and release, and multi-word match paths that needs; Query becomes an abstract class with the World's implementation beside it, not exported. ComponentDef.id / .bit, the id counter and the Query mask members are removed. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 49830 B and this change adds at least 1487 B to the tarball; the last recorded measurement is 45300 B (2026-11-18), so part of the 6017 B since then belongs to earlier changes that stayed under the ceiling. packages/ecs/src/world.ts, query.ts and component.ts together go 18148 -> 23362 B raw, and the tarball ships them in index.mjs, index.js and both source maps' sourcesContent, comments included. Added behaviour, not a regression."
     }
   ]
 }

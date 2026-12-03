@@ -17,6 +17,7 @@ import {
   type EcsChurnScenario,
   type EcsScenario,
 } from './ecs.js';
+import { ECS_WIDE_SCENARIOS, type EcsWideKind, type EcsWideScenario } from './ecs-wide.js';
 import { INTEGRATION_SCENARIOS, type IntegrationScenario, PARTICLE_COUNT } from './integration.js';
 import { MATH_SCENARIOS, type MathKind, type MathScenario } from './math.js';
 import { PARTICLES_SCENARIOS, type ParticlesKind, type ParticlesScenario } from './particles.js';
@@ -61,6 +62,8 @@ export type {
   AnimationScenario,
   EcsChurnScenario,
   EcsScenario,
+  EcsWideKind,
+  EcsWideScenario,
   FlushScenario,
   IntegrationScenario,
   MathKind,
@@ -92,6 +95,7 @@ export {
   ANIMATION_SCENARIOS,
   ECS_CHURN_SCENARIOS,
   ECS_SCENARIOS,
+  ECS_WIDE_SCENARIOS,
   FLUSH_SCENARIOS,
   INTEGRATION_SCENARIOS,
   LIVE_SAMPLE_FPS,
@@ -126,6 +130,7 @@ type SuiteTitle =
   | 'ParticlesDraw'
   | 'ShapesDraw'
   | 'UiFx'
+  | 'EcsWide'
   | 'PhysicsCurtain';
 
 type NamedScenario = { readonly name: string };
@@ -146,5 +151,6 @@ export const SCENARIOS: Readonly<Record<SuiteTitle, readonly NamedScenario[]>> =
   ParticlesDraw: PARTICLES_DRAW_SCENARIOS,
   ShapesDraw: SHAPES_DRAW_SCENARIOS,
   UiFx: UI_FX_SCENARIOS,
+  EcsWide: ECS_WIDE_SCENARIOS,
   PhysicsCurtain: PHYSICS_CURTAIN_SCENARIOS,
 };

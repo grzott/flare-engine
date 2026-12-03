@@ -121,7 +121,6 @@ mock.module('@flare-engine/ecs', () => ({
   defineComponent: () => ({}),
   definePrefab: () => ({}),
   defineSystem: () => ({}),
-  _resetComponentIds: () => {},
 }));
 
 mock.module('@flare-engine/render', () => ({

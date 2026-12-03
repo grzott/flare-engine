@@ -1,11 +1,4 @@
-import {
-  _resetComponentIds,
-  defineSystem,
-  Position,
-  type Query,
-  Velocity,
-  World,
-} from '@flare-engine/ecs';
+import { defineSystem, Position, type Query, Velocity, World } from '@flare-engine/ecs';
 import { ParticleEmitter } from '@flare-engine/particles';
 import { AABB, CollisionWorld } from '@flare-engine/physics';
 import {
@@ -54,7 +47,6 @@ export const FIELD_H = 600;
 export function buildState(entityCount: number, strict = false): IntegrationState {
   const session = createBenchSession({ seed: 0xf1a8e });
   try {
-    _resetComponentIds();
     const world = new World();
     const coll = new CollisionWorld();
 

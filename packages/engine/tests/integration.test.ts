@@ -29,10 +29,8 @@ import type { Scene } from '@flare-engine/scene';
 import { SceneManager } from '@flare-engine/scene';
 
 // ─── Module-scope setup for the ECS+Animation test ───────────────────────────
-// Anim is defined once here rather than inside the test body.  Defining it
-// inside the test and also calling _resetComponentIds() would reassign id=0
-// to Anim, colliding with the built-in Position component and corrupting any
-// test file loaded afterwards in the same Bun process.
+// Anim is defined once here rather than inside the test body, so it takes one
+// of the 32 component ids the whole Bun process shares, once.
 
 const _animSheet = createSpriteSheet();
 _animSheet.frames.push(

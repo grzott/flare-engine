@@ -1,4 +1,4 @@
-import { _resetComponentIds, defineSystem, Position, Velocity, World } from '@flare-engine/ecs';
+import { defineSystem, Position, Velocity, World } from '@flare-engine/ecs';
 import { createBenchSession } from '@flare-engine/testing';
 import { type BenchOverrides, type BenchStats, runBench } from './harness.js';
 import { ECS_CHURN_SCENARIOS, ECS_SCENARIOS } from './scenarios/ecs.js';
@@ -16,7 +16,6 @@ import { ECS_CHURN_SCENARIOS, ECS_SCENARIOS } from './scenarios/ecs.js';
 function buildWorld(entities: number): World {
   const session = createBenchSession({ seed: 0xbeef });
   try {
-    _resetComponentIds();
     const world = new World();
 
     for (let i = 0; i < entities; i++) {

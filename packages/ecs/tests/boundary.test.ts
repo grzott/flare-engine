@@ -1,44 +1,43 @@
-import { afterAll, describe, expect, it } from 'bun:test';
-import { _resetComponentIds, defineComponent } from '../src/component.js';
+import { describe, expect, it } from 'bun:test';
 import { World } from '../src/world.js';
 
 // Boundary tests for the 32-component bitmask cap.
 //
-// Each test resets the module-global counter so it starts from 0 and can
-// observe exact id and bit values. _resetComponentIds() is intentionally used
-// here — these tests verify the boundary itself, and nothing else can pin an
-// exact id. Every other ECS test file must NOT call it; see §11.3 NEW-5.
-//
-// The afterAll restores the counter to the value it held on ENTRY, not to 0.
-// Resetting to 0 would be the dangerous state: any file loading later in this
-// Bun worker that defines components at module scope would receive ids
-// colliding with the built-ins (Position=0, Velocity=1, ...), which is exactly
-// the mechanism-B collision this row exists to remove. Leaving it at 32 would
-// be just as wrong — the next definition would throw.
-//
-// The entry value is captured by probing rather than by enumerating built-ins,
-// so this file needs no import from a higher tier to know what to restore.
-const _entryProbe = defineComponent('__boundary_entry_probe');
-const ENTRY_COUNTER = _entryProbe.id;
+// The id counter is module-global and Bun runs every test file in one process,
+// so these tests cannot spend the shared counter: the next file to define a
+// component would throw. Each test instead loads its own instance of
+// component.ts, whose counter starts at 0, which also lets it observe exact id
+// and bit values. A distinct query string is what makes Bun evaluate the module
+// again instead of returning the cached one.
+type ComponentModule = typeof import('../src/component.js');
 
-afterAll(() => {
-  _resetComponentIds();
-  for (let i = 0; i < ENTRY_COUNTER; i++) {
-    defineComponent(`__boundary_restore_${i}`);
-  }
-});
+let instances = 0;
+
+async function freshComponentModule(): Promise<ComponentModule> {
+  const specifier = `../src/component.ts?boundary=${instances++}`;
+  const mod: ComponentModule = await import(specifier);
+  return mod;
+}
 
 describe('32-component boundary', () => {
-  it('32 defineComponent calls succeed with ids 0..31', () => {
-    _resetComponentIds();
+  it('each loaded instance of the module counts from 0', async () => {
+    const a = await freshComponentModule();
+    const b = await freshComponentModule();
+    expect(a.defineComponent).not.toBe(b.defineComponent);
+    expect(a.defineComponent('BndFreshA').id).toBe(0);
+    expect(b.defineComponent('BndFreshB').id).toBe(0);
+  });
+
+  it('32 defineComponent calls succeed with ids 0..31', async () => {
+    const { defineComponent } = await freshComponentModule();
     const defs = Array.from({ length: 32 }, (_, i) => defineComponent(`Bnd${i}`));
     expect(defs[0]!.id).toBe(0);
     expect(defs[31]!.id).toBe(31);
     expect(defs).toHaveLength(32);
   });
 
-  it('slot 31 bit is -2147483648 (1 << 31 in signed int32)', () => {
-    _resetComponentIds();
+  it('slot 31 bit is -2147483648 (1 << 31 in signed int32)', async () => {
+    const { defineComponent } = await freshComponentModule();
     for (let i = 0; i < 31; i++) defineComponent(`Bnd31a${i}`);
     const comp31 = defineComponent('BndSlot31');
     expect(comp31.id).toBe(31);
@@ -47,8 +46,8 @@ describe('32-component boundary', () => {
     expect(comp31.bit).toBe(-2147483648);
   });
 
-  it('slot 31 round-trips through world.add / world.has / world.query / world.remove', () => {
-    _resetComponentIds();
+  it('slot 31 round-trips through world.add / world.has / world.query / world.remove', async () => {
+    const { defineComponent } = await freshComponentModule();
     for (let i = 0; i < 31; i++) defineComponent(`Bnd31b${i}`);
     const Comp31 = defineComponent('BndSlot31RT');
     expect(Comp31.id).toBe(31);
@@ -69,8 +68,8 @@ describe('32-component boundary', () => {
     expect(q.count).toBe(0);
   });
 
-  it('33rd defineComponent throws naming the component', () => {
-    _resetComponentIds();
+  it('33rd defineComponent throws naming the component', async () => {
+    const { defineComponent } = await freshComponentModule();
     for (let i = 0; i < 32; i++) defineComponent(`BndOvf${i}`);
     expect(() => defineComponent('Overflow')).toThrow(
       'Maximum 32 component types exceeded (defining "Overflow")',

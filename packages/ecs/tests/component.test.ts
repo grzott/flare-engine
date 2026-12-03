@@ -3,7 +3,7 @@ import { defineComponent } from '../src/component.js';
 
 // Components are defined once at module scope.  Tests compare relative IDs
 // (B.id === A.id + 1) rather than absolute ones, so this file is safe to run
-// in any position within a shared Bun process without needing _resetComponentIds.
+// in any position within a shared Bun process.
 const CompA = defineComponent('CompA');
 const CompB = defineComponent('CompB');
 const CompWithDefaults = defineComponent('CompWithDefaults', () => ({ x: 0, y: 0 }));

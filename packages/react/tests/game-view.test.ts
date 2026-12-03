@@ -426,7 +426,6 @@ mock.module('@flare-engine/ecs', () => ({
   defineComponent: () => ({}),
   definePrefab: () => ({}),
   defineSystem: () => ({}),
-  _resetComponentIds: () => {},
 }));
 
 let _cameraInstance: MockCamera2D | null = null;

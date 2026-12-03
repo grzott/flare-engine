@@ -4,8 +4,8 @@
  * No Skia, no React Native — just a real World and the pure game logic.
  * This is the "old shmup leaked Positions / new shmup pools them" proof.
  *
- * World.query() registers permanent queries — do NOT call _resetComponentIds()
- * here; component IDs are module-level and stable across the whole test run.
+ * Each test builds its own World. Components are defined once at module level
+ * and shared by every World in the run.
  */
 import { describe, expect, test } from 'bun:test';
 import { Position, World } from '@flare-engine/ecs';

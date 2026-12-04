@@ -79,6 +79,10 @@ describe('Color.lerp', () => {
     expect(approxEquals(c.g, 0.5)).toBe(true);
     expect(approxEquals(c.b, 0.5)).toBe(true);
   });
+  it('interpolates every channel, alpha included', () => {
+    const c = Color.lerp({ r: 0, g: 0, b: 0, a: 0 }, { r: 1, g: 0.5, b: 0.25, a: 1 }, 0.5);
+    expect(c).toEqual({ r: 0.5, g: 0.25, b: 0.125, a: 0.5 });
+  });
 });
 
 describe('Color.multiply', () => {
@@ -95,6 +99,16 @@ describe('Color.multiply', () => {
     expect(result.r).toBe(0);
     expect(result.g).toBe(0);
     expect(result.b).toBe(0);
+  });
+  it('multiplies fractional channels component-wise', () => {
+    const result = Color.multiply(
+      { r: 0.5, g: 0.5, b: 0.5, a: 0.5 },
+      { r: 0.5, g: 0.4, b: 0.2, a: 0.5 },
+    );
+    expect(result.r).toBeCloseTo(0.25, 12);
+    expect(result.g).toBeCloseTo(0.2, 12);
+    expect(result.b).toBeCloseTo(0.1, 12);
+    expect(result.a).toBeCloseTo(0.25, 12);
   });
 });
 
@@ -167,6 +181,15 @@ describe('Color.toOklch', () => {
     expect(lch.L).toBeCloseTo(0.62796, 4);
     expect(lch.C).toBeCloseTo(0.25768, 4);
     expect(lch.h).toBeCloseTo(29.234, 3);
+  });
+
+  it('blue reference vector: a negative atan2 hue wraps into [0, 360)', () => {
+    // From the OKLab blue vector above: atan2(-0.311528, -0.032457) = -95.948°, +360 = 264.052°.
+    const lch = Color.toOklch({ r: 0, g: 0, b: 1, a: 1 });
+    expect(lch.C).toBeCloseTo(0.313214, 4);
+    expect(lch.h).toBeCloseTo(264.052, 2);
+    expect(lch.h).toBeGreaterThanOrEqual(0);
+    expect(lch.h).toBeLessThan(360);
   });
 
   it('achromatic gray → h = 0 (guard)', () => {

@@ -78,7 +78,10 @@ describe('wrap', () => {
   it('returns value in range', () => expect(wrap(5, 0, 10)).toBe(5));
   it('wraps at exactly max', () => expect(wrap(10, 0, 10)).toBe(0));
   it('handles zero range', () => expect(wrap(5, 3, 3)).toBe(3));
-  it('wraps negative range properly', () => expect(wrap(370, 0, 360)).toBe(10));
+  it('wraps above max on a 0-360 range', () => expect(wrap(370, 0, 360)).toBe(10));
+  it('wraps above max on a negative-min range', () => expect(wrap(190, -180, 180)).toBe(-170));
+  it('wraps below min on a negative-min range', () => expect(wrap(-190, -180, 180)).toBe(170));
+  it('wraps above max on a positive-min range', () => expect(wrap(12, 5, 10)).toBe(7));
 });
 
 describe('pingPong', () => {
@@ -96,6 +99,10 @@ describe('smoothStep', () => {
   it('returns 0.5 at midpoint', () => expect(smoothStep(0, 1, 0.5)).toBe(0.5));
   it('returns 0 at edge0', () => expect(smoothStep(0, 1, 0)).toBe(0));
   it('returns 1 at edge1', () => expect(smoothStep(0, 1, 1)).toBe(1));
+  // t = 0.25 ⇒ t²(3 - 2t) = 0.0625 * 2.5; a linear ramp would give 0.25.
+  it('follows the Hermite curve off the midpoint', () =>
+    expect(smoothStep(0, 1, 0.25)).toBe(0.15625));
+  it('normalises x against a non-zero edge0', () => expect(smoothStep(10, 20, 12.5)).toBe(0.15625));
   it('handles edge0 === edge1 below', () => expect(smoothStep(5, 5, 4)).toBe(0));
   it('handles edge0 === edge1 at', () => expect(smoothStep(5, 5, 5)).toBe(1));
 });

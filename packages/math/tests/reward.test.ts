@@ -47,6 +47,10 @@ describe('advanceWindowedStreak', () => {
     expect(advanceWindowedStreak(5, 10, -1, 2.5)).toBe(1);
   });
 
+  it('lastT = 0 is a real event time, not the "no prior event" sentinel', () => {
+    expect(advanceWindowedStreak(3, 1.0, 0, 2.5)).toBe(4);
+  });
+
   it('within window increments', () => {
     expect(advanceWindowedStreak(3, 12.0, 10.0, 2.5)).toBe(4);
   });
@@ -79,6 +83,10 @@ describe('advanceWindowedStreak', () => {
 describe('windowExpired', () => {
   it('lastT < 0 never expires', () => {
     expect(windowExpired(1000, -1, 2.5)).toBe(false);
+  });
+
+  it('a window opened at lastT = 0 expires like any other', () => {
+    expect(windowExpired(3.0, 0, 2.5)).toBe(true);
   });
 
   it('elapsed <= lastT + window is not expired', () => {

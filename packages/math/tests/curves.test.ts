@@ -31,10 +31,12 @@ describe('quadratic Bézier', () => {
   });
 
   test('a straight control polygon reduces to a straight line', () => {
-    // Collinear control points ⇒ the curve is the line itself.
+    // Collinear, evenly spaced control points ⇒ the curve is the line itself,
+    // at constant speed: 2(1-t)t*5 + t²*10 = 10t on both axes.
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       const out = bezier2Into(0, 0, 5, 5, 10, 10, t, v());
-      expect(out.x).toBeCloseTo(out.y, 12);
+      expect(out.x).toBeCloseTo(10 * t, 12);
+      expect(out.y).toBeCloseTo(10 * t, 12);
     }
   });
 
@@ -61,6 +63,20 @@ describe('cubic Bézier', () => {
     const out = bezier3Into(0, 0, 0, 0, 10, 10, 10, 10, 0.5, v());
     expect(out.x).toBeCloseTo(5, 12);
     expect(out.y).toBeCloseTo(5, 12);
+  });
+
+  test('an off-centre sample weights the two handles differently', () => {
+    // t = 0.25 ⇒ Bernstein weights 27/64, 27/64, 9/64, 1/64. The inner two are
+    // equal only at t = 0.5, so this is where swapped handles show.
+    // x = (9*10 + 1*10) / 64, y = (27*10 + 9*10) / 64
+    const out = bezier3Into(0, 0, 0, 10, 10, 10, 10, 0, 0.25, v());
+    expect(out.x).toBeCloseTo(1.5625, 12);
+    expect(out.y).toBeCloseTo(5.625, 12);
+  });
+
+  test('t is clamped rather than extrapolating', () => {
+    expect(bezier3(0, 0, 0, 10, 10, 10, 10, 0, -1)).toEqual({ x: 0, y: 0 });
+    expect(bezier3(0, 0, 0, 10, 10, 10, 10, 0, 2)).toEqual({ x: 10, y: 0 });
   });
 });
 
@@ -90,6 +106,30 @@ describe('Catmull-Rom', () => {
     const out = catmullRomInto(...p, 0.5, v());
     // Symmetric, evenly spaced ⇒ exactly halfway between p1 and p2.
     expect(out.x).toBeCloseTo(15, 12);
+  });
+
+  test('an off-centre sample on a bent path matches the closed form', () => {
+    // q(u) = 0.5*(2*P1 + (P2-P0)*u + (2P0-5P1+4P2-P3)*u² + (-P0+3P1-3P2+P3)*u³), u = 0.25
+    // x: 0.5*(20 + 20/4 + 0 + 0)      = 12.5
+    // y: 0.5*(10 + 5/4 - 5/16 + 0)    = 5.46875
+    const bent = catmullRomInto(0, 0, 10, 5, 20, 5, 30, 0, 0.25, v());
+    expect(bent.x).toBeCloseTo(12.5, 12);
+    expect(bent.y).toBeCloseTo(5.46875, 12);
+    // A second path whose u³ coefficients are non-zero on both axes.
+    // x: 0.5*(0 + 8/4 + 24/16 - 16/64) = 1.625
+    // y: 0.5*(16 + 8/4 + 0 - 8/64)     = 8.9375
+    const hooked = catmullRomInto(0, 0, 0, 8, 8, 8, 8, -8, 0.25, v());
+    expect(hooked.x).toBeCloseTo(1.625, 12);
+    expect(hooked.y).toBeCloseTo(8.9375, 12);
+  });
+
+  test('t is clamped rather than extrapolating', () => {
+    const before = catmullRom(0, 0, 10, 5, 20, 5, 30, 0, -1);
+    const after = catmullRom(0, 0, 10, 5, 20, 5, 30, 0, 2);
+    expect(before.x).toBeCloseTo(10, 12);
+    expect(before.y).toBeCloseTo(5, 12);
+    expect(after.x).toBeCloseTo(20, 12);
+    expect(after.y).toBeCloseTo(5, 12);
   });
 });
 
@@ -140,10 +180,22 @@ describe('approximate arc length', () => {
     }
   });
 
-  test('length helpers do not disturb a caller buffer', () => {
-    // They share an internal scratch Vec2; a caller's buffer must be untouched.
-    const mine = { x: 111, y: 222 };
-    bezier3Length(0, 0, 1, 5, 2, 5, 3, 0, 32);
-    expect(mine).toEqual({ x: 111, y: 222 });
+  test('length helpers do not disturb points sampled earlier', () => {
+    // They share an internal scratch Vec2; no point already handed to a caller
+    // may alias it, whichever form produced the point.
+    const into = bezier3Into(0, 0, 1, 5, 2, 5, 3, 0, 0.5, v());
+    const quad = bezier2(0, 0, 1, 1, 2, 0, 0.5);
+    const cubic = bezier3(0, 0, 1, 5, 2, 5, 3, 0, 0.5);
+    const spline = catmullRom(0, 0, 1, 1, 2, 1, 3, 0, 0.5);
+    bezier2Length(50, 50, 60, 90, 70, 50, 8);
+    bezier3Length(50, 50, 60, 90, 70, 90, 80, 50, 8);
+    catmullRomLength(50, 50, 60, 90, 70, 90, 80, 50, 8);
+    // (P0 + 3*P1 + 3*P2 + P3) / 8
+    expect(into).toEqual({ x: 1.5, y: 3.75 });
+    expect(cubic).toEqual({ x: 1.5, y: 3.75 });
+    // 0.25*P0 + 0.5*P1 + 0.25*P2
+    expect(quad).toEqual({ x: 1, y: 0.5 });
+    // 0.5*(2*P1 + 0.5*(P2-P0) + 0.25*(2P0-5P1+4P2-P3) + 0.125*(-P0+3P1-3P2+P3))
+    expect(spline).toEqual({ x: 1.5, y: 1.125 });
   });
 });

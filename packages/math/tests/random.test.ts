@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 import {
   choose,
   randomFloat,
@@ -15,6 +15,23 @@ describe('SeededRNG', () => {
     const b = new SeededRNG(42);
     for (let i = 0; i < 100; i++) {
       expect(a.next()).toBe(b.next());
+    }
+  });
+
+  it('matches mulberry32 known-answer vectors', () => {
+    // First five 32-bit outputs per seed, from an independent BigInt mulberry32
+    // written from the published algorithm. Saves and replays depend on these
+    // never changing. next() is the 32-bit output over 2^32, which is exact.
+    const vectors: readonly (readonly [number, readonly number[]])[] = [
+      [1, [2693262067, 11749833, 2265367787, 4213581821, 4159151403]],
+      [42, [2581720956, 1925393290, 3661312704, 2876485805, 750819978]],
+      [-1, [3850105811, 813802916, 3073704848, 4054706436, 3630262831]],
+    ];
+    for (const [seed, want] of vectors) {
+      const rng = new SeededRNG(seed);
+      for (const u32 of want) {
+        expect(rng.next() * 4294967296).toBe(u32);
+      }
     }
   });
 
@@ -55,6 +72,74 @@ describe('SeededRNG', () => {
       expect(v).toBeLessThanOrEqual(6);
       expect(Number.isInteger(v)).toBe(true);
     }
+  });
+
+  it('int() reaches both inclusive bounds', () => {
+    const rng = new SeededRNG(55);
+    const seen = new Set<number>();
+    for (let i = 0; i < 100; i++) seen.add(rng.int(1, 6));
+    expect([...seen].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('Math.random helpers under a scripted Math.random', () => {
+  let random: Mock<typeof Math.random> | undefined;
+
+  /** Replaces Math.random with `values`, handed out in order (cycling). */
+  function script(...values: number[]): Mock<typeof Math.random> {
+    let i = 0;
+    random = spyOn(Math, 'random').mockImplementation(() => values[i++ % values.length]!);
+    return random;
+  }
+
+  afterEach(() => {
+    random?.mockRestore();
+    random = undefined;
+  });
+
+  it('randomFloat maps 0 to min and 0.5 to the midpoint', () => {
+    script(0, 0.5);
+    expect(randomFloat(5, 10)).toBe(5);
+    expect(randomFloat(5, 10)).toBe(7.5);
+  });
+
+  it('randomInt returns min for the lowest roll and max for the highest', () => {
+    script(0, 0.999999);
+    expect(randomInt(1, 6)).toBe(1);
+    // floor(1 + 0.999999 * 6) = floor(6.999994)
+    expect(randomInt(1, 6)).toBe(6);
+  });
+
+  it('randomVec2InRect scales one roll per axis by that axis extent', () => {
+    script(0.25, 0.75);
+    // x = 10 + 0.25 * 30, y = 20 + 0.75 * 40
+    expect(randomVec2InRect({ x: 10, y: 20, width: 30, height: 40 })).toEqual({ x: 17.5, y: 50 });
+  });
+
+  it('randomPointInCircle takes the radius from sqrt(roll) and the angle from the next roll', () => {
+    script(0.25, 0.25);
+    // r = 10 * sqrt(0.25) = 5, angle = 0.25 * 2π = 90° ⇒ centre + (0, 5)
+    const p = randomPointInCircle(3, 4, 10);
+    expect(p.x).toBeCloseTo(3, 12);
+    expect(p.y).toBeCloseTo(9, 12);
+  });
+
+  it('shuffle applies the Fisher-Yates swaps the rolls dictate', () => {
+    const rolls = script(0, 0.5, 0.9, 0.3);
+    // i=4: j=floor(0*5)=0   → [5,2,3,4,1]
+    // i=3: j=floor(0.5*4)=2 → [5,2,4,3,1]
+    // i=2: j=floor(0.9*3)=2 → unchanged
+    // i=1: j=floor(0.3*2)=0 → [2,5,4,3,1]
+    expect(shuffle([1, 2, 3, 4, 5])).toEqual([2, 5, 4, 3, 1]);
+    expect(rolls).toHaveBeenCalledTimes(4);
+  });
+
+  it('choose can return the first, a middle and the last element', () => {
+    script(0, 0.5, 0.999999);
+    const arr = [10, 20, 30, 40, 50];
+    expect(choose(arr)).toBe(10);
+    expect(choose(arr)).toBe(30);
+    expect(choose(arr)).toBe(50);
   });
 });
 

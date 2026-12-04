@@ -42,6 +42,18 @@ describe('Mat3.multiply', () => {
     const t = Mat3.translate(5, 10);
     expectMat3Close(Mat3.multiply(id, t), t);
   });
+  it('translate * rotate keeps the translation column', () => {
+    // | 1 0 5 |   | 0 -1 0 |   | 0 -1  5 |
+    // | 0 1 10| * | 1  0 0 | = | 1  0 10 |
+    const m = Mat3.multiply(Mat3.translate(5, 10), Mat3.rotate(Math.PI / 2));
+    expectMat3Close(m, new Float32Array([0, 1, 0, -1, 0, 0, 5, 10, 1]));
+  });
+  it('rotate * translate rotates the translation column', () => {
+    // | 0 -1 0 |   | 1 0 5 |   | 0 -1 -10 |
+    // | 1  0 0 | * | 0 1 10| = | 1  0   5 |
+    const m = Mat3.multiply(Mat3.rotate(Math.PI / 2), Mat3.translate(5, 10));
+    expectMat3Close(m, new Float32Array([0, 1, 0, -1, 0, 0, -10, 5, 1]));
+  });
   it('writes into out param', () => {
     const out = new Float32Array(9);
     const id = Mat3.create();
@@ -104,6 +116,20 @@ describe('Mat3.invert', () => {
   it('returns null for singular matrix', () => {
     const m = new Float32Array(9); // all zeros
     expect(Mat3.invert(m)).toBeNull();
+  });
+  it('inverts a scale by the reciprocal of each axis (determinant 8)', () => {
+    const inv = Mat3.invert(Mat3.scale(2, 4));
+    expect(inv).not.toBeNull();
+    expectMat3Close(inv!, new Float32Array([0.5, 0, 0, 0, 0.25, 0, 0, 0, 1]));
+  });
+  it('inverts a translate-rotate-scale matrix', () => {
+    const m = Mat3.fromTransform(Transform2D.create(10, 20, 0.5, 2, 3));
+    const inv = Mat3.invert(m)!;
+    expectMat3Close(Mat3.multiply(m, inv), Mat3.create());
+    expectMat3Close(Mat3.multiply(inv, m), Mat3.create());
+  });
+  it('returns null for a singular matrix with non-zero entries', () => {
+    expect(Mat3.invert(Mat3.scale(0, 1))).toBeNull();
   });
   it('writes into out param', () => {
     const out = new Float32Array(9);

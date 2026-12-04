@@ -46,8 +46,14 @@ export const discoverTestFiles = (dir) => {
 export const runIsolated = (files, args, runFile) =>
   files.filter((file) => runFile(file, args) !== 0);
 
+/**
+ * The exit status of a finished `spawnSync`. `status` is null when a signal
+ * killed the child; that run did not pass, so it counts as a failure.
+ */
+export const exitStatus = (status) => status ?? 1;
+
 const runWithBun = (file, args) =>
-  spawnSync(process.execPath, ['test', file, ...args], { stdio: 'inherit' }).status ?? 1;
+  exitStatus(spawnSync(process.execPath, ['test', file, ...args], { stdio: 'inherit' }).status);
 
 if (import.meta.main) {
   const files = discoverTestFiles(process.cwd());

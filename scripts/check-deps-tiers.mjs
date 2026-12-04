@@ -34,7 +34,7 @@ const ALLOWLIST = [];
  * MUST list every scoped @flare-engine/* package — an unmapped scoped package is a
  * hard error below (it would otherwise silently escape the downward-only tier gate).
  */
-const LAYER_MAP = {
+export const LAYER_MAP = {
   math: 0,
   events: 0,
   core: 1,
@@ -89,7 +89,7 @@ const LAYER_MAP = {
 const UMBRELLA = 'engine';
 
 /** Strip // line comments and /* *\/ block comments so they never match imports. */
-const stripComments = (src) => {
+export const stripComments = (src) => {
   let out = '';
   let i = 0;
   const n = src.length;
@@ -135,7 +135,19 @@ const stripComments = (src) => {
 /** Collect the @flare-engine/* package names actually imported from source. */
 const importPattern = /(?:from|import)\s*\(?\s*['"]@flare-engine\/([\w-]+)['"]/g;
 
-const collectSourceImports = (srcDir) => {
+/** Pure: add the @flare-engine/* short names one source text imports to `found`. */
+export const collectImports = (source, found = new Set()) => {
+  const code = stripComments(source);
+  let m;
+  importPattern.lastIndex = 0;
+  // biome-ignore lint/suspicious/noAssignInExpressions: standard regex exec loop
+  while ((m = importPattern.exec(code)) !== null) {
+    found.add(m[1]);
+  }
+  return found;
+};
+
+export const collectSourceImports = (srcDir) => {
   const found = new Set();
   const walk = (dir) => {
     for (const entry of readdirSync(dir)) {
@@ -146,13 +158,7 @@ const collectSourceImports = (srcDir) => {
         continue;
       }
       if (!/\.(?:ts|tsx|mts|cts)$/.test(full)) continue;
-      const code = stripComments(readFileSync(full, 'utf8'));
-      let m;
-      importPattern.lastIndex = 0;
-      // biome-ignore lint/suspicious/noAssignInExpressions: standard regex exec loop
-      while ((m = importPattern.exec(code)) !== null) {
-        found.add(m[1]);
-      }
+      collectImports(readFileSync(full, 'utf8'), found);
     }
   };
   if (existsSync(srcDir)) walk(srcDir);
@@ -161,18 +167,8 @@ const collectSourceImports = (srcDir) => {
 
 const shortName = (fullDepName) => fullDepName.slice(SCOPE.length);
 
-const isAllowed = (pkg, dep, kind) =>
-  ALLOWLIST.some((e) => e.pkg === pkg && e.dep === dep && e.kind === kind);
-
-// ── Load every package: declared @flare-engine/* deps + actual src imports. ──
-const pkgDirs = readdirSync(PACKAGES_DIR).filter((d) =>
-  existsSync(join(PACKAGES_DIR, d, 'package.json')),
-);
-
-const packages = [];
-for (const dir of pkgDirs) {
-  const pkgJsonPath = join(PACKAGES_DIR, dir, 'package.json');
-  const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+/** Pure: the @flare-engine/* short names a manifest declares (deps + peerDeps). */
+export const declaredScopedDeps = (pkg) => {
   const declared = new Set();
   for (const field of ['dependencies', 'peerDependencies']) {
     const block = pkg[field];
@@ -181,92 +177,117 @@ for (const dir of pkgDirs) {
       if (name.startsWith(SCOPE)) declared.add(shortName(name));
     }
   }
-  const imported = collectSourceImports(join(PACKAGES_DIR, dir, 'src'));
-  packages.push({ dir, name: pkg.name ?? dir, declared, imported });
-}
+  return declared;
+};
 
-// ── Run the three checks. ──
-const phantoms = [];
-const missing = [];
-const upward = [];
-const unmapped = [];
+/** Load every package: declared @flare-engine/* deps + actual src imports. */
+export const loadPackages = (packagesDir) => {
+  const pkgDirs = readdirSync(packagesDir).filter((d) =>
+    existsSync(join(packagesDir, d, 'package.json')),
+  );
 
-for (const p of packages) {
-  const selfShort = basename(p.dir);
-  const selfTier = LAYER_MAP[selfShort];
-  const isScoped = typeof p.name === 'string' && p.name.startsWith(SCOPE);
+  const packages = [];
+  for (const dir of pkgDirs) {
+    const pkgJsonPath = join(packagesDir, dir, 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf8'));
+    const declared = declaredScopedDeps(pkg);
+    const imported = collectSourceImports(join(packagesDir, dir, 'src'));
+    packages.push({ dir, name: pkg.name ?? dir, declared, imported });
+  }
+  return packages;
+};
 
-  for (const dep of p.declared) {
-    if (!p.imported.has(dep) && !isAllowed(p.dir, dep, 'phantom')) {
-      phantoms.push({ pkg: p.dir, dep });
+/** Pure: the three checks, plus the unmapped-tier guard, over loaded packages. */
+export const checkPackages = (packages, layerMap = LAYER_MAP, allowlist = ALLOWLIST) => {
+  const isAllowed = (pkg, dep, kind) =>
+    allowlist.some((e) => e.pkg === pkg && e.dep === dep && e.kind === kind);
+
+  const phantoms = [];
+  const missing = [];
+  const upward = [];
+  const unmapped = [];
+
+  for (const p of packages) {
+    const selfShort = basename(p.dir);
+    const selfTier = layerMap[selfShort];
+    const isScoped = typeof p.name === 'string' && p.name.startsWith(SCOPE);
+
+    for (const dep of p.declared) {
+      if (!p.imported.has(dep) && !isAllowed(p.dir, dep, 'phantom')) {
+        phantoms.push({ pkg: p.dir, dep });
+      }
+    }
+
+    for (const dep of p.imported) {
+      if (!p.declared.has(dep) && !isAllowed(p.dir, dep, 'missing')) {
+        missing.push({ pkg: p.dir, dep });
+      }
+    }
+
+    // Tier rule: engine (umbrella) is exempt from its own equal/upward check, but
+    // its declared deps are still validated below via every other package's view.
+    if (selfShort === UMBRELLA) continue;
+    if (selfTier === undefined) {
+      // A scoped package with no tier would silently escape the downward-only gate.
+      if (isScoped) unmapped.push({ pkg: p.dir, name: p.name });
+      continue;
+    }
+    for (const dep of p.declared) {
+      const depTier = layerMap[dep];
+      if (depTier === undefined) continue;
+      if (depTier > selfTier && !isAllowed(p.dir, dep, 'tier')) {
+        upward.push({ pkg: p.dir, dep, selfTier, depTier });
+      }
     }
   }
 
-  for (const dep of p.imported) {
-    if (!p.declared.has(dep) && !isAllowed(p.dir, dep, 'missing')) {
-      missing.push({ pkg: p.dir, dep });
+  return { phantoms, missing, upward, unmapped };
+};
+
+if (import.meta.main) {
+  const { phantoms, missing, upward, unmapped } = checkPackages(loadPackages(PACKAGES_DIR));
+  let failed = false;
+
+  if (phantoms.length > 0) {
+    failed = true;
+    console.error(`\nPHANTOM deps (declared but never imported) — ${phantoms.length}:`);
+    for (const { pkg, dep } of phantoms) {
+      console.error(`  ${pkg}  declares  ${SCOPE}${dep}  but src never imports it`);
     }
   }
 
-  // Tier rule: engine (umbrella) is exempt from its own equal/upward check, but
-  // its declared deps are still validated below via every other package's view.
-  if (selfShort === UMBRELLA) continue;
-  if (selfTier === undefined) {
-    // A scoped package with no tier would silently escape the downward-only gate.
-    if (isScoped) unmapped.push({ pkg: p.dir, name: p.name });
-    continue;
-  }
-  for (const dep of p.declared) {
-    const depTier = LAYER_MAP[dep];
-    if (depTier === undefined) continue;
-    if (depTier > selfTier && !isAllowed(p.dir, dep, 'tier')) {
-      upward.push({ pkg: p.dir, dep, selfTier, depTier });
+  if (missing.length > 0) {
+    failed = true;
+    console.error(`\nMISSING deps (imported but not declared) — ${missing.length}:`);
+    for (const { pkg, dep } of missing) {
+      console.error(`  ${pkg}  imports  ${SCOPE}${dep}  but package.json omits it`);
     }
   }
-}
 
-// ── Report. ──
-let failed = false;
-
-if (phantoms.length > 0) {
-  failed = true;
-  console.error(`\nPHANTOM deps (declared but never imported) — ${phantoms.length}:`);
-  for (const { pkg, dep } of phantoms) {
-    console.error(`  ${pkg}  declares  ${SCOPE}${dep}  but src never imports it`);
+  if (upward.length > 0) {
+    failed = true;
+    console.error(`\nUPWARD tier violations (dep tier > package tier) — ${upward.length}:`);
+    for (const { pkg, dep, selfTier, depTier } of upward) {
+      console.error(
+        `  ${pkg} (tier ${selfTier})  ->  ${SCOPE}${dep} (tier ${depTier})  breaks downward-only rule`,
+      );
+    }
   }
-}
 
-if (missing.length > 0) {
-  failed = true;
-  console.error(`\nMISSING deps (imported but not declared) — ${missing.length}:`);
-  for (const { pkg, dep } of missing) {
-    console.error(`  ${pkg}  imports  ${SCOPE}${dep}  but package.json omits it`);
+  if (unmapped.length > 0) {
+    failed = true;
+    console.error(`\nUNMAPPED scoped packages (no LAYER_MAP tier) — ${unmapped.length}:`);
+    for (const { pkg, name } of unmapped) {
+      console.error(
+        `  ${pkg} (${name})  has no LAYER_MAP entry — add its tier so the downward-only rule applies`,
+      );
+    }
   }
-}
 
-if (upward.length > 0) {
-  failed = true;
-  console.error(`\nUPWARD tier violations (dep tier > package tier) — ${upward.length}:`);
-  for (const { pkg, dep, selfTier, depTier } of upward) {
-    console.error(
-      `  ${pkg} (tier ${selfTier})  ->  ${SCOPE}${dep} (tier ${depTier})  breaks downward-only rule`,
-    );
+  if (failed) {
+    console.error('\ncheck-deps-tiers: FAILED\n');
+    process.exit(1);
   }
-}
 
-if (unmapped.length > 0) {
-  failed = true;
-  console.error(`\nUNMAPPED scoped packages (no LAYER_MAP tier) — ${unmapped.length}:`);
-  for (const { pkg, name } of unmapped) {
-    console.error(
-      `  ${pkg} (${name})  has no LAYER_MAP entry — add its tier so the downward-only rule applies`,
-    );
-  }
+  console.log('check-deps-tiers: OK — no phantom/missing deps, no upward tier violations');
 }
-
-if (failed) {
-  console.error('\ncheck-deps-tiers: FAILED\n');
-  process.exit(1);
-}
-
-console.log('check-deps-tiers: OK — no phantom/missing deps, no upward tier violations');

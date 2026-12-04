@@ -27,7 +27,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PACKAGES_DIR = join(ROOT, 'packages');
 const SCOPE = '@flare-engine/';
 const IGNORE = new Set(['benchmarks']);
 
@@ -84,6 +83,55 @@ export function findPrivateChangesetEntries(root) {
   return out;
 }
 
+/** Publishable `@flare-engine/*` packages under `root/packages` (private and ignored ones skipped), keyed by short name. */
+export function readPublishablePackages(root) {
+  const packagesDir = join(root, 'packages');
+  const pkgs = {};
+  for (const dir of readdirSync(packagesDir)) {
+    const pj = join(packagesDir, dir, 'package.json');
+    if (!existsSync(pj)) continue;
+    const j = readJson(pj);
+    if (!j.name?.startsWith(SCOPE)) continue;
+    const short = j.name.slice(SCOPE.length);
+    if (j.private || IGNORE.has(short)) continue;
+    pkgs[short] = { name: j.name, version: j.version };
+  }
+  return pkgs;
+}
+
+/**
+ * The gate's core rule over already-gathered inputs. `changedPkgs` is every
+ * publishable package with a changed `packages/<pkg>/src/` file; `uncovered`
+ * is the sorted subset no pending changeset names, that has a release tag, and
+ * whose version still equals it. `releasedVersion(short)` returns the version
+ * of the package's newest release tag, or `null` when it was never released.
+ */
+export function findUncovered({ changedFiles, pkgs, pendingChangesets, releasedVersion }) {
+  const changedPkgs = new Set();
+  for (const f of changedFiles) {
+    const m = f.trim().match(/^packages\/([^/]+)\/src\//);
+    if (m && pkgs[m[1]]) changedPkgs.add(m[1]);
+  }
+  if (changedPkgs.size === 0) return { changedPkgs: [], uncovered: [] };
+
+  const covered = new Set();
+  for (const { packages } of pendingChangesets) {
+    for (const name of packages) {
+      if (name.startsWith(SCOPE)) covered.add(name.slice(SCOPE.length));
+    }
+  }
+
+  const uncovered = [];
+  for (const short of changedPkgs) {
+    if (covered.has(short)) continue;
+    const tagV = releasedVersion(short);
+    if (tagV === null) continue; // never released → inherently pending
+    if (pkgs[short].version !== tagV) continue; // already bumped → release pending
+    uncovered.push(short);
+  }
+  return { changedPkgs: [...changedPkgs], uncovered: uncovered.sort() };
+}
+
 // No shell — args go straight to git.exe (safe on Windows cmd.exe and POSIX).
 const git = (...args) => {
   try {
@@ -126,60 +174,30 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  // Publishable @flare-engine/* packages (skip private + ignored).
-  const pkgs = {};
-  for (const dir of readdirSync(PACKAGES_DIR)) {
-    const pj = join(PACKAGES_DIR, dir, 'package.json');
-    if (!existsSync(pj)) continue;
-    const j = readJson(pj);
-    if (!j.name?.startsWith(SCOPE)) continue;
-    const short = j.name.slice(SCOPE.length);
-    if (j.private || IGNORE.has(short)) continue;
-    pkgs[short] = { name: j.name, version: j.version };
-  }
-
-  // Publishable-package src changed since the last release (committed + working tree).
-  const changedPkgs = new Set();
-  for (const f of git('diff', '--name-only', baseline, '--', 'packages').split('\n')) {
-    const m = f.trim().match(/^packages\/([^/]+)\/src\//);
-    if (m && pkgs[m[1]]) changedPkgs.add(m[1]);
-  }
-  if (changedPkgs.size === 0) {
+  // Changed since the last release: committed + working tree.
+  const { changedPkgs, uncovered } = findUncovered({
+    changedFiles: git('diff', '--name-only', baseline, '--', 'packages').split('\n'),
+    pkgs: readPublishablePackages(ROOT),
+    pendingChangesets: readPendingChangesets(ROOT),
+    releasedVersion: (short) => {
+      const t = newestTagMatching(`${SCOPE}${short}@*`);
+      return t ? t.slice(t.lastIndexOf('@') + 1) : null;
+    },
+  });
+  if (changedPkgs.length === 0) {
     console.log('check-changeset: no publishable src changed since last release — OK.');
     process.exit(0);
   }
 
-  // Packages named by a pending changeset.
-  const covered = new Set();
-  for (const { packages } of readPendingChangesets(ROOT)) {
-    for (const name of packages) {
-      if (name.startsWith(SCOPE)) covered.add(name.slice(SCOPE.length));
-    }
-  }
-
-  const releasedVersion = (short) => {
-    const t = newestTagMatching(`${SCOPE}${short}@*`);
-    return t ? t.slice(t.lastIndexOf('@') + 1) : null;
-  };
-
-  const uncovered = [];
-  for (const short of changedPkgs) {
-    if (covered.has(short)) continue;
-    const tagV = releasedVersion(short);
-    if (tagV === null) continue; // never released → inherently pending
-    if (pkgs[short].version !== tagV) continue; // already bumped → release pending
-    uncovered.push(short);
-  }
-
   if (uncovered.length > 0) {
     console.error('\ncheck-changeset: FAILED — publishable src changed with no changeset:');
-    for (const s of uncovered.sort()) {
+    for (const s of uncovered) {
       console.error(`  ${SCOPE}${s}  — add one with \`bunx changeset\``);
     }
     console.error('\nFor a truly non-shippable src change, use `bunx changeset --empty`.\n');
     process.exit(1);
   }
 
-  console.log(`check-changeset: OK — ${changedPkgs.size} changed package(s), all covered.`);
+  console.log(`check-changeset: OK — ${changedPkgs.length} changed package(s), all covered.`);
   process.exit(0);
 }

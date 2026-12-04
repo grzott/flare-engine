@@ -83,6 +83,31 @@ describe('decideGate', () => {
     expect(d.pass).toBe(false);
   });
 
+  it.each(['COMMENTED', 'PENDING'] as const)(
+    'an owner %s review after the approval does not withdraw it',
+    (state) => {
+      const d = decideGate(gate({ verdict: held, reviews: [review('APPROVED'), review(state)] }));
+      expect(d.pass).toBe(true);
+      expect(d.summary).toBe('approved by owner');
+    },
+  );
+
+  it('a comment on the head commit does not revive an approval of an older one', () => {
+    const d = decideGate(
+      gate({ verdict: held, reviews: [review('APPROVED', 'old'), review('COMMENTED')] }),
+    );
+    expect(d.pass).toBe(false);
+  });
+
+  it('a dismissed approval does not pass, alone or after an earlier approval', () => {
+    expect(decideGate(gate({ verdict: held, reviews: [review('DISMISSED')] })).pass).toBe(false);
+    const d = decideGate(
+      gate({ verdict: held, reviews: [review('APPROVED'), review('DISMISSED')] }),
+    );
+    expect(d.pass).toBe(false);
+    expect(d.summary).toBe('held, waiting for the owner: held path AGENTS.md');
+  });
+
   it('an approval by anyone but the owner does not count', () => {
     const d = decideGate(gate({ verdict: held, reviews: [review('APPROVED', HEAD, 'flare-bot')] }));
     expect(d.pass).toBe(false);

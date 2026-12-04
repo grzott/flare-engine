@@ -1,10 +1,11 @@
-import { afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { act, createContext, type ReactNode } from 'react';
 import { fade } from '../../src/core/presets';
 import type { SafeAreaInsets } from '../../src/native/safe-area';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { FlareToasterProps } from '../../src/runtime/toaster';
 import { installDom, type Rendered, render } from '../support/dom';
+import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -78,13 +79,6 @@ const touch = (id: string, handler: 'onTouchStart' | 'onTouchEnd' | 'onTouchCanc
   act(() => call({ nativeEvent: { locationX: 1, locationY: 1 } }));
 };
 
-/** Lets `ms` of real time pass. A timer due within it fires before this resolves. */
-const wait = async (ms: number): Promise<void> => {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
-};
-
 const ids = (): string[] => store.snapshot().map((record) => record.id);
 
 // The first toaster to mount loads react-native-safe-area-context, and every toaster renders
@@ -96,13 +90,16 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  jest.useFakeTimers();
   rn.reset();
   reanimated.reset();
   store = createToastStore();
 });
 
 afterEach(() => {
+  // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
   for (const r of rendered.splice(0)) r.unmount();
+  jest.useRealTimers();
 });
 
 test('the toasts are drawn in the provider’s overlay layer, which lets touches through', () => {
@@ -256,31 +253,39 @@ test('dismiss() exits every toast, the waiting ones without showing them', () =>
   expect(toasts()).toEqual([]);
 });
 
-test('a toast is dismissed after the duration, its own before the toaster’s', async () => {
-  mountToaster({ duration: 0.02 });
+test('a toast is dismissed after the duration, its own before the toaster’s', () => {
+  mountToaster({ duration: 2 });
   show('a');
   show('b', { duration: Number.POSITIVE_INFINITY });
 
-  await wait(60);
+  advance(1999);
+  expect(ids()).toEqual(['a', 'b']);
+  expect(exiting('a')).toBe(false);
+
+  advance(1);
   expect(ids()).toEqual(['b']);
   expect(exiting('a')).toBe(true);
   expect(exiting('b')).toBe(false);
 });
 
-test('a press pauses the timer, and its end lets the rest of it run', async () => {
-  mountToaster({ duration: 0.02 });
+test('a press pauses the timer, and its end lets the rest of it run', () => {
+  mountToaster({ duration: 2 });
   show('a');
   show('b');
   show('c');
+  advance(1500);
   touch('a', 'onTouchStart');
   touch('c', 'onTouchStart');
 
-  await wait(60);
+  advance(10_000);
   expect(ids()).toEqual(['a', 'c']);
 
+  // 500 ms of the 2 s were left when the presses began.
   touch('a', 'onTouchEnd');
   touch('c', 'onTouchCancel');
-  await wait(60);
+  advance(499);
+  expect(ids()).toEqual(['a', 'c']);
+  advance(1);
   expect(ids()).toEqual([]);
 });
 

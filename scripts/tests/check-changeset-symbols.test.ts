@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  checkFiles,
   extractCandidates,
   findDistFile,
   findUnbuiltPackages,
@@ -98,7 +99,7 @@ describe('extractCandidates — the extraction heuristic', () => {
   });
 });
 
-describe('resolveCandidate — resolution, including the removal union', () => {
+describe('resolveCandidate — resolution against one export/member surface', () => {
   it('resolves a real bare export', () => {
     expect(resolveCandidate('QueryBuilder', false, EXPORT_SET, MEMBER_SET)).toBe(true);
   });
@@ -118,17 +119,53 @@ describe('resolveCandidate — resolution, including the removal union', () => {
   it('fails a dotted path whose tail is not a known member', () => {
     expect(resolveCandidate('Prefab.teleport', true, EXPORT_SET, MEMBER_SET)).toBe(false);
   });
+});
 
-  it('a removed symbol resolves when the caller unions HEAD with the baseline surface', () => {
-    // Mirrors what `main` does: `new Set([...head.exportSet, ...baseline.exportSet])`.
-    // `ShopPanel` no longer exists at HEAD (removed) but existed at the last
-    // release — the design's answer to "removals are not a failure".
-    const headOnly = new Set(['QueryBuilder']);
-    const baselineOnly = new Set(['ShopPanel']);
-    const union = new Set([...headOnly, ...baselineOnly]);
+describe('checkFiles — the gate decision over HEAD and baseline surfaces', () => {
+  const HEAD = { exportSet: EXPORT_SET, memberSet: MEMBER_SET };
+  // `ShopPanel` and its `onBuy` member exist only at the last release.
+  const BASELINE = { exportSet: new Set(['ShopPanel']), memberSet: new Set(['onBuy']) };
+  const NONE = { exportSet: new Set<string>(), memberSet: new Set<string>() };
 
-    expect(resolveCandidate('ShopPanel', false, headOnly, MEMBER_SET)).toBe(false);
-    expect(resolveCandidate('ShopPanel', false, union, MEMBER_SET)).toBe(true);
+  it('passes an announced removal whose name exists only in the baseline surface', () => {
+    const files = [{ file: 'a.md', text: '`ShopPanel` and `ShopPanel.onBuy` are removed.' }];
+    expect(checkFiles(files, HEAD, BASELINE)).toEqual({ failures: [], candidateCount: 2 });
+  });
+
+  it('fails that same removal when there is no baseline to excuse it', () => {
+    const files = [{ file: 'a.md', text: '`ShopPanel` is removed.' }];
+    expect(checkFiles(files, HEAD, NONE)).toEqual({
+      failures: [{ file: 'a.md', candidate: 'ShopPanel', raw: 'ShopPanel' }],
+      candidateCount: 1,
+    });
+  });
+
+  it('fails a typo in neither surface, naming the file, the candidate and the raw span', () => {
+    const files = [
+      { file: 'ok.md', text: '`QueryBuilder` is unchanged.' },
+      { file: 'typo.md', text: '`QueryBuiIder<T>` gains `Prefab.spawn(world)`.' },
+    ];
+    expect(checkFiles(files, HEAD, BASELINE)).toEqual({
+      failures: [{ file: 'typo.md', candidate: 'QueryBuiIder', raw: 'QueryBuiIder<T>' }],
+      candidateCount: 3,
+    });
+  });
+
+  it('skips a candidate the file acknowledges with symbols-ok, but still counts it', () => {
+    const files = [
+      { file: 'a.md', text: '`GhostSymbol` is mentioned. <!-- symbols-ok: GhostSymbol -->' },
+    ];
+    expect(checkFiles(files, HEAD, BASELINE)).toEqual({ failures: [], candidateCount: 1 });
+  });
+
+  it('an acknowledgement applies to its own file only', () => {
+    const files = [
+      { file: 'a.md', text: '`GhostSymbol` here. <!-- symbols-ok: GhostSymbol -->' },
+      { file: 'b.md', text: '`GhostSymbol` here too.' },
+    ];
+    expect(checkFiles(files, HEAD, BASELINE).failures).toEqual([
+      { file: 'b.md', candidate: 'GhostSymbol', raw: 'GhostSymbol' },
+    ]);
   });
 });
 
@@ -141,16 +178,6 @@ describe('parseSymbolsOk — the escape hatch', () => {
     expect(parseSymbolsOk('<!-- symbols-ok: FooBar, baz.qux -->')).toEqual(
       new Set(['FooBar', 'baz.qux']),
     );
-  });
-
-  it('an escaped candidate is treated as acknowledged, not resolved', () => {
-    const text = '`GhostSymbol` is mentioned. <!-- symbols-ok: GhostSymbol -->';
-    const escaped = parseSymbolsOk(text);
-    const found = extractCandidates(text);
-    expect(found.length).toBe(1);
-    const { candidate } = found[0]!;
-    expect(escaped.has(candidate)).toBe(true);
-    expect(resolveCandidate(candidate, false, EXPORT_SET, MEMBER_SET)).toBe(false);
   });
 
   it('returns an empty set when there is no escape comment', () => {

@@ -18,37 +18,55 @@ const PACKAGES_DIR = 'packages';
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const packageJsonPaths = readdirSync(PACKAGES_DIR)
-  .map((dir) => join(PACKAGES_DIR, dir, 'package.json'))
-  .filter((path) => existsSync(path));
-
-const versions = new Map<string, string>();
-for (const path of packageJsonPaths) {
-  const pkg = JSON.parse(readFileSync(path, 'utf8')) as { name?: string; version?: string };
-  if (pkg.name?.startsWith('@flare-engine/') && pkg.version) {
-    versions.set(pkg.name, pkg.version);
-  }
-}
-
-let changedDeps = 0;
-let changedFiles = 0;
-for (const path of packageJsonPaths) {
-  let text = readFileSync(path, 'utf8');
-  let fileChanged = false;
+/** Pure: one manifest's text with every `workspace:` range on a known package made `^<version>`. */
+export const concretizeManifestText = (
+  source: string,
+  versions: ReadonlyMap<string, string>,
+): { text: string; changedDeps: number } => {
+  let text = source;
+  let changedDeps = 0;
   for (const [name, version] of versions) {
     const re = new RegExp(`("${escapeRegExp(name)}"\\s*:\\s*)"workspace:[^"]*"`, 'g');
     text = text.replace(re, (_match, prefix: string) => {
-      fileChanged = true;
       changedDeps += 1;
       return `${prefix}"^${version}"`;
     });
   }
-  if (fileChanged) {
-    writeFileSync(path, text);
-    changedFiles += 1;
-  }
-}
+  return { text, changedDeps };
+};
 
-console.log(
-  `concretize-workspace-deps: rewrote ${changedDeps} workspace:* deps across ${changedFiles} package.json files`,
-);
+/** Rewrite every `<packagesDir>/<dir>/package.json` in place; unchanged files are not written. */
+export const concretizeWorkspaceDeps = (
+  packagesDir: string,
+): { changedDeps: number; changedFiles: number } => {
+  const packageJsonPaths = readdirSync(packagesDir)
+    .map((dir) => join(packagesDir, dir, 'package.json'))
+    .filter((path) => existsSync(path));
+
+  const versions = new Map<string, string>();
+  for (const path of packageJsonPaths) {
+    const pkg = JSON.parse(readFileSync(path, 'utf8')) as { name?: string; version?: string };
+    if (pkg.name?.startsWith('@flare-engine/') && pkg.version) {
+      versions.set(pkg.name, pkg.version);
+    }
+  }
+
+  let changedDeps = 0;
+  let changedFiles = 0;
+  for (const path of packageJsonPaths) {
+    const result = concretizeManifestText(readFileSync(path, 'utf8'), versions);
+    if (result.changedDeps > 0) {
+      writeFileSync(path, result.text);
+      changedDeps += result.changedDeps;
+      changedFiles += 1;
+    }
+  }
+  return { changedDeps, changedFiles };
+};
+
+if (import.meta.main) {
+  const { changedDeps, changedFiles } = concretizeWorkspaceDeps(PACKAGES_DIR);
+  console.log(
+    `concretize-workspace-deps: rewrote ${changedDeps} workspace:* deps across ${changedFiles} package.json files`,
+  );
+}

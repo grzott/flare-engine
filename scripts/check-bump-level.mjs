@@ -98,95 +98,124 @@ function selftest() {
   return f;
 }
 
-const failures = selftest();
-if (failures.length > 0) {
-  console.error("\ncheck-bump-level: SELFTEST FAILED — the gate's own logic is broken:");
-  for (const x of failures) console.error(`  - ${x}`);
-  console.error('\nRefusing to report a result from an unproven gate.\n');
-  process.exit(1);
-}
-if (process.argv.includes('--selftest')) {
-  console.log('check-bump-level --selftest: OK — parser, precedence and status rules all hold.');
-  process.exit(0);
+/** Changeset file names in a `.changeset` directory. Throws when it is unreadable. */
+export function listChangesetFiles(changesetDir) {
+  return readdirSync(changesetDir).filter((n) => n.endsWith('.md') && n !== 'README.md');
 }
 
-let entries;
-try {
-  entries = readdirSync(CHANGESET_DIR).filter((n) => n.endsWith('.md') && n !== 'README.md');
-} catch (err) {
-  console.error(`\ncheck-bump-level: cannot read .changeset — ${err.message}\n`);
-  process.exit(2);
+/** Each named changeset's highest level and the ADR ids it cites. */
+export function readPending(changesetDir, entries) {
+  return entries.map((name) => {
+    const source = readFileSync(join(changesetDir, name), 'utf8');
+    return { name, level: maxLevel(parseLevels(source)), adrs: parseAdrRefs(source) };
+  });
 }
 
-const pending = entries.map((name) => {
-  const source = readFileSync(join(CHANGESET_DIR, name), 'utf8');
-  return { name, level: maxLevel(parseLevels(source)), adrs: parseAdrRefs(source) };
-});
-
-const highest = maxLevel(pending.map((p) => p.level).filter((l) => l !== null));
-
-if (highest === null || highest === 'patch') {
-  console.log(
-    `check-bump-level: OK — ${pending.length} pending changeset(s), highest level ` +
-      `${highest ?? 'none'}. No owner decision required.`,
-  );
-  process.exit(0);
+/** The changesets that raise the cut above `patch`. */
+export function raisedAbovePatch(pending) {
+  return pending.filter((p) => p.level !== null && RANK[p.level] > RANK.patch);
 }
 
-// Above patch. Find the changesets responsible and the ADR each one cites.
-const raised = pending.filter((p) => p.level !== null && RANK[p.level] > RANK.patch);
-
-let adrFiles;
-try {
-  adrFiles = readdirSync(DESIGN_DIR).filter((n) => /^adr-\d{4}/.test(n));
-} catch {
-  adrFiles = [];
-}
-
-const problems = [];
-for (const p of raised) {
-  if (p.adrs.length === 0) {
-    problems.push(`${p.name} is "${p.level}" and cites no ADR.`);
-    continue;
+/** One line per raised changeset that no accepted ADR in `designDir` authorises. */
+export function findBumpProblems(raised, designDir) {
+  let adrFiles;
+  try {
+    adrFiles = readdirSync(designDir).filter((n) => /^adr-\d{4}/.test(n));
+  } catch {
+    adrFiles = [];
   }
-  for (const id of p.adrs) {
-    const file = adrFiles.find((n) => n.startsWith(`adr-${id}`));
-    if (file === undefined) {
-      problems.push(`${p.name} cites ADR-${id}, which does not exist in docs/design/.`);
+
+  const problems = [];
+  for (const p of raised) {
+    if (p.adrs.length === 0) {
+      problems.push(`${p.name} is "${p.level}" and cites no ADR.`);
       continue;
     }
-    if (!isAccepted(readFileSync(join(DESIGN_DIR, file), 'utf8'))) {
-      problems.push(`${p.name} cites ADR-${id} (${file}), whose Status is not "Accepted".`);
+    for (const id of p.adrs) {
+      const file = adrFiles.find((n) => n.startsWith(`adr-${id}`));
+      if (file === undefined) {
+        problems.push(`${p.name} cites ADR-${id}, which does not exist in docs/design/.`);
+        continue;
+      }
+      if (!isAccepted(readFileSync(join(designDir, file), 'utf8'))) {
+        problems.push(`${p.name} cites ADR-${id} (${file}), whose Status is not "Accepted".`);
+      }
     }
   }
+  return problems;
 }
 
-if (problems.length === 0) {
-  console.log(
-    `check-bump-level: OK — "${highest}" bump authorised by an accepted ADR ` +
-      `(${raised.map((r) => `${r.name} -> ADR-${r.adrs.join('/')}`).join(', ')}).`,
+/** The pass/refuse decision over parsed changesets; `allowed` is the gate's answer. */
+export function judgePending(pending, designDir) {
+  const highest = maxLevel(pending.map((p) => p.level).filter((l) => l !== null));
+  if (highest === null || highest === 'patch') {
+    return { allowed: true, highest, raised: [], problems: [] };
+  }
+  // Above patch. Find the changesets responsible and the ADR each one cites.
+  const raised = raisedAbovePatch(pending);
+  const problems = findBumpProblems(raised, designDir);
+  return { allowed: problems.length === 0, highest, raised, problems };
+}
+
+if (import.meta.main) {
+  const failures = selftest();
+  if (failures.length > 0) {
+    console.error("\ncheck-bump-level: SELFTEST FAILED — the gate's own logic is broken:");
+    for (const x of failures) console.error(`  - ${x}`);
+    console.error('\nRefusing to report a result from an unproven gate.\n');
+    process.exit(1);
+  }
+  if (process.argv.includes('--selftest')) {
+    console.log('check-bump-level --selftest: OK — parser, precedence and status rules all hold.');
+    process.exit(0);
+  }
+
+  let entries;
+  try {
+    entries = listChangesetFiles(CHANGESET_DIR);
+  } catch (err) {
+    console.error(`\ncheck-bump-level: cannot read .changeset — ${err.message}\n`);
+    process.exit(2);
+  }
+
+  const pending = readPending(CHANGESET_DIR, entries);
+  const { allowed, highest, raised, problems } = judgePending(pending, DESIGN_DIR);
+
+  if (highest === null || highest === 'patch') {
+    console.log(
+      `check-bump-level: OK — ${pending.length} pending changeset(s), highest level ` +
+        `${highest ?? 'none'}. No owner decision required.`,
+    );
+    process.exit(0);
+  }
+
+  if (allowed) {
+    console.log(
+      `check-bump-level: OK — "${highest}" bump authorised by an accepted ADR ` +
+        `(${raised.map((r) => `${r.name} -> ADR-${r.adrs.join('/')}`).join(', ')}).`,
+    );
+    process.exit(0);
+  }
+
+  const consequence =
+    highest === 'major'
+      ? 'publishes 1.0.0 across every @flare-engine/* package. npm does not take a publish back.'
+      : 'opens the next 0.x minor across every @flare-engine/* package — a planned release, cut under an accepted ADR.';
+
+  console.error(
+    `\ncheck-bump-level: REFUSED — a "${highest}" bump needs your decision, not a changeset.\n`,
   );
-  process.exit(0);
+  console.error(
+    `  Versioning is lockstep (.changeset/config.json "fixed"), so this cut ${consequence}\n`,
+  );
+  for (const p of problems) console.error(`  - ${p}`);
+  console.error('\nTo proceed, the decision has to exist as a document:');
+  console.error('  1. Copy docs/design/adr-0000-template.md to docs/design/adr-<NNNN>-<slug>.md');
+  console.error('  2. Record the consumer impact and the migration path; set Status: Accepted');
+  console.error(
+    '  3. Cite it by id ("ADR-<NNNN>") in the body of the changeset that raises the level\n',
+  );
+  console.error('There is deliberately no env-var override: a stale benchmark is recoverable,');
+  console.error('a published major is not.\n');
+  process.exit(1);
 }
-
-const consequence =
-  highest === 'major'
-    ? 'publishes 1.0.0 across every @flare-engine/* package. npm does not take a publish back.'
-    : 'opens the next 0.x minor across every @flare-engine/* package — a planned release, cut under an accepted ADR.';
-
-console.error(
-  `\ncheck-bump-level: REFUSED — a "${highest}" bump needs your decision, not a changeset.\n`,
-);
-console.error(
-  `  Versioning is lockstep (.changeset/config.json "fixed"), so this cut ${consequence}\n`,
-);
-for (const p of problems) console.error(`  - ${p}`);
-console.error('\nTo proceed, the decision has to exist as a document:');
-console.error('  1. Copy docs/design/adr-0000-template.md to docs/design/adr-<NNNN>-<slug>.md');
-console.error('  2. Record the consumer impact and the migration path; set Status: Accepted');
-console.error(
-  '  3. Cite it by id ("ADR-<NNNN>") in the body of the changeset that raises the level\n',
-);
-console.error('There is deliberately no env-var override: a stale benchmark is recoverable,');
-console.error('a published major is not.\n');
-process.exit(1);

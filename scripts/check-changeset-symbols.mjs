@@ -498,6 +498,28 @@ export function collectInputFiles() {
   return files;
 }
 
+/**
+ * The gate's decision over already-read inputs. A candidate fails unless the
+ * file acknowledges it (`symbols-ok`) or it resolves against HEAD's surface
+ * unioned with the baseline's — the union is what excuses an announced removal.
+ */
+export function checkFiles(files, headSurface, baselineSurface) {
+  const exportSet = new Set([...headSurface.exportSet, ...baselineSurface.exportSet]);
+  const memberSet = new Set([...headSurface.memberSet, ...baselineSurface.memberSet]);
+  const failures = [];
+  let candidateCount = 0;
+  for (const { file, text } of files) {
+    const escaped = parseSymbolsOk(text);
+    for (const { raw, candidate, hasDot } of extractCandidates(text)) {
+      candidateCount++;
+      if (escaped.has(candidate)) continue;
+      if (resolveCandidate(candidate, hasDot, exportSet, memberSet)) continue;
+      failures.push({ file, candidate, raw });
+    }
+  }
+  return { failures, candidateCount };
+}
+
 if (import.meta.main) {
   const targets = discoverPublishTargets();
 
@@ -514,8 +536,6 @@ if (import.meta.main) {
   const head = buildHeadSurface(targets);
   const baselineCommit = resolveBaselineCommit();
   const baseline = buildBaselineSurface(targets, baselineCommit);
-  const exportSet = new Set([...head.exportSet, ...baseline.exportSet]);
-  const memberSet = new Set([...head.memberSet, ...baseline.memberSet]);
 
   if (!baselineCommit) {
     console.log(
@@ -525,20 +545,11 @@ if (import.meta.main) {
   }
 
   const inputFiles = collectInputFiles();
-  const failures = [];
-  let candidateCount = 0;
-
-  for (const filePath of inputFiles) {
-    const text = readFileSync(filePath, 'utf8');
-    const escaped = parseSymbolsOk(text);
-    const candidates = extractCandidates(text);
-    for (const { raw, candidate, hasDot } of candidates) {
-      candidateCount++;
-      if (escaped.has(candidate)) continue;
-      if (resolveCandidate(candidate, hasDot, exportSet, memberSet)) continue;
-      failures.push({ file: filePath, candidate, raw });
-    }
-  }
+  const { failures, candidateCount } = checkFiles(
+    inputFiles.map((file) => ({ file, text: readFileSync(file, 'utf8') })),
+    head,
+    baseline,
+  );
 
   if (failures.length > 0) {
     console.error('check-changeset-symbols: FAILED — unresolved symbol(s):\n');

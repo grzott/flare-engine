@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { flip } from '../../src/core/presets';
@@ -8,6 +8,7 @@ import type { ToastStore } from '../../src/runtime/toast-store';
 import type { FlareToasterProps } from '../../src/runtime/toaster';
 import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 
 installDom();
@@ -58,12 +59,7 @@ const finish = async (animations: FakeAnimation[]): Promise<void> => {
   });
 };
 
-/** Lets `ms` of real time pass. A timer due within it fires before this resolves. */
-const wait = async (ms: number): Promise<void> => {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
-};
+const ids = (): string[] => store.snapshot().map((record) => record.id);
 
 const pointer = (el: Element, type: 'pointerover' | 'pointerout'): void => {
   act(() => {
@@ -72,12 +68,15 @@ const pointer = (el: Element, type: 'pointerover' | 'pointerout'): void => {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   waapi.reset();
   store = createToastStore();
 });
 
 afterEach(() => {
+  // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
   for (const r of rendered.splice(0)) r.unmount();
+  jest.useRealTimers();
 });
 
 test('the toasts are portalled into document.body, in a fixed container at the bottom', () => {
@@ -170,56 +169,65 @@ test('dismiss() exits every toast, the waiting ones without showing them', async
   expect(toasts()).toEqual([]);
 });
 
-test('a toast is dismissed after the duration, its own before the toaster’s', async () => {
-  mountToaster({ duration: 0.02 });
+test('a toast is dismissed after the duration, its own before the toaster’s', () => {
+  mountToaster({ duration: 2 });
   show('a');
   show('b', { duration: Number.POSITIVE_INFINITY });
-  expect(store.snapshot().map((record) => record.id)).toEqual(['a', 'b']);
 
-  await wait(60);
-  expect(store.snapshot().map((record) => record.id)).toEqual(['b']);
+  advance(1999);
+  expect(ids()).toEqual(['a', 'b']);
+  expect(exiting('a')).toBe(false);
+
+  advance(1);
+  expect(ids()).toEqual(['b']);
   expect(exiting('a')).toBe(true);
   expect(exiting('b')).toBe(false);
 });
 
-test('a waiting toast starts its count when it shows', async () => {
+test('a waiting toast starts its count when it shows', () => {
   mountToaster({ visibleToasts: 1, duration: Number.POSITIVE_INFINITY });
   show('a');
-  show('b', { duration: 0.02 });
-  await wait(60);
-  expect(store.snapshot().map((record) => record.id)).toEqual(['a', 'b']);
+  show('b', { duration: 2 });
+  advance(10_000);
+  expect(ids()).toEqual(['a', 'b']);
 
   act(() => store.dismiss('a'));
-  await wait(60);
-  expect(store.snapshot()).toEqual([]);
+  advance(1999);
+  expect(ids()).toEqual(['b']);
+  advance(1);
+  expect(ids()).toEqual([]);
 });
 
-test('hovering a toast pauses its timer, and leaving lets the rest of it run', async () => {
-  mountToaster({ duration: 0.02 });
+test('hovering a toast pauses its timer, and leaving lets the rest of it run', () => {
+  mountToaster({ duration: 2 });
   show('a');
   show('b');
+  advance(1500);
   pointer(toastOf('a'), 'pointerover');
 
-  await wait(60);
-  expect(store.snapshot().map((record) => record.id)).toEqual(['a']);
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
   expect(exiting('a')).toBe(false);
 
+  // 500 ms of the 2 s were left when the pointer came.
   pointer(toastOf('a'), 'pointerout');
-  await wait(60);
-  expect(store.snapshot()).toEqual([]);
+  advance(499);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
   expect(exiting('a')).toBe(true);
 });
 
-test('an update of a toast starts its count again', async () => {
-  mountToaster({ duration: 0.4 });
+test('an update of a toast starts its count again', () => {
+  mountToaster({ duration: 4 });
   show('a');
-  await wait(250);
+  advance(2500);
   show('a');
-  // Past the end of the first count, and well short of the end of the second.
-  await wait(250);
-  expect(store.snapshot().map((record) => record.id)).toEqual(['a']);
-  await wait(250);
-  expect(store.snapshot()).toEqual([]);
+  // Past the end of the first count, and a millisecond short of the end of the second.
+  advance(3999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
 });
 
 test('without a store the toaster renders the one behind toast()', async () => {

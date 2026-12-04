@@ -43,6 +43,29 @@ let _makeNonTextureImageCount = 0;
 let _makeOffscreenCalls: Array<{ width: number; height: number }> = [];
 let _drawPictureCount = 0;
 let _surfaceDisposeCount = 0;
+// When true the mocked MakeOffscreen logs the call and returns null, as Skia
+// does when the GPU cannot allocate the surface.
+let _makeOffscreenFails = false;
+// The pictures the bridge finished recording and the ones an offscreen surface
+// drew, in order, so a test can tell the frame's own picture was the one drawn.
+let _finishedPictures: unknown[] = [];
+let _drawnPictures: unknown[] = [];
+let _surfaceFlushCount = 0;
+
+// Every instance the mocked engine constructors produced, by GameContextValue
+// key, and the arguments GameView constructed them with.
+let _constructed: Record<string, unknown[]> = {};
+let _constructorArgs: Record<string, unknown[]> = {};
+
+function trackConstructed(key: string, instance: unknown, args: unknown[]): void {
+  const instances = _constructed[key] ?? [];
+  instances.push(instance);
+  _constructed[key] = instances;
+  _constructorArgs[key] = args;
+}
+
+// The bridge the mocked createFrameRenderer returned for the current mount.
+let _bridgeInstance: { canvas: unknown; drawAtlas: unknown } | null = null;
 
 // Controls what the mocked bridge's hasPostFxBinding() returns.
 let _hasPostFxBinding = false;
@@ -241,8 +264,9 @@ mock.module('react-native-reanimated', () => ({
 // ADR-0002: the native capture dispatches through `scheduleOnUI` from
 // react-native-worklets, not Reanimated's deprecated curried `runOnUI`. The
 // real one hops to the UI thread, so the worklet body is deliberately NOT run
-// here — the assertion is about which thread the capture is scheduled on, not
-// what it draws.
+// by the mock — most assertions are about which thread the capture is scheduled
+// on, not what it draws. The tests of the body itself run the recorded dispatch
+// by hand through runScheduledCapture().
 //
 // `scheduleOnUI(fn, ...args)` is a single call where `runOnUI(fn)(...args)` was
 // two, so schedule-count and dispatch-count are now necessarily equal. Both are
@@ -259,10 +283,18 @@ mock.module('react-native-worklets', () => ({
   },
 }));
 
+/** Run the last scheduled native capture, as the UI thread would. */
+function runScheduledCapture(): void {
+  (_runOnUILastFn as (...args: unknown[]) => void)(..._runOnUILastArgs);
+}
+
 mock.module('@shopify/react-native-skia', () => ({
   Canvas: 'Canvas',
   Image: 'Image',
   ImageShader: 'ImageShader',
+  // GameView does not import Picture. It is exported so that a tree rendering
+  // one would be recorded as a 'Picture' element instead of failing to link.
+  Picture: 'Picture',
   Rect: 'Rect',
   RuntimeShader: 'RuntimeShader',
   Shader: 'Shader',
@@ -273,17 +305,21 @@ mock.module('@shopify/react-native-skia', () => ({
     Surface: {
       MakeOffscreen: (width: number, height: number) => {
         _makeOffscreenCalls.push({ width, height });
+        if (_makeOffscreenFails) return null;
         const surface: Record<string, unknown> = {
           getCanvas: () => ({
-            drawPicture: () => {
+            drawPicture: (picture: unknown) => {
               _drawPictureCount++;
+              _drawnPictures.push(picture);
             },
             drawRect: (rect: { x: number; y: number; width: number; height: number }) => {
               _drawRectCount++;
               _drawRectLast = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
             },
           }),
-          flush: () => {},
+          flush: () => {
+            _surfaceFlushCount++;
+          },
           makeImageSnapshot: () => {
             const snapshot: Record<string | symbol, unknown> = {
               kind: 'snapshot',
@@ -364,7 +400,11 @@ mock.module('@shopify/react-native-skia', () => ({
           drawAtlas: () => {},
         };
       },
-      finishRecordingAsPicture: () => ({}),
+      finishRecordingAsPicture: () => {
+        const picture = {};
+        _finishedPictures.push(picture);
+        return picture;
+      },
     }),
   },
 }));
@@ -407,15 +447,19 @@ class MockLoop {
 
 mock.module('@flare-engine/core', () => ({
   GameLoop: class extends MockLoop {
-    constructor() {
+    constructor(...args: unknown[]) {
       super();
       _loopInstance = this;
+      trackConstructed('loop', this, args);
     }
   },
 }));
 
 mock.module('@flare-engine/ecs', () => ({
   World: class {
+    constructor(...args: unknown[]) {
+      trackConstructed('world', this, args);
+    }
     query(..._defs: unknown[]): unknown {
       return { [Symbol.iterator]: () => [][Symbol.iterator]() };
     }
@@ -460,7 +504,9 @@ let _rendererInstance: MockRenderer | null = null;
 
 class MockRenderer {
   calls: RendererCall[] = [];
+  canvas: unknown = null;
   setCanvas(c: unknown): void {
+    this.canvas = c;
     this.calls.push({ op: 'setCanvas', args: [c] });
   }
   begin(clearColor: number): void {
@@ -479,8 +525,10 @@ let _batchInstance: MockBatch | null = null;
 class MockBatch {
   flushCalls = 0;
   renderer: MockRenderer | null = null;
-  flush(_drawAtlas: unknown, renderer: MockRenderer): void {
+  drawAtlas: unknown = null;
+  flush(drawAtlas: unknown, renderer: MockRenderer): void {
     this.flushCalls++;
+    this.drawAtlas = drawAtlas;
     this.renderer = renderer;
     renderer.calls.push({ op: 'flush' });
   }
@@ -488,21 +536,24 @@ class MockBatch {
 
 mock.module('@flare-engine/render', () => ({
   Camera2D: class extends MockCamera2D {
-    constructor() {
+    constructor(...args: unknown[]) {
       super();
       _cameraInstance = this;
+      trackConstructed('camera', this, args);
     }
   },
   Renderer: class extends MockRenderer {
-    constructor() {
+    constructor(...args: unknown[]) {
       super();
       _rendererInstance = this;
+      trackConstructed('renderer', this, args);
     }
   },
   SpriteBatch: class extends MockBatch {
-    constructor() {
+    constructor(...args: unknown[]) {
       super();
       _batchInstance = this;
+      trackConstructed('batch', this, args);
     }
   },
   flashIntensity: (effect: { duration: number; elapsed: number }) => {
@@ -541,7 +592,7 @@ mock.module('@flare-engine/render', () => ({
       rotate: () => {},
       clear: () => {},
     };
-    return {
+    const bridge = {
       canvas,
       beginFrame: (w: number, h: number, t = 0, pd = 1) => {
         _beginFrameTimeArgs.push(t);
@@ -567,6 +618,8 @@ mock.module('@flare-engine/render', () => ({
         return recorder.finishRecordingAsPicture();
       },
     };
+    _bridgeInstance = bridge;
+    return bridge;
   },
   WATER_SKSL: '',
   FOG_SKSL: '',
@@ -581,7 +634,11 @@ mock.module('@flare-engine/render', () => ({
 }));
 
 mock.module('@flare-engine/audio', () => ({
-  AudioManager: class {},
+  AudioManager: class {
+    constructor(...args: unknown[]) {
+      trackConstructed('audio', this, args);
+    }
+  },
 }));
 
 let _inputInstance: MockInput | null = null;
@@ -620,9 +677,10 @@ class MockInput {
 
 mock.module('@flare-engine/input', () => ({
   InputManager: class extends MockInput {
-    constructor() {
+    constructor(...args: unknown[]) {
       super();
       _inputInstance = this;
+      trackConstructed('input', this, args);
     }
   },
   createJoystickState: () => ({ active: false, offset: { x: 0, y: 0 }, pointerId: null }),
@@ -635,11 +693,19 @@ mock.module('@flare-engine/input', () => ({
 }));
 
 mock.module('@flare-engine/assets', () => ({
-  AssetManager: class {},
+  AssetManager: class {
+    constructor(...args: unknown[]) {
+      trackConstructed('assets', this, args);
+    }
+  },
 }));
 
 mock.module('@flare-engine/scene', () => ({
-  SceneManager: class {},
+  SceneManager: class {
+    constructor(...args: unknown[]) {
+      trackConstructed('scenes', this, args);
+    }
+  },
 }));
 
 const reactModule = await import('../src/game-view.js');
@@ -700,6 +766,13 @@ beforeEach(() => {
   _makeOffscreenCalls = [];
   _drawPictureCount = 0;
   _surfaceDisposeCount = 0;
+  _makeOffscreenFails = false;
+  _finishedPictures = [];
+  _drawnPictures = [];
+  _surfaceFlushCount = 0;
+  _constructed = {};
+  _constructorArgs = {};
+  _bridgeInstance = null;
   _runOnUICount = 0;
   _runOnUIDispatchCount = 0;
   _runOnUILastFn = null;
@@ -713,17 +786,159 @@ afterEach(() => {
   }
 });
 
+const CONTEXT_KEYS = [
+  'world',
+  'camera',
+  'input',
+  'audio',
+  'assets',
+  'scenes',
+  'loop',
+  'renderer',
+  'batch',
+];
+
 describe('GameView', () => {
-  it('exports GameView as a function', () => {
-    expect(typeof reactModule.GameView).toBe('function');
+  it('the context given to onReady and to descendants holds the one instance of each engine object', () => {
+    const received: unknown[] = [];
+    const tree = mount({
+      onReady: (ctx) => {
+        received.push(ctx);
+      },
+    });
+
+    expect(received).toHaveLength(1);
+    const ctx = received[0] as Record<string, unknown>;
+    expect(Object.keys(ctx).sort()).toEqual([...CONTEXT_KEYS].sort());
+    for (const key of CONTEXT_KEYS) {
+      expect(_constructed[key]).toHaveLength(1);
+      expect(ctx[key]).toBe(_constructed[key]?.[0]);
+    }
+    // The outer Provider carries the safe area; the one inside it is GameContext's.
+    const safeAreaProvider = findByType(tree, 'Provider');
+    const gameProvider = flatChildren(safeAreaProvider!)[0];
+    expect(gameProvider?.type).toBe('Provider');
+    expect(gameProvider?.props.value).toBe(ctx);
+    unmountAll();
   });
 
-  it('creates GameContextValue via useMemo on construction', () => {
+  it('onReady runs once, before the loop starts', () => {
+    const startedAtReady: boolean[] = [];
+    mount({
+      onReady: () => {
+        startedAtReady.push(_loopInstance!._started);
+      },
+    });
+
+    expect(startedAtReady).toEqual([false]);
+    expect(_loopInstance!._started).toBe(true);
+    unmountAll();
+  });
+});
+
+describe('GameView — GameConfig', () => {
+  it('fixedDt and maxDt reach the GameLoop constructor', () => {
+    mount({ config: { fixedDt: 0.008, maxDt: 0.1 } });
+    expect(_constructorArgs.loop).toEqual([{ fixedDt: 0.008, maxDt: 0.1 }]);
+    unmountAll();
+  });
+
+  it('assetLoader is the loader the AssetManager is constructed with', () => {
+    const assetLoader = () => Promise.resolve(null);
+    mount({ config: { assetLoader } });
+    expect(_constructorArgs.assets).toHaveLength(1);
+    expect(_constructorArgs.assets?.[0]).toBe(assetLoader);
+    unmountAll();
+  });
+
+  it('without an assetLoader the AssetManager gets a loader that resolves null', async () => {
     mount();
-    expect(_loopInstance).not.toBeNull();
-    expect(_cameraInstance).not.toBeNull();
-    expect(_rendererInstance).not.toBeNull();
-    expect(_batchInstance).not.toBeNull();
+    const loader = _constructorArgs.assets?.[0] as (key: string) => Promise<unknown>;
+    expect(await loader('hero.png')).toBeNull();
+    unmountAll();
+  });
+
+  it('renderer.begin clears to opaque black by default', () => {
+    mount();
+    tick();
+    const begin = _rendererInstance!.calls.find((c) => c.op === 'begin');
+    expect(begin?.args).toEqual([0xff000000]);
+    unmountAll();
+  });
+
+  it('renderer.begin clears to config.clearColor when it is set', () => {
+    mount({ config: { clearColor: 0xff123456 } });
+    tick();
+    const begin = _rendererInstance!.calls.find((c) => c.op === 'begin');
+    expect(begin?.args).toEqual([0xff123456]);
+    unmountAll();
+  });
+
+  it('onRenderBackground runs after applyCamera and before the batch flush, with the context and the renderer canvas', () => {
+    const ready: unknown[] = [];
+    const seen: Array<{ ctx: unknown; canvas: unknown; ops: string[] }> = [];
+    mount({
+      onReady: (ctx) => {
+        ready.push(ctx);
+      },
+      config: {
+        onRenderBackground: (ctx, canvas) => {
+          seen.push({ ctx, canvas, ops: _rendererInstance!.calls.map((c) => c.op) });
+        },
+      },
+    });
+
+    tick();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.ops).toEqual(['setCanvas', 'begin', 'applyCamera']);
+    expect(seen[0]?.ctx).toBe(ready[0]);
+    expect(_bridgeInstance).not.toBeNull();
+    expect(seen[0]?.canvas).toBe(_bridgeInstance?.canvas);
+    expect(_rendererInstance!.calls.map((c) => c.op)).toEqual([
+      'setCanvas',
+      'begin',
+      'applyCamera',
+      'flush',
+      'end',
+    ]);
+    unmountAll();
+  });
+
+  it('Canvas is not opaque by default', () => {
+    const canvas = findByType(mount(), 'Canvas');
+    expect(canvas?.props.opaque).toBe(false);
+    unmountAll();
+  });
+
+  it('config.opaque makes the Canvas opaque', () => {
+    const canvas = findByType(mount({ config: { opaque: true } }), 'Canvas');
+    expect(canvas?.props.opaque).toBe(true);
+    unmountAll();
+  });
+});
+
+describe('GameView — container View', () => {
+  it('onLayout sets the camera viewport to the laid-out size', () => {
+    mount();
+    const onLayout = _capturedContainerProps?.onLayout as (e: unknown) => void;
+
+    onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 412, height: 915 } } });
+
+    expect(_cameraInstance!.setViewportCalls).toEqual([{ w: 412, h: 915 }]);
+    unmountAll();
+  });
+
+  it('onResponderTerminate lifts the touch the OS took away', () => {
+    mount();
+    const grant = _capturedContainerProps?.onResponderGrant as (e: unknown) => void;
+    const terminate = _capturedContainerProps?.onResponderTerminate as (e: unknown) => void;
+
+    grant(grantEvent('4', 30, 40));
+    terminate(releaseEvent('4', 35, 45));
+
+    expect(_inputInstance!.pointerUpCalls).toEqual([{ id: 4, x: 35, y: 45 }]);
+    expect(_inputInstance!.touches).toEqual([]);
     unmountAll();
   });
 });
@@ -813,50 +1028,35 @@ describe('GameView — input wiring', () => {
 });
 
 describe('GameView — PostFxRenderHook', () => {
-  it('onRenderPostFx receives bridge as 3rd argument', () => {
-    const received: unknown[] = [];
+  it('onRenderPostFx runs once per frame after the batch flush and before renderer.end, with the context, the renderer canvas and the frame bridge', () => {
+    const ready: unknown[] = [];
+    const seen: Array<{ ctx: unknown; canvas: unknown; bridge: unknown; ops: string[] }> = [];
     mount({
+      onReady: (ctx) => {
+        ready.push(ctx);
+      },
       config: {
-        onRenderPostFx: (_ctx, _canvas, bridge) => {
-          received.push(bridge);
+        onRenderPostFx: (ctx, canvas, bridge) => {
+          seen.push({ ctx, canvas, bridge, ops: _rendererInstance!.calls.map((c) => c.op) });
         },
       },
     });
-    _loopInstance!.onPreRender._handler?.();
-    expect(received).toHaveLength(1);
-    expect(received[0]).not.toBeNull();
-    unmountAll();
-  });
 
-  it('bridge passed to onRenderPostFx exposes setPostFxBinding method', () => {
-    let capturedBridge: unknown;
-    mount({
-      config: {
-        onRenderPostFx: (_ctx, _canvas, bridge) => {
-          capturedBridge = bridge;
-        },
-      },
-    });
-    _loopInstance!.onPreRender._handler?.();
-    expect(typeof (capturedBridge as { setPostFxBinding?: unknown })?.setPostFxBinding).toBe(
-      'function',
-    );
-    unmountAll();
-  });
+    tick();
 
-  it('bridge passed to onRenderPostFx exposes buildPostFxPasses method', () => {
-    let capturedBridge: unknown;
-    mount({
-      config: {
-        onRenderPostFx: (_ctx, _canvas, bridge) => {
-          capturedBridge = bridge;
-        },
-      },
-    });
-    _loopInstance!.onPreRender._handler?.();
-    expect(typeof (capturedBridge as { buildPostFxPasses?: unknown })?.buildPostFxPasses).toBe(
-      'function',
-    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.ops).toEqual(['setCanvas', 'begin', 'applyCamera', 'flush']);
+    expect(seen[0]?.ctx).toBe(ready[0]);
+    expect(_bridgeInstance).not.toBeNull();
+    expect(seen[0]?.bridge).toBe(_bridgeInstance);
+    expect(seen[0]?.canvas).toBe(_bridgeInstance?.canvas);
+    // The bridge the hook binds its chain on is the one the frame was drawn through.
+    expect(_batchInstance!.drawAtlas).toBe(_bridgeInstance?.drawAtlas);
+    expect(_rendererInstance!.calls.at(-1)?.op).toBe('end');
+
+    tick();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.bridge).toBe(_bridgeInstance);
     unmountAll();
   });
 
@@ -992,14 +1192,6 @@ describe('GameView — high-DPI scene texture', () => {
     unmountAll();
 
     expect(_dimensionsListeners).toHaveLength(0);
-  });
-
-  it('rendered tree contains no Picture node (Picture import removed)', () => {
-    // If <Picture> were referenced, the mock would need 'Picture' exported.
-    // The game-view mock intentionally omits it; importing it would throw.
-    // We verify indirectly: mounting must not throw even though 'Picture' is absent from mock.
-    expect(() => mount()).not.toThrow();
-    unmountAll();
   });
 });
 
@@ -1828,26 +2020,29 @@ describe('GameView — XR-1c: the scene capture runs on the right thread', () =>
     unmountAll();
   });
 
-  it('native: a function — not an inline closure — is handed to runOnUI', () => {
+  it('native: every frame dispatches the same function reference, not a per-frame closure', () => {
     _mockPlatformOS = 'ios';
     mount();
     const camera = _cameraInstance!;
     camera.viewportWidth = 320;
     camera.viewportHeight = 240;
     tick();
+    const first = _runOnUILastFn;
     tick();
-    expect(typeof _runOnUILastFn).toBe('function');
+    expect(_runOnUIDispatchCount).toBe(2);
+    expect(typeof first).toBe('function');
+    expect(_runOnUILastFn).toBe(first);
     unmountAll();
   });
 
   // NOT asserted here, deliberately: that the shipped function still carries its
   // `'worklet'` directive. Bun's test transpile strips the directive from source
-  // (observed 2026-09-01 — `String(fn)` shows a bare arrow), while tsup's output
-  // keeps it, so any source-level assertion tests the transpiler rather than the
-  // artifact and would fail while the artifact is correct. Reanimated only hops a
-  // function to the UI thread if its Babel plugin saw that directive; lose it in
-  // bundling and native silently returns to the black frame with every test here
-  // still green. Guard it on `dist/index.mjs`, not from this file.
+  // (observed 2026-09-01 — `String(fn)` shows a bare arrow), while the build's
+  // output keeps it, so any source-level assertion tests the transpiler rather
+  // than the artifact and would fail while the artifact is correct. Reanimated
+  // only hops a function to the UI thread if its Babel plugin saw that directive;
+  // lose it in bundling and native silently returns to the black frame with every
+  // test here still green. worklet-directive.test.ts guards it on the built dist.
 
   it('native: makeNonTextureImage not called — no GPU→CPU readback', () => {
     // Forcing the readback also fixes the black frame, at a per-frame cost.
@@ -1893,6 +2088,111 @@ describe('GameView — XR-1c: the scene capture runs on the right thread', () =>
     if (DISPOSE !== undefined) {
       expect(_surfaceDisposeCount).toBe(1);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The native capture's body. The mocked scheduleOnUI only records the dispatch,
+// so these run it by hand against the mocked Skia, once per frame, the way the
+// UI thread would. _sharedValues[0] is sceneImage, the value <Image> samples.
+// ---------------------------------------------------------------------------
+
+function mountNativeAt(width: number, height: number): { value: unknown } {
+  _mockPlatformOS = 'ios';
+  mount();
+  const camera = _cameraInstance!;
+  camera.viewportWidth = width;
+  camera.viewportHeight = height;
+  return _sharedValues[0] as { value: unknown };
+}
+
+function captureFrame(): void {
+  tick();
+  runScheduledCapture();
+}
+
+describe('GameView — native capture worklet body', () => {
+  it('three frames at one size share one offscreen surface, draw each frame picture and publish its snapshot', () => {
+    const sceneImage = mountNativeAt(320, 240);
+    const published: unknown[] = [];
+
+    for (let i = 0; i < 3; i++) {
+      captureFrame();
+      published.push(sceneImage.value);
+    }
+
+    expect(_makeOffscreenCalls).toEqual([{ width: 320, height: 240 }]);
+    expect(_finishedPictures).toHaveLength(3);
+    expect(_drawnPictures).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      expect(_drawnPictures[i]).toBe(_finishedPictures[i]);
+      expect((published[i] as { kind: string }).kind).toBe('snapshot');
+    }
+    expect(new Set(published).size).toBe(3);
+    expect(_surfaceFlushCount).toBe(3);
+    expect(_makeNonTextureImageCount).toBe(0);
+    unmountAll();
+  });
+
+  it('a pixel-ratio change reallocates the surface once at the new physical size', () => {
+    mountNativeAt(320, 240);
+    captureFrame();
+
+    _mockPixelRatio = 2;
+    fireDimensionsChange();
+    captureFrame();
+    captureFrame();
+
+    expect(_makeOffscreenCalls).toEqual([
+      { width: 320, height: 240 },
+      { width: 640, height: 480 },
+    ]);
+    expect(_drawPictureCount).toBe(3);
+    unmountAll();
+  });
+
+  it('a rotation that swaps width and height reallocates the surface', () => {
+    mountNativeAt(320, 240);
+    captureFrame();
+
+    const camera = _cameraInstance!;
+    camera.viewportWidth = 240;
+    camera.viewportHeight = 320;
+    captureFrame();
+
+    expect(_makeOffscreenCalls).toEqual([
+      { width: 320, height: 240 },
+      { width: 240, height: 320 },
+    ]);
+    unmountAll();
+  });
+
+  it('a failed surface allocation draws nothing and keeps the last published image; the next frame retries', () => {
+    const sceneImage = mountNativeAt(320, 240);
+    captureFrame();
+    const lastGood = sceneImage.value;
+    expect((lastGood as { kind: string }).kind).toBe('snapshot');
+
+    _cameraInstance!.viewportWidth = 400;
+    _makeOffscreenFails = true;
+    captureFrame();
+
+    expect(_makeOffscreenCalls).toHaveLength(2);
+    expect(_drawPictureCount).toBe(1);
+    expect(sceneImage.value).toBe(lastGood);
+
+    _makeOffscreenFails = false;
+    captureFrame();
+
+    expect(_makeOffscreenCalls).toEqual([
+      { width: 320, height: 240 },
+      { width: 400, height: 240 },
+      { width: 400, height: 240 },
+    ]);
+    expect(_drawPictureCount).toBe(2);
+    expect((sceneImage.value as { kind: string }).kind).toBe('snapshot');
+    expect(sceneImage.value).not.toBe(lastGood);
+    unmountAll();
   });
 });
 
@@ -2032,6 +2332,21 @@ describe('GameView — postfx passes with sampler children (#53)', () => {
     expect(findByType(tree, 'Rect')).toBeNull();
     expect(findByType(tree, 'Shader')).toBeNull();
     expect(findByType(tree, 'ImageShader')).toBeNull();
+    unmountAll();
+  });
+
+  it('a postfx-free tree is one Image of the scene texture, with no Picture node', () => {
+    // XR-1 removed the per-frame <Picture> render path; the scene reaches the
+    // canvas only through the shared-value image.
+    _viewportOverride = { w: 400, h: 600 };
+    const tree = mount();
+
+    expect(findByType(tree, 'Picture')).toBeNull();
+    const canvas = findByType(tree, 'Canvas');
+    const kids = flatChildren(canvas!);
+    expect(kids.map((k) => k.type)).toEqual(['Image']);
+    expect(kids[0]!.props.image).toBe(_sharedValues[0]);
+    expect(flatChildren(kids[0]!)).toHaveLength(0);
     unmountAll();
   });
 });

@@ -81,14 +81,6 @@ function callsContainingChild(node: unknown): JsxCall[] {
 }
 
 describe('VirtualJoystick', () => {
-  it('exports VirtualJoystick as a function', () => {
-    expect(typeof VirtualJoystick).toBe('function');
-  });
-
-  it('accepts config, onStateChange, style props (compile-time check)', () => {
-    expect(VirtualJoystick).toBeDefined();
-  });
-
   // --- skin slot: base ---
 
   it('base provided — a jsx call carries that node as a child', () => {
@@ -146,6 +138,26 @@ describe('VirtualJoystick', () => {
           s !== null && typeof s === 'object' && (s as Record<string, unknown>).width === 40,
       );
     expect(knobStyle?.pointerEvents).toBe('none');
+  });
+
+  // --- skin wrappers are not touch targets ---
+
+  // The grant handler reads locationX against the stick, which holds only while
+  // no child of the stick can be hit — including the wrappers around a skin.
+  it('custom thumb — its wrapper is not a touch target', () => {
+    const customThumb = { type: 'Knob', props: {}, key: null };
+    render({ thumb: customThumb });
+    const wrappers = callsContainingChild(customThumb);
+    expect(wrappers).toHaveLength(1);
+    expect(wrappers[0]?.props.pointerEvents).toBe('none');
+  });
+
+  it('custom base — its wrapper is not a touch target', () => {
+    const customBase = { type: 'Image', props: {}, key: null };
+    render({ base: customBase });
+    const wrappers = callsContainingChild(customBase);
+    expect(wrappers).toHaveLength(1);
+    expect(wrappers[0]?.props.pointerEvents).toBe('none');
   });
 
   // --- maxRadius flows into sizing ---
@@ -238,11 +250,29 @@ describe('VirtualJoystick', () => {
 });
 
 describe('VirtualButton', () => {
-  it('exports VirtualButton as a function', () => {
-    expect(typeof VirtualButton).toBe('function');
+  function renderButton(props: Parameters<typeof VirtualButton>[0]): JsxCall {
+    jsxCalls.length = 0;
+    VirtualButton(props);
+    const root = jsxCalls.at(-1);
+    if (root === undefined) throw new Error('VirtualButton rendered nothing');
+    return root;
+  }
+
+  it("the caller's style comes after the built-in button style, so it overrides it", () => {
+    const callerStyle = { width: 96, opacity: 0.5 };
+    const root = renderButton({ style: callerStyle });
+    const style = root.props.style;
+    if (!Array.isArray(style)) throw new Error('style is not an array');
+    expect(style).toHaveLength(2);
+    // The default 60x60 round button.
+    expect(style[0]).toMatchObject({ width: 60, height: 60, borderRadius: 30 });
+    expect(style[1]).toBe(callerStyle);
   });
 
-  it('accepts onStateChange, style, children props (compile-time check)', () => {
-    expect(VirtualButton).toBeDefined();
+  it('renders its children inside the button', () => {
+    const label = { type: 'Text', props: { children: 'A' }, key: null };
+    const root = renderButton({ children: label });
+    expect(root.type).toBe('View');
+    expect(root.props.children).toBe(label);
   });
 });

@@ -213,6 +213,26 @@ describe('useOverlayFade (rAF env)', () => {
     // Queue must be empty — the callback was cancelled.
     expect(rafQueue.size).toBe(0);
   });
+
+  it('defaults durationMs to 300: 150 ms in it is halfway, 300 ms in it has landed', () => {
+    stateStore[0] = 0;
+    useOverlayFade(true);
+    flushEffects();
+    stepRaf(16);
+    // t = 150 / 300 = 0.5, linear.
+    stepRaf(150);
+    expect(stateStore[0]).toBe(0.5);
+    // t = 300 / 300 = 1.
+    stepRaf(150);
+    expect(stateStore[0]).toBe(1);
+    expect(rafQueue.size).toBe(0);
+  });
+
+  it('returns the target on the first render, before any effect or frame runs', () => {
+    expect(useOverlayFade(true, 200)).toBe(1);
+    resetHookState();
+    expect(useOverlayFade(false, 200)).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -323,6 +343,24 @@ describe('useCountUp (rAF env)', () => {
     expect(rafQueue.size).toBe(1);
     for (const c of cleanups) c();
     expect(rafQueue.size).toBe(0);
+  });
+
+  it('defaults durationMs to 600: 300 ms in it is 87.5% there, 600 ms in it has landed', () => {
+    stateStore[0] = 0;
+    useCountUp(100);
+    flushEffects();
+    stepRaf(16);
+    // t = 300 / 600 = 0.5; easeOutCubic(0.5) = 1 - 0.5^3 = 0.875.
+    stepRaf(300);
+    expect(stateStore[0]).toBe(87.5);
+    // t = 600 / 600 = 1.
+    stepRaf(300);
+    expect(stateStore[0]).toBe(100);
+    expect(rafQueue.size).toBe(0);
+  });
+
+  it('returns the target on the first render, before any effect or frame runs', () => {
+    expect(useCountUp(42, 600)).toBe(42);
   });
 });
 

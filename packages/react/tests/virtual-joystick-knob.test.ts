@@ -7,6 +7,10 @@ import { describe, expect, it, mock } from 'bun:test';
 // Controlled stub for @flare-engine/input — tests component wiring, not math.
 // updateJoystick sets offset = (touchX - centerX, touchY - centerY), unclamped, so
 // the exact output is predictable without re-implementing the real algorithm.
+// Unclamped is also what keeps the coordinate source visible: with the real
+// clamp, a finger past the rim reads 50 whichever coordinates were used.
+// The real maths, config included, is covered in virtual-controls-multitouch.test.ts.
+let lastConfig: unknown;
 mock.module('@flare-engine/input', () => ({
   createJoystickState: () => ({
     active: false,
@@ -20,7 +24,9 @@ mock.module('@flare-engine/input', () => ({
     cy: number,
     tx: number,
     ty: number,
+    config?: unknown,
   ): void {
+    lastConfig = config;
     s.active = true;
     s.offset.x = tx - cx;
     s.offset.y = ty - cy;
@@ -233,6 +239,21 @@ describe('VirtualJoystick — real component wiring (Option B)', () => {
     const result = updater({ x: 30, y: 0 });
     expect(result.x).toBe(0);
     expect(result.y).toBe(0);
+  });
+
+  it('grant and move both hand the config prop to updateJoystick', () => {
+    const config = { maxRadius: 80, deadZone: 20 };
+    render({ config });
+    const onLayout = findProp<(e: unknown) => void>('onLayout');
+    onLayout?.({ nativeEvent: { layout: { width: 160, height: 160 } } });
+
+    lastConfig = undefined;
+    grantAt(80, 80);
+    expect(lastConfig).toBe(config);
+
+    lastConfig = undefined;
+    findProp<(e: unknown) => void>('onResponderMove')?.(touchEvent(finger(1, 100, 80)));
+    expect(lastConfig).toBe(config);
   });
 });
 

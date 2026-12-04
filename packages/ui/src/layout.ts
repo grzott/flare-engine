@@ -28,7 +28,7 @@ export interface Padding {
 }
 
 export interface LayoutChild {
-  /** Fixed main-axis size. Ignored when `grow > 0`. */
+  /** Base main-axis size. With `grow > 0` the grow share is added to it, as in CSS flex-grow. */
   basis?: number;
   /** Fractional share of leftover main-axis space. */
   grow?: number;

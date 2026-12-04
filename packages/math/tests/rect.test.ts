@@ -43,6 +43,20 @@ describe('Rect.intersection', () => {
     );
     expect(result).toEqual({ x: 5, y: 5, width: 5, height: 5 });
   });
+  it('keeps the two axes apart for non-square rects', () => {
+    // x: [4, min(10, 14)] = [4, 10], y: [2, min(6, 12)] = [2, 6]
+    const result = Rect.intersection(
+      { x: 0, y: 0, width: 10, height: 6 },
+      { x: 4, y: 2, width: 10, height: 10 },
+    );
+    expect(result).toEqual({ x: 4, y: 2, width: 6, height: 4 });
+  });
+  it('a fully contained rect is its own intersection, in either order', () => {
+    const outer = { x: 0, y: 0, width: 10, height: 8 };
+    const inner = { x: 2, y: 3, width: 4, height: 1 };
+    expect(Rect.intersection(outer, inner)).toEqual({ x: 2, y: 3, width: 4, height: 1 });
+    expect(Rect.intersection(inner, outer)).toEqual({ x: 2, y: 3, width: 4, height: 1 });
+  });
   it('returns null when no overlap', () => {
     expect(
       Rect.intersection({ x: 0, y: 0, width: 5, height: 5 }, { x: 10, y: 10, width: 5, height: 5 }),
@@ -111,6 +125,14 @@ describe('Rect.expand', () => {
       y: 3,
       width: 14,
       height: 14,
+    });
+  });
+  it('grows each axis from its own origin and extent', () => {
+    expect(Rect.expand({ x: 1, y: 2, width: 3, height: 4 }, 1)).toEqual({
+      x: 0,
+      y: 1,
+      width: 5,
+      height: 6,
     });
   });
   it('negative expansion shrinks', () => {

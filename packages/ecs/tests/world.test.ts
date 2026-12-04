@@ -91,6 +91,39 @@ describe('World.add/get/has/remove', () => {
     expect(world.has(e, Position)).toBe(false);
     expect(q.count).toBe(0);
   });
+
+  it('remove on a destroyed entity is no-op', () => {
+    const world = new World();
+    const q = world.query(Position);
+    const keep = world.spawn();
+    world.add(keep, Position, { x: 1, y: 2 });
+    const e = world.spawn();
+    world.add(e, Position);
+    world.destroy(e);
+
+    world.remove(e, Position);
+
+    expect(world.exists(e)).toBe(false);
+    expect(world.entityCount).toBe(1);
+    expect(world.has(e, Position)).toBe(false);
+    expect([...q.entities]).toEqual([keep]);
+    expect(world.get(keep, Position)).toEqual({ x: 1, y: 2 });
+  });
+
+  it('remove on a never-spawned entity is no-op', () => {
+    const world = new World();
+    const keep = world.spawn();
+    // Position must be known to this World, or remove() returns before reaching the entity.
+    world.add(keep, Position);
+
+    world.remove(999, Position);
+
+    expect(world.exists(999)).toBe(false);
+    expect(world.entityCount).toBe(1);
+    const seen: number[] = [];
+    world.forEachEntity((id) => seen.push(id));
+    expect(seen).toEqual([keep]);
+  });
 });
 
 describe('World.query', () => {
@@ -272,6 +305,37 @@ describe('World.forEachEntity', () => {
     world.forEachEntity((id) => seen.push(id));
     expect(seen).toEqual([]);
   });
+
+  it('visits every entity when the callback destroys the one it is given', () => {
+    const world = new World();
+    const ids = [world.spawn(), world.spawn(), world.spawn(), world.spawn(), world.spawn()];
+
+    const seen: number[] = [];
+    world.forEachEntity((id) => {
+      seen.push(id);
+      world.destroy(id);
+    });
+
+    expect(seen.sort((a, b) => a - b)).toEqual(ids);
+    expect(world.entityCount).toBe(0);
+    for (const id of ids) expect(world.exists(id)).toBe(false);
+  });
+
+  it('visits an entity spawned inside the callback in the same pass', () => {
+    const world = new World();
+    const first = world.spawn();
+    const second = world.spawn();
+
+    const seen: number[] = [];
+    let spawned = -1;
+    world.forEachEntity((id) => {
+      seen.push(id);
+      if (id === first) spawned = world.spawn();
+    });
+
+    expect(spawned).toBe(3);
+    expect(seen.sort((a, b) => a - b)).toEqual([first, second, spawned]);
+  });
 });
 
 describe('World.entityCount', () => {
@@ -311,6 +375,23 @@ describe('World.addSystem/step', () => {
     }, 20);
     world.step(1 / 60);
     expect(log).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a system added after a step still runs in priority order', () => {
+    const world = new World();
+    const log: string[] = [];
+    world.addSystem(() => {
+      log.push('b');
+    }, 10);
+    world.step(1 / 60);
+    expect(log).toEqual(['b']);
+
+    world.addSystem(() => {
+      log.push('a');
+    }, 1);
+    log.length = 0;
+    world.step(1 / 60);
+    expect(log).toEqual(['a', 'b']);
   });
 
   it('passes world and dt to systems', () => {

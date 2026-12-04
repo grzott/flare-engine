@@ -65,6 +65,11 @@ describe('Vec2.normalize', () => {
     const n = Vec2.normalize({ x: 3, y: 4 });
     expect(Math.abs(Vec2.length(n) - 1)).toBeLessThan(1e-6);
   });
+  it('keeps the direction of a non-zero vector', () => {
+    const n = Vec2.normalize({ x: 3, y: 4 });
+    expect(n.x).toBeCloseTo(0.6, 12);
+    expect(n.y).toBeCloseTo(0.8, 12);
+  });
   it('returns zero for zero vector', () => {
     expect(Vec2.normalize({ x: 0, y: 0 })).toEqual({ x: 0, y: 0 });
   });
@@ -93,6 +98,12 @@ describe('Vec2.cross', () => {
   });
   it('perpendicular = area', () => {
     expect(Vec2.cross({ x: 1, y: 0 }, { x: 0, y: 1 })).toBe(1);
+  });
+  it('swapping the operands flips the sign', () => {
+    expect(Vec2.cross({ x: 0, y: 1 }, { x: 1, y: 0 })).toBe(-1);
+  });
+  it('general case: 2*7 - 3*5', () => {
+    expect(Vec2.cross({ x: 2, y: 3 }, { x: 5, y: 7 })).toBe(-1);
   });
 });
 
@@ -133,6 +144,11 @@ describe('Vec2.slerp', () => {
   it('midpoint has unit length for unit inputs', () => {
     const r = Vec2.slerp({ x: 1, y: 0 }, { x: 0, y: 1 }, 0.5);
     expect(Math.abs(Vec2.length(r) - 1)).toBeLessThan(1e-6);
+  });
+  it('turns at constant angular speed: a third of a quarter turn is 30°', () => {
+    const r = Vec2.slerp({ x: 1, y: 0 }, { x: 0, y: 1 }, 1 / 3);
+    expect(r.x).toBeCloseTo(Math.sqrt(3) / 2, 12);
+    expect(r.y).toBeCloseTo(0.5, 12);
   });
   it('collinear vectors fall back to lerp', () => {
     const a = { x: 1, y: 0 };
@@ -300,6 +316,16 @@ describe('Vec2.rotate', () => {
     const v = { x: 3, y: 4 };
     expect(Vec2.equals(Vec2.rotate(v, Math.PI * 2), v)).toBe(true);
   });
+  it('rotate down by PI/2 gives left', () => {
+    const r = Vec2.rotate({ x: 0, y: 1 }, Math.PI / 2);
+    expect(r.x).toBeCloseTo(-1, 12);
+    expect(r.y).toBeCloseTo(0, 12);
+  });
+  it('rotate (3,4) by PI/2 gives (-4,3)', () => {
+    const r = Vec2.rotate({ x: 3, y: 4 }, Math.PI / 2);
+    expect(r.x).toBeCloseTo(-4, 12);
+    expect(r.y).toBeCloseTo(3, 12);
+  });
 });
 
 describe('Vec2.equals', () => {
@@ -329,6 +355,11 @@ describe('Vec2.clampLength', () => {
     const r = Vec2.clampLength({ x: 6, y: 8 }, 5);
     expect(Math.abs(Vec2.length(r) - 5)).toBeLessThan(1e-6);
   });
+  it('keeps the direction of a shortened vector', () => {
+    const r = Vec2.clampLength({ x: 6, y: 8 }, 5);
+    expect(r.x).toBeCloseTo(3, 12);
+    expect(r.y).toBeCloseTo(4, 12);
+  });
   it('does not change short vector', () => {
     const r = Vec2.clampLength({ x: 1, y: 0 }, 5);
     expect(r).toEqual({ x: 1, y: 0 });
@@ -337,6 +368,8 @@ describe('Vec2.clampLength', () => {
     const out = vec2();
     Vec2.clampLength({ x: 6, y: 8 }, 5, out);
     expect(Math.abs(Vec2.length(out) - 5)).toBeLessThan(1e-6);
+    expect(out.x).toBeCloseTo(3, 12);
+    expect(out.y).toBeCloseTo(4, 12);
   });
 });
 
@@ -354,15 +387,23 @@ describe('Vec2.scaleToLengthInto', () => {
     expect(out.x).toBeCloseTo(6);
     expect(out.y).toBeCloseTo(8);
   });
-  it('zero vector writes zeros and does not produce NaN', () => {
-    const out = vec2();
+  it('zero vector writes zeros', () => {
+    const out = vec2(99, 99);
     Vec2.scaleToLengthInto(0, 0, 5, out);
     expect(out.x).toBe(0);
     expect(out.y).toBe(0);
-    expect(Number.isNaN(out.x)).toBe(false);
-    expect(Number.isNaN(out.y)).toBe(false);
-    expect(Number.isFinite(out.x)).toBe(true);
-    expect(Number.isFinite(out.y)).toBe(true);
+  });
+  it('a non-zero vector shorter than 1e-6 writes zeros', () => {
+    const out = vec2(99, 99);
+    Vec2.scaleToLengthInto(5e-7, 0, 5, out);
+    expect(out.x).toBe(0);
+    expect(out.y).toBe(0);
+  });
+  it('a vector just longer than 1e-6 is scaled to full length', () => {
+    const out = vec2(99, 99);
+    Vec2.scaleToLengthInto(2e-6, 0, 5, out);
+    expect(out.x).toBeCloseTo(5, 12);
+    expect(out.y).toBe(0);
   });
 });
 

@@ -257,6 +257,18 @@ describe('lineVsCircle', () => {
   it('zero-length line outside', () => {
     expect(lineVsCircle(10, 10, 10, 10, circle)).toBe(false);
   });
+  it('segment starting past the circle on a line that cuts it', () => {
+    expect(lineVsCircle(10, 0, 20, 0, circle)).toBe(false);
+  });
+  it('segment stopping short of the circle on a line that cuts it', () => {
+    expect(lineVsCircle(-20, 0, -10, 0, circle)).toBe(false);
+  });
+  it('segment starting exactly on the circumference', () => {
+    expect(lineVsCircle(5, 0, 10, 0, circle)).toBe(true);
+  });
+  it('segment ending exactly on the circumference', () => {
+    expect(lineVsCircle(10, 0, 5, 0, circle)).toBe(true);
+  });
 });
 
 describe('rayVsRect', () => {

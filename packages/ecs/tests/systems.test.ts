@@ -101,6 +101,29 @@ describe('createLifetimeSystem', () => {
     expect(world.exists(e)).toBe(false);
   });
 
+  it('reports only the entity whose remaining reached 0, and the other one a step later', () => {
+    const world = new World();
+    const long = world.spawn();
+    world.add(long, Lifetime, { remaining: 2 });
+    const short = world.spawn();
+    world.add(short, Lifetime, { remaining: 1 });
+
+    const expired: number[] = [];
+    const sys = createLifetimeSystem(world, (id, w) => {
+      expired.push(id);
+      w.destroy(id);
+    });
+    world.addSystem(sys.worldFn);
+
+    world.step(1);
+    expect(expired).toEqual([short]);
+    expect(world.exists(long)).toBe(true);
+    expect(world.get(long, Lifetime)!.remaining).toBe(1);
+
+    world.step(1);
+    expect(expired).toEqual([short, long]);
+  });
+
   it('BATCH-CULL GUARD: all 5 entities expiring the same step are all destroyed', () => {
     const world = new World();
     const ids: number[] = [];
@@ -285,6 +308,24 @@ describe('createBoundsCullSystem', () => {
     expect(culled.length).toBe(0);
   });
 
+  it('INCLUSIVE-BOUNDARY: entities exactly on minY or maxY are NOT culled', () => {
+    const world = new World();
+    const onMin = world.spawn();
+    world.add(onMin, Position, { x: 50, y: 0 });
+    const onMax = world.spawn();
+    world.add(onMax, Position, { x: 50, y: 100 });
+
+    const culled: number[] = [];
+    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
+    world.addSystem(sys.worldFn);
+    world.step(1);
+
+    expect(culled).not.toContain(onMin);
+    expect(culled).not.toContain(onMax);
+    expect(culled.length).toBe(0);
+  });
+
   it('no-op with zero matching entities', () => {
     const world = new World();
     const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
@@ -355,6 +396,25 @@ describe('createFollowerSystem', () => {
     const pos = world.get(follower, Position)!;
     expect(pos.x).toBe(0);
     expect(pos.y).toBe(0);
+  });
+
+  it('follower whose live target has no Position is not moved and does not crash', () => {
+    const world = new World();
+    const target = world.spawn();
+    world.add(target, Velocity, { x: 9, y: 9 });
+
+    const follower = world.spawn();
+    world.add(follower, Position, { x: 3, y: 4 });
+    world.add(follower, Follower, { target, offsetX: 5, offsetY: -3 });
+
+    const sys = createFollowerSystem(world);
+    world.addSystem(sys.worldFn);
+    expect(() => world.step(1)).not.toThrow();
+
+    expect(world.exists(target)).toBe(true);
+    const pos = world.get(follower, Position)!;
+    expect(pos.x).toBe(3);
+    expect(pos.y).toBe(4);
   });
 
   it('no-op with zero matching entities', () => {

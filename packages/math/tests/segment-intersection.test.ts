@@ -23,6 +23,13 @@ describe('segmentIntersection', () => {
     expect(hit!.y).toBeCloseTo(5, 12);
   });
 
+  test('a crossing off the x = y diagonal keeps its axes apart', () => {
+    // (0,0)→(8,4) is y = x/2 and (0,3)→(8,1) is y = 3 - x/4; they meet at
+    // x/2 = 3 - x/4 ⇒ x = 4, y = 2, halfway along both.
+    expect(segmentIntersection(0, 0, 8, 4, 0, 3, 8, 1)).toEqual({ x: 4, y: 2 });
+    expect(segmentIntersectionInto(0, 0, 8, 4, 0, 3, 8, 1, { x: 0, y: 0 })).toEqual({ x: 4, y: 2 });
+  });
+
   test('segments that would cross only if extended do not intersect', () => {
     // The classic false positive from testing infinite lines instead of
     // segments: these lines cross at (5,5), but neither segment reaches it.

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { type Placement, placeFloatingInto, type RectLike } from '../../src/core/placement';
@@ -7,6 +7,7 @@ import { FlareContext, type FlareContextValue } from '../../src/runtime/provider
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
 import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 
 installDom();
@@ -74,13 +75,6 @@ const finish = async (animations: FakeAnimation[]): Promise<void> => {
   });
 };
 
-/** Lets `ms` of real time pass. A timer due within it fires before this resolves. */
-const wait = async (ms: number): Promise<void> => {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
-};
-
 const viewport = (): RectLike => ({
   x: 0,
   y: 0,
@@ -99,12 +93,15 @@ const expected = (o: Pick<Placement, 'side'> & { align: 'start' | 'center' | 'en
   );
 
 beforeEach(() => {
+  jest.useFakeTimers();
   waapi.reset();
   anchorRect = { x: 200, y: 300, width: 80, height: 30 };
 });
 
 afterEach(() => {
+  // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
   for (const r of rendered.splice(0)) r.unmount();
+  jest.useRealTimers();
 });
 
 test('the bubble is portalled into document.body, where placeFloatingInto puts it', () => {
@@ -143,28 +140,30 @@ test('it flips below an anchor at the top of the viewport', () => {
   expect(slot()!.style.top).toBe(`${10 + 30 + 8}px`);
 });
 
-test('a hover opens it after openDelay and a leave closes it after closeDelay', async () => {
-  mount(tree({ openDelay: 0.12, closeDelay: 0.12 }));
+test('a hover opens it after openDelay and a leave closes it after closeDelay', () => {
+  // Two delays that differ, so that one taken for the other shows.
+  mount(tree({ openDelay: 0.3, closeDelay: 0.2 }));
   pointer('pointerover');
-  await wait(30);
+  advance(299);
   expectSameNode(slot(), null);
 
-  await wait(150);
+  advance(1);
   expect(slot()).not.toBeNull();
   expect(exiting()).toBe(false);
 
   pointer('pointerout');
-  await wait(30);
+  advance(199);
   expect(exiting()).toBe(false);
-  await wait(150);
+  advance(1);
   expect(exiting()).toBe(true);
 });
 
-test('a pointer that leaves before openDelay never opens it', async () => {
-  mount(tree({ openDelay: 0.05 }));
+test('a pointer that leaves before openDelay never opens it', () => {
+  mount(tree({ openDelay: 0.3 }));
   pointer('pointerover');
+  advance(299);
   pointer('pointerout');
-  await wait(120);
+  advance(10_000);
   expectSameNode(slot(), null);
 });
 
@@ -177,23 +176,26 @@ test('by default focus opens it at once and blur closes it', () => {
   expect(exiting()).toBe(true);
 });
 
-test('a trigger takes only its own events', async () => {
+test('a trigger takes only its own events', () => {
   mount(tree({ trigger: 'focus', openDelay: 0 }));
   pointer('pointerover');
   click();
-  await wait(20);
+  advance(10_000);
   expectSameNode(slot(), null);
 });
 
-test('a long press opens it once it has been held for openDelay', async () => {
-  mount(tree({ trigger: 'long-press', openDelay: 0.05, closeDelay: 0 }));
+test('a long press opens it once it has been held for openDelay', () => {
+  mount(tree({ trigger: 'long-press', openDelay: 0.3, closeDelay: 0 }));
   pointer('pointerdown');
+  advance(299);
   pointer('pointerup');
-  await wait(100);
+  advance(10_000);
   expectSameNode(slot(), null);
 
   pointer('pointerdown');
-  await wait(100);
+  advance(299);
+  expectSameNode(slot(), null);
+  advance(1);
   expect(slot()).not.toBeNull();
   pointer('pointerup');
   expect(exiting()).toBe(true);

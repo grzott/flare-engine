@@ -53,3 +53,20 @@ export declare function buildBaselineSurface(
 ): { exportSet: Set<string>; memberSet: Set<string> };
 
 export declare function collectInputFiles(): string[];
+
+export type Surface = {
+  exportSet: Set<string>;
+  memberSet: Set<string>;
+};
+
+export type SymbolFailure = {
+  file: string;
+  candidate: string;
+  raw: string;
+};
+
+export declare function checkFiles(
+  files: { file: string; text: string }[],
+  headSurface: Surface,
+  baselineSurface: Surface,
+): { failures: SymbolFailure[]; candidateCount: number };

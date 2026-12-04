@@ -36,19 +36,19 @@ const DEP_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies', 
 
 // Every workspace package.json, resolved from the root `workspaces` globs so the
 // scan can never silently miss a workspace (packages/*, benchmarks, apps/*).
-const workspaceManifests = () => {
-  const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+export const workspaceManifests = (root = ROOT) => {
+  const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const paths = [];
   for (const glob of rootPkg.workspaces ?? []) {
     if (glob.endsWith('/*')) {
-      const parent = join(ROOT, glob.slice(0, -2));
+      const parent = join(root, glob.slice(0, -2));
       if (!existsSync(parent)) continue;
       for (const d of readdirSync(parent).sort()) {
         const pj = join(parent, d, 'package.json');
         if (existsSync(pj)) paths.push(pj);
       }
     } else {
-      const pj = join(ROOT, glob, 'package.json');
+      const pj = join(root, glob, 'package.json');
       if (existsSync(pj)) paths.push(pj);
     }
   }
@@ -56,57 +56,73 @@ const workspaceManifests = () => {
 };
 
 // Packages changesets is configured to never publish (e.g. @flare-engine/benchmarks).
-const changesetIgnored = () => {
-  const cfg = join(ROOT, '.changeset', 'config.json');
+export const changesetIgnored = (root = ROOT) => {
+  const cfg = join(root, '.changeset', 'config.json');
   if (!existsSync(cfg)) return new Set();
   const { ignore } = JSON.parse(readFileSync(cfg, 'utf8'));
   return new Set(ignore ?? []);
 };
 
-const ignored = changesetIgnored();
-const violations = [];
-let publishCount = 0;
+/** Pure: judge parsed manifests against the changeset `ignore` set. */
+export const checkManifests = (manifests, ignored) => {
+  const violations = [];
+  let publishCount = 0;
 
-for (const pj of workspaceManifests()) {
-  const j = JSON.parse(readFileSync(pj, 'utf8'));
-  if (!j.name) continue;
+  for (const j of manifests) {
+    if (!j.name) continue;
 
-  if (j.private || ignored.has(j.name)) {
-    if (j.private && j.publishConfig?.access === 'public') {
-      violations.push(
-        `${j.name} is private with publishConfig.access:"public" — removing "private" would publish it publicly.`,
-      );
-    }
-    continue;
-  }
-
-  publishCount += 1;
-
-  for (const field of DEP_FIELDS) {
-    for (const [dep, range] of Object.entries(j[field] ?? {})) {
-      if (typeof range === 'string' && range.startsWith('workspace:')) {
+    if (j.private || ignored.has(j.name)) {
+      if (j.private && j.publishConfig?.access === 'public') {
         violations.push(
-          `${j.name}: ${field}.${dep} = "${range}" — must be concretized to ^x.y.z before publish`,
+          `${j.name} is private with publishConfig.access:"public" — removing "private" would publish it publicly.`,
         );
       }
+      continue;
+    }
+
+    publishCount += 1;
+
+    for (const field of DEP_FIELDS) {
+      for (const [dep, range] of Object.entries(j[field] ?? {})) {
+        if (typeof range === 'string' && range.startsWith('workspace:')) {
+          violations.push(
+            `${j.name}: ${field}.${dep} = "${range}" — must be concretized to ^x.y.z before publish`,
+          );
+        }
+      }
+    }
+
+    if (!j.version || j.version === '0.0.0') {
+      violations.push(`${j.name}: version is "${j.version ?? 'missing'}" — never versioned`);
+    }
+
+    if (!j.exports && !j.main) {
+      violations.push(`${j.name}: no "exports" or "main" — nothing for a consumer to import`);
     }
   }
 
-  if (!j.version || j.version === '0.0.0') {
-    violations.push(`${j.name}: version is "${j.version ?? 'missing'}" — never versioned`);
+  return { violations, publishCount };
+};
+
+/** The gate over one repo root: every workspace manifest, read from disk. */
+export const checkPublishSafety = (root = ROOT) =>
+  checkManifests(
+    workspaceManifests(root).map((pj) => JSON.parse(readFileSync(pj, 'utf8'))),
+    changesetIgnored(root),
+  );
+
+if (import.meta.main) {
+  const { violations, publishCount } = checkPublishSafety();
+
+  if (violations.length > 0) {
+    console.error('\ncheck-publish-safety: FAILED — publish set is not safe to ship:');
+    for (const v of violations) console.error(`  ${v}`);
+    console.error('');
+    process.exit(1);
   }
 
-  if (!j.exports && !j.main) {
-    violations.push(`${j.name}: no "exports" or "main" — nothing for a consumer to import`);
-  }
+  console.log(
+    `check-publish-safety: OK — ${publishCount} publishable package(s), all safe to ship.`,
+  );
+  process.exit(0);
 }
-
-if (violations.length > 0) {
-  console.error('\ncheck-publish-safety: FAILED — publish set is not safe to ship:');
-  for (const v of violations) console.error(`  ${v}`);
-  console.error('');
-  process.exit(1);
-}
-
-console.log(`check-publish-safety: OK — ${publishCount} publishable package(s), all safe to ship.`);
-process.exit(0);

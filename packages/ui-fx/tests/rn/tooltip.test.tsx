@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { placeFloatingInto, type RectLike } from '../../src/core/placement';
 import { fade } from '../../src/core/presets';
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
 import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
+import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -82,21 +83,17 @@ const fire = (name: string): void => {
   });
 };
 
-/** Lets `ms` of real time pass. A timer due within it fires before this resolves. */
-const wait = async (ms: number): Promise<void> => {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
-};
-
 beforeEach(() => {
+  jest.useFakeTimers();
   rn.reset();
   reanimated.reset();
   anchorRect = { x: 200, y: 300, width: 80, height: 30 };
 });
 
 afterEach(() => {
+  // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
   for (const r of rendered.splice(0)) r.unmount();
+  jest.useRealTimers();
 });
 
 test('the bubble is drawn in the provider’s overlay layer, where placeFloatingInto puts it', () => {
@@ -138,20 +135,21 @@ test('it flips below an anchor at the top of the layer', () => {
   expect(slotStyle().top).toBe(40 + 30 + 8 - LAYER.y);
 });
 
-test('by default a long press opens it, and lifting the finger closes it after closeDelay', async () => {
-  mount(tree({ openDelay: 0.12, closeDelay: 0.12, exit: fade({ duration: 0.3 }) }));
+test('by default a long press opens it, and lifting the finger closes it after closeDelay', () => {
+  // Two delays that differ, so that one taken for the other shows.
+  mount(tree({ openDelay: 0.3, closeDelay: 0.2, exit: fade({ duration: 0.3 }) }));
   fire('onTouchStart');
-  await wait(30);
+  advance(299);
   expectSameNode(tip(), null);
 
-  await wait(150);
+  advance(1);
   expect(tip()).not.toBeNull();
   expect(exiting()).toBe(false);
 
   fire('onTouchEnd');
-  await wait(30);
+  advance(199);
   expect(exiting()).toBe(false);
-  await wait(150);
+  advance(1);
   expect(exiting()).toBe(true);
   expect(reanimated.timings.at(-1)!.duration).toBe(300);
 
@@ -159,13 +157,15 @@ test('by default a long press opens it, and lifting the finger closes it after c
   expectSameNode(tip(), null);
 });
 
-test('a touch that ends or is cancelled before openDelay never opens it', async () => {
-  mount(tree({ openDelay: 0.05 }));
+test('a touch that ends or is cancelled before openDelay never opens it', () => {
+  mount(tree({ openDelay: 0.3 }));
   fire('onTouchStart');
+  advance(299);
   fire('onTouchEnd');
   fire('onTouchStart');
+  advance(299);
   fire('onTouchCancel');
-  await wait(120);
+  advance(10_000);
   expectSameNode(tip(), null);
 });
 
@@ -179,7 +179,7 @@ test('a press toggles it under trigger="press" only', () => {
   expect(exiting()).toBe(true);
 });
 
-test('hover and focus open it when they are the trigger', async () => {
+test('hover and focus open it when they are the trigger', () => {
   const r = mount(tree({ trigger: 'focus' }));
   fire('onPointerEnter');
   expectSameNode(tip(), null);
@@ -190,9 +190,11 @@ test('hover and focus open it when they are the trigger', async () => {
   r.unmount();
   rendered.length = 0;
 
-  mount(tree({ trigger: 'hover', openDelay: 0.02 }));
+  mount(tree({ trigger: 'hover', openDelay: 0.3 }));
   fire('onPointerEnter');
-  await wait(60);
+  advance(299);
+  expectSameNode(tip(), null);
+  advance(1);
   expect(tip()).not.toBeNull();
 });
 

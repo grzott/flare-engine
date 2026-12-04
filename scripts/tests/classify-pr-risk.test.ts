@@ -1,15 +1,22 @@
-import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import type { ChangedFile, ClassifyInput, RiskPolicy } from '../classify-pr-risk.mjs';
-import { classifyPrRisk, isMajorBump } from '../classify-pr-risk.mjs';
+import { classifyPrRisk, collectInput, isMajorBump } from '../classify-pr-risk.mjs';
 
 const policy: RiskPolicy = JSON.parse(
   readFileSync(join(import.meta.dir, '..', '..', '.github', 'risk-policy.json'), 'utf8'),
 );
 
-function file(path: string, status: ChangedFile['status'], added: string[] = []): ChangedFile {
-  return { path, status, added, removed: [] };
+function file(
+  path: string,
+  status: ChangedFile['status'],
+  added: string[] = [],
+  removed: string[] = [],
+): ChangedFile {
+  return { path, status, added, removed };
 }
 
 function input(overrides: Partial<ClassifyInput>): ClassifyInput {
@@ -120,6 +127,22 @@ describe('classifyPrRisk', () => {
     expect(verdict.reasons.some((r) => r.startsWith('export change'))).toBe(true);
   });
 
+  it('held when an export line is removed from a file that stays', () => {
+    const verdict = classifyPrRisk(
+      input({
+        files: [
+          file('packages/math/src/vec2.ts', 'M', [], ['export const EPSILON = 1e-6;']),
+          file('packages/math/src/mat3.ts', 'M', [], ['  const det = a * d - b * c;']),
+        ],
+      }),
+      policy,
+    );
+    expect(verdict).toEqual({
+      risk: 'held',
+      reasons: ['export change in packages/math/src/vec2.ts'],
+    });
+  });
+
   it('auto when export text changes outside src scope', () => {
     const verdict = classifyPrRisk(
       input({ files: [file('docs/recipes/x.md', 'M', ['export const a = 1'])] }),
@@ -155,10 +178,188 @@ describe('classifyPrRisk', () => {
     expect(verdict.reasons).toContain('major bump sharp ^0.34.5 -> ^0.35.5');
   });
 
+  it('held when a dependency is removed, even by dependabot', () => {
+    const verdict = classifyPrRisk(
+      input({
+        author: 'dependabot[bot]',
+        depChanges: [
+          { manifest: 'packages/cli/package.json', name: 'sharp', from: '^0.34.5', to: null },
+        ],
+      }),
+      policy,
+    );
+    expect(verdict).toEqual({ risk: 'held', reasons: ['removes dependency sharp'] });
+  });
+
   it('held stays held when the risk:held label is present', () => {
     const verdict = classifyPrRisk(input({ labels: ['risk:held'] }), policy);
     expect(verdict.risk).toBe('held');
     expect(verdict.reasons).toContain('risk:held label');
+  });
+});
+
+describe('collectInput — a real diff between two commits', () => {
+  const root = mkdtempSync(join(tmpdir(), 'classify-pr-risk-'));
+  const repo = join(root, 'repo');
+  mkdirSync(repo);
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=test',
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'core.autocrlf=false',
+        '-c',
+        `core.hooksPath=${join(root, 'no-hooks')}`,
+        ...args,
+      ],
+      { cwd: repo, encoding: 'utf8' },
+    ).trim();
+  const write = (path: string, body: string) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), body);
+  };
+  const manifest = (fields: Record<string, unknown>) => `${JSON.stringify(fields, null, 2)}\n`;
+
+  const MOVED = ['export const one = 1;', 'export const two = 2;', 'export const three = 3;'];
+
+  git('init', '-q', '-b', 'main');
+  write('packages/a/src/old.ts', `${MOVED.join('\n')}\n`);
+  write('packages/a/src/gone.ts', 'export const gone = 0;\n');
+  write('packages/a/src/kept.ts', 'export const kept = 1;\nconst inner = 2;\n');
+  write(
+    'packages/a/package.json',
+    manifest({
+      name: 'a',
+      scripts: { build: 'tsc' },
+      dependencies: { bumped: '^1.2.0', removed: '^3.0.0', steady: '^5.0.0' },
+    }),
+  );
+  write(
+    'packages/b/package.json',
+    manifest({ name: 'b', scripts: { build: 'tsc' }, peerDependencies: { react: '^18.0.0' } }),
+  );
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+
+  git('mv', 'packages/a/src/old.ts', 'packages/a/src/new.ts');
+  git('rm', '-q', 'packages/a/src/gone.ts');
+  write('packages/a/src/kept.ts', 'export const kept = 1;\nconst inner = 3;\n');
+  write(
+    'packages/a/package.json',
+    manifest({
+      name: 'a',
+      scripts: { build: 'tsup' },
+      dependencies: { bumped: '^2.0.0', steady: '^5.0.0' },
+      devDependencies: { added: '^0.1.0' },
+    }),
+  );
+  write(
+    'packages/b/package.json',
+    manifest({ name: 'b', scripts: { build: 'tsc' }, peerDependencies: { react: '^19.0.0' } }),
+  );
+  write('.changeset/lf.md', "---\n'a': minor\n---\n\nnot frontmatter: major\n");
+  write('.changeset/crlf.md', "---\r\n'a': minor\r\n'b': patch\r\n---\r\n\r\nbody\r\n");
+  write('.changeset/README.md', "---\n'a': major\n---\n");
+  git('add', '-A');
+  git('commit', '-q', '-m', 'head');
+  const head = git('rev-parse', 'HEAD');
+
+  // collectInput reads the repository in the working directory, as it does in CI.
+  const cwd = process.cwd();
+  process.chdir(repo);
+  let collected: ClassifyInput;
+  try {
+    collected = collectInput(base, head, ['risk:auto'], undefined);
+  } finally {
+    process.chdir(cwd);
+  }
+  const fileAt = (path: string) => collected.files.filter((f) => f.path === path);
+
+  it('reports a rename as the old path renamed plus the new path added in full', () => {
+    expect(fileAt('packages/a/src/old.ts')).toEqual([
+      { path: 'packages/a/src/old.ts', status: 'R', added: [], removed: [] },
+    ]);
+    expect(fileAt('packages/a/src/new.ts')).toEqual([
+      { path: 'packages/a/src/new.ts', status: 'A', added: MOVED, removed: [] },
+    ]);
+  });
+
+  it('reports a deletion without lines and a modification with both sides', () => {
+    expect(fileAt('packages/a/src/gone.ts')).toEqual([
+      { path: 'packages/a/src/gone.ts', status: 'D', added: [], removed: [] },
+    ]);
+    expect(fileAt('packages/a/src/kept.ts')).toEqual([
+      {
+        path: 'packages/a/src/kept.ts',
+        status: 'M',
+        added: ['const inner = 3;'],
+        removed: ['const inner = 2;'],
+      },
+    ]);
+  });
+
+  it('lists every changed path once', () => {
+    expect(collected.files.map((f) => `${f.status} ${f.path}`).sort()).toEqual([
+      'A .changeset/README.md',
+      'A .changeset/crlf.md',
+      'A .changeset/lf.md',
+      'A packages/a/src/new.ts',
+      'D packages/a/src/gone.ts',
+      'M packages/a/package.json',
+      'M packages/a/src/kept.ts',
+      'M packages/b/package.json',
+      'R packages/a/src/old.ts',
+    ]);
+  });
+
+  it('reads changeset levels from LF and CRLF frontmatter only, skipping the README', () => {
+    expect([...collected.changesetLevels].sort()).toEqual(['minor', 'minor', 'patch']);
+  });
+
+  it('diffs each dependency map: an addition, a bump and a removal', () => {
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+    expect([...collected.depChanges].sort(byName)).toEqual([
+      { manifest: 'packages/a/package.json', name: 'added', from: null, to: '^0.1.0' },
+      { manifest: 'packages/a/package.json', name: 'bumped', from: '^1.2.0', to: '^2.0.0' },
+      { manifest: 'packages/b/package.json', name: 'react', from: '^18.0.0', to: '^19.0.0' },
+      { manifest: 'packages/a/package.json', name: 'removed', from: '^3.0.0', to: null },
+    ]);
+  });
+
+  it('flags only the manifest whose non-dependency fields changed', () => {
+    expect(collected.manifestFieldChanges).toEqual(['packages/a/package.json']);
+  });
+
+  it('passes labels through and defaults a missing author to the empty string', () => {
+    expect(collected.labels).toEqual(['risk:auto']);
+    expect(collected.author).toBe('');
+  });
+
+  it('classifies to held with a reason from each parsed class', () => {
+    const { risk, reasons } = classifyPrRisk(collected, policy);
+    expect(risk).toBe('held');
+    expect(reasons).toEqual(
+      expect.arrayContaining([
+        'renames packages/a/src/old.ts',
+        'deletes packages/a/src/gone.ts',
+        'export change in packages/a/src/new.ts',
+        'changeset level minor',
+        'adds dependency added',
+        'removes dependency removed',
+        'major bump bumped ^1.2.0 -> ^2.0.0',
+        'major bump react ^18.0.0 -> ^19.0.0',
+        'manifest fields changed in packages/a/package.json',
+      ]),
+    );
   });
 });
 

@@ -93,13 +93,8 @@ const BANNED = [
 /** Recursively collect .ts/.tsx source files (excluding .d.ts and .test.*). */
 function collectSourceFiles(dir: string): string[] {
   const files: string[] = [];
-  let entries: import('node:fs').Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return files;
-  }
-  for (const entry of entries) {
+  // No catch: a directory that cannot be read must fail the scan, not shrink it.
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...collectSourceFiles(full));
@@ -176,30 +171,28 @@ describe('extractSpecifiers self-proof', () => {
 });
 
 describe('headless module-graph flat scan', () => {
-  // Build the full file list once at describe-scope.
+  // Build the full file list once at describe-scope. A package whose src/ is
+  // missing throws here and fails the file, rather than dropping out of the scan.
   const allFiles: string[] = [
     join(ENGINE_SRC, 'engine.ts'),
     join(ENGINE_SRC, 'tier2-wiring.ts'),
     join(ENGINE_SRC, 'headless.ts'),
   ];
+  const filesByPkg = new Map<string, string[]>();
   for (const pkg of HEADLESS_PKGS) {
-    allFiles.push(...collectSourceFiles(join(PACKAGES_DIR, 'packages', pkg, 'src')));
+    const files = collectSourceFiles(join(PACKAGES_DIR, 'packages', pkg, 'src'));
+    filesByPkg.set(pkg, files);
+    allFiles.push(...files);
   }
 
-  it('scanned at least 14 source files (one per headless package)', () => {
-    expect(allFiles.length).toBeGreaterThanOrEqual(14);
+  it.each(HEADLESS_PKGS)('scanned at least one source file of %s', (pkg) => {
+    expect(filesByPkg.get(pkg)?.length).toBeGreaterThan(0);
   });
 
   // Collect all specifiers from the entire corpus once.
   const allSpecifiers: string[] = [];
   for (const file of allFiles) {
-    let src: string;
-    try {
-      src = readFileSync(file, 'utf8');
-    } catch {
-      continue;
-    }
-    allSpecifiers.push(...extractSpecifiers(src));
+    allSpecifiers.push(...extractSpecifiers(readFileSync(file, 'utf8')));
   }
 
   for (const banned of BANNED) {

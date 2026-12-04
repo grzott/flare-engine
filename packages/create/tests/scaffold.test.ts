@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { version } from '../package.json';
 import { isTemplateId, TEMPLATES, type TemplateId } from '../src/manifest.js';
 import {
@@ -11,6 +11,7 @@ import {
   isValidAppName,
   scaffoldApp,
 } from '../src/scaffold.js';
+import { FAKE_PM_ARGS_FILE, FAKE_PM_UNSUPPORTED, useFakePackageManagers } from './support/fake-pm';
 
 const TEMPLATES_DIR = join(__dirname, '..', 'templates');
 
@@ -252,5 +253,112 @@ describe('scaffoldApp', () => {
     });
     const info = await stat(join(target, '.gitignore'));
     expect(info.isFile()).toBe(true);
+  });
+});
+
+describe('scaffoldApp token replacement', () => {
+  // The token shape, not a bare `{{`: template sources legitimately contain
+  // JSX such as `style={{ flex: 1 }}`.
+  const TOKEN = /\{\{[A-Z0-9_]+\}\}/g;
+
+  async function listFiles(dir: string): Promise<string[]> {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+    return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+  }
+
+  for (const id of Object.keys(TEMPLATES)) {
+    test(`${id}: no file in the scaffolded tree keeps a {{TOKEN}}`, async () => {
+      const target = join(await tmp(), 'swept-app');
+      await scaffoldApp({
+        name: 'swept-app',
+        template: id,
+        targetDir: target,
+        skipInstall: true,
+        templatesDir: TEMPLATES_DIR,
+        flareVersion: '^1.2.3',
+      });
+
+      const files = await listFiles(target);
+      const leftovers: string[] = [];
+      for (const file of files) {
+        const found = (await readFile(file, 'utf8')).match(TOKEN);
+        if (found) leftovers.push(`${relative(target, file)}: ${found.join(' ')}`);
+      }
+
+      expect(files).toContain(join(target, 'app.json'));
+      expect(leftovers).toEqual([]);
+    });
+
+    test(`${id}: app.json takes the app name as expo.name and expo.slug`, async () => {
+      const target = join(await tmp(), 'named-app');
+      await scaffoldApp({
+        name: 'named-app',
+        template: id,
+        targetDir: target,
+        skipInstall: true,
+        templatesDir: TEMPLATES_DIR,
+      });
+
+      const appJson = JSON.parse(await readFile(join(target, 'app.json'), 'utf8'));
+      expect(appJson.expo.name).toBe('named-app');
+      expect(appJson.expo.slug).toBe('named-app');
+    });
+  }
+});
+
+describe.skipIf(FAKE_PM_UNSUPPORTED)('scaffoldApp install step', () => {
+  let restorePath: (() => void) | undefined;
+
+  afterEach(() => {
+    restorePath?.();
+    restorePath = undefined;
+  });
+
+  test('runs `<pm> install` in the target dir and reports installed: true on exit 0', async () => {
+    const target = join(await tmp(), 'installed-app');
+    restorePath = useFakePackageManagers(['npm'], 0);
+
+    const r = await scaffoldApp({
+      name: 'installed-app',
+      template: 'blank',
+      targetDir: target,
+      packageManager: 'npm',
+      templatesDir: TEMPLATES_DIR,
+    });
+
+    expect(r.installed).toBe(true);
+    expect(r.packageManager).toBe('npm');
+    expect(await readFile(join(target, FAKE_PM_ARGS_FILE), 'utf8')).toBe('install\n');
+  });
+
+  test('rejects with the exit code when install exits non-zero', async () => {
+    const target = join(await tmp(), 'failed-app');
+    restorePath = useFakePackageManagers(['pnpm'], 3);
+
+    await expect(
+      scaffoldApp({
+        name: 'failed-app',
+        template: 'blank',
+        targetDir: target,
+        packageManager: 'pnpm',
+        templatesDir: TEMPLATES_DIR,
+      }),
+    ).rejects.toThrow('[flare-create] pnpm install exited with code 3');
+    expect(await readFile(join(target, FAKE_PM_ARGS_FILE), 'utf8')).toBe('install\n');
+  });
+
+  test('rejects with code 1 when the package manager cannot be spawned', async () => {
+    const target = join(await tmp(), 'no-pm-app');
+    restorePath = useFakePackageManagers([], 0);
+
+    await expect(
+      scaffoldApp({
+        name: 'no-pm-app',
+        template: 'blank',
+        targetDir: target,
+        packageManager: 'npm',
+        templatesDir: TEMPLATES_DIR,
+      }),
+    ).rejects.toThrow('[flare-create] npm install exited with code 1');
   });
 });

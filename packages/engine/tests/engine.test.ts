@@ -1,24 +1,25 @@
 import { describe, expect, it } from 'bun:test';
-import { createGame } from '../src/engine.js';
+import { AssetManager } from '@flare-engine/assets';
+import { AudioManager } from '@flare-engine/audio';
+import { GameLoop } from '@flare-engine/core';
+import { World } from '@flare-engine/ecs';
+import { InputManager } from '@flare-engine/input';
+import { Camera2D, Renderer, SpriteBatch } from '@flare-engine/render';
+import { SceneManager } from '@flare-engine/scene';
+import { createGame, type GameInstance } from '../src/engine.js';
 
 describe('createGame', () => {
-  it('returns a GameInstance with all subsystems', () => {
+  it('builds each subsystem from its own leaf-package class', () => {
     const game = createGame();
-    expect(game.world).toBeDefined();
-    expect(game.camera).toBeDefined();
-    expect(game.renderer).toBeDefined();
-    expect(game.batch).toBeDefined();
-    expect(game.input).toBeDefined();
-    expect(game.audio).toBeDefined();
-    expect(game.assets).toBeDefined();
-    expect(game.scenes).toBeDefined();
-    expect(game.loop).toBeDefined();
-  });
-
-  it('returns start and stop functions', () => {
-    const game = createGame();
-    expect(typeof game.start).toBe('function');
-    expect(typeof game.stop).toBe('function');
+    expect(game.world).toBeInstanceOf(World);
+    expect(game.camera).toBeInstanceOf(Camera2D);
+    expect(game.renderer).toBeInstanceOf(Renderer);
+    expect(game.batch).toBeInstanceOf(SpriteBatch);
+    expect(game.input).toBeInstanceOf(InputManager);
+    expect(game.audio).toBeInstanceOf(AudioManager);
+    expect(game.assets).toBeInstanceOf(AssetManager);
+    expect(game.scenes).toBeInstanceOf(SceneManager);
+    expect(game.loop).toBeInstanceOf(GameLoop);
   });
 
   it('starts and stops the loop', () => {
@@ -54,8 +55,20 @@ describe('createGame', () => {
   it('creates independent instances', () => {
     const a = createGame();
     const b = createGame();
-    expect(a.world).not.toBe(b.world);
-    expect(a.loop).not.toBe(b.loop);
+    const subsystems = [
+      'world',
+      'camera',
+      'renderer',
+      'batch',
+      'input',
+      'audio',
+      'assets',
+      'scenes',
+      'loop',
+    ] as const satisfies readonly (keyof GameInstance)[];
+    for (const key of subsystems) {
+      expect(a[key], key).not.toBe(b[key]);
+    }
   });
 
   it('uses provided assetLoader', () => {

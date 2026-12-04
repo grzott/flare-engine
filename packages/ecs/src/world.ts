@@ -39,6 +39,8 @@ export class World {
   private rowCapacity = 0;
   private queries: WorldQuery[] = [];
   private queryIterDepth = 0;
+  /** Bumped by every notify, so a notify loop can tell that a handler ran another one. */
+  private notifyEpoch = 0;
   private pendingQueryRemove: WorldQuery[] | null = null;
   private systems: {
     fn: (world: World, dt: number) => void;
@@ -307,23 +309,34 @@ export class World {
   /** Notify queries in order, deferring any removeQuery until the loop unwinds. */
   private notifyQueries(entityId: number, arch: number, destroyed: boolean): void {
     this.queryIterDepth++;
+    let epoch = ++this.notifyEpoch;
     try {
       if (destroyed) {
         for (const query of this.queries) {
           query._remove(entityId);
         }
-      } else if (this.highWords === 0) {
-        for (const query of this.queries) {
-          query._check(entityId, arch);
-        }
-      } else {
-        // Read once, like `arch`: a signal handler that registers a 33rd, 65th, … type
-        // swaps `high` for a wider buffer, and this offset belongs to the current one.
-        const high = this.high;
-        const offset = this.highOffset(entityId);
-        for (const query of this.queries) {
-          query._checkWide(entityId, arch, high, offset);
-        }
+        return;
+      }
+      // Read once and kept together: a signal handler that registers a 33rd, 65th, …
+      // type swaps `high` for a wider buffer, and this offset belongs to the current one.
+      let word0 = arch;
+      let wide = this.highWords !== 0;
+      let high = this.high;
+      let offset = wide ? this.highOffset(entityId) : 0;
+      for (const query of this.queries) {
+        if (wide) query._checkWide(entityId, word0, high, offset);
+        else query._check(entityId, word0);
+        if (this.notifyEpoch === epoch) continue;
+        // A signal handler mutated the World, and its own notify settled every
+        // query. If it destroyed this entity, checking the rest would put a dead id
+        // back; otherwise check them against what the entity holds now.
+        const current = this.archetypes.get(entityId);
+        if (current === undefined) return;
+        epoch = this.notifyEpoch;
+        word0 = current;
+        wide = this.highWords !== 0;
+        high = this.high;
+        offset = wide ? this.highOffset(entityId) : 0;
       }
     } finally {
       this.endQueryIteration();

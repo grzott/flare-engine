@@ -70,7 +70,22 @@ describe('overlapInto — circle vs circle', () => {
     const out = createOverlap();
     overlapInto(CircleShape(5), 0, 0, CircleShape(5), 3, 4, out);
     expect(Math.hypot(out.x, out.y)).toBeCloseTo(1, 12);
+    expect(out.x).toBeCloseTo(0.6, 12);
+    expect(out.y).toBeCloseTo(0.8, 12);
     expect(out.depth).toBeCloseTo(5, 12); // 10 - 5
+  });
+
+  test('the axis points from a toward b on both axes', () => {
+    const out = createOverlap();
+    // b is right of and above a (y down): 3-4-5 again.
+    overlapInto(CircleShape(5), 0, 0, CircleShape(5), 3, -4, out);
+    expect(out.x).toBeCloseTo(0.6, 12);
+    expect(out.y).toBeCloseTo(-0.8, 12);
+    expect(out.depth).toBeCloseTo(5, 12);
+    overlapInto(CircleShape(5), 0, 0, CircleShape(5), -3, 4, out);
+    expect(out.x).toBeCloseTo(-0.6, 12);
+    expect(out.y).toBeCloseTo(0.8, 12);
+    expect(out.depth).toBeCloseTo(5, 12);
   });
 
   test('concentric circles get a usable axis instead of NaN', () => {
@@ -116,6 +131,63 @@ describe('overlapInto — mixed AABB and circle', () => {
     expect(ba.y).toBeCloseTo(-ab.y, 12);
     expect(ba.depth).toBeCloseTo(ab.depth, 12);
   });
+
+  // Box half extents 5 at the origin; a radius-2 circle whose centre is inside
+  // the box, 1 from one face: depth is 1 to the face + radius 2, and the axis
+  // (box to circle) is that face's outward normal.
+  // [face, circle x, circle y, axis x, axis y]
+  const insideFaces: [string, number, number, number, number][] = [
+    ['left', -4, 0, -1, 0],
+    ['right', 4, 0, 1, 0],
+    ['top', 0, -4, 0, -1],
+    ['bottom', 0, 4, 0, 1],
+  ];
+
+  for (const [face, cx, cy, nx, ny] of insideFaces) {
+    test(`circle centre inside the box near the ${face} face: axis from box to circle`, () => {
+      const out = createOverlap();
+      expect(overlapInto(AABB(10, 10), 0, 0, CircleShape(2), cx, cy, out)).toBe(out);
+      expect(out.x).toBeCloseTo(nx, 12);
+      expect(out.y).toBeCloseTo(ny, 12);
+      expect(out.depth).toBeCloseTo(3, 12);
+    });
+
+    test(`circle first, centre inside the box near the ${face} face: axis from circle to box`, () => {
+      const out = createOverlap();
+      expect(overlapInto(CircleShape(2), cx, cy, AABB(10, 10), 0, 0, out)).toBe(out);
+      expect(out.x).toBeCloseTo(-nx, 12);
+      expect(out.y).toBeCloseTo(-ny, 12);
+      expect(out.depth).toBeCloseTo(3, 12);
+    });
+  }
+
+  // Box half extents 5 at the origin; a radius-10 circle whose centre is 3 and
+  // 4 beyond a corner: 5 from the corner, so depth 10 - 5, along the 3-4-5 normal.
+  // [corner, circle x, circle y, axis x, axis y]
+  const corners: [string, number, number, number, number][] = [
+    ['bottom-right', 8, 9, 0.6, 0.8],
+    ['top-right', 8, -9, 0.6, -0.8],
+    ['bottom-left', -8, 9, -0.6, 0.8],
+    ['top-left', -9, -8, -0.8, -0.6],
+  ];
+
+  for (const [corner, cx, cy, nx, ny] of corners) {
+    test(`circle in the ${corner} corner region separates along the diagonal normal`, () => {
+      const out = createOverlap();
+      expect(overlapInto(AABB(10, 10), 0, 0, CircleShape(10), cx, cy, out)).toBe(out);
+      expect(out.x).toBeCloseTo(nx, 12);
+      expect(out.y).toBeCloseTo(ny, 12);
+      expect(out.depth).toBeCloseTo(5, 12);
+    });
+
+    test(`circle first, in the ${corner} corner region: the diagonal normal is negated`, () => {
+      const out = createOverlap();
+      expect(overlapInto(CircleShape(10), cx, cy, AABB(10, 10), 0, 0, out)).toBe(out);
+      expect(out.x).toBeCloseTo(-nx, 12);
+      expect(out.y).toBeCloseTo(-ny, 12);
+      expect(out.depth).toBeCloseTo(5, 12);
+    });
+  }
 
   test('a circle clear of the box returns null', () => {
     expect(overlap(AABB(10, 10), 0, 0, CircleShape(2), 20, 0)).toBeNull();

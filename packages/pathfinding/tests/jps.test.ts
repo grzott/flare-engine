@@ -269,4 +269,43 @@ describe('weighted grids — delegation to A* (F039)', () => {
     expect(findPathJPS(g, 0, 2, 4, 2, { maxIterations: 25 })).not.toBeNull();
     expect(findPathJPS(g, 0, 2, 4, 2, { maxIterations: 1 })).toBeNull();
   });
+
+  test('forwards heuristic to the delegate', () => {
+    const g = createGrid({ width: 5, height: 5 });
+    setCost(g, 2, 2, 100);
+    const calls: number[][] = [];
+    const result = findPathJPS(g, 0, 2, 4, 2, {
+      heuristic: (ax, ay, bx, by) => {
+        calls.push([ax, ay, bx, by]);
+        return 0;
+      },
+    });
+    expect(result).not.toBeNull();
+    // The search seeds the open set with the heuristic from start to goal.
+    expect(calls[0]).toEqual([0, 2, 4, 2]);
+    expect(calls.length).toBeGreaterThan(1);
+    // A zero heuristic is still admissible, so the detour cost is unchanged.
+    expect(result!.cost).toBeCloseTo(2 + 2 * Math.SQRT2, 9);
+  });
+
+  test('a uniform cost above 1 gives the cost-1 path with the cost doubled', () => {
+    // On an open grid the corner-to-corner diagonal is the only shortest path:
+    // four diagonal steps, each sqrt(2) times the tile cost.
+    const diagonal = [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+      { x: 2, y: 2 },
+      { x: 3, y: 3 },
+      { x: 4, y: 4 },
+    ];
+    const unit = findPathJPS(createGrid({ width: 5, height: 5 }), 0, 0, 4, 4);
+    expect(unit).not.toBeNull();
+    expect(unit!.path).toEqual(diagonal);
+    expect(unit!.cost).toBeCloseTo(4 * Math.SQRT2, 9);
+
+    const doubled = findPathJPS(createGrid({ width: 5, height: 5, defaultCost: 2 }), 0, 0, 4, 4);
+    expect(doubled).not.toBeNull();
+    expect(doubled!.path).toEqual(diagonal);
+    expect(doubled!.cost).toBeCloseTo(8 * Math.SQRT2, 9);
+  });
 });

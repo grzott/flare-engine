@@ -78,6 +78,50 @@ describe('mask geometry (ported from PV-05a)', () => {
     expect(maskOverlapsSweptBox(WINGED, W, out, from, out, to, 0.5, 0.5)).toBe(false);
   });
 
+  test('a zero-length sweep is the box test at that point', () => {
+    // One solid px, 1 world unit, occupying the world square (0..1, 0..1).
+    const dot = createMaskShape(['#']);
+    const p = pose(0, 0, 0, 0, 0, 1);
+    expect(maskOverlapsSweptBox(dot, p, 0.5, 0.5, 0.5, 0.5, 0.25, 0.25)).toBe(true);
+    expect(maskOverlapsSweptBox(dot, p, 2.5, 0.5, 2.5, 0.5, 0.25, 0.25)).toBe(false);
+  });
+
+  test('a box thinner than half a px is sampled at its half extent: it cannot step over a corner it clips', () => {
+    // One solid px occupying (0..1, 0..1). A box of half extent 0.125 overlaps
+    // it while its centre is inside (-0.125..1.125) on both axes. The sweep
+    // runs along y = x - 1, which crosses that square's corner from (0.875,
+    // -0.125) to (1.125, 0.125): 0.35 units of path, less than the half px
+    // spacing a larger box gets and more than this box's 0.125.
+    const dot = createMaskShape(['#']);
+    const p = pose(0, 0, 0, 0, 0, 1);
+    expect(maskOverlapsBox(dot, p, 0.5, -0.5, 0.125, 0.125)).toBe(false);
+    expect(maskOverlapsBox(dot, p, 1.5, 0.5, 0.125, 0.125)).toBe(false);
+    expect(maskOverlapsBox(dot, p, 1, 0, 0.125, 0.125)).toBe(true);
+    expect(maskOverlapsSweptBox(dot, p, 0.5, -0.5, 1.5, 0.5, 0.125, 0.125)).toBe(true);
+    // The same sweep one unit further out clips nothing.
+    expect(maskOverlapsSweptBox(dot, p, 1.5, -0.5, 2.5, 0.5, 0.125, 0.125)).toBe(false);
+  });
+
+  test('a sweep is capped at 257 samples: a longer one is sampled more coarsely and can miss', () => {
+    const p = pose(0, 0, 0, 0, 0, 1);
+    // One solid px occupying x 6..7, y 0..1. A box of half extent 0.25 overlaps
+    // it while its centre x is inside (5.75..7.25).
+    const near = createMaskShape(['#'], 6, 0);
+    // 32 units at the box's 0.25 spacing is 129 samples: under the cap, a hit.
+    expect(maskOverlapsSweptBox(near, p, 0, 0.5, 32, 0.5, 0.25, 0.25)).toBe(true);
+    // 1024 units would take 4097 samples. Capped at 257 they are 4 apart, at
+    // x = 0, 4, 8, ..., and step over the pixel.
+    expect(maskOverlapsSweptBox(near, p, 0, 0.5, 1024, 0.5, 0.25, 0.25)).toBe(false);
+    // Sample 129 of the 257 is the midpoint, x = 512. A pixel there is hit
+    // (centre inside 511.75..513.25); with 256 or 258 samples the nearest two
+    // would be near 510 and 514.
+    const mid = createMaskShape(['#'], 512, 0);
+    expect(maskOverlapsSweptBox(mid, p, 0, 0.5, 1024, 0.5, 0.25, 0.25)).toBe(true);
+    // Both ends are sampled.
+    const last = createMaskShape(['#'], 1024, 0);
+    expect(maskOverlapsSweptBox(last, p, 0, 0.5, 1024, 0.5, 0.25, 0.25)).toBe(true);
+  });
+
   test('the eroded mask drops the outline: a graze on it is no contact', () => {
     const block = createMaskShape(['#####', '#####', '#####', '#####', '#####']);
     const p = pose(0, 0, 2.5, 2.5);
@@ -597,6 +641,40 @@ describe('rayVsMask', () => {
   test('a ray through the notch beside the stem reaches the bar', () => {
     const x = colX(p, 0.5);
     expect(rayVsMask(t, p, x, 80, 0, -1, 100)).toBeCloseTo(80 - rowY(p, 1), 9);
+  });
+
+  test('a vertical ray passing beside the mask misses', () => {
+    // Left of column 0 and right of column 4; both would meet the bar on row 0
+    // if they were pulled onto the nearest column.
+    expect(rayVsMask(t, p, colX(p, -1.5), 80, 0, -1, 100)).toBe(-1);
+    expect(rayVsMask(t, p, colX(p, 6.5), 80, 0, -1, 100)).toBe(-1);
+    // Inside the nearest column the same ray does reach the bar.
+    expect(rayVsMask(t, p, colX(p, 4.5), 80, 0, -1, 100)).toBeCloseTo(80 - rowY(p, 1), 9);
+  });
+
+  test('a horizontal ray passing above or below the mask misses', () => {
+    // Above the bar's row and below the stem's last row.
+    expect(rayVsMask(t, p, 0, rowY(p, -1.5), 1, 0, 100)).toBe(-1);
+    expect(rayVsMask(t, p, 0, rowY(p, 5.5), 1, 0, 100)).toBe(-1);
+    // Inside the last row the same ray does reach the stem's left side.
+    expect(rayVsMask(t, p, 0, rowY(p, 3.5), 1, 0, 100)).toBeCloseTo(colX(p, 2), 9);
+  });
+
+  test('an eighth-turned pixel is hit on its turned edges, not on its bounding box', () => {
+    // A 1 px diamond about the origin (unit 1): |x| + |y| < sqrt(2)/2, its
+    // edges 0.5 from the origin, its bounding box reaching 0.707 on both axes.
+    const dot = createMaskShape(['#']);
+    const diamond = pose(0, 0, 0.5, 0.5, Math.PI / 4, 1);
+    // Along y = 0.25 from x = -5 the diamond starts at x = -(sqrt(2)/2 - 0.25).
+    expect(rayVsMask(dot, diamond, -5, 0.25, 1, 0, 100)).toBeCloseTo(5 - Math.SQRT1_2 + 0.25, 9);
+    // Along the diagonal, square on to an edge. The ray starts 3*sqrt(2)
+    // before (0.3, -0.3), its closest point to the centre, and the edge is 0.5
+    // before that point.
+    const d = Math.SQRT1_2;
+    expect(rayVsMask(dot, diamond, -2.7, -3.3, d, d, 100)).toBeCloseTo(3 * Math.SQRT2 - 0.5, 9);
+    // The parallel ray through (0.6, -0.6) crosses the bounding box's corner
+    // but passes 0.849 from the centre, clear of the diamond.
+    expect(rayVsMask(dot, diamond, -2.4, -3.6, d, d, 100)).toBe(-1);
   });
 });
 

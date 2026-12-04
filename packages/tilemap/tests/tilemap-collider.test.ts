@@ -143,6 +143,63 @@ describe('extractColliders', () => {
   });
 });
 
+describe('extractColliders — later rows on a non-square tile size', () => {
+  // 3x3 grid of 16x8 tiles. Local id 2 (gid 3) is solid. Row 0 holds no solid tile:
+  // the solids are an H-flipped gid 3 at (col 2, row 1) and a plain gid 3 at (col 0, row 2).
+  function makeWideTileMap(offsetX = 0, offsetY = 0): TilemapData {
+    const layer: TileLayer = {
+      type: 'tile',
+      name: 'ground',
+      width: 3,
+      height: 3,
+      tiles: new Uint32Array([1, 2, 0, 0, 1, 3 + 0x80000000, 3, 0, 2]),
+      visible: true,
+      opacity: 1,
+      offsetX,
+      offsetY,
+      properties: {},
+    };
+    const tileset: TilesetRef = {
+      firstGid: 1,
+      name: 'tiles',
+      tileWidth: 16,
+      tileHeight: 8,
+      columns: 4,
+      tileCount: 16,
+      image: 'tiles.png',
+      imageWidth: 64,
+      imageHeight: 32,
+      tileProperties: new Map(),
+      solidTiles: new Set([2]),
+    };
+    return {
+      width: 3,
+      height: 3,
+      tileWidth: 16,
+      tileHeight: 8,
+      layers: [layer],
+      tilesets: [tileset],
+      properties: {},
+    };
+  }
+
+  test('a collider is the tile centre with half extents (tileWidth / 2, tileHeight / 2)', () => {
+    // (col 2, row 1): x = 2*16 + 8 = 40, y = 1*8 + 4 = 12.
+    // (col 0, row 2): x = 0*16 + 8 = 8,  y = 2*8 + 4 = 20.
+    expect(extractColliders(makeWideTileMap())).toEqual([
+      { x: 40, y: 12, shape: { type: 'aabb', hw: 8, hh: 4 }, col: 2, row: 1, gid: 3 },
+      { x: 8, y: 20, shape: { type: 'aabb', hw: 8, hh: 4 }, col: 0, row: 2, gid: 3 },
+    ]);
+  });
+
+  test('the layer offset shifts the centre and leaves col, row and the shape alone', () => {
+    expect(extractColliders(makeWideTileMap(100, 50))).toEqual([
+      { x: 140, y: 62, shape: { type: 'aabb', hw: 8, hh: 4 }, col: 2, row: 1, gid: 3 },
+      { x: 108, y: 70, shape: { type: 'aabb', hw: 8, hh: 4 }, col: 0, row: 2, gid: 3 },
+    ]);
+  });
+});
+
 describe('extractColliders — flip-bit regression', () => {
   // Tileset layout: tileset1 firstGid=1 tileCount=10 (no solids),
   //                 tileset2 firstGid=11 tileCount=10 (local id 2 = solid → GID 13).

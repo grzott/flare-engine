@@ -29,8 +29,8 @@ describe('parseLDtk', () => {
               __cWid: 3,
               __cHei: 2,
               __gridSize: 16,
-              visible: true,
-              __opacity: 1,
+              visible: false,
+              __opacity: 0.5,
               intGridCsv: [1, 0, 1, 0, 1, 0],
             },
           ],
@@ -38,14 +38,20 @@ describe('parseLDtk', () => {
       ],
     });
     const map = parseLDtk(json)[0]!;
-    expect(map.layers).toHaveLength(1);
-    const layer = map.layers[0]!;
-    expect(layer.type).toBe('tile');
-    if (layer.type === 'tile') {
-      expect(layer.name).toBe('Collision');
-      expect(layer.tiles).toBeInstanceOf(Uint32Array);
-      expect(Array.from(layer.tiles)).toEqual([1, 0, 1, 0, 1, 0]);
-    }
+    expect(map.layers).toEqual([
+      {
+        type: 'tile',
+        name: 'Collision',
+        width: 3,
+        height: 2,
+        tiles: new Uint32Array([1, 0, 1, 0, 1, 0]),
+        visible: false,
+        opacity: 0.5,
+        offsetX: 0,
+        offsetY: 0,
+        properties: {},
+      },
+    ]);
   });
 
   test('parses Tiles layers', () => {
@@ -143,16 +149,16 @@ describe('parseLDtk', () => {
               __cWid: 10,
               __cHei: 8,
               __gridSize: 16,
-              visible: true,
-              __opacity: 1,
+              visible: false,
+              __opacity: 0.5,
               entityInstances: [
                 {
                   __identifier: 'Player',
                   __grid: [2, 3],
                   __pivot: [0.5, 0.5],
                   iid: 'abc',
-                  width: 16,
-                  height: 16,
+                  width: 24,
+                  height: 12,
                   px: [40, 56],
                   fieldInstances: [{ __identifier: 'health', __value: 100, __type: 'Int' }],
                 },
@@ -163,15 +169,29 @@ describe('parseLDtk', () => {
       ],
     });
     const map = parseLDtk(json)[0]!;
-    const layer = map.layers[0]!;
-    expect(layer.type).toBe('object');
-    if (layer.type === 'object') {
-      expect(layer.objects).toHaveLength(1);
-      expect(layer.objects[0]!.name).toBe('Player');
-      expect(layer.objects[0]!.x).toBe(40);
-      expect(layer.objects[0]!.y).toBe(56);
-      expect(layer.objects[0]!.properties.health).toBe(100);
-    }
+    // LDtk entities carry no numeric id or rotation: id is the 1-based index, rotation 0.
+    expect(map.layers).toEqual([
+      {
+        type: 'object',
+        name: 'Entities',
+        objects: [
+          {
+            id: 1,
+            name: 'Player',
+            type: 'Player',
+            x: 40,
+            y: 56,
+            width: 24,
+            height: 12,
+            rotation: 0,
+            properties: { health: 100 },
+          },
+        ],
+        visible: false,
+        opacity: 0.5,
+        properties: {},
+      },
+    ]);
   });
 
   test('parses multiple levels', () => {
@@ -207,9 +227,9 @@ describe('parseLDtk', () => {
             uid: 1,
             identifier: 'Terrain',
             relPath: 'terrain.png',
-            pxWid: 160,
-            pxHei: 64,
-            tileGridSize: 16,
+            pxWid: 80,
+            pxHei: 32,
+            tileGridSize: 8,
             __cWid: 10,
             __cHei: 4,
           },
@@ -226,8 +246,8 @@ describe('parseLDtk', () => {
               __gridSize: 16,
               __tilesetDefUid: 1,
               __tilesetRelPath: 'terrain.png',
-              visible: true,
-              __opacity: 1,
+              visible: false,
+              __opacity: 0.5,
               gridTiles: [],
             },
           ],
@@ -235,11 +255,37 @@ describe('parseLDtk', () => {
       ],
     });
     const map = parseLDtk(json)[0]!;
-    expect(map.tilesets).toHaveLength(1);
-    expect(map.tilesets[0]!.name).toBe('Terrain');
-    expect(map.tilesets[0]!.tileWidth).toBe(16);
-    expect(map.tilesets[0]!.columns).toBe(10);
-    expect(map.tilesets[0]!.image).toBe('terrain.png');
+    // An LDtk tileset is square (tileGridSize 8); 10 x 4 cells = 40 tiles.
+    expect(map.tilesets).toEqual([
+      {
+        firstGid: 1,
+        name: 'Terrain',
+        tileWidth: 8,
+        tileHeight: 8,
+        columns: 10,
+        tileCount: 40,
+        image: 'terrain.png',
+        imageWidth: 80,
+        imageHeight: 32,
+        tileProperties: new Map(),
+        solidTiles: new Set(),
+      },
+    ]);
+    // The level is 160 x 128 px on a 16 px grid: a 10 x 8 layer with no tile placed.
+    expect(map.layers).toEqual([
+      {
+        type: 'tile',
+        name: 'Ground',
+        width: 10,
+        height: 8,
+        tiles: new Uint32Array(80),
+        visible: false,
+        opacity: 0.5,
+        offsetX: 0,
+        offsetY: 0,
+        properties: {},
+      },
+    ]);
   });
 
   test('reverses LDtk layer order (bottom-first)', () => {
@@ -316,11 +362,16 @@ describe('parseLDtk — two-tileset IntGrid fixture', () => {
   test('extractColliders returns non-empty list with correct wall count', () => {
     const maps = parseLDtk(twoTilesetIntGridLdtk);
     const map = maps[0]!;
-    // intGridCsv=[1,2,0,1,0,2]: 4 non-zero cells → 4 colliders
-    const colliders = extractColliders(map);
-    expect(colliders.length).toBeGreaterThan(0);
-    // Count comes from the Walls IntGrid layer (the only layer with solidTiles set)
-    expect(colliders).toHaveLength(4);
+    // Walls is 3 wide, intGridCsv=[1,2,0,1,0,2]: solid cells (0,0), (1,0), (0,1), (2,1) — the
+    // only layer with solidTiles set. Value 1 is gid 33, value 2 is gid 34; 16x16 cells, so a
+    // centre is (col * 16 + 8, row * 16 + 8).
+    const shape = { type: 'aabb', hw: 8, hh: 8 } as const;
+    expect(extractColliders(map)).toEqual([
+      { x: 8, y: 8, shape, col: 0, row: 0, gid: 33 },
+      { x: 24, y: 8, shape, col: 1, row: 0, gid: 34 },
+      { x: 8, y: 24, shape, col: 0, row: 1, gid: 33 },
+      { x: 40, y: 24, shape, col: 2, row: 1, gid: 34 },
+    ]);
   });
 
   test('intGridSolid predicate changes which cells are solid', () => {

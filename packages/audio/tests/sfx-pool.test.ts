@@ -156,6 +156,77 @@ function asyncContext(): AsyncRig {
   return rig;
 }
 
+interface GraphRig {
+  ctx: AudioContextLike;
+  output: GainNodeLike;
+  /** `<node>.connect(<target>)` calls by label, in order. An unknown target logs as `?`. */
+  log: string[];
+  /** Sources in creation order: `source1`, `source2`, … */
+  sources: AudioBufferSourceNodeLike[];
+  /** Per-voice gains in creation order: `gain1`, `gain2`, … */
+  gains: GainNodeLike[];
+  /** One per `createBufferSource` call of a deferred rig, in creation order. */
+  resolvers: (() => void)[];
+}
+
+/** Context whose nodes log every `connect` with its target; `deferred` resolves sources on demand. */
+function graphContext(deferred = false): GraphRig {
+  const names = new Map<object, string>();
+  const output = mockGainNode();
+  names.set(output, 'output');
+  const rig: GraphRig = {
+    output,
+    log: [],
+    sources: [],
+    gains: [],
+    resolvers: [],
+    ctx: {
+      state: 'running',
+      currentTime: 0,
+      destination: { channelCount: 2 },
+      createGain() {
+        const label = `gain${rig.gains.length + 1}`;
+        const node: GainNodeLike = {
+          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
+          connect(dest) {
+            rig.log.push(`${label}.connect(${names.get(dest) ?? '?'})`);
+          },
+          disconnect() {},
+        };
+        names.set(node, label);
+        rig.gains.push(node);
+        return node;
+      },
+      createBufferSource() {
+        const label = `source${rig.sources.length + 1}`;
+        const node: AudioBufferSourceNodeLike = {
+          buffer: null,
+          loop: false,
+          connect(dest) {
+            rig.log.push(`${label}.connect(${names.get(dest) ?? '?'})`);
+          },
+          disconnect() {},
+          start() {},
+          stop() {},
+          onended: null,
+        };
+        rig.sources.push(node);
+        if (deferred) {
+          return new Promise<AudioBufferSourceNodeLike>((resolve) => {
+            rig.resolvers.push(() => resolve(node));
+          });
+        }
+        return node;
+      },
+      async resume() {},
+      async suspend() {},
+      async close() {},
+    },
+  };
+  names.set(rig.ctx.destination, 'destination');
+  return rig;
+}
+
 /** Lets settled promises run their callbacks. */
 function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -197,6 +268,52 @@ describe('SFXPool', () => {
     const handle = pool.play('hit');
     expect(handle).not.toBeNull();
     expect(pool.activeCount).toBe(1);
+  });
+
+  it('wires source -> voice gain -> output, with the registered buffer and the voice volume', () => {
+    const rig = graphContext();
+    const buffer = mockBuffer();
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', buffer);
+
+    pool.play('a', { volume: 0.25 });
+
+    expect(rig.log).toEqual(['source1.connect(gain1)', 'gain1.connect(output)']);
+    expect(rig.sources[0]?.buffer).toBe(buffer);
+    expect(rig.gains[0]?.gain.value).toBe(0.25);
+  });
+
+  it('gives each voice its own gain into the shared output', () => {
+    const rig = graphContext();
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+
+    pool.play('a');
+    pool.play('a');
+
+    expect(rig.log).toEqual([
+      'source1.connect(gain1)',
+      'gain1.connect(output)',
+      'source2.connect(gain2)',
+      'gain2.connect(output)',
+    ]);
+  });
+
+  it('wires nothing until an asynchronous source resolves, then the same chain', async () => {
+    const rig = graphContext(true);
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+
+    pool.play('a');
+    expect(rig.log).toEqual([]);
+
+    rig.resolvers[0]?.();
+    await flush();
+
+    expect(rig.log).toEqual(['source1.connect(gain1)', 'gain1.connect(output)']);
   });
 
   it('stop handle removes from active', () => {

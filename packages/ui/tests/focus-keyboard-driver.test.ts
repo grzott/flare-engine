@@ -128,4 +128,186 @@ describe('createFocusKeyboardDriver', () => {
     expect(hits).toBe(1);
     expect(spy.callCount).toBe(0);
   });
+
+  test('ArrowRight moves to the next node', () => {
+    const mgr = createFocusManager();
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+    mgr.register({ id: 'c', tabIndex: 2 });
+    mgr.focus('a');
+    const driver = createFocusKeyboardDriver(mgr, keys);
+
+    pressed.add('ArrowRight');
+    driver.update();
+    expect(mgr.getFocused()).toBe('b');
+  });
+
+  test('ArrowLeft moves to the previous node', () => {
+    const mgr = createFocusManager();
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+    mgr.register({ id: 'c', tabIndex: 2 });
+    mgr.focus('c');
+    const driver = createFocusKeyboardDriver(mgr, keys);
+
+    pressed.add('ArrowLeft');
+    driver.update();
+    expect(mgr.getFocused()).toBe('b');
+  });
+
+  describe('custom key options', () => {
+    const custom = { next: ['KeyS'], prev: ['KeyW'], activate: ['KeyE'] };
+
+    test('the custom codes drive next, prev and activate', () => {
+      const mgr = createFocusManager();
+      let hits = 0;
+      mgr.register({ id: 'a', tabIndex: 0 });
+      mgr.register({
+        id: 'b',
+        tabIndex: 1,
+        onActivate: () => {
+          hits++;
+        },
+      });
+      mgr.register({ id: 'c', tabIndex: 2 });
+      mgr.focus('a');
+      const driver = createFocusKeyboardDriver(mgr, keys, custom);
+
+      pressed.add('KeyS');
+      driver.update();
+      expect(mgr.getFocused()).toBe('b');
+
+      pressed.clear();
+      pressed.add('KeyE');
+      driver.update();
+      expect(hits).toBe(1);
+      expect(mgr.getFocused()).toBe('b');
+
+      pressed.clear();
+      pressed.add('KeyW');
+      driver.update();
+      expect(mgr.getFocused()).toBe('a');
+    });
+
+    test('the default codes no longer drive the manager', () => {
+      const mgr = createFocusManager();
+      let hits = 0;
+      mgr.register({ id: 'a', tabIndex: 0 });
+      mgr.register({
+        id: 'b',
+        tabIndex: 1,
+        onActivate: () => {
+          hits++;
+        },
+      });
+      mgr.register({ id: 'c', tabIndex: 2 });
+      mgr.focus('b');
+      const driver = createFocusKeyboardDriver(mgr, keys, custom);
+
+      for (const code of ['ArrowDown', 'ArrowRight', 'Tab', 'ArrowUp', 'ArrowLeft']) {
+        pressed.clear();
+        pressed.add(code);
+        driver.update();
+        expect(mgr.getFocused()).toBe('b');
+      }
+      for (const code of ['Enter', 'Space']) {
+        pressed.clear();
+        pressed.add(code);
+        driver.update();
+        expect(hits).toBe(0);
+      }
+    });
+
+    test('overriding one action leaves the other two on their defaults', () => {
+      const mgr = createFocusManager();
+      let hits = 0;
+      mgr.register({ id: 'a', tabIndex: 0 });
+      mgr.register({
+        id: 'b',
+        tabIndex: 1,
+        onActivate: () => {
+          hits++;
+        },
+      });
+      mgr.register({ id: 'c', tabIndex: 2 });
+      mgr.focus('a');
+      const driver = createFocusKeyboardDriver(mgr, keys, { prev: ['KeyW'] });
+
+      pressed.add('ArrowDown');
+      driver.update();
+      expect(mgr.getFocused()).toBe('b');
+
+      pressed.clear();
+      pressed.add('Enter');
+      driver.update();
+      expect(hits).toBe(1);
+
+      pressed.clear();
+      pressed.add('ArrowUp');
+      driver.update();
+      expect(mgr.getFocused()).toBe('b');
+
+      pressed.clear();
+      pressed.add('KeyW');
+      driver.update();
+      expect(mgr.getFocused()).toBe('a');
+    });
+  });
+
+  describe('several keys pressed in one frame', () => {
+    test('next beats prev: ArrowDown + ArrowUp moves exactly one step forward', () => {
+      const mgr = createFocusManager();
+      mgr.register({ id: 'a', tabIndex: 0 });
+      mgr.register({ id: 'b', tabIndex: 1 });
+      mgr.register({ id: 'c', tabIndex: 2 });
+      mgr.focus('b');
+      const driver = createFocusKeyboardDriver(mgr, keys);
+      let moves = 0;
+      mgr.subscribe(() => {
+        moves++;
+      });
+
+      pressed.add('ArrowDown');
+      pressed.add('ArrowUp');
+      driver.update();
+
+      // prev first would land on 'a'; running both would end back on 'b'.
+      expect(mgr.getFocused()).toBe('c');
+      expect(moves).toBe(1);
+    });
+
+    test('next beats activate: ArrowDown + Enter moves and does not activate', () => {
+      const mgr = createFocusManager();
+      const activated: string[] = [];
+      for (const id of ['a', 'b', 'c']) {
+        mgr.register({ id, tabIndex: 0, onActivate: () => activated.push(id) });
+      }
+      mgr.focus('a');
+      const driver = createFocusKeyboardDriver(mgr, keys);
+
+      pressed.add('ArrowDown');
+      pressed.add('Enter');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('b');
+      expect(activated).toEqual([]);
+    });
+
+    test('prev beats activate: ArrowUp + Enter moves and does not activate', () => {
+      const mgr = createFocusManager();
+      const activated: string[] = [];
+      for (const id of ['a', 'b', 'c']) {
+        mgr.register({ id, tabIndex: 0, onActivate: () => activated.push(id) });
+      }
+      mgr.focus('c');
+      const driver = createFocusKeyboardDriver(mgr, keys);
+
+      pressed.add('ArrowUp');
+      pressed.add('Enter');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('b');
+      expect(activated).toEqual([]);
+    });
+  });
 });

@@ -64,6 +64,35 @@ describe('ErrorBoundary', () => {
     expect(instance.state.payload).toBeNull();
   });
 
+  test('render() returns children until an error is caught and again after reset()', () => {
+    const fallbackCalls: [CrashPayload, () => void][] = [];
+    const instance = new ErrorBoundary({
+      children: 'game',
+      fallback: (payload, reset) => {
+        fallbackCalls.push([payload, reset]);
+        return 'crashed';
+      },
+    });
+    instance.setState = ((update: Partial<typeof instance.state>) => {
+      instance.state = { ...instance.state, ...update };
+    }) as typeof instance.setState;
+
+    expect(instance.render()).toBe('game');
+    expect(fallbackCalls.length).toBe(0);
+
+    instance.componentDidCatch(new Error('explode'), { componentStack: 'at App' });
+    expect(instance.render()).toBe('crashed');
+    expect(fallbackCalls.length).toBe(1);
+    expect(fallbackCalls[0]?.[0]).toBe(instance.state.payload as CrashPayload);
+    expect(fallbackCalls[0]?.[0].message).toBe('explode');
+    expect(fallbackCalls[0]?.[1]).toBe(instance.reset);
+
+    // The reset handed to the fallback is the one that restores the children.
+    fallbackCalls[0]?.[1]();
+    expect(instance.render()).toBe('game');
+    expect(fallbackCalls.length).toBe(1);
+  });
+
   test('missing transport is not an error', () => {
     const { instance } = makeBoundary();
     expect(() =>

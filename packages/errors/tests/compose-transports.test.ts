@@ -62,6 +62,43 @@ describe('composeTransports', () => {
     }
   });
 
+  test('report() awaits each async child in turn; a rejecting one is logged and the rest still run', async () => {
+    const events: string[] = [];
+    const consoleCalls: unknown[][] = [];
+    const originalError = console.error;
+    console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
+
+    try {
+      const rejected = new Error('async report exploded');
+      const recorder = (id: string): CrashTransport => ({
+        async report() {
+          events.push(`${id}:start`);
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          events.push(`${id}:end`);
+        },
+      });
+      const rejects: CrashTransport = {
+        async report() {
+          events.push('bad:start');
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          throw rejected;
+        },
+      };
+
+      const t = composeTransports(recorder('a'), rejects, recorder('b'));
+      await expect(t.report(createCrashPayload(new Error('crash')))).resolves.toBeUndefined();
+
+      expect(events).toEqual(['a:start', 'a:end', 'bad:start', 'b:start', 'b:end']);
+      expect(consoleCalls.length).toBe(1);
+      expect(consoleCalls[0]?.[0]).toBe(
+        '[@flare-engine/errors] composeTransports: child transport threw',
+      );
+      expect(consoleCalls[0]?.[1]).toBe(rejected);
+    } finally {
+      console.error = originalError;
+    }
+  });
+
   test('empty array produces a valid noop transport', async () => {
     const t = composeTransports();
     await expect(t.report(createCrashPayload(new Error('x')))).resolves.toBeUndefined();

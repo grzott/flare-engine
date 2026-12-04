@@ -89,48 +89,107 @@ function makeRequest(result: unknown): ReqLike {
   return req;
 }
 
-function makeFakeIndexedDB() {
-  const stores = new Map<string, Map<string, string>>();
+type Mode = 'readonly' | 'readwrite';
 
-  const makeStore = (name: string) => {
-    if (!stores.has(name)) stores.set(name, new Map());
-    const data = stores.get(name)!;
+interface FakeDatabase {
+  version: number;
+  stores: Map<string, Map<string, string>>;
+  /** True only while `onupgradeneeded` runs: the one window in which a store may be created. */
+  upgrading: boolean;
+}
+
+/**
+ * Follows the browser where the adapter could otherwise be wrong unnoticed: a
+ * store exists only once `createObjectStore` made it during an upgrade,
+ * `onupgradeneeded` fires only when the requested version is above the stored
+ * one, and a 'readonly' transaction refuses writes.
+ */
+function makeFakeIndexedDB() {
+  const databases = new Map<string, FakeDatabase>();
+
+  const makeStore = (data: Map<string, string>, mode: Mode) => {
+    const assertWritable = (op: string): void => {
+      if (mode !== 'readwrite')
+        throw new DOMException(`${op} in a '${mode}' transaction`, 'ReadOnlyError');
+    };
     return {
       get: (k: string) => makeRequest(data.get(k)),
       put: (v: string, k: string) => {
+        assertWritable('put');
         data.set(k, v);
         return makeRequest(undefined);
       },
       delete: (k: string) => {
+        assertWritable('delete');
         data.delete(k);
         return makeRequest(undefined);
       },
       getAllKeys: () => makeRequest([...data.keys()]),
       clear: () => {
+        assertWritable('clear');
         data.clear();
         return makeRequest(undefined);
       },
     };
   };
 
-  const db = {
-    transaction: (name: string) => ({ objectStore: (_n: string) => makeStore(name) }),
-    createObjectStore: (name: string) => makeStore(name),
-    objectStoreNames: { contains: (name: string) => stores.has(name) },
-    close: () => {},
+  const connect = (database: FakeDatabase) => {
+    const existing = (name: string): Map<string, string> => {
+      const data = database.stores.get(name);
+      if (data === undefined)
+        throw new DOMException(`object store "${name}" not found`, 'NotFoundError');
+      return data;
+    };
+    return {
+      transaction: (name: string, mode: Mode) => {
+        existing(name);
+        return {
+          objectStore: (n: string) => {
+            if (n !== name)
+              throw new DOMException(`object store "${n}" is not in scope`, 'NotFoundError');
+            return makeStore(existing(n), mode);
+          },
+        };
+      },
+      createObjectStore: (name: string) => {
+        if (!database.upgrading)
+          throw new DOMException('createObjectStore outside an upgrade', 'InvalidStateError');
+        if (database.stores.has(name))
+          throw new DOMException(`object store "${name}" already exists`, 'ConstraintError');
+        const data = new Map<string, string>();
+        database.stores.set(name, data);
+        return makeStore(data, 'readwrite');
+      },
+      objectStoreNames: { contains: (name: string) => database.stores.has(name) },
+      close: () => {},
+    };
   };
 
   return {
-    open: (_name: string, _version?: number) => {
+    open: (name: string, version = 1) => {
+      let database = databases.get(name);
+      if (database === undefined) {
+        database = { version: 0, stores: new Map(), upgrading: false };
+        databases.set(name, database);
+      }
+      const opened = database;
       const req: ReqLike = {
         onsuccess: null,
         onerror: null,
         onupgradeneeded: null,
-        result: db,
+        result: connect(opened),
         error: null,
       };
       queueMicrotask(() => {
-        req.onupgradeneeded?.({});
+        if (version > opened.version) {
+          opened.version = version;
+          opened.upgrading = true;
+          try {
+            req.onupgradeneeded?.({});
+          } finally {
+            opened.upgrading = false;
+          }
+        }
         req.onsuccess?.({});
       });
       return req;

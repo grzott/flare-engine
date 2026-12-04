@@ -380,6 +380,64 @@ describe('World growing past 32 component types', () => {
     expect(world.query(at(types, 31), at(types, 33)).has(e)).toBe(true);
   });
 
+  it('grows from two words to three while a wide notify loop is mid-walk', () => {
+    const types = defs(65, 'WideNested');
+    const world = new World();
+    registerAll(world, types.slice(0, 63));
+    // `other` takes the row registerAll released (row 0), so `e` sits in row 1: its
+    // offset in `high` differs between the two-word and the three-word layout.
+    const other = world.spawn();
+    const e = world.spawn();
+    world.add(other, at(types, 40));
+    const first = world.query(at(types, 40));
+    const second = world.query(at(types, 40));
+    first.onEntityAdded.add((id) => {
+      world.add(id, at(types, 63));
+      // The 65th type: the World widens while the outer add is still notifying.
+      world.add(id, at(types, 64));
+    });
+
+    world.add(e, at(types, 40));
+
+    expect(sorted(first)).toEqual([other, e]);
+    expect(sorted(second)).toEqual([other, e]);
+    for (const t of [40, 63, 64]) expect(world.has(e, at(types, t))).toBe(true);
+    expect(world.has(other, at(types, 40))).toBe(true);
+    expect(world.has(other, at(types, 63))).toBe(false);
+    expect(world.has(other, at(types, 64))).toBe(false);
+
+    expect(sorted(world.query(at(types, 40), at(types, 64)))).toEqual([e]);
+    expect(sorted(world.queryBuilder().with(at(types, 40)).without(at(types, 64)).build())).toEqual(
+      [other],
+    );
+  });
+
+  it('remove on a destroyed entity is a no-op in a World with more than 32 types', () => {
+    const types = defs(40, 'RmDead');
+    const world = new World();
+    registerAll(world, types);
+    const low = world.query(at(types, 3));
+    const high = world.query(at(types, 36));
+    const e = world.spawn();
+    world.add(e, at(types, 3));
+    world.add(e, at(types, 36));
+    world.destroy(e);
+    // `keep` reuses the row `e` released.
+    const keep = world.spawn();
+    world.add(keep, at(types, 3));
+    world.add(keep, at(types, 36));
+
+    world.remove(e, at(types, 3));
+    world.remove(e, at(types, 36));
+
+    expect(world.exists(e)).toBe(false);
+    expect(world.entityCount).toBe(1);
+    expect(world.has(keep, at(types, 3))).toBe(true);
+    expect(world.has(keep, at(types, 36))).toBe(true);
+    expect([...low.entities]).toEqual([keep]);
+    expect([...high.entities]).toEqual([keep]);
+  });
+
   it('removeQuery stops a high-word query updating', () => {
     const types = defs(40, 'Rm');
     const world = new World();

@@ -33,6 +33,10 @@ jobs:
       # markers the local guard uses. On a push to main it runs its selftest only.
       - run: bun scripts/check-attribution.mjs
 
+      # A PR that says `Refs #<n>` keeps #<n> open: no close/fix/resolve keyword may come before
+      # that number, negated or not (#749's body closed the issue it meant to leave open).
+      - run: bun scripts/check-pr-refs.mjs
+
       - run: bun run lint
       - run: bun run check:deps
       - run: bun run check:changeset

@@ -128,7 +128,15 @@ cannot, a plan that does not fit the issue. Swap `status:in-progress` for `statu
    gh api repos/{owner}/{repo}/pulls -f title="<subject>" -f head="claude/issue-<n>-<slug>" -f base=main -F body=@.superpowers/pr-body.md
    ```
 
-4. Swap the issue's `status:in-progress` for `status:in-review`.
+   A PR that leaves items of the issue for later, because the issue says to, starts with
+   `Refs #<n>` instead of `Closes #<n>`. Then no close, closes, closed, fix, fixes, fixed, resolve,
+   resolves or resolved may come before `#<n>` anywhere in the title, body or commit, even negated:
+   GitHub closes the issue on "does not close #<n>", as #749 did to #717. Write "leaves #<n> open".
+   `ci` refuses such a PR (`scripts/check-pr-refs.mjs`).
+
+4. Swap the issue's `status:in-progress` for `status:in-review`. For a `Refs` PR, swap it for
+   `status:blocked` instead and comment what the remaining items wait on: once the PR merges, the
+   issue is waiting, not in review.
 5. Print `RUNNER: PR OPENED #<pr>`.
 
 Never merge, approve or label a PR: `risk-gate`, `review` and `auto-merge` own that.

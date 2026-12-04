@@ -115,3 +115,10 @@ jobs:
             | "denied: \(.tool_name) \(.tool_input | tostring | .[0:300])"' "$EXECUTION_FILE" || true
           jq -r '.[] | select(.type == "result") | "last message: \(.result // "-" | .[0:2000])"' \
             "$EXECUTION_FILE" || true
+          # A session that ends without its sentinel stopped early (run 47315848092 ended its turn
+          # while builders ran, leaving the issue claimed and nothing pushed): show it red.
+          if ! jq -r '.[] | select(.type == "result") | .result // ""' "$EXECUTION_FILE" \
+            | grep -q '^RUNNER: '; then
+            echo "::error::the session ended without a RUNNER sentinel; its issue may be left status:in-progress"
+            exit 1
+          fi

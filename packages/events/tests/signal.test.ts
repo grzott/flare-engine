@@ -133,14 +133,30 @@ describe('Signal.remove', () => {
 
   it('no-op for non-existent handler', () => {
     const signal = new Signal<void>();
-    signal.remove(() => {}); // should not throw
+    let count = 0;
+    signal.add(() => {
+      count++;
+    });
+    signal.remove(() => {});
+    signal.emit();
+    expect(count).toBe(1);
   });
 });
 
 describe('Signal.emit', () => {
   it('no-op with no handlers', () => {
     const signal = new Signal<number>();
-    signal.emit(42); // should not throw
+    expect(() => signal.emit(42)).not.toThrow();
+    // The empty emit must unwind fully: a remove after it applies at once
+    // instead of being deferred as if an emit were still running.
+    let count = 0;
+    const handler = () => {
+      count++;
+    };
+    signal.add(handler);
+    signal.remove(handler);
+    signal.emit(1);
+    expect(count).toBe(0);
   });
 
   it('allows removal during emit', () => {
@@ -235,6 +251,24 @@ describe('Signal.clear', () => {
       count++;
     });
     signal.clear();
+    signal.emit();
+    expect(count).toBe(0);
+  });
+
+  it('during emit leaves no handler for any later emit', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    signal.add(() => {
+      count++;
+      signal.clear();
+    });
+    signal.add(() => {
+      count++;
+    });
+    signal.emit();
+    // Only later emits are checked: whether the second handler still runs in
+    // the emit that called clear() is not documented.
+    count = 0;
     signal.emit();
     expect(count).toBe(0);
   });

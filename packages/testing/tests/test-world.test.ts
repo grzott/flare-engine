@@ -28,6 +28,30 @@ describe('createTestWorld', () => {
     expect(t.loop.cancelTick).toBe(t.clock.cancelFrame);
   });
 
+  test('the fake clock drives a started loop: the first advance seeds, the second runs a frame', () => {
+    const t = createTestWorld();
+    const dts: number[] = [];
+    t.loop.onUpdate.add((dt) => dts.push(dt));
+
+    t.loop.start();
+    // The loop has no previous timestamp yet, so this frame only records one.
+    t.clock.advance(1 / 60);
+    expect(dts).toEqual([]);
+
+    t.clock.advance(1 / 60);
+    expect(dts.length).toBe(1);
+    expect(dts[0]).toBeCloseTo(1 / 60, 10);
+
+    t.clock.advance(1 / 30);
+    expect(dts.length).toBe(2);
+    expect(dts[1]).toBeCloseTo(1 / 30, 10);
+
+    t.loop.stop();
+    t.clock.advance(1 / 60);
+    t.clock.advance(1 / 60);
+    expect(dts.length).toBe(2);
+  });
+
   test('step drives onUpdate deterministically', () => {
     const t = createTestWorld();
     const dts: number[] = [];

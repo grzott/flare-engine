@@ -51,6 +51,22 @@ describe('serializeScene', () => {
     w.add(id, Pos, { x: 1, y: 2 });
     const snap = serializeScene(w, [Pos]);
     expect(() => JSON.stringify(snap)).not.toThrow();
+    // Strict, so a value JSON drops or flattens (undefined, a Map, a class instance) fails.
+    expect(JSON.parse(JSON.stringify(snap))).toStrictEqual({
+      entities: [{ id, components: { Pos: { x: 1, y: 2 } } }],
+    });
+    expect(JSON.parse(JSON.stringify(snap))).toStrictEqual(snap);
+  });
+
+  test('component keys follow the order the components are passed', () => {
+    const w = new World();
+    const id = w.spawn();
+    w.add(id, Vel, { dx: 3, dy: 4 });
+    w.add(id, Pos, { x: 1, y: 2 });
+
+    const snap = serializeScene(w, [Pos, Vel]);
+    expect(snap.entities.length).toBe(1);
+    expect(Object.keys(snap.entities[0]!.components)).toEqual(['Pos', 'Vel']);
   });
 
   test('memoizes queries — repeat serializeScene registers no new queries', () => {
@@ -128,5 +144,33 @@ describe('snapshotsEqual', () => {
     const w2 = new World();
     w1.add(w1.spawn(), Pos, { x: 1, y: 2 });
     expect(snapshotsEqual(serializeScene(w1, [Pos]), serializeScene(w2, [Pos]))).toBe(false);
+  });
+
+  const one = (components: Record<string, unknown>) => ({ entities: [{ id: 1, components }] });
+
+  const unequal: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['different key names', { Pos: { x: 1 } }, { Vel: { x: 1 } }],
+    ['different key names holding undefined', { Tag: undefined }, { Flag: undefined }],
+    ['a shorter nested array', { Path: { pts: [1, 2] } }, { Path: { pts: [1, 2, 3] } }],
+    ['a different nested array element', { Path: { pts: [1, 2] } }, { Path: { pts: [1, 9] } }],
+    ['null against an object', { Pos: null }, { Pos: {} }],
+    ['null against a number', { Pos: null }, { Pos: 0 }],
+  ];
+
+  test.each(unequal)('rejects %s in either argument order', (_label, left, right) => {
+    expect(snapshotsEqual(one(left), one(right))).toBe(false);
+    expect(snapshotsEqual(one(right), one(left))).toBe(false);
+  });
+
+  test('rejects an array on the left against an index-keyed object', () => {
+    expect(snapshotsEqual(one({ Path: [1, 2] }), one({ Path: { 0: 1, 1: 2 } }))).toBe(false);
+    expect(snapshotsEqual(one({ Path: [1, 2] }), one({ Path: { 0: 1, 1: 2, length: 2 } }))).toBe(
+      false,
+    );
+  });
+
+  test('accepts hand-built snapshots that match, null and nested arrays included', () => {
+    const build = () => one({ Pos: null, Path: { pts: [1, [2, 3]] }, Tag: undefined });
+    expect(snapshotsEqual(build(), build())).toBe(true);
   });
 });

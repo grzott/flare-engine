@@ -105,6 +105,14 @@ describe('Pool.clear', () => {
     pool.clear();
     expect(pool.available).toBe(0);
   });
+
+  it('does not affect live count', () => {
+    const pool = new Pool(() => ({}));
+    pool.acquire();
+    pool.acquire();
+    pool.clear();
+    expect(pool.live).toBe(2);
+  });
 });
 
 describe('Pool.tryAcquire (capacity cap)', () => {
@@ -255,6 +263,23 @@ describe('Pool double-release guard (__DEV__)', () => {
     const obj = pool.acquire();
     pool.release(obj);
     pool.acquire(); // re-acquires obj
+    expect(() => pool.release(obj)).not.toThrow();
+  });
+
+  it('throws on double-release when the flag turns on after construction', () => {
+    g.__DEV__ = false;
+    const pool = new Pool(() => ({ v: 0 }));
+    const obj = pool.acquire();
+    g.__DEV__ = true;
+    pool.release(obj);
+    expect(() => pool.release(obj)).toThrow('[Pool] double-release detected');
+  });
+
+  it('does not throw on double-release with the flag off', () => {
+    g.__DEV__ = false;
+    const pool = new Pool(() => ({ v: 0 }));
+    const obj = pool.acquire();
+    pool.release(obj);
     expect(() => pool.release(obj)).not.toThrow();
   });
 });

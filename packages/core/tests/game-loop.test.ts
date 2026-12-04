@@ -157,10 +157,27 @@ describe('GameLoop.pause/resume', () => {
 
   it('resume before pause is no-op', () => {
     const loop = new GameLoop();
-    loop.tick = () => 1;
+    const callbacks: ((time: number) => void)[] = [];
+    loop.tick = (cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    };
     loop.cancelTick = () => {};
+    const dts: number[] = [];
+    loop.onUpdate.add((dt) => {
+      dts.push(dt);
+    });
+
     loop.start();
-    loop.resume(); // Not paused — should not throw
+    callbacks[0]!(1000); // seeds lastTime
+    callbacks[1]!(1016);
+    loop.resume(); // Not paused: must not reset lastTime
+    callbacks[2]!(1032);
+
+    // A reset would turn the frame after resume() into a seed frame with no update.
+    expect(dts.length).toBe(2);
+    expect(dts[1]).toBeCloseTo(0.016, 10);
+    expect(loop.isPaused).toBe(false);
     loop.stop();
   });
 });
@@ -216,8 +233,61 @@ describe('GameLoop frame chain', () => {
           cb(time);
         }
       },
+      // Time passes with no frame delivered, as when the host stops calling back.
+      skip: (ms: number) => {
+        time += ms;
+      },
     };
   };
+
+  it('keeps rescheduling while paused, without firing updates', () => {
+    const loop = new GameLoop();
+    const driver = createDriver(loop);
+    let updates = 0;
+    loop.onUpdate.add(() => {
+      updates++;
+    });
+
+    loop.start();
+    driver.frame(); // seeds lastTime
+    driver.frame();
+    expect(updates).toBe(1);
+
+    loop.pause();
+    for (let i = 0; i < 3; i++) {
+      driver.frame();
+      expect(driver.pendingCount()).toBe(1);
+    }
+    expect(updates).toBe(1);
+    loop.stop();
+  });
+
+  it('first update after resume() does not see the time spent paused', () => {
+    const loop = new GameLoop();
+    const driver = createDriver(loop);
+    const dts: number[] = [];
+    loop.onUpdate.add((dt) => {
+      dts.push(dt);
+    });
+
+    loop.start();
+    driver.frame(); // seeds lastTime
+    driver.frame();
+    driver.frame();
+    expect(dts.length).toBe(2);
+
+    loop.pause();
+    driver.skip(10_000);
+    loop.resume();
+    driver.frame(); // seeds lastTime again after the resume
+    expect(dts.length).toBe(2);
+    driver.frame();
+
+    // One 16 ms driver frame, not the 10 s gap capped to maxDt (0.25).
+    expect(dts.length).toBe(3);
+    expect(dts[2]).toBeCloseTo(0.016, 10);
+    loop.stop();
+  });
 
   it('keeps one frame chain after stop() + start() inside a handler', () => {
     const loop = new GameLoop();

@@ -33,6 +33,9 @@ describe('Clock.update', () => {
     // Subsequent frames smooth
     clock.update(1 / 60);
     expect(clock.fps).toBeCloseTo(60, 0);
+    // A slower frame moves the average a tenth of the way: 60 * 0.9 + 30 * 0.1
+    clock.update(1 / 30);
+    expect(clock.fps).toBeCloseTo(57, 6);
   });
 
   it('fps handles zero dt gracefully', () => {

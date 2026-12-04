@@ -5,8 +5,8 @@
  * Uses `CanvasKit.MakeSurface(w, h)` (no WebGL required) so the test runs
  * in Node/Bun without a browser.
  *
- * The wasm binary is read from the installed `canvaskit-wasm` package via
- * the Node fs fallback in `loadCanvasKit`.
+ * The wasm binary is read from the installed `canvaskit-wasm` package by this
+ * file's own `loadCK`; `loadCanvasKit` is not involved (see loader.test.ts).
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
 import { resolve } from 'node:path';
@@ -42,23 +42,6 @@ beforeAll(async () => {
 }, 30_000);
 
 describe('createWebSkiaModule conformance (CPU surface)', () => {
-  it('CanvasKit loads and MakeSurface returns a surface', () => {
-    const surface = kit.MakeSurface(4, 4);
-    expect(surface).not.toBeNull();
-    surface?.delete();
-  });
-
-  it('createWebSkiaModule returns a FrameRendererModule', () => {
-    const mod = createWebSkiaModule(kit);
-    expect(typeof mod.XYWHRect).toBe('function');
-    expect(typeof mod.RSXform).toBe('function');
-    expect(typeof mod.Paint).toBe('function');
-    expect(typeof mod.PictureRecorder).toBe('function');
-    expect(mod.ColorFilter).toBeTruthy();
-    expect(mod.RuntimeEffect).toBeTruthy();
-    expect(mod.ImageFilter).toBeTruthy();
-  });
-
   it('XYWHRect produces a RectLike with correct fields', () => {
     const mod = createWebSkiaModule(kit);
     const r = mod.XYWHRect(10, 20, 100, 50);
@@ -95,30 +78,6 @@ describe('createWebSkiaModule conformance (CPU surface)', () => {
     expect(xf.ssin).toBe(3);
     expect(xf.tx).toBe(4);
     expect(xf.ty).toBe(5);
-  });
-
-  it('PictureRecorder records and finishes without error', () => {
-    const mod = createWebSkiaModule(kit);
-    const rec = mod.PictureRecorder();
-    const bounds = mod.XYWHRect(0, 0, 100, 100);
-    const canvas = rec.beginRecording(bounds);
-    expect(typeof canvas.save).toBe('function');
-    const pic = rec.finishRecordingAsPicture();
-    expect(pic).toBeTruthy();
-    if (typeof (pic as { delete?: () => void }).delete === 'function') {
-      (pic as { delete: () => void }).delete();
-    }
-  });
-
-  it('createFrameRenderer.beginFrame + endFrame with web module produces a picture', () => {
-    const mod = createWebSkiaModule(kit);
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(64, 64, 0, 1);
-    const pic = renderer.endFrame();
-    expect(pic).not.toBeNull();
-    if (typeof (pic as { delete?: () => void }).delete === 'function') {
-      (pic as { delete: () => void }).delete();
-    }
   });
 
   /**
@@ -793,6 +752,73 @@ describe('createWebSkiaModule conformance (CPU surface)', () => {
     expect(g).toBeLessThanOrEqual(2);
     expect(Math.abs(b - 128)).toBeLessThanOrEqual(2);
     expect(a).toBe(255);
+  });
+
+  /**
+   * Outline: the silhouette is drawn through a SrcIn colour filter (r = s·da) at
+   * eight 1 px offsets, then the sprite on top. A half-transparent outline colour
+   * separates the blend modes on the ring: SrcIn leaves pure green, SrcATop
+   * (r = s·da + d·(1−sa)) would carry half of the art's red into it, and SrcOver
+   * would paint the padding too.
+   */
+  it('outline rings the art in the outline colour only, and leaves the art itself untouched', () => {
+    const pixels = renderPaddedSpriteWithEffect({
+      type: 'outline',
+      color: { r: 0, g: 1, b: 0, a: 0.5 },
+      width: 1,
+    });
+    expect(pixels).not.toBeNull();
+    if (!pixels) return;
+
+    // (1,3) is one pixel left of the art: fully under the copy shifted left by 1,
+    // partly under the two diagonal copies, so its alpha is at least the colour's 0.5.
+    const [r, g, b, a] = rgba8(pixels, 1, 3);
+    expect(r).toBeLessThanOrEqual(2);
+    expect(g).toBeGreaterThanOrEqual(253);
+    expect(b).toBeLessThanOrEqual(2);
+    expect(a).toBeGreaterThanOrEqual(126);
+
+    // The sprite is drawn last, over its own silhouette.
+    expect(rgba8(pixels, 3, 3)).toEqual([255, 0, 0, 255]);
+    // No copy is shifted by more than 1 px, so the corner stays empty.
+    expect(rgba8(pixels, 0, 0)[3]).toBe(0);
+  });
+
+  it('grayscale at amount 1 turns opaque red into its Rec. 601 luma and keeps the padding transparent', () => {
+    const pixels = renderPaddedSpriteWithEffect({ type: 'grayscale', amount: 1 });
+    expect(pixels).not.toBeNull();
+    if (!pixels) return;
+
+    // Luma of (1, 0, 0) is 0.299 → 76 on every channel.
+    const [r, g, b, a] = rgba8(pixels, 3, 3);
+    expect(Math.abs(r - 76)).toBeLessThanOrEqual(2);
+    expect(Math.abs(g - 76)).toBeLessThanOrEqual(2);
+    expect(Math.abs(b - 76)).toBeLessThanOrEqual(2);
+    expect(a).toBe(255);
+    expect(rgba8(pixels, 1, 1)[3]).toBe(0);
+  });
+
+  it('drop-shadow draws a copy in the shadow colour at the offset, beneath the sprite', () => {
+    // The art covers columns 2-5 and rows 2-5; shifted right by 2 the shadow covers columns 4-7.
+    const pixels = renderPaddedSpriteWithEffect({
+      type: 'drop-shadow',
+      offsetX: 2,
+      offsetY: 0,
+      blur: 0,
+      color: { r: 0, g: 0, b: 1, a: 1 },
+    });
+    expect(pixels).not.toBeNull();
+    if (!pixels) return;
+
+    expect(rgba8(pixels, 6, 3)).toEqual([0, 0, 255, 255]);
+    expect(rgba8(pixels, 7, 5)).toEqual([0, 0, 255, 255]);
+    // Where both land, the sprite is on top.
+    expect(rgba8(pixels, 5, 3)).toEqual([255, 0, 0, 255]);
+    expect(rgba8(pixels, 2, 3)).toEqual([255, 0, 0, 255]);
+    // Nothing below the art (an x-only offset), nothing left of it.
+    expect(rgba8(pixels, 6, 6)[3]).toBe(0);
+    expect(rgba8(pixels, 3, 6)[3]).toBe(0);
+    expect(rgba8(pixels, 1, 3)[3]).toBe(0);
   });
 
   /**

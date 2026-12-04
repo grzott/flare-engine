@@ -3,12 +3,7 @@ import type { SkImageLike } from '@flare-engine/assets';
 import type { FrameRendererModule, PaintLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
-import {
-  type AnySpriteEffect,
-  type FireEffect,
-  fire,
-  updateEffect,
-} from '../src/sprite-effects.js';
+import { type FireEffect, fire, updateEffect } from '../src/sprite-effects.js';
 
 describe('fire effect', () => {
   it('fire() with required args applies defaults for speed and intensity', () => {
@@ -42,23 +37,6 @@ describe('fire effect', () => {
     const result2 = updateEffect(effect, 99);
     expect(result1).toBe(effect);
     expect(result2).toBe(effect);
-  });
-
-  it('AnySpriteEffect fire arm — switch over array including fire executes the arm', () => {
-    const effects: AnySpriteEffect[] = [
-      fire({ color: { r: 1, g: 0, b: 0, a: 1 }, tipColor: { r: 1, g: 1, b: 0, a: 1 } }),
-    ];
-    let fireHit = false;
-    for (const e of effects) {
-      switch (e.type) {
-        case 'fire':
-          fireHit = true;
-          break;
-        default:
-          break;
-      }
-    }
-    expect(fireHit).toBe(true);
   });
 });
 

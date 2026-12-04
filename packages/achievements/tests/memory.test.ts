@@ -42,6 +42,46 @@ function makeFlakyStore(
   return store;
 }
 
+/**
+ * Store whose first `set` stays pending until `releaseFirst()`; later ones land at once.
+ * So an unserialized second write would land before the first and be overwritten by it.
+ */
+function makeSlowFirstWriteStore(): AchievementsStore & {
+  map: Map<string, string>;
+  started: string[];
+  maxInFlight: number;
+  releaseFirst(): void;
+} {
+  const map = new Map<string, string>();
+  let inFlight = 0;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const store = {
+    map,
+    started: [] as string[],
+    maxInFlight: 0,
+    releaseFirst: () => release(),
+    async get(key: string): Promise<string | null> {
+      return map.get(key) ?? null;
+    },
+    async set(key: string, value: string): Promise<void> {
+      const first = store.started.length === 0;
+      store.started.push(value);
+      inFlight += 1;
+      store.maxInFlight = Math.max(store.maxInFlight, inFlight);
+      if (first) await gate;
+      map.set(key, value);
+      inFlight -= 1;
+    },
+  };
+  return store;
+}
+
+const idsOf = (payload: string | undefined): string[] =>
+  (JSON.parse(payload ?? '[]') as AchievementState[]).map((s) => s.id);
+
 const SAVED: readonly AchievementState[] = [
   { id: 'a', unlocked: true, progress: 1, unlockedAt: 100 },
   { id: 'b', unlocked: false, progress: 0.2 },
@@ -171,11 +211,22 @@ describe('createStorageAchievements', () => {
     expect(await a.getAll()).toEqual([]);
   });
 
-  test('concurrent unlocks serialize without losing an update', async () => {
-    const store = makeStore();
+  test('concurrent unlocks serialize their writes, so a slow first write cannot clobber later ones', async () => {
+    const store = makeSlowFirstWriteStore();
     const a = createStorageAchievements(store, { now: () => 1 });
 
-    await Promise.all([a.unlock('x', 1), a.unlock('y', 1), a.unlock('z', 0.4)]);
+    const pending = Promise.all([a.unlock('x', 1), a.unlock('y', 1), a.unlock('z', 0.4)]);
+
+    // A macrotask later every unlock has run as far as it can: only the first write may be out.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.started.map(idsOf)).toEqual([['x']]);
+
+    store.releaseFirst();
+    await pending;
+
+    expect(store.maxInFlight).toBe(1);
+    expect(store.started.map(idsOf)).toEqual([['x'], ['x', 'y'], ['x', 'y', 'z']]);
+    expect(idsOf(store.map.get('flare.achievements'))).toEqual(['x', 'y', 'z']);
 
     const all = await a.getAll();
     expect(all).toHaveLength(3);

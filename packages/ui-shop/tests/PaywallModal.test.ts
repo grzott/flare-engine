@@ -198,7 +198,12 @@ describe('PaywallModal', () => {
       onDismiss,
     });
 
-    onDismiss();
+    const dismissBtn = jsxLog.find((e) => e.type === 'Button' && e.props.variant === 'ghost');
+    expect(dismissBtn?.props.label).toBe('paywall.dismiss');
+    expect(typeof dismissBtn?.props.onPress).toBe('function');
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    (dismissBtn!.props.onPress as () => void)();
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 

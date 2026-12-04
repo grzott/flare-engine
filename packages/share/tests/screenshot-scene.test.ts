@@ -57,9 +57,15 @@ describe('createScreenshotScene', () => {
     expect(source.calls).toBe(3);
   });
 
-  test('setup hook runs before each capture', async () => {
-    const source = makeSource();
+  test('an async setup hook settles before each capture', async () => {
     const order: string[] = [];
+    const inner = makeSource();
+    const source: CaptureSource = {
+      makeImageSnapshot() {
+        order.push('snap');
+        return inner.makeImageSnapshot();
+      },
+    };
     const scene = createScreenshotScene({
       source,
       targets: [
@@ -67,11 +73,12 @@ describe('createScreenshotScene', () => {
         { id: 'b', width: 2, height: 2 },
       ],
       async setup(t) {
+        await Promise.resolve();
         order.push(`setup:${t.id}`);
       },
     });
     await scene.captureAll();
-    expect(order).toEqual(['setup:a', 'setup:b']);
+    expect(order).toEqual(['setup:a', 'snap', 'setup:b', 'snap']);
   });
 
   test('failed captures are skipped by captureAll', async () => {

@@ -198,16 +198,14 @@ describe('createPerfRecorder — counter tracking', () => {
   });
 });
 
-describe('createPerfRecorder — zero-alloc recordFrame', () => {
-  test('no Map/Array/Float32Array allocation in hot path (structural check)', () => {
-    // Validates that counter accumulation does not create new objects per frame.
-    // We confirm this structurally: same counter object reference persists across flush.
+describe('createPerfRecorder — counter reuse after reset', () => {
+  test('reset clears a counter: count, min and max restart from the next frames', () => {
     const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
     rec.recordFrame({ particles: 100 });
     const r1 = rec.flush();
     const c1 = r1.counters.find((x) => x.name === 'particles');
     expect(c1?.count).toBe(1);
-    // After reset + more frames, counter is reused (same bucket)
+    // 100 is below the later minimum, so a min that survived reset would show.
     rec.reset();
     rec.recordFrame({ particles: 200 });
     rec.recordFrame({ particles: 300 });

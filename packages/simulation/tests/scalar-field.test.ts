@@ -18,12 +18,31 @@ describe('ScalarField', () => {
     expect(f.sample(40, 40)).toBeGreaterThan(0);
   });
 
-  test('step decays a spike toward zero over time', () => {
+  test('step with no diffusion multiplies each cell by decayRate exactly', () => {
     const f = createScalarField(120, 80, 4);
     f.deposit(60, 40, 10);
-    const before = f.sample(60, 40);
-    for (let i = 0; i < 30; i++) f.step(0.4, 0.92, Number.POSITIVE_INFINITY);
-    expect(f.sample(60, 40)).toBeLessThan(before);
+    // (62, 42) is the centre of the deposit cell, so the bilinear read is that cell alone.
+    expect(f.sample(62, 42)).toBe(10);
+    const mean0 = f.meanValue(1);
+
+    f.step(0, 0.5, Number.POSITIVE_INFINITY);
+    expect(f.sample(62, 42)).toBe(5);
+    expect(f.sample(66, 42)).toBe(0);
+    expect(f.maxValue(1)).toBe(5);
+    expect(f.meanValue(1)).toBe(mean0 * 0.5);
+
+    for (let i = 0; i < 3; i++) f.step(0, 0.5, Number.POSITIVE_INFINITY);
+    expect(f.sample(62, 42)).toBe(10 * 0.5 ** 4);
+    expect(f.meanValue(1)).toBe(mean0 * 0.5 ** 4);
+  });
+
+  test('diffuse plus decay scales total mass by decayRate each step', () => {
+    const f = createScalarField(160, 120, 4);
+    f.deposit(80, 60, 100);
+    const total0 = fieldTotal(f);
+    for (let i = 0; i < 10; i++) f.step(0.4, 0.9, Number.POSITIVE_INFINITY);
+    const expected = total0 * 0.9 ** 10;
+    expect(Math.abs(fieldTotal(f) - expected)).toBeLessThan(expected * 1e-4);
   });
 
   test('pure diffuse (decayRate=1) conserves total mass within 2%', () => {

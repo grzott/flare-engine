@@ -59,9 +59,9 @@ export class SpatialIndex<T> {
       maxX,
       maxY,
       cxMin: cellMin(bounds.x),
-      cxMax: cellMax(maxX),
+      cxMax: cellMax(bounds.x, maxX),
       cyMin: cellMin(bounds.y),
-      cyMax: cellMax(maxY),
+      cyMax: cellMax(bounds.y, maxY),
       _at: [],
       _stamp: 0,
     };
@@ -99,9 +99,9 @@ export class SpatialIndex<T> {
     entry.maxY = maxY;
 
     const cxMin = cellMin(bounds.x);
-    const cxMax = cellMax(maxX);
+    const cxMax = cellMax(bounds.x, maxX);
     const cyMin = cellMin(bounds.y);
-    const cyMax = cellMax(maxY);
+    const cyMax = cellMax(bounds.y, maxY);
     // Same cells: the buckets already hold this entry, and a query reads the
     // bounds refreshed above.
     if (
@@ -134,9 +134,9 @@ export class SpatialIndex<T> {
     const qMaxY = bounds.y + bounds.height;
 
     const cxMin = cellMin(qMinX);
-    const cxMax = cellMax(qMaxX);
+    const cxMax = cellMax(qMinX, qMaxX);
     const cyMin = cellMin(qMinY);
-    const cyMax = cellMax(qMaxY);
+    const cyMax = cellMax(qMinY, qMaxY);
 
     for (let cx = cxMin; cx <= cxMax; cx++) {
       for (let cy = cyMin; cy <= cyMax; cy++) {

@@ -5,6 +5,13 @@ import { auditColors, contrastRatio, deltaE, isDistinguishable, wcagLevel } from
 const BLACK = Color.BLACK;
 const WHITE = Color.WHITE;
 
+// Greys bracketing the default ΔE threshold of 0.1. A grey has OKLab a = b = 0
+// and L = ((v / 255 + 0.055) / 1.055) ^ 0.8, so ΔE is the difference in L:
+// #808080 → 0.5999, #989898 → 0.680 (ΔE ≈ 0.080), #a0a0a0 → 0.7058 (ΔE ≈ 0.106).
+const MID_GREY = Color.fromHex('#808080');
+const GREY_BELOW_DEFAULT = Color.fromHex('#989898');
+const GREY_ABOVE_DEFAULT = Color.fromHex('#a0a0a0');
+
 describe('contrastRatio', () => {
   test('black vs white = 21:1 (exact)', () => {
     expect(contrastRatio(BLACK, WHITE)).toBe(21);
@@ -127,11 +134,11 @@ describe('isDistinguishable', () => {
     expect(isDistinguishable(a, b, 0.001)).toBe(true);
   });
 
-  test('default threshold is 0.1', () => {
-    const a = Color.fromHex('#ff0000');
-    const b = Color.fromHex('#0000ff');
-    const de = deltaE(a, b);
-    expect(isDistinguishable(a, b)).toBe(de >= 0.1);
+  test('default threshold is 0.1: ΔE ≈ 0.080 is not distinguishable, ΔE ≈ 0.106 is', () => {
+    expect(deltaE(MID_GREY, GREY_BELOW_DEFAULT)).toBeCloseTo(0.08, 2);
+    expect(isDistinguishable(MID_GREY, GREY_BELOW_DEFAULT)).toBe(false);
+    expect(deltaE(MID_GREY, GREY_ABOVE_DEFAULT)).toBeCloseTo(0.106, 2);
+    expect(isDistinguishable(MID_GREY, GREY_ABOVE_DEFAULT)).toBe(true);
   });
 });
 
@@ -167,6 +174,13 @@ describe('auditColors', () => {
     const loose = auditColors(a, b, { deltaEThreshold: 0.1 });
     expect(tight.distinguishable).toBe(true);
     expect(loose.distinguishable).toBe(false);
+  });
+
+  test('default deltaEThreshold is 0.1: ΔE ≈ 0.080 is not distinguishable, ΔE ≈ 0.106 is', () => {
+    expect(auditColors(MID_GREY, GREY_BELOW_DEFAULT).distinguishable).toBe(false);
+    expect(auditColors(MID_GREY, GREY_BELOW_DEFAULT, {}).distinguishable).toBe(false);
+    expect(auditColors(MID_GREY, GREY_ABOVE_DEFAULT).distinguishable).toBe(true);
+    expect(auditColors(MID_GREY, GREY_ABOVE_DEFAULT, {}).distinguishable).toBe(true);
   });
 
   test('ΔE and contrast ratio are independent dimensions', () => {

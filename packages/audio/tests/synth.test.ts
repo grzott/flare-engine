@@ -32,6 +32,11 @@ function peak(pcm: Float32Array, from = 0, to = pcm.length): number {
   return max;
 }
 
+/** |sample| at `seconds` into a render at `RATE`. */
+function levelAt(pcm: Float32Array, seconds: number): number {
+  return Math.abs(pcm[Math.round(seconds * RATE)] ?? Number.NaN);
+}
+
 describe('synthSampleCount', () => {
   it('scales duration by the sample rate, rounding up', () => {
     expect(synthSampleCount(1, 44100)).toBe(44100);
@@ -56,18 +61,82 @@ describe('renderSynth', () => {
     expect(pcm[0]).toBe(0);
   });
 
-  it('applies the ADSR envelope and volume', () => {
+  // A square is ±1, so |sample| is the envelope gain times the volume at that instant.
+  it('ramps up over attack, down to sustain over decay, and out over release', () => {
     const pcm = render({
-      wave: 'sine',
+      wave: 'square',
+      frequency: 100,
+      duration: 1,
+      envelope: { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.2 },
+    });
+    expect(levelAt(pcm, 0)).toBe(0);
+    expect(levelAt(pcm, 0.05)).toBeCloseTo(0.5, 5);
+    expect(levelAt(pcm, 0.1)).toBeCloseTo(1, 5);
+    expect(levelAt(pcm, 0.15)).toBeCloseTo(0.75, 5);
+    expect(levelAt(pcm, 0.2)).toBeCloseTo(0.5, 5);
+    expect(levelAt(pcm, 0.5)).toBeCloseTo(0.5, 5);
+    expect(levelAt(pcm, 0.9)).toBeCloseTo(0.25, 5);
+    expect(Math.abs(pcm[pcm.length - 1] ?? 1)).toBeLessThan(0.001);
+  });
+
+  it('scales the envelope by volume', () => {
+    const pcm = render({
+      wave: 'square',
       frequency: 100,
       duration: 1,
       volume: 0.8,
       envelope: { attack: 0.1, decay: 0.1, sustain: 0.5, release: 0.2 },
     });
-    expect(Math.abs(peak(pcm) - 0.8)).toBeLessThan(0.02);
-    expect(Math.abs(peak(pcm, 0.3 * RATE, 0.7 * RATE) - 0.4)).toBeLessThan(0.02);
-    expect(Math.abs(pcm[pcm.length - 1] ?? 1)).toBeLessThan(0.01);
-    expect(peak(pcm, pcm.length - Math.floor(0.01 * RATE))).toBeLessThan(0.05);
+    expect(levelAt(pcm, 0.05)).toBeCloseTo(0.4, 5);
+    expect(levelAt(pcm, 0.15)).toBeCloseTo(0.6, 5);
+    expect(levelAt(pcm, 0.5)).toBeCloseTo(0.4, 5);
+    expect(levelAt(pcm, 0.9)).toBeCloseTo(0.2, 5);
+  });
+
+  it('starts at full level when attack is 0', () => {
+    const pcm = render({
+      wave: 'square',
+      frequency: 100,
+      duration: 1,
+      envelope: { attack: 0, decay: 0.1, sustain: 0.5, release: 0 },
+    });
+    expect(levelAt(pcm, 0)).toBe(1);
+    expect(levelAt(pcm, 0.05)).toBeCloseTo(0.75, 5);
+    expect(levelAt(pcm, 0.5)).toBeCloseTo(0.5, 5);
+  });
+
+  it('drops straight to sustain when decay is 0', () => {
+    const pcm = render({
+      wave: 'square',
+      frequency: 100,
+      duration: 1,
+      envelope: { attack: 0.1, decay: 0, sustain: 0.25, release: 0 },
+    });
+    expect(levelAt(pcm, 0.05)).toBeCloseTo(0.5, 5);
+    expect(levelAt(pcm, 0.15)).toBeCloseTo(0.25, 5);
+    expect(Math.abs(pcm[pcm.length - 1] ?? 0)).toBeCloseTo(0.25, 5);
+  });
+
+  it('holds sustain from the first sample when attack and decay are both 0', () => {
+    const pcm = render({
+      wave: 'square',
+      frequency: 100,
+      duration: 0.1,
+      envelope: { attack: 0, decay: 0, sustain: 0.5, release: 0 },
+    });
+    for (const sample of pcm) expect(Math.abs(sample)).toBe(0.5);
+  });
+
+  it('starts part-way down the fade when release is longer than the sound', () => {
+    const pcm = render({
+      wave: 'square',
+      frequency: 100,
+      duration: 0.5,
+      envelope: { attack: 0, decay: 0, sustain: 1, release: 1 },
+    });
+    // The fade is a line that reaches 0 at 0.5 s and took 1 s to get there: 0.5 at 0 s, 0.25 at 0.25 s.
+    expect(levelAt(pcm, 0)).toBeCloseTo(0.5, 5);
+    expect(levelAt(pcm, 0.25)).toBeCloseTo(0.25, 5);
   });
 
   it('sweeps linearly from frequency to endFrequency', () => {
@@ -119,6 +188,24 @@ describe('renderSynth', () => {
     const out = new Float32Array(100);
     expect(renderSynth({ wave: 'sine', frequency: 440, duration: 1 }, RATE, out)).toBe(100);
     expect(peak(out)).toBeGreaterThan(0);
+  });
+
+  it('stops at the end of the sound when out is longer, leaving the tail untouched', () => {
+    // 9 is outside [-1, 1], so no rendered sample can equal it.
+    const out = new Float32Array(1000).fill(9);
+    expect(renderSynth({ wave: 'sine', frequency: 440, duration: 0.01 }, RATE, out)).toBe(441);
+    expect(out[0]).toBe(0);
+    expect(peak(out, 0, 441)).toBeLessThanOrEqual(1);
+    expect(peak(out, 0, 441)).toBeGreaterThan(0.9);
+    for (let i = 441; i < 1000; i++) expect(out[i]).toBe(9);
+  });
+
+  it('returns 0 and writes nothing for a zero, negative or non-finite duration', () => {
+    for (const duration of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const out = new Float32Array(10).fill(9);
+      expect(renderSynth({ wave: 'sine', frequency: 440, duration }, RATE, out)).toBe(0);
+      for (const sample of out) expect(sample).toBe(9);
+    }
   });
 
   it('returns 0 for a non-positive or non-finite sampleRate', () => {

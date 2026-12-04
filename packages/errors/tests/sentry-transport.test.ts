@@ -71,32 +71,10 @@ describe('createSentryTransport', () => {
     expect(createConsoleTransport().close).toBeUndefined();
   });
 
-  test('import failure degrades to noop and second call does not retry', async () => {
-    const consoleCalls: unknown[][] = [];
-    const originalError = console.error;
-    console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
-
-    try {
-      const t = createSentryTransport({ dsn: 'https://key@sentry.io/42' });
-      const payload = createCrashPayload(new Error('boom'));
-
-      const r1 = t.report(payload);
-      if (r1 instanceof Promise) await r1;
-      const countAfterFirst = consoleCalls.length;
-      expect(countAfterFirst).toBeGreaterThanOrEqual(1);
-
-      const r2 = t.report(payload);
-      if (r2 instanceof Promise) await r2;
-      expect(consoleCalls.length).toBe(countAfterFirst);
-    } finally {
-      console.error = originalError;
-    }
-  });
-
   // bun's `mock.module` is process-global and evaluates its factory once, on
   // the first import, so every test below shares one fake whose recorders are
-  // reset per test. The import-failure test above must run before the mock is
-  // installed, hence `beforeAll` here rather than a top-level call.
+  // reset per test. The import-failure case needs a factory that throws, so it
+  // lives in sentry-import-failure.test.ts, which runs in its own process.
   describe('with mocked Sentry module', () => {
     const captured: Array<{ err: unknown; hint: unknown }> = [];
     const initCalls: Array<{ integrations: IntegrationsFn } & Record<string, unknown>> = [];

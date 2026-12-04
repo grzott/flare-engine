@@ -185,7 +185,7 @@ describe('Button + FocusProvider (reactive focus)', () => {
     expect(v.focusedId).toBe(null);
   });
 
-  it('FocusProvider autoFocus focuses the tab-order first node after children register', () => {
+  it('FocusProvider autoFocus focuses the tab-order first node, not the first registered', () => {
     const mgr = createFocusManager();
     mgr.register({ id: 'a', tabIndex: 1 });
     mgr.register({ id: 'b', tabIndex: 0 });
@@ -201,6 +201,94 @@ describe('Button + FocusProvider (reactive focus)', () => {
     const el = FocusProvider({ manager: mgr, autoFocus: true, children: 'kids' });
     const v = (el as { props: { value: FocusContextValue } }).props.value;
     expect(v.focusedId).toBe('b');
+  });
+
+  it('FocusProvider autoFocus picks among Buttons that register in their own effects', () => {
+    const mgr = createFocusManager();
+    setFocusContext({ manager: mgr, focusedId: null });
+    // React runs child effects before the parent's; the mock runs effects in call order,
+    // so the Buttons are called first.
+    Button({ label: 'A', focusId: 'a', tabIndex: 1 });
+    Button({ label: 'B', focusId: 'b', tabIndex: 0 });
+    FocusProvider({ manager: mgr, autoFocus: true, children: 'kids' });
+
+    // Nothing is registered or focused until the effects run.
+    expect(mgr.getOrder()).toEqual([]);
+    expect(mgr.getFocused()).toBe(null);
+
+    flushEffects();
+
+    expect(mgr.getOrder()).toEqual(['b', 'a']);
+    expect(mgr.getFocused()).toBe('b');
+  });
+
+  it('FocusProvider autoFocus leaves an already-focused node alone', () => {
+    const mgr = createFocusManager();
+    mgr.register({ id: 'a', tabIndex: 1 });
+    mgr.register({ id: 'b', tabIndex: 0 });
+    mgr.focus('a');
+
+    FocusProvider({ manager: mgr, autoFocus: true, children: 'kids' });
+    flushEffects();
+
+    // 'b' is first in tab order, but focus was already on 'a' at mount.
+    expect(mgr.getFocused()).toBe('a');
+  });
+
+  it('FocusProvider autoFocus is mount-time only: a node registered later is not focused', () => {
+    const mgr = createFocusManager();
+
+    FocusProvider({ manager: mgr, autoFocus: true, children: 'kids' });
+    flushEffects();
+    expect(mgr.getFocused()).toBe(null);
+
+    mgr.register({ id: 'late', tabIndex: 0 });
+    resetHookIndices();
+    FocusProvider({ manager: mgr, autoFocus: true, children: 'kids' });
+    flushEffects();
+
+    expect(mgr.getFocused()).toBe(null);
+  });
+
+  it('FocusProvider stops following the manager once its effect cleanup has run', () => {
+    const mgr = createFocusManager();
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+
+    FocusProvider({ manager: mgr, children: 'kids' });
+    const cleanups = flushEffects();
+    expect(cleanups.length).toBe(1);
+
+    mgr.focus('a');
+    resetHookIndices();
+    let el = FocusProvider({ manager: mgr, children: 'kids' });
+    expect((el as { props: { value: FocusContextValue } }).props.value.focusedId).toBe('a');
+
+    for (const c of cleanups) c();
+    mgr.focus('b');
+    resetHookIndices();
+    el = FocusProvider({ manager: mgr, children: 'kids' });
+
+    // The manager moved to 'b'; the unsubscribed provider still holds 'a'.
+    expect(mgr.getFocused()).toBe('b');
+    expect((el as { props: { value: FocusContextValue } }).props.value.focusedId).toBe('a');
+  });
+
+  it('FocusProvider with no manager prop creates a working manager and keeps it', () => {
+    let el = FocusProvider({ children: 'kids' });
+    flushEffects();
+    const v1 = (el as { props: { value: FocusContextValue } }).props.value;
+    expect(v1.focusedId).toBe(null);
+    expect(v1.manager.getOrder()).toEqual([]);
+
+    v1.manager.register({ id: 'a', tabIndex: 0 });
+    v1.manager.focus('a');
+    resetHookIndices();
+    el = FocusProvider({ children: 'kids' });
+    const v2 = (el as { props: { value: FocusContextValue } }).props.value;
+
+    expect(v2.manager).toBe(v1.manager);
+    expect(v2.focusedId).toBe('a');
   });
 
   it('Button ring follows context.focusedId', () => {

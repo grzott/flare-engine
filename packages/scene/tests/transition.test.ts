@@ -71,6 +71,21 @@ describe('fadeTransition', () => {
     t.update(state, 0.5);
     expect(state.progress).toBe(1);
   });
+
+  it('restarts from 0 when the next phase starts on the same transition', () => {
+    const t = fadeTransition(2);
+    const out = t.start('out');
+    t.update(out, 2);
+    expect(out.done).toBe(true);
+
+    const fadeIn = t.start('in');
+    expect(fadeIn.progress).toBe(0);
+    expect(fadeIn.done).toBe(false);
+    t.update(fadeIn, 0.5);
+    expect(fadeIn.progress).toBeCloseTo(0.25, 5);
+    expect(fadeIn.done).toBe(false);
+    expect(fadeIn.phase).toBe('in');
+  });
 });
 
 describe('slideTransition', () => {
@@ -108,6 +123,21 @@ describe('slideTransition', () => {
     t.update(state, 0.5);
     expect(state.done).toBe(true);
     expect(state.progress).toBe(1);
+  });
+
+  it('restarts from 0 when the next phase starts on the same transition', () => {
+    const t = slideTransition(2);
+    const out = t.start('out');
+    t.update(out, 2);
+    expect(out.done).toBe(true);
+
+    const slideIn = t.start('in');
+    expect(slideIn.progress).toBe(0);
+    expect(slideIn.done).toBe(false);
+    t.update(slideIn, 0.5);
+    expect(slideIn.progress).toBeCloseTo(0.25, 5);
+    expect(slideIn.done).toBe(false);
+    expect(slideIn.phase).toBe('in');
   });
 });
 

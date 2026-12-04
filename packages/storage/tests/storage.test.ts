@@ -59,6 +59,68 @@ describe('createStorage — slots', () => {
     await expect(storage.loadSlot('bad')).rejects.toThrow();
   });
 
+  test('loadSlot rejects a stored version newer than the store and leaves the bytes untouched', async () => {
+    const adapter = createMemoryAdapter();
+    const raw = JSON.stringify({ version: 99, data: { name: 'hero', hp: 10 } });
+    await adapter.set('slot:save', raw);
+    const storage = createStorage({ adapter, schema: playerSchema, version: 1 });
+
+    await expect(storage.loadSlot('save')).rejects.toThrow('cannot migrate backwards (99 → 1)');
+    expect(await adapter.get('slot:save')).toBe(raw);
+  });
+
+  test('loadSlot rejects with the error a migration throws and leaves the bytes untouched', async () => {
+    const adapter = createMemoryAdapter();
+    const raw = JSON.stringify({ version: 1, data: { name: 'hero', hp: 10 } });
+    await adapter.set('slot:save', raw);
+    const storage = createStorage({
+      adapter,
+      schema: playerSchema,
+      version: 2,
+      migrations: [
+        {
+          version: 2,
+          migrate: () => {
+            throw new Error('migration bug');
+          },
+        },
+      ],
+    });
+
+    await expect(storage.loadSlot('save')).rejects.toThrow('migration bug');
+    expect(await adapter.get('slot:save')).toBe(raw);
+  });
+
+  test('loadSlot rejects a slot that is not JSON and leaves the bytes untouched', async () => {
+    const adapter = createMemoryAdapter();
+    await adapter.set('slot:save', '{nope');
+    const storage = createStorage({ adapter, schema: playerSchema, version: 1 });
+
+    await expect(storage.loadSlot('save')).rejects.toThrow(SyntaxError);
+    expect(await adapter.get('slot:save')).toBe('{nope');
+  });
+
+  test('loadSlot rejects migrated data that fails the schema', async () => {
+    const adapter = createMemoryAdapter();
+    await adapter.set('slot:save', JSON.stringify({ version: 1, data: { name: 'hero' } }));
+    const storage = createStorage({
+      adapter,
+      schema: playerSchema,
+      version: 2,
+      migrations: [{ version: 2, migrate: (d) => ({ ...(d as object), hp: 'full' }) }],
+    });
+
+    await expect(storage.loadSlot('save')).rejects.toThrow('hp: expected number, got string');
+  });
+
+  test('loadSlot rejects stored data that fails the schema with no migration to run', async () => {
+    const adapter = createMemoryAdapter();
+    await adapter.set('slot:save', JSON.stringify({ version: 1, data: { name: 'hero' } }));
+    const storage = createStorage({ adapter, schema: playerSchema, version: 1 });
+
+    await expect(storage.loadSlot('save')).rejects.toThrow('hp: expected number, got undefined');
+  });
+
   test('deleteSlot removes only that slot', async () => {
     const storage = createStorage({
       adapter: createMemoryAdapter(),

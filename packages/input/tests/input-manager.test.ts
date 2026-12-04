@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'bun:test';
+import type { GamepadSource } from '../src/gamepad-source.js';
 import { InputManager } from '../src/input-manager.js';
+
+/** A source reporting one pad with the given button and axis values. */
+function padSource(pressed: boolean[], axes: number[]): GamepadSource {
+  return {
+    poll: () => [
+      {
+        id: 'pad',
+        index: 0,
+        timestamp: 1,
+        buttons: pressed.map((p) => ({ pressed: p, value: p ? 1 : 0 })),
+        axes,
+      },
+    ],
+  };
+}
 
 describe('InputManager', () => {
   it('initializes with default pointer state', () => {
@@ -198,5 +214,77 @@ describe('InputManager', () => {
     expect(input.keyboard.wasPressed('Enter')).toBe(false);
     // isDown persists across the frame boundary
     expect(input.keyboard.isDown('Enter')).toBe(true);
+  });
+
+  describe('gamepads', () => {
+    it('gamepad(index) returns the same disconnected state on every access', () => {
+      const input = new InputManager();
+      const pad = input.gamepad(1);
+      expect(pad.connected).toBe(false);
+      expect(pad.index).toBe(1);
+      expect(input.gamepad(1)).toBe(pad);
+      expect(input.gamepad(0)).not.toBe(pad);
+    });
+
+    it('pollGamepads applies the default dead zone of 0.15', () => {
+      const input = new InputManager();
+      input.pollGamepads(padSource([false], [0.1, 0.15, 0.575, -0.575]));
+      const pad = input.gamepad(0);
+      expect(pad.connected).toBe(true);
+      expect(pad.axes[0]).toBe(0);
+      expect(pad.axes[1]).toBe(0);
+      // (0.575 - 0.15) / (1 - 0.15) = 0.425 / 0.85 = 0.5
+      expect(pad.axes[2]).toBeCloseTo(0.5, 10);
+      expect(pad.axes[3]).toBeCloseTo(-0.5, 10);
+    });
+
+    it('pollGamepads applies the dead zone set by setGamepadDeadZone', () => {
+      const input = new InputManager();
+      input.setGamepadDeadZone(0.5);
+      input.pollGamepads(padSource([false], [0.4, 0.75]));
+      expect(input.gamepad(0).axes[0]).toBe(0);
+      // (0.75 - 0.5) / (1 - 0.5) = 0.5
+      expect(input.gamepad(0).axes[1]).toBe(0.5);
+    });
+
+    it('setGamepadDeadZone clamps a value above 0.95 down to 0.95', () => {
+      const input = new InputManager();
+      input.setGamepadDeadZone(2);
+      input.pollGamepads(padSource([false], [1, 0.975, 0.95]));
+      const pad = input.gamepad(0);
+      // (1 - 0.95) / (1 - 0.95) = 1
+      expect(pad.axes[0]).toBeCloseTo(1, 10);
+      // (0.975 - 0.95) / (1 - 0.95) = 0.025 / 0.05 = 0.5. An unclamped 2 would
+      // read 0 here: the snapshot layer corrects it to 0.99, above 0.975.
+      expect(pad.axes[1]).toBeCloseTo(0.5, 10);
+      expect(pad.axes[2]).toBe(0);
+    });
+
+    it('setGamepadDeadZone treats a negative value as no dead zone', () => {
+      const input = new InputManager();
+      input.setGamepadDeadZone(-1);
+      input.pollGamepads(padSource([false], [0.05, -0.05, 1]));
+      const pad = input.gamepad(0);
+      expect(pad.axes[0]).toBe(0.05);
+      expect(pad.axes[1]).toBe(-0.05);
+      expect(pad.axes[2]).toBe(1);
+    });
+
+    it('update clears pad edge flags when no new poll follows', () => {
+      const input = new InputManager();
+      input.pollGamepads(padSource([true, false], []));
+      const pad = input.gamepad(0);
+      expect(pad.buttons[0]?.justPressed).toBe(true);
+
+      input.update();
+      expect(pad.buttons[0]?.justPressed).toBe(false);
+      expect(pad.buttons[0]?.pressed).toBe(true);
+
+      input.pollGamepads(padSource([false, false], []));
+      expect(pad.buttons[0]?.justReleased).toBe(true);
+      input.update();
+      expect(pad.buttons[0]?.justReleased).toBe(false);
+      expect(pad.buttons[0]?.pressed).toBe(false);
+    });
   });
 });

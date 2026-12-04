@@ -59,18 +59,28 @@ describe('SceneManager', () => {
     expect(log).toContain('play:enter:level1');
   });
 
-  it('passes a real World and Camera2D into the factory', async () => {
+  it('passes a World and a Camera2D of its own to each scene factory', async () => {
     const mgr = new SceneManager();
-    let capturedScene: Scene | undefined;
-    const factory = createTestScene('test', []);
-    mgr.register('test', (world, camera) => {
-      const s = factory(world, camera);
-      capturedScene = s;
-      return s;
-    });
-    await mgr.go('test');
-    expect(capturedScene!.world).toBeDefined();
-    expect(capturedScene!.camera).toBeDefined();
+    const worlds: unknown[] = [];
+    const cameras: unknown[] = [];
+    for (const name of ['one', 'two']) {
+      mgr.register(name, (world, camera) => {
+        worlds.push(world);
+        cameras.push(camera);
+        return { name, world, camera };
+      });
+    }
+    await mgr.go('one');
+    await mgr.push('two');
+
+    expect(worlds).toHaveLength(2);
+    expect(worlds[0]).toBeInstanceOf(World);
+    expect(worlds[1]).toBeInstanceOf(World);
+    expect(worlds[1]).not.toBe(worlds[0]);
+    expect(cameras).toHaveLength(2);
+    expect(cameras[0]).toBeInstanceOf(Camera2D);
+    expect(cameras[1]).toBeInstanceOf(Camera2D);
+    expect(cameras[1]).not.toBe(cameras[0]);
   });
 
   it('a factory that pre-populates its own World keeps it — not overwritten by the manager (F069)', async () => {
@@ -654,6 +664,27 @@ describe('SceneManager — transitions', () => {
     expect(mgr.transitionProgress).toBeCloseTo(0.5, 5);
   });
 
+  it('the fade-in restarts from 0 and takes the full duration', async () => {
+    const mgr = new SceneManager();
+    mgr.setTransition(fadeTransition(1));
+    mgr.register('a', createTestScene('a', []));
+    mgr.register('b', createTestScene('b', []));
+    await mgr.go('a');
+    await mgr.go('b');
+
+    mgr.update(1.0); // 'out' done → 'in' starts
+    expect(mgr.transitionPhase).toBe('in');
+    expect(mgr.transitionProgress).toBe(0);
+
+    mgr.update(0.5);
+    expect(mgr.isTransitioning).toBe(true);
+    expect(mgr.transitionPhase).toBe('in');
+    expect(mgr.transitionProgress).toBeCloseTo(0.5, 5);
+
+    mgr.update(0.5);
+    expect(mgr.isTransitioning).toBe(false);
+  });
+
   it('no transition when first scene is loaded', async () => {
     const mgr = new SceneManager();
     mgr.setTransition(fadeTransition(1));
@@ -829,6 +860,47 @@ describe('SceneManager — async preload', () => {
     resolvePreload();
     await goPromise;
     expect(log).toEqual(['slow:preload', 'slow:init', 'slow:enter']);
+  });
+
+  it('push: exits the current scene, then awaits onPreload before onInit and onEnter', async () => {
+    const log: string[] = [];
+    let resolvePreload!: () => void;
+    const preloadPromise = new Promise<void>((r) => {
+      resolvePreload = r;
+    });
+
+    const mgr = new SceneManager();
+    mgr.register('a', createTestScene('a', log));
+    mgr.register('slow', (world, camera) => ({
+      name: 'slow',
+      world,
+      camera,
+      onPreload() {
+        log.push('slow:preload');
+        return preloadPromise;
+      },
+      onInit() {
+        log.push('slow:init');
+      },
+      onEnter(data?: unknown) {
+        log.push(`slow:enter:${data}`);
+      },
+    }));
+    await mgr.go('a');
+    log.length = 0;
+
+    const pushPromise = mgr.push('slow', 'payload');
+    expect(log).toEqual(['a:exit', 'slow:preload']);
+    // A macrotask later every queued microtask has run: with the preload still
+    // unresolved, init/enter must not have fired.
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(log).toEqual(['a:exit', 'slow:preload']);
+
+    resolvePreload();
+    await pushPromise;
+    expect(log).toEqual(['a:exit', 'slow:preload', 'slow:init', 'slow:enter:payload']);
+    expect(mgr.current?.name).toBe('slow');
+    expect(mgr.stackSize).toBe(2);
   });
 
   it('transition path: awaits onPreload before onInit and onEnter', async () => {
@@ -1265,113 +1337,71 @@ describe('SceneManager — superseded go()', () => {
     expect(mgr.current?.name).toBe('c');
   });
 
-  it('a pending target pushed onto the stack is destroyed once when a go() supersedes it', async () => {
+  it('a superseded go() leaves a pending target that is still on the stack to the stack teardown', async () => {
     const log: string[] = [];
     const mgr = new SceneManager();
+    // One Scene object handed back on every factory call, so the animated go()
+    // target below is the very instance that is already on the stack.
+    const shared = createTestScene('shared', log)(new World(), new Camera2D());
     mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
+    mgr.register('shared', () => shared);
     mgr.register('b', createTestScene('b', log));
     await mgr.go('first');
+    await mgr.push('shared');
     mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
     log.length = 0;
 
+    void mgr.go('shared');
     void mgr.go('b');
+    expect(log).toEqual(['shared:preload', 'b:preload']);
+    expect(mgr.current).toBe(shared);
+
     mgr.update(1.0); // 'out' done → switch to b
-    mgr.update(1.0); // 'in' done
+    expect(log).toEqual([
+      'shared:preload',
+      'b:preload',
+      'shared:exit',
+      'shared:destroy',
+      'first:exit',
+      'first:destroy',
+      'b:init',
+      'b:enter',
+      'b:update:1',
+      'b:draw',
+    ]);
     expect(mgr.current?.name).toBe('b');
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
   });
 
-  it('a pending target pushed onto the stack is destroyed once by destroy()', async () => {
+  it('a superseded go() leaves a pending target that is also a kept scene to the kept teardown', async () => {
     const log: string[] = [];
     const mgr = new SceneManager();
+    const shared = createTestScene('shared', log)(new World(), new Camera2D());
     mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    await mgr.go('first');
-    mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
-    log.length = 0;
-
-    mgr.destroy();
-    expect(mgr.current).toBeUndefined();
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
-  });
-
-  it('a pending target held by a kept pop is destroyed once when a go() supersedes it', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
+    mgr.register('shared', () => shared);
     mgr.register('b', createTestScene('b', log));
     await mgr.go('first');
-    mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
+    await mgr.push('shared');
     mgr.pop({ keep: true });
+    mgr.setTransition(fadeTransition(1));
     log.length = 0;
 
+    void mgr.go('shared');
     void mgr.go('b');
+    expect(log).toEqual(['shared:preload', 'b:preload']);
+
     mgr.update(1.0); // 'out' done → switch to b
-    mgr.update(1.0); // 'in' done
+    expect(log).toEqual([
+      'shared:preload',
+      'b:preload',
+      'first:exit',
+      'first:destroy',
+      'shared:destroy',
+      'b:init',
+      'b:enter',
+      'b:update:1',
+      'b:draw',
+    ]);
     expect(mgr.current?.name).toBe('b');
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
-  });
-
-  it('a pending target held by a kept pop is destroyed once by destroy()', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    await mgr.go('first');
-    mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
-    mgr.pop({ keep: true });
-    log.length = 0;
-
-    mgr.destroy();
-    expect(mgr.current).toBeUndefined();
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
-  });
-
-  it('a pending target pushed then popped is destroyed once when a go() supersedes it', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    await mgr.go('first');
-    mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
-    log.length = 0;
-
-    mgr.pop();
-    void mgr.go('b');
-    mgr.update(1.0); // 'out' done → switch to b
-    mgr.update(1.0); // 'in' done
-    expect(mgr.current?.name).toBe('b');
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
-  });
-
-  it('a pending target pushed then popped is destroyed once by destroy()', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    await mgr.go('first');
-    mgr.setTransition(fadeTransition(1));
-    void mgr.go('a');
-    await mgr.push('a');
-    log.length = 0;
-
-    mgr.pop();
-    mgr.destroy();
-    expect(mgr.current).toBeUndefined();
-    expect(log.filter((e) => e === 'a:destroy')).toHaveLength(1);
   });
 });
 

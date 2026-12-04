@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -73,6 +73,107 @@ describe('packAtlas', () => {
   test('throws when no PNGs in input directory', async () => {
     const { inDir, outDir } = await setup();
     await expect(packAtlas({ input: inDir, out: outDir })).rejects.toThrow(/no \.png files/);
+  });
+
+  test('every atlas pixel is its sprite colour inside a frame and transparent outside', async () => {
+    const { inDir, outDir } = await setup();
+    const colours: Record<'a' | 'b' | 'c' | 'd', [number, number, number]> = {
+      a: [255, 0, 0],
+      b: [0, 255, 0],
+      c: [0, 0, 255],
+      d: [255, 255, 0],
+    };
+    await makeSprite(join(inDir, 'a.png'), 16, 16, ...colours.a);
+    await makeSprite(join(inDir, 'b.png'), 8, 32, ...colours.b);
+    await makeSprite(join(inDir, 'c.png'), 24, 8, ...colours.c);
+    await makeSprite(join(inDir, 'd.png'), 5, 7, ...colours.d);
+    const byName = new Map(Object.entries(colours));
+
+    const r = await packAtlas({ input: inDir, out: outDir, padding: 3 });
+
+    const { data, info } = await sharp(r.imagePath).raw().toBuffer({ resolveWithObject: true });
+    expect(info.channels).toBe(4);
+    expect(info.width).toBe(r.width);
+    expect(info.height).toBe(r.height);
+
+    let mismatches = 0;
+    let opaque = 0;
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        const f = r.frames.find(
+          (fr) => x >= fr.x && x < fr.x + fr.w && y >= fr.y && y < fr.y + fr.h,
+        );
+        const [er, eg, eb] = (f && byName.get(f.name)) ?? [0, 0, 0];
+        const ea = f ? 255 : 0;
+        const i = (y * info.width + x) * 4;
+        if (data[i + 3] === 255) opaque++;
+        if (data[i] !== er || data[i + 1] !== eg || data[i + 2] !== eb || data[i + 3] !== ea) {
+          mismatches++;
+        }
+      }
+    }
+    expect(mismatches).toBe(0);
+    // Sprite areas: 16*16 + 8*32 + 24*8 + 5*7 — nothing dropped, nothing drawn twice.
+    expect(opaque).toBe(739);
+  });
+
+  test('JSON frames match the returned frames and keep each source size', async () => {
+    const { inDir, outDir } = await setup();
+    await makeSprite(join(inDir, 'a.png'), 16, 16, 255, 0, 0);
+    await makeSprite(join(inDir, 'b.png'), 8, 32, 0, 255, 0);
+    await makeSprite(join(inDir, 'c.png'), 24, 8, 0, 0, 255);
+
+    const r = await packAtlas({ input: inDir, out: outDir });
+
+    expect(r.frames.map((f) => [f.name, f.w, f.h])).toEqual([
+      ['a', 16, 16],
+      ['b', 8, 32],
+      ['c', 24, 8],
+    ]);
+    const json = JSON.parse(await readFile(r.jsonPath, 'utf8'));
+    expect(Object.keys(json.frames)).toEqual(['a', 'b', 'c']);
+    for (const f of r.frames) {
+      expect(json.frames[f.name].frame).toEqual({ x: f.x, y: f.y, w: f.w, h: f.h });
+    }
+    expect(json.meta.size).toEqual({ w: r.width, h: r.height });
+  });
+
+  test('keeps at least `padding` px between every pair of frames', async () => {
+    const { inDir, outDir } = await setup();
+    for (let i = 0; i < 8; i++) {
+      await makeSprite(join(inDir, `s${i}.png`), 10 + i, 10 + i, i * 30, 0, 0);
+    }
+    const padding = 6;
+    const r = await packAtlas({ input: inDir, out: outDir, padding });
+    expect(r.frames.length).toBe(8);
+    for (let i = 0; i < r.frames.length; i++) {
+      for (let j = i + 1; j < r.frames.length; j++) {
+        const a = r.frames[i];
+        const b = r.frames[j];
+        if (!a || !b) throw new Error('missing frame');
+        const gapX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+        const gapY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+        expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(padding);
+      }
+    }
+  });
+
+  test('throws when the sprites do not fit in one maxSize atlas', async () => {
+    const { inDir, outDir } = await setup();
+    await makeSprite(join(inDir, 'a.png'), 16, 16, 255, 0, 0);
+    await makeSprite(join(inDir, 'b.png'), 16, 16, 0, 255, 0);
+    await expect(packAtlas({ input: inDir, out: outDir, maxSize: 16 })).rejects.toThrow(
+      /do not fit in a single 16x16 atlas/,
+    );
+  });
+
+  test('writes next to the sprites, named atlas, when out and name are omitted', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'x.png'), 8, 8, 128, 128, 128);
+    const r = await packAtlas({ input: inDir });
+    expect(r.imagePath).toBe(join(inDir, 'atlas.png'));
+    expect(r.jsonPath).toBe(join(inDir, 'atlas.json'));
+    expect((await readdir(inDir)).sort()).toEqual(['atlas.json', 'atlas.png', 'x.png']);
   });
 
   test('frames are non-overlapping and within atlas bounds', async () => {

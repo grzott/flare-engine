@@ -9,13 +9,9 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { Position, World } from '@flare-engine/ecs';
+import type { Query } from '@flare-engine/ecs';
 import type { SpriteData } from '@flare-engine/render';
 import {
-  BULLET_HH,
-  BULLET_HW,
-  BULLET_SPEED,
-  ENEMY_HH,
-  ENEMY_HW,
   MAX_BULLETS,
   MAX_ENEMIES,
   aabbOverlap,
@@ -28,6 +24,25 @@ import {
 
 // Fake SpriteData — logic.ts stores the reference but never accesses fields.
 const FAKE_SPRITE = {} as unknown as SpriteData;
+
+/** `[x, y]` of every entity in the query, sorted by x then y. */
+function positionsOf(world: World, query: Query): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const id of query) {
+    const pos = world.get(id, Position);
+    if (pos !== undefined) out.push([pos.x, pos.y]);
+  }
+  return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/** A world with its state wired up. stepShmup never steps the world, so nothing moves or culls. */
+function makeGame() {
+  const world = new World();
+  const { stateRef } = setupShmup(world);
+  const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
+  stateRef.current = state;
+  return { world, state };
+}
 
 // ─── aabbOverlap ─────────────────────────────────────────────────────────────
 
@@ -50,28 +65,6 @@ describe('aabbOverlap', () => {
   test('false just outside touch boundary', () => {
     // x-distance = 11, sum of hw = 10 → separated
     expect(aabbOverlap(0, 0, 5, 5, 11, 0, 5, 5)).toBe(false);
-  });
-});
-
-// ─── AABB constants sanity ────────────────────────────────────────────────────
-
-describe('AABB constants', () => {
-  test('BULLET_HW / BULLET_HH are positive', () => {
-    expect(BULLET_HW).toBeGreaterThan(0);
-    expect(BULLET_HH).toBeGreaterThan(0);
-  });
-
-  test('ENEMY_HW / ENEMY_HH are positive', () => {
-    expect(ENEMY_HW).toBeGreaterThan(0);
-    expect(ENEMY_HH).toBeGreaterThan(0);
-  });
-
-  test('bullet and enemy at same center overlap', () => {
-    expect(aabbOverlap(0, 0, BULLET_HW, BULLET_HH, 0, 0, ENEMY_HW, ENEMY_HH)).toBe(true);
-  });
-
-  test('BULLET_SPEED is positive', () => {
-    expect(BULLET_SPEED).toBeGreaterThan(0);
   });
 });
 
@@ -231,5 +224,104 @@ describe('stepShmup collision', () => {
     const kills = stepShmup(world, state, 0.001, 0, 900);
     expect(kills).toBe(0);
     expect(state.score).toBe(0);
+  });
+});
+
+// ─── Timers ───────────────────────────────────────────────────────────────────
+
+// The player sits far below the spawn row in every timer test: bullets appear
+// 16 px above the player and enemies at y = -16, so nothing collides and the
+// counts below are pure timer output.
+
+describe('stepShmup fire timer', () => {
+  test('fires nothing before 0.12 s, then one bullet 16 px above the player', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 0.1, 150, 900);
+    expect(positionsOf(world, state.bulletQuery)).toEqual([]);
+
+    stepShmup(world, state, 0.05, 150, 900); // 0.15 s elapsed
+    expect(positionsOf(world, state.bulletQuery)).toEqual([[150, 884]]);
+  });
+
+  test('a long frame catches up: 0.5 s is four 0.12 s shots', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 0.5, 40, 900);
+
+    expect(positionsOf(world, state.bulletQuery)).toEqual([
+      [40, 884],
+      [40, 884],
+      [40, 884],
+      [40, 884],
+    ]);
+    expect(state.bulletPool.length).toBe(60);
+  });
+
+  test('the remainder past the interval carries into the next shot', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 0.5, 40, 900); // four shots, 0.02 s left over
+    stepShmup(world, state, 0.09, 40, 900); // 0.11 s — still short
+    expect(positionsOf(world, state.bulletQuery).length).toBe(4);
+
+    // 0.13 s with the carry; only 0.11 s if the timer had been reset to zero.
+    stepShmup(world, state, 0.02, 40, 900);
+    expect(positionsOf(world, state.bulletQuery).length).toBe(5);
+  });
+
+  test('each shot uses the player position of the frame that fired it', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 0.12, 10, 900);
+    stepShmup(world, state, 0.12, 200, 500);
+
+    expect(positionsOf(world, state.bulletQuery)).toEqual([
+      [10, 884],
+      [200, 484],
+    ]);
+  });
+});
+
+describe('stepShmup spawn timer', () => {
+  test('spawns nothing before 1.4 s, then one enemy at x = 24 above the screen', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 1.3, 150, 900);
+    expect(positionsOf(world, state.enemyQuery)).toEqual([]);
+
+    stepShmup(world, state, 0.2, 150, 900); // 1.5 s elapsed
+    expect(positionsOf(world, state.enemyQuery)).toEqual([[24, -16]]);
+    expect(state.enemyPool.length).toBe(15);
+  });
+
+  test('the remainder past the interval carries into the next spawn', () => {
+    const { world, state } = makeGame();
+
+    stepShmup(world, state, 1.5, 150, 900); // first enemy, 0.1 s left over
+    stepShmup(world, state, 1.25, 150, 900); // 1.35 s — still short
+    expect(positionsOf(world, state.enemyQuery)).toEqual([[24, -16]]);
+
+    // 1.45 s with the carry; only 1.35 s if the timer had been reset to zero.
+    stepShmup(world, state, 0.1, 150, 900);
+    expect(positionsOf(world, state.enemyQuery)).toEqual([
+      [24, -16],
+      [72, -16],
+    ]);
+  });
+
+  test('spawn x walks the seven lanes in order and wraps on the eighth', () => {
+    const { world, state } = makeGame();
+    const seen: number[] = [];
+
+    for (let i = 0; i < 8; i++) {
+      const before = new Set(state.enemyQuery.entities);
+      stepShmup(world, state, 1.5, 150, 900);
+      for (const id of state.enemyQuery) {
+        if (!before.has(id)) seen.push(world.get(id, Position)!.x);
+      }
+    }
+
+    expect(seen).toEqual([24, 72, 120, 168, 216, 264, 312, 24]);
   });
 });

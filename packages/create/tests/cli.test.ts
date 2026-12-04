@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { version } from '../package.json';
 import { buildProgram } from '../src/cli.js';
 import { TEMPLATES } from '../src/manifest.js';
+import { FAKE_PM_UNSUPPORTED, useFakePackageManagers } from './support/fake-pm';
 
 describe('buildProgram', () => {
   test('registers required options', () => {
@@ -62,7 +63,11 @@ describe('next-step hint', () => {
   let dir: string | undefined;
   let writeSpy: ReturnType<typeof spyOn<typeof process.stdout, 'write'>> | undefined;
 
+  let restorePath: (() => void) | undefined;
+
   afterEach(() => {
+    restorePath?.();
+    restorePath = undefined;
     writeSpy?.mockRestore();
     writeSpy = undefined;
     process.chdir(originalCwd);
@@ -103,4 +108,17 @@ describe('next-step hint', () => {
     const out = await runCli(['my-app', '--package-manager', 'npm', '--skip-install']);
     expect(out).toContain('cd my-app && npm install && npm run android');
   });
+
+  test.skipIf(FAKE_PM_UNSUPPORTED)(
+    'after a successful install the next step is the run command alone',
+    async () => {
+      restorePath = useFakePackageManagers(['npm'], 0);
+      const out = await runCli(['my-app', '--package-manager', 'npm']);
+      expect(out).toContain(
+        '[flare-create] next: cd my-app && npm run android (or: npm run ios)\n',
+      );
+      expect(out).not.toContain('skipped install');
+      expect(out).not.toContain('npm install');
+    },
+  );
 });

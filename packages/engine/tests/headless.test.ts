@@ -1,7 +1,18 @@
-import { describe, expect, it } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { GameLoop as CoreGameLoop } from '@flare-engine/core';
+import { World as EcsWorld } from '@flare-engine/ecs';
+import { EventEmitter as EventsEventEmitter } from '@flare-engine/events';
 import { createGame, createTier2Wiring, EventEmitter, GameLoop, World } from '../src/headless.js';
+
+/** Replace rAF so start() schedules nothing real. */
+function stubTick(loop: GameLoop): void {
+  loop.tick = () => 0;
+  loop.cancelTick = () => {};
+}
 
 // ---------------------------------------------------------------------------
 // 1. Export existence
@@ -18,11 +29,16 @@ describe('headless exports', () => {
   it('re-exports usable implementations, not just callable bindings', () => {
     const world = new World();
     const id = world.spawn();
-    expect(typeof id).toBe('number');
+    expect(world.entityCount).toBe(1);
+    world.destroy(id);
+    expect(world.entityCount).toBe(0);
 
     const loop = new GameLoop();
-    expect(typeof loop.start).toBe('function');
-    expect(typeof loop.stop).toBe('function');
+    stubTick(loop);
+    loop.start();
+    expect(loop.isRunning).toBe(true);
+    loop.stop();
+    expect(loop.isRunning).toBe(false);
 
     const emitter = new EventEmitter<{ ping: (v: number) => void }>();
     let seen = 0;
@@ -43,12 +59,21 @@ describe('headless exports', () => {
     unwire();
   });
 
+  it("re-exports the leaf packages' own classes, not look-alikes", () => {
+    expect(World).toBe(EcsWorld);
+    expect(GameLoop).toBe(CoreGameLoop);
+    expect(EventEmitter).toBe(EventsEventEmitter);
+  });
+
   it('createGame returns a working instance', () => {
     const game = createGame();
-    expect(game.world).toBeInstanceOf(World);
-    expect(game.loop).toBeInstanceOf(GameLoop);
-    expect(typeof game.start).toBe('function');
-    expect(typeof game.stop).toBe('function');
+    expect(game.world).toBeInstanceOf(EcsWorld);
+    expect(game.loop).toBeInstanceOf(CoreGameLoop);
+    stubTick(game.loop);
+    game.start();
+    expect(game.loop.isRunning).toBe(true);
+    game.stop();
+    expect(game.loop.isRunning).toBe(false);
   });
 });
 
@@ -62,7 +87,7 @@ describe('headless exports', () => {
 // positions. A self-proving sub-test confirms the scanner is non-tautological.
 // ---------------------------------------------------------------------------
 
-const PACKAGES_DIR = join(import.meta.dir, '../../..');
+const REPO_ROOT = join(import.meta.dir, '../../..');
 
 const HEADLESS_PKGS = [
   'animation',
@@ -81,14 +106,12 @@ const HEADLESS_PKGS = [
   'tilemap',
 ];
 
-const ENGINE_SRC = join(PACKAGES_DIR, 'packages', 'engine', 'src');
+const ENGINE_SRC = join(REPO_ROOT, 'packages', 'engine', 'src');
 
-const BANNED = [
-  '@flare-engine/react',
-  '@flare-engine/postfx',
-  'react-native',
-  '@shopify/react-native-skia',
-];
+// Prefix families, not exact names: `react-native-reanimated`, `react-native-audio-api`
+// and every `expo-*` module are as native-only as `react-native` itself.
+const BANNED =
+  /^(react|react-native(-.*)?|expo(-.*)?|@shopify\/react-native-skia|@flare-engine\/(react|postfx))(\/|$)/;
 
 /** Recursively collect .ts/.tsx source files (excluding .d.ts and .test.*). */
 function collectSourceFiles(dir: string): string[] {
@@ -170,7 +193,56 @@ describe('extractSpecifiers self-proof', () => {
   });
 });
 
+describe('BANNED self-proof', () => {
+  it.each([
+    'react',
+    'react/jsx-runtime',
+    'react-native',
+    'react-native/Libraries/Core/InitializeCore',
+    'react-native-reanimated',
+    'react-native-audio-api',
+    'react-native-worklets/plugin',
+    'expo',
+    'expo-haptics',
+    'expo-av/build/Audio',
+    '@shopify/react-native-skia',
+    '@shopify/react-native-skia/lib/module/web',
+    '@flare-engine/react',
+    '@flare-engine/postfx',
+  ])('bans %s', (specifier) => {
+    expect(BANNED.test(specifier)).toBe(true);
+  });
+
+  it.each([
+    'reactive',
+    'react-dom',
+    'exponential-backoff',
+    '@flare-engine/render',
+    '@flare-engine/reactor',
+    './react.js',
+    'node:fs',
+  ])('allows %s', (specifier) => {
+    expect(BANNED.test(specifier)).toBe(false);
+  });
+});
+
 describe('headless module-graph flat scan', () => {
+  const headlessSpecifiers = extractSpecifiers(
+    readFileSync(join(ENGINE_SRC, 'headless.ts'), 'utf8'),
+  );
+
+  // HEADLESS_PKGS and the three engine files below are what gets scanned; this
+  // is what ties that list to what headless.ts really re-exports.
+  it('headless.ts imports exactly the scanned packages and its two own modules', () => {
+    expect(headlessSpecifiers.sort()).toEqual(
+      [
+        ...HEADLESS_PKGS.map((pkg) => `@flare-engine/${pkg}`),
+        './engine.js',
+        './tier2-wiring.js',
+      ].sort(),
+    );
+  });
+
   // Build the full file list once at describe-scope. A package whose src/ is
   // missing throws here and fails the file, rather than dropping out of the scan.
   const allFiles: string[] = [
@@ -180,7 +252,7 @@ describe('headless module-graph flat scan', () => {
   ];
   const filesByPkg = new Map<string, string[]>();
   for (const pkg of HEADLESS_PKGS) {
-    const files = collectSourceFiles(join(PACKAGES_DIR, 'packages', pkg, 'src'));
+    const files = collectSourceFiles(join(REPO_ROOT, 'packages', pkg, 'src'));
     filesByPkg.set(pkg, files);
     allFiles.push(...files);
   }
@@ -190,25 +262,118 @@ describe('headless module-graph flat scan', () => {
   });
 
   // Collect all specifiers from the entire corpus once.
-  const allSpecifiers: string[] = [];
+  const allImports: { file: string; specifier: string }[] = [];
   for (const file of allFiles) {
-    allSpecifiers.push(...extractSpecifiers(readFileSync(file, 'utf8')));
+    for (const specifier of extractSpecifiers(readFileSync(file, 'utf8'))) {
+      allImports.push({ file, specifier });
+    }
   }
 
-  for (const banned of BANNED) {
-    it(`no real "${banned}" import in any headless source file`, () => {
-      const hits = allSpecifiers.filter((s) => s === banned || s.startsWith(`${banned}/`));
-      expect(hits).toEqual([]);
-    });
-  }
-
-  it('headless.ts does not directly import @flare-engine/react', () => {
-    const src = readFileSync(join(ENGINE_SRC, 'headless.ts'), 'utf8');
-    expect(extractSpecifiers(src)).not.toContain('@flare-engine/react');
+  it('no headless source file imports React, React Native, Expo, Skia, react or postfx', () => {
+    expect(allImports.filter(({ specifier }) => BANNED.test(specifier))).toEqual([]);
   });
 
-  it('headless.ts does not directly import @flare-engine/postfx', () => {
-    const src = readFileSync(join(ENGINE_SRC, 'headless.ts'), 'utf8');
-    expect(extractSpecifiers(src)).not.toContain('@flare-engine/postfx');
+  // A headless package reaching a @flare-engine package outside the scanned set
+  // would pull in source this scan never reads.
+  it('headless source files import no @flare-engine package outside the scanned set', () => {
+    const outside = allImports.filter(({ specifier }) => {
+      const match = /^@flare-engine\/([^/]+)/.exec(specifier);
+      return match !== null && !HEADLESS_PKGS.includes(match[1] as string);
+    });
+    expect(outside).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. The shipped entry — dist/headless.{mjs,js} loaded by plain Node
+//
+// The scan above reads source. What a consumer loads is the built file, so this
+// copies the built engine and the 14 headless packages into a node_modules tree
+// outside the repo, where nothing else — no react-native, no Skia, not even
+// @flare-engine/react — can be resolved, and imports the entry there.
+// ---------------------------------------------------------------------------
+
+describe('built headless entry in a React-Native-free install', () => {
+  let fixture = '';
+
+  function node(args: string[]): string {
+    return execFileSync('node', args, { cwd: fixture, encoding: 'utf8' }).trim();
+  }
+
+  beforeAll(() => {
+    // Under `turbo test` the `build` dependency has already produced every dist,
+    // and rebuilding here would rewrite files other packages' tests are reading.
+    if (process.env.TURBO_HASH === undefined) {
+      execFileSync('bun', ['x', 'turbo', 'build', '--filter=@flare-engine/engine'], {
+        cwd: REPO_ROOT,
+        stdio: 'ignore',
+      });
+    }
+    fixture = mkdtempSync(join(tmpdir(), 'flare-headless-'));
+    for (const pkg of [...HEADLESS_PKGS, 'engine']) {
+      const from = join(REPO_ROOT, 'packages', pkg);
+      const to = join(fixture, 'node_modules', '@flare-engine', pkg);
+      mkdirSync(to, { recursive: true });
+      cpSync(join(from, 'package.json'), join(to, 'package.json'));
+      cpSync(join(from, 'dist'), join(to, 'dist'), { recursive: true });
+    }
+  }, 180_000);
+
+  afterAll(() => {
+    if (fixture !== '') rmSync(fixture, { recursive: true, force: true });
+  });
+
+  const USE_ENTRY = `
+    const game = entry.createGame();
+    console.log(JSON.stringify({
+      reExportsEcsWorld: entry.World === ecs.World,
+      gameWorldIsEcsWorld: game.world instanceof ecs.World,
+    }));
+  `;
+  const WORKING = '{"reExportsEcsWorld":true,"gameWorldIsEcsWorld":true}';
+
+  it('dist/headless.mjs imports and runs under node', () => {
+    const out = node([
+      '--input-type=module',
+      '-e',
+      `const entry = await import('@flare-engine/engine/headless');
+       const ecs = await import('@flare-engine/ecs');
+       ${USE_ENTRY}`,
+    ]);
+    expect(out).toBe(WORKING);
+  });
+
+  it('dist/headless.js requires and runs under node', () => {
+    const out = node([
+      '-e',
+      `const entry = require('@flare-engine/engine/headless');
+       const ecs = require('@flare-engine/ecs');
+       ${USE_ENTRY}`,
+    ]);
+    expect(out).toBe(WORKING);
+  });
+
+  // Controls: without these the two tests above would also pass in a fixture
+  // that could quietly resolve React Native or the non-headless packages.
+  it('react-native is not resolvable from the fixture', () => {
+    const out = node([
+      '--input-type=module',
+      '-e',
+      `try { await import('react-native'); console.log('resolved'); }
+       catch (e) { console.log(e.code); }`,
+    ]);
+    expect(out).toBe('ERR_MODULE_NOT_FOUND');
+  });
+
+  it('the main entry, which does need the non-headless packages, fails to load there', () => {
+    const out = node([
+      '--input-type=module',
+      '-e',
+      `try { await import('@flare-engine/engine'); console.log('resolved'); }
+       catch (e) { console.log(e.code + ' ' + e.message); }`,
+    ]);
+    expect(out).toMatch(
+      /^ERR_MODULE_NOT_FOUND Cannot find package '@flare-engine\/(dynamics|postfx|react)'/,
+    );
   });
 });

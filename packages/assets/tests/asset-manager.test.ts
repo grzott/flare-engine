@@ -58,6 +58,22 @@ describe('AssetManager', () => {
     expect(progressValues).toEqual([1]);
   });
 
+  it('load rejects with the loader error when one entry fails', async () => {
+    const loader: AssetLoader = async (entry: ManifestEntry) => {
+      if (entry.key === 'bad') throw new Error('boom');
+      return { path: entry.path };
+    };
+    const manager = new AssetManager(loader);
+
+    await expect(
+      manager.load([
+        { key: 'good', type: 'json', path: 'a.json' },
+        { key: 'bad', type: 'texture', path: 'b.png' },
+      ]),
+    ).rejects.toThrow('boom');
+    expect(manager.has('bad')).toBe(false);
+  });
+
   it('unload removes asset', async () => {
     const manager = new AssetManager(createMockLoader());
     await manager.load([{ key: 'x', type: 'json', path: 'x.json' }]);

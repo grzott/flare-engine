@@ -27,7 +27,9 @@ interface Call {
 
 /**
  * Paint calls are kept out of `calls` so the canvas-sequence assertions stay
- * exact; `setColor` copies the shared colour buffer at call time.
+ * exact; `setColor` copies the shared colour buffer at call time. `timeline`
+ * holds both lists in the one order `drawShape` issued them, so a test can pin
+ * which paint state each draw was made with.
  */
 function createStubSkia(svgPathReturnsNull = false): {
   Skia: unknown;
@@ -35,43 +37,48 @@ function createStubSkia(svgPathReturnsNull = false): {
   paint: unknown;
   calls: Call[];
   paintCalls: Call[];
+  timeline: Call[];
 } {
   const calls: Call[] = [];
   const paintCalls: Call[] = [];
+  const timeline: Call[] = [];
+
+  function emit(list: Call[], method: string, args: readonly unknown[]): void {
+    const call: Call = { method, args };
+    list.push(call);
+    timeline.push(call);
+  }
 
   const path = {
-    moveTo: (x: number, y: number) => calls.push({ method: 'path.moveTo', args: [x, y] }),
-    lineTo: (x: number, y: number) => calls.push({ method: 'path.lineTo', args: [x, y] }),
-    close: () => calls.push({ method: 'path.close', args: [] }),
+    moveTo: (x: number, y: number) => emit(calls, 'path.moveTo', [x, y]),
+    lineTo: (x: number, y: number) => emit(calls, 'path.lineTo', [x, y]),
+    close: () => emit(calls, 'path.close', []),
     addArc: (oval: unknown, startDeg: number, sweepDeg: number) =>
-      calls.push({ method: 'path.addArc', args: [oval, startDeg, sweepDeg] }),
+      emit(calls, 'path.addArc', [oval, startDeg, sweepDeg]),
   };
 
   const canvas = {
-    save: () => calls.push({ method: 'canvas.save', args: [] }),
-    restore: () => calls.push({ method: 'canvas.restore', args: [] }),
-    translate: (x: number, y: number) => calls.push({ method: 'canvas.translate', args: [x, y] }),
-    rotate: (deg: number, px: number, py: number) =>
-      calls.push({ method: 'canvas.rotate', args: [deg, px, py] }),
+    save: () => emit(calls, 'canvas.save', []),
+    restore: () => emit(calls, 'canvas.restore', []),
+    translate: (x: number, y: number) => emit(calls, 'canvas.translate', [x, y]),
+    rotate: (deg: number, px: number, py: number) => emit(calls, 'canvas.rotate', [deg, px, py]),
     drawCircle: (cx: number, cy: number, r: number, _paint: unknown) =>
-      calls.push({ method: 'canvas.drawCircle', args: [cx, cy, r] }),
-    drawRect: (rect: unknown, _paint: unknown) =>
-      calls.push({ method: 'canvas.drawRect', args: [rect] }),
-    drawPath: (_path: unknown, _paint: unknown) =>
-      calls.push({ method: 'canvas.drawPath', args: [] }),
+      emit(calls, 'canvas.drawCircle', [cx, cy, r]),
+    drawRect: (rect: unknown, _paint: unknown) => emit(calls, 'canvas.drawRect', [rect]),
+    drawPath: (_path: unknown, _paint: unknown) => emit(calls, 'canvas.drawPath', []),
   };
 
   const paint = {
-    setColor: (c: Float32Array) => paintCalls.push({ method: 'paint.setColor', args: [...c] }),
-    setStyle: (s: number) => paintCalls.push({ method: 'paint.setStyle', args: [s] }),
-    setStrokeWidth: (w: number) => paintCalls.push({ method: 'paint.setStrokeWidth', args: [w] }),
+    setColor: (c: Float32Array) => emit(paintCalls, 'paint.setColor', [...c]),
+    setStyle: (s: number) => emit(paintCalls, 'paint.setStyle', [s]),
+    setStrokeWidth: (w: number) => emit(paintCalls, 'paint.setStrokeWidth', [w]),
   };
 
   const Skia = {
     Path: {
       Make: () => path,
       MakeFromSVGString: (d: string) => {
-        calls.push({ method: 'Skia.Path.MakeFromSVGString', args: [d] });
+        emit(calls, 'Skia.Path.MakeFromSVGString', [d]);
         return svgPathReturnsNull ? null : path;
       },
     },
@@ -79,14 +86,67 @@ function createStubSkia(svgPathReturnsNull = false): {
     Paint: () => paint,
   };
 
-  return { Skia, canvas, paint, calls, paintCalls };
+  return { Skia, canvas, paint, calls, paintCalls, timeline };
 }
 
-/** Every canvas and paint call `drawShape` makes for `spec` at the origin. */
-function record(spec: ShapeSpec): { calls: Call[]; paintCalls: Call[] } {
-  const { Skia, canvas, paint, calls, paintCalls } = createStubSkia();
-  drawShape(Skia as never, canvas as never, paint as never, spec, 0, 0, 0);
-  return { calls, paintCalls };
+/** Every canvas and paint call `drawShape` makes for `spec` turned by `rot` at (x, y), the origin by default. */
+function record(
+  spec: ShapeSpec,
+  rot = 0,
+  x = 0,
+  y = 0,
+): { calls: Call[]; paintCalls: Call[]; timeline: Call[] } {
+  const { Skia, canvas, paint, calls, paintCalls, timeline } = createStubSkia();
+  drawShape(Skia as never, canvas as never, paint as never, spec, x, y, rot);
+  return { calls, paintCalls, timeline };
+}
+
+/** A path-building step: the sink method and the point it was given. */
+type PathStep = readonly ['moveTo' | 'lineTo', number, number] | readonly ['close'];
+
+/**
+ * Asserts the `moveTo` / `lineTo` / `close` calls in `calls` are exactly
+ * `expected`, in order. Coordinates compare to 5 decimals: the vertices come
+ * from `cos` / `sin`, and a zero may be signed.
+ */
+function expectPathSteps(calls: readonly Call[], expected: readonly PathStep[]): void {
+  const steps = calls.filter(
+    (c) => c.method === 'path.moveTo' || c.method === 'path.lineTo' || c.method === 'path.close',
+  );
+  expect(steps.map((c) => c.method)).toEqual(expected.map((step) => `path.${step[0]}`));
+  for (let i = 0; i < expected.length; i++) {
+    const step = expected[i];
+    if (step === undefined || step[0] === 'close') continue;
+    expect(steps[i]?.args[0]).toBeCloseTo(step[1], 5);
+    expect(steps[i]?.args[1]).toBeCloseTo(step[2], 5);
+  }
+}
+
+// Opaque colours whose channels are 0 or 1, so the `[r, g, b, a]` floats a paint receives are exact.
+const BLACK = 0xff000000;
+const RED = 0xffff0000;
+const GREEN = 0xff00ff00;
+const BLUE = 0xff0000ff;
+const BLACK_RGBA = [0, 0, 0, 1];
+const RED_RGBA = [1, 0, 0, 1];
+const GREEN_RGBA = [0, 1, 0, 1];
+const BLUE_RGBA = [0, 0, 1, 1];
+
+/** The paint calls of one stroke in `rgba` at `width`, in the order `drawShape` issues them. */
+function strokePaint(rgba: readonly number[], width: number): Call[] {
+  return [
+    { method: 'paint.setColor', args: rgba },
+    { method: 'paint.setStyle', args: [1] },
+    { method: 'paint.setStrokeWidth', args: [width] },
+  ];
+}
+
+/** The paint calls of one fill in `rgba`. */
+function fillPaint(rgba: readonly number[]): Call[] {
+  return [
+    { method: 'paint.setColor', args: rgba },
+    { method: 'paint.setStyle', args: [0] },
+  ];
 }
 
 function argb(value: number): number[] {
@@ -120,18 +180,20 @@ describe('drawShape — circle', () => {
     expect(drawCalls[0]?.args).toEqual([5, 7, 10]);
   });
 
-  test('stroked-only circle invokes drawCircle once', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'circle', r: 10, stroke: 0xff000000, strokeWidth: 2 },
-      0,
-      0,
-      0,
-    );
-    expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(1);
+  test('stroked-only circle draws once, with a stroke paint of its colour and width', () => {
+    const { timeline } = record({ kind: 'circle', r: 10, stroke: BLUE, strokeWidth: 2 });
+    expect(timeline).toEqual([
+      ...strokePaint(BLUE_RGBA, 2),
+      { method: 'canvas.drawCircle', args: [0, 0, 10] },
+    ]);
+  });
+
+  test('a circle stroke without strokeWidth is 1 wide', () => {
+    const { timeline } = record({ kind: 'circle', r: 10, stroke: BLUE });
+    expect(timeline).toEqual([
+      ...strokePaint(BLUE_RGBA, 1),
+      { method: 'canvas.drawCircle', args: [0, 0, 10] },
+    ]);
   });
 
   test('fill+stroke circle invokes drawCircle twice', () => {
@@ -202,95 +264,174 @@ describe('drawShape — rect / triangle / ngon / star', () => {
     expect(rotate?.args[0]).toBeCloseTo(90, 5);
   });
 
-  test('triangle builds a 3-point path', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'triangle', size: 10, fill: 0xff00ff00 },
-      0,
-      0,
-      0,
-    );
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.lineTo']).toBe(2);
-    expect(c['path.close']).toBe(1);
-    expect(c['canvas.drawPath']).toBe(1);
+  test('triangle is apex-up: (0, -size), then a base 1.2·size wide at +0.4·size', () => {
+    const { calls } = record({ kind: 'triangle', size: 10, fill: 0xff00ff00 });
+    expectPathSteps(calls, [['moveTo', 0, -10], ['lineTo', -6, 4], ['lineTo', 6, 4], ['close']]);
+    expect(methodCounts(calls)['canvas.drawPath']).toBe(1);
   });
 
-  test('ngon (n=6) builds a 6-point path with one moveTo + 5 lineTos', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'ngon', n: 6, r: 10, fill: 0xffffffff },
-      0,
-      0,
-      0,
-    );
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.lineTo']).toBe(5);
-    expect(c['path.close']).toBe(1);
+  test('ngon (n=6) starts at the top vertex and steps 60° at radius r', () => {
+    const { calls } = record({ kind: 'ngon', n: 6, r: 10, fill: 0xffffffff });
+    // 10·cos 30° = 8.660254, 10·sin 30° = 5
+    expectPathSteps(calls, [
+      ['moveTo', 0, -10],
+      ['lineTo', 8.660254, -5],
+      ['lineTo', 8.660254, 5],
+      ['lineTo', 0, 10],
+      ['lineTo', -8.660254, 5],
+      ['lineTo', -8.660254, -5],
+      ['close'],
+    ]);
   });
 
-  test('star with 5 points produces 10 vertices (alternating outer/inner)', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'star', points: 5, rOuter: 10, rInner: 4, fill: 0xff8844ff },
-      0,
-      0,
-      0,
-    );
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.lineTo']).toBe(9);
-    expect(c['path.close']).toBe(1);
+  test('ngon (n=4) is a diamond, not an axis-aligned square', () => {
+    const { calls } = record({ kind: 'ngon', n: 4, r: 10, fill: 0xffffffff });
+    expectPathSteps(calls, [
+      ['moveTo', 0, -10],
+      ['lineTo', 10, 0],
+      ['lineTo', 0, 10],
+      ['lineTo', -10, 0],
+      ['close'],
+    ]);
   });
+
+  test('star with 5 points alternates outer and inner vertices every 36°, outer first at the top', () => {
+    const { calls } = record({ kind: 'star', points: 5, rOuter: 10, rInner: 4, fill: 0xff8844ff });
+    // cos 18° = 0.9510565, sin 18° = 0.3090170, cos 54° = 0.5877853, sin 54° = 0.8090170;
+    // outer vertices scale those by 10, inner ones by 4.
+    expectPathSteps(calls, [
+      ['moveTo', 0, -10],
+      ['lineTo', 2.351141, -3.236068],
+      ['lineTo', 9.510565, -3.09017],
+      ['lineTo', 3.804226, 1.236068],
+      ['lineTo', 5.877853, 8.09017],
+      ['lineTo', 0, 4],
+      ['lineTo', -5.877853, 8.09017],
+      ['lineTo', -3.804226, 1.236068],
+      ['lineTo', -9.510565, -3.09017],
+      ['lineTo', -2.351141, -3.236068],
+      ['close'],
+    ]);
+  });
+});
+
+describe('drawShape — rotation', () => {
+  test('spec.rot adds to the entity rotation', () => {
+    // 90° + 30°: ignoring either term gives 30 or 90, subtracting gives 60.
+    const { calls } = record(
+      { kind: 'rect', w: 20, h: 10, fill: 0xff112233, rot: Math.PI / 6 },
+      Math.PI / 2,
+    );
+    const rotates = calls.filter((c) => c.method === 'canvas.rotate');
+    expect(rotates).toHaveLength(1);
+    expect(rotates[0]?.args[0]).toBeCloseTo(120, 5);
+    expect(rotates[0]?.args.slice(1)).toEqual([0, 0]);
+  });
+
+  test('spec.rot alone rotates, in degrees', () => {
+    const { calls } = record({ kind: 'rect', w: 20, h: 10, fill: 0xff112233, rot: Math.PI / 4 });
+    const rotates = calls.filter((c) => c.method === 'canvas.rotate');
+    expect(rotates).toHaveLength(1);
+    expect(rotates[0]?.args[0]).toBeCloseTo(45, 5);
+  });
+
+  const rotatingKinds: readonly { name: string; spec: ShapeSpec }[] = [
+    { name: 'rect', spec: { kind: 'rect', w: 20, h: 10, fill: RED } },
+    { name: 'triangle', spec: { kind: 'triangle', size: 10, fill: RED } },
+    { name: 'ngon', spec: { kind: 'ngon', n: 6, r: 10, fill: RED } },
+    { name: 'star', spec: { kind: 'star', points: 5, rOuter: 10, rInner: 4, fill: RED } },
+    { name: 'polyline', spec: { kind: 'polyline', points: [0, 0, 5, 5, 10, 0], stroke: RED } },
+    {
+      name: 'gradient-rect',
+      spec: { kind: 'gradient-rect', w: 40, h: 10, colorA: RED, colorB: GREEN, axis: 0 },
+    },
+    {
+      name: 'arc',
+      spec: { kind: 'arc', r: 10, startAngle: 0, endAngle: Math.PI, sector: true, fill: RED },
+    },
+    { name: 'annulus (full)', spec: { kind: 'annulus', rOuter: 30, rInner: 20, fill: RED } },
+    {
+      name: 'annulus (partial)',
+      spec: {
+        kind: 'annulus',
+        rOuter: 30,
+        rInner: 20,
+        startAngle: 0,
+        endAngle: Math.PI,
+        fill: RED,
+      },
+    },
+    { name: 'trapezoid', spec: { kind: 'trapezoid', topW: 10, botW: 30, h: 20, fill: RED } },
+    { name: 'path', spec: { kind: 'path', d: 'M 0 0 L 10 10 Z', boundsR: 14, fill: RED } },
+  ];
+
+  test.each(rotatingKinds)(
+    '$name turns the canvas once by rot + spec.rot in degrees, about its own centre, before drawing',
+    ({ spec }) => {
+      // 60° from the entity + 30° from the spec, drawn off the origin so the
+      // pivot (0, 0) of the translated canvas differs from the shape's position.
+      const { calls } = record({ ...spec, rot: Math.PI / 6 }, Math.PI / 3, 7, -3);
+      const canvasCalls = calls.filter((c) => c.method.startsWith('canvas.'));
+      expect(canvasCalls.slice(0, 3).map((c) => c.method)).toEqual([
+        'canvas.save',
+        'canvas.translate',
+        'canvas.rotate',
+      ]);
+      expect(canvasCalls[1]?.args).toEqual([7, -3]);
+      const rotates = canvasCalls.filter((c) => c.method === 'canvas.rotate');
+      expect(rotates).toHaveLength(1);
+      expect(rotates[0]?.args[0]).toBeCloseTo(90, 5);
+      expect(rotates[0]?.args.slice(1)).toEqual([0, 0]);
+    },
+  );
 });
 
 describe('drawShape — ring / polyline / gradient-rect', () => {
   test('ring emits one stroked drawCircle, no fill', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'ring', r: 12, stroke: 0xff000000, strokeWidth: 2 },
-      0,
-      0,
-      0,
-    );
-    expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(1);
-    expect(calls.filter((c) => c.method === 'canvas.drawRect')).toHaveLength(0);
+    // `fill` is set to prove a ring ignores it.
+    const { timeline } = record({ kind: 'ring', r: 12, fill: RED, stroke: BLUE, strokeWidth: 2 });
+    expect(timeline).toEqual([
+      ...strokePaint(BLUE_RGBA, 2),
+      { method: 'canvas.drawCircle', args: [0, 0, 12] },
+    ]);
   });
 
-  test('polyline emits moveTo + (n-1) lineTos, no close', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      {
-        kind: 'polyline',
-        points: [0, 0, 5, 5, 10, 0, 5, -5],
-        stroke: 0xffffffff,
-        strokeWidth: 1,
-      },
-      0,
-      0,
-      0,
-    );
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.lineTo']).toBe(3);
-    expect(c['path.close'] ?? 0).toBe(0);
+  test('ring without stroke or strokeWidth is a 1-wide black stroke', () => {
+    const { timeline } = record({ kind: 'ring', r: 12 });
+    expect(timeline).toEqual([
+      ...strokePaint(BLACK_RGBA, 1),
+      { method: 'canvas.drawCircle', args: [0, 0, 12] },
+    ]);
+  });
+
+  test('polyline passes its points through as moveTo + lineTos, no close, and strokes them', () => {
+    const { calls, timeline } = record({
+      kind: 'polyline',
+      points: [0, 0, 5, 5, 10, 0, 5, -5],
+      fill: RED,
+      stroke: GREEN,
+      strokeWidth: 3,
+    });
+    expectPathSteps(calls, [
+      ['moveTo', 0, 0],
+      ['lineTo', 5, 5],
+      ['lineTo', 10, 0],
+      ['lineTo', 5, -5],
+    ]);
+    // One stroked draw; `fill` is ignored.
+    expect(timeline.filter((c) => !c.method.startsWith('path.'))).toEqual([
+      { method: 'canvas.save', args: [] },
+      { method: 'canvas.translate', args: [0, 0] },
+      ...strokePaint(GREEN_RGBA, 3),
+      { method: 'canvas.drawPath', args: [] },
+      { method: 'canvas.restore', args: [] },
+    ]);
+  });
+
+  test('polyline without stroke or strokeWidth is a 1-wide black stroke', () => {
+    const { paintCalls, calls } = record({ kind: 'polyline', points: [0, 0, 5, 5] });
+    expect(paintCalls).toEqual(strokePaint(BLACK_RGBA, 1));
+    expect(methodCounts(calls)['canvas.drawPath']).toBe(1);
   });
 
   test('polyline with <2 points is a no-op', () => {
@@ -308,19 +449,44 @@ describe('drawShape — ring / polyline / gradient-rect', () => {
     expect(calls.filter((c) => c.method === 'canvas.drawPath')).toHaveLength(0);
   });
 
-  test('gradient-rect axis=0 draws two halves side-by-side', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'gradient-rect', w: 40, h: 10, colorA: 0xffff0000, colorB: 0xff00ff00, axis: 0 },
-      0,
-      0,
-      0,
-    );
-    const drawRects = calls.filter((c) => c.method === 'canvas.drawRect');
-    expect(drawRects).toHaveLength(2);
+  test('gradient-rect axis=0 draws two halves side-by-side: colorA left, colorB right', () => {
+    const { timeline } = record({
+      kind: 'gradient-rect',
+      w: 40,
+      h: 10,
+      colorA: RED,
+      colorB: GREEN,
+      axis: 0,
+    });
+    expect(timeline).toEqual([
+      { method: 'canvas.save', args: [] },
+      { method: 'canvas.translate', args: [0, 0] },
+      ...fillPaint(RED_RGBA),
+      { method: 'canvas.drawRect', args: [{ x: -20, y: -5, w: 20, h: 10 }] },
+      ...fillPaint(GREEN_RGBA),
+      { method: 'canvas.drawRect', args: [{ x: 0, y: -5, w: 20, h: 10 }] },
+      { method: 'canvas.restore', args: [] },
+    ]);
+  });
+
+  test('gradient-rect axis=1 draws two halves stacked: colorA top, colorB bottom', () => {
+    const { timeline } = record({
+      kind: 'gradient-rect',
+      w: 40,
+      h: 10,
+      colorA: RED,
+      colorB: GREEN,
+      axis: 1,
+    });
+    expect(timeline).toEqual([
+      { method: 'canvas.save', args: [] },
+      { method: 'canvas.translate', args: [0, 0] },
+      ...fillPaint(RED_RGBA),
+      { method: 'canvas.drawRect', args: [{ x: -20, y: -5, w: 40, h: 5 }] },
+      ...fillPaint(GREEN_RGBA),
+      { method: 'canvas.drawRect', args: [{ x: -20, y: 0, w: 40, h: 5 }] },
+      { method: 'canvas.restore', args: [] },
+    ]);
   });
 });
 
@@ -392,44 +558,68 @@ describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
     expect(arc?.args[2]).toBeCloseTo(150, 5);
   });
 
-  test('annulus (full) emits one stroked drawCircle at midRadius', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'annulus', rOuter: 30, rInner: 20, fill: 0xff8844cc },
-      0,
-      0,
-      0,
+  test('arc oval is the square of side 2r centred on the origin', () => {
+    const { calls } = record({
+      kind: 'arc',
+      r: 20,
+      startAngle: 0,
+      endAngle: Math.PI / 2,
+      stroke: BLACK,
+    });
+    const arc = calls.find((c) => c.method === 'path.addArc');
+    expect(arc?.args[0]).toEqual({ x: -20, y: -20, w: 40, h: 40 });
+  });
+
+  test('annulus (full) emits one drawCircle at midRadius, stroked rOuter - rInner wide in the fill colour', () => {
+    // `strokeWidth` is set to prove the band width does not come from it.
+    const { timeline } = record({
+      kind: 'annulus',
+      rOuter: 30,
+      rInner: 20,
+      fill: RED,
+      strokeWidth: 3,
+    });
+    // midR = (30 + 20) / 2 = 25, band = 30 - 20 = 10
+    expect(timeline).toEqual([
+      { method: 'canvas.save', args: [] },
+      { method: 'canvas.translate', args: [0, 0] },
+      ...strokePaint(RED_RGBA, 10),
+      { method: 'canvas.drawCircle', args: [0, 0, 25] },
+      { method: 'canvas.restore', args: [] },
+    ]);
+  });
+
+  test('annulus colour is fill, else stroke, else black', () => {
+    const ring = { kind: 'annulus', rOuter: 30, rInner: 20 } as const;
+    expect(record({ ...ring, fill: RED, stroke: BLUE }).paintCalls).toEqual(
+      strokePaint(RED_RGBA, 10),
     );
-    const drawCircles = calls.filter((c) => c.method === 'canvas.drawCircle');
-    expect(drawCircles).toHaveLength(1);
-    // midR = (30 + 20) / 2 = 25
-    expect(drawCircles[0]?.args).toEqual([0, 0, 25]);
+    expect(record({ ...ring, stroke: BLUE }).paintCalls).toEqual(strokePaint(BLUE_RGBA, 10));
+    expect(record(ring).paintCalls).toEqual(strokePaint(BLACK_RGBA, 10));
   });
 
   test('annulus (partial — half-donut) emits addArc with stroked path, no drawCircle', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      {
-        kind: 'annulus',
-        rOuter: 30,
-        rInner: 20,
-        startAngle: 0,
-        endAngle: Math.PI,
-        fill: 0xff8844cc,
-      },
-      0,
-      0,
-      0,
-    );
+    const { calls, timeline } = record({
+      kind: 'annulus',
+      rOuter: 30,
+      rInner: 20,
+      startAngle: 0,
+      endAngle: Math.PI,
+      fill: RED,
+      strokeWidth: 3,
+    });
     expect(calls.filter((c) => c.method === 'path.addArc')).toHaveLength(1);
     expect(calls.filter((c) => c.method === 'canvas.drawCircle')).toHaveLength(0);
-    expect(calls.filter((c) => c.method === 'canvas.drawPath')).toHaveLength(1);
+    // The arc runs along the mid-radius 25 and is stroked 30 - 20 = 10 wide.
+    const arc = calls.find((c) => c.method === 'path.addArc');
+    expect(arc?.args[0]).toEqual({ x: -25, y: -25, w: 50, h: 50 });
+    expect(timeline.filter((c) => !c.method.startsWith('path.'))).toEqual([
+      { method: 'canvas.save', args: [] },
+      { method: 'canvas.translate', args: [0, 0] },
+      ...strokePaint(RED_RGBA, 10),
+      { method: 'canvas.drawPath', args: [] },
+      { method: 'canvas.restore', args: [] },
+    ]);
   });
 
   test('annulus (partial) converts radians to degrees (sweep = endAngle - startAngle)', () => {
@@ -455,37 +645,15 @@ describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
     expect(arc?.args[2]).toBeCloseTo(150, 5);
   });
 
-  test('trapezoid builds a 4-point path', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'trapezoid', topW: 10, botW: 30, h: 20, fill: 0xff442211 },
-      0,
-      0,
-      0,
-    );
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.lineTo']).toBe(3);
-    expect(c['path.close']).toBe(1);
-  });
-
-  test('trapezoid first point is the narrow-top-left corner', () => {
-    const { Skia, canvas, paint, calls } = createStubSkia();
-    drawShape(
-      Skia as never,
-      canvas as never,
-      paint as never,
-      { kind: 'trapezoid', topW: 10, botW: 30, h: 20, fill: 0xff442211 },
-      0,
-      0,
-      0,
-    );
-    const moveTo = calls.find((c) => c.method === 'path.moveTo');
-    // -topW/2, -h/2 = -5, -10
-    expect(moveTo?.args).toEqual([-5, -10]);
+  test('trapezoid has its topW edge at -h/2 and its botW edge at +h/2', () => {
+    const { calls } = record({ kind: 'trapezoid', topW: 10, botW: 30, h: 20, fill: 0xff442211 });
+    expectPathSteps(calls, [
+      ['moveTo', -5, -10],
+      ['lineTo', 5, -10],
+      ['lineTo', 15, 10],
+      ['lineTo', -15, 10],
+      ['close'],
+    ]);
   });
 
   test('path calls Skia.Path.MakeFromSVGString with the d string', () => {

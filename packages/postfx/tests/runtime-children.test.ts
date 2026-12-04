@@ -10,7 +10,6 @@ import {
 } from '../src/effect.js';
 import {
   createPostFxRuntime,
-  type SkImageLike,
   type SkiaPostFxModuleLike,
   type SkiaRuntimeEffectLike,
 } from '../src/runtime.js';
@@ -61,26 +60,6 @@ describe('CompiledPass.children — Convention A', () => {
     const [passA] = rt.buildPass(chain, 800, 600);
     const [passB] = rt.buildPass(chain, 800, 600);
     expect(passA?.children).toBe(passB?.children);
-  });
-
-  test('structural assignability: plain {} satisfies SkImageLike', () => {
-    const img: SkImageLike = {};
-    expect(img).toBeDefined();
-  });
-
-  test('multi-effect chain: all passes have children field, all length 0', () => {
-    const skia = createMockSkia();
-    const rt = createPostFxRuntime(skia);
-    const chain = new EffectChain();
-    chain.add(createVignette('v'));
-    chain.add(createCrt('c'));
-    chain.add(createGodRays('g'));
-    const passes = rt.buildPass(chain, 640, 480);
-    expect(passes.length).toBe(3);
-    for (const pass of passes) {
-      expect('children' in pass).toBe(true);
-      expect(pass.children.length).toBe(0);
-    }
   });
 
   test('null-runtime path: buildPass returns [] and result.length === 0 does not throw', () => {

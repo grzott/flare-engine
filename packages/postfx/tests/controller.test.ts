@@ -73,11 +73,29 @@ describe('createPostFxController', () => {
 
   test('triggerHitFlash is a no-op when no flash is configured', () => {
     const pfx = createPostFxController({
-      effects: [createVignette('v')],
+      effects: [createVignette('v', { intensity: 0.4, radius: 0.8 })],
     });
     pfx.triggerHitFlash();
     pfx.update(0.1);
-    // Nothing to assert beyond no-throw; vignette unchanged.
-    expect(pfx.chain.all().length).toBe(1);
+    expect(pfx.chain.all().map((e) => e.id)).toEqual(['v']);
+    expect(pfx.chain.get('v')?.enabled).toBe(true);
+    expect(pfx.chain.get('v')?.uniforms).toEqual({
+      kind: 'vignette',
+      intensity: 0.4,
+      radius: 0.8,
+      color: [0, 0, 0],
+    });
+  });
+
+  test('flash decays at 4.2 per second when no decay is configured', () => {
+    const pfx = createPostFxController({
+      effects: [createGrayscaleFlash('flash', { intensity: 0 })],
+      flash: { id: 'flash' },
+    });
+    pfx.triggerHitFlash();
+    pfx.update(0.1);
+    const flash = pfx.chain.get('flash');
+    if (flash?.uniforms.kind !== 'grayscale-flash') throw new Error('unexpected kind');
+    expect(flash.uniforms.intensity).toBeCloseTo(0.58, 10);
   });
 });

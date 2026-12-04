@@ -302,6 +302,22 @@ describe('packUniforms layout', () => {
     expect(packed[9]).toBeCloseTo(0.15, 5);
   });
 
+  test('weather-rain: uniforms set without color, density, streakLen pack white, 0.5, 0.15', () => {
+    const chain = new EffectChain();
+    chain.add(createWeatherRain('r', { color: [0.2, 0.3, 0.4], density: 0.9, streakLen: 0.6 }));
+    chain.setUniforms('r', {
+      kind: 'weather-rain',
+      intensity: 0.7,
+      direction: 20,
+      scrollOffsetY: 55,
+    });
+    const rain = chain.get('r');
+    if (!rain) throw new Error('no effect');
+    expect(Array.from(rt.packUniforms(rain, 800, 600))).toEqual(
+      [800, 600, 0.7, 20, 55, 1, 1, 1, 0.5, 0.15].map(Math.fround),
+    );
+  });
+
   test('weather-sun-shaft: length = 4', () => {
     const packed = rt.packUniforms(createWeatherSunShaft(), 800, 600);
     expect(packed.length).toBe(4);
@@ -367,43 +383,7 @@ describe('packUniforms layout', () => {
   });
 });
 
-// ── 5. EffectKind exhaustiveness / chain.add ─────────────────────────────────
-
-describe('EffectChain.add weather effects', () => {
-  test('weather-rain kind discriminant and chain.add does not throw', () => {
-    const e = createWeatherRain();
-    expect(e.uniforms.kind).toBe('weather-rain');
-    const chain = new EffectChain();
-    chain.add(e);
-    expect(chain.all().length).toBe(1);
-  });
-
-  test('weather-sun-shaft kind discriminant and chain.add does not throw', () => {
-    const e = createWeatherSunShaft();
-    expect(e.uniforms.kind).toBe('weather-sun-shaft');
-    const chain = new EffectChain();
-    chain.add(e);
-    expect(chain.all().length).toBe(1);
-  });
-
-  test('weather-dark-vignette kind discriminant and chain.add does not throw', () => {
-    const e = createWeatherDarkVignette();
-    expect(e.uniforms.kind).toBe('weather-dark-vignette');
-    const chain = new EffectChain();
-    chain.add(e);
-    expect(chain.all().length).toBe(1);
-  });
-
-  test('weather-clouds kind discriminant and chain.add does not throw', () => {
-    const e = createWeatherClouds();
-    expect(e.uniforms.kind).toBe('weather-clouds');
-    const chain = new EffectChain();
-    chain.add(e);
-    expect(chain.all().length).toBe(1);
-  });
-});
-
-// ── 6. scaleIntensity via globalIntensity ────────────────────────────────────
+// ── 5. scaleIntensity via globalIntensity ────────────────────────────────────
 
 describe('globalIntensity scales weather effect intensity', () => {
   test('weather-rain: intensity halved at globalIntensity=0.5', () => {

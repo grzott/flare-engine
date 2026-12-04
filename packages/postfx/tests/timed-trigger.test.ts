@@ -61,6 +61,41 @@ describe('PostFxController.triggerTimed', () => {
     }
   });
 
+  test('restores the pre-trigger value after the uniforms object is mutated in place', () => {
+    const pfx = makeController();
+    pfx.chain.setEnabled('chrom', false);
+    pfx.triggerTimed('chrom', 200);
+
+    const live = pfx.chain.get('chrom')?.uniforms;
+    if (live?.kind !== 'chromatic-aberration') throw new Error('unexpected kind');
+    live.amount = 0.99;
+
+    pfx.update(0.2);
+
+    const effect = pfx.chain.get('chrom');
+    expect(effect?.enabled).toBe(false);
+    if (effect?.uniforms.kind !== 'chromatic-aberration') throw new Error('unexpected kind');
+    expect(effect.uniforms.amount).toBe(0.01);
+  });
+
+  test('an id that is not in the chain is a no-op', () => {
+    const pfx = makeController();
+    pfx.chain.setEnabled('bloom', false);
+
+    pfx.triggerTimed('missing', 100);
+    pfx.update(0.2);
+
+    expect(pfx.chain.all()).toEqual([
+      {
+        id: 'v',
+        enabled: true,
+        uniforms: { kind: 'vignette', intensity: 0.4, radius: 0.8, color: [0, 0, 0] },
+      },
+      { id: 'bloom', enabled: false, uniforms: { kind: 'bloom', threshold: 0.7, intensity: 0.5 } },
+      { id: 'chrom', enabled: true, uniforms: { kind: 'chromatic-aberration', amount: 0.01 } },
+    ]);
+  });
+
   test('re-trigger before expiry resets the countdown', () => {
     const pfx = makeController();
     pfx.chain.setEnabled('chrom', false);

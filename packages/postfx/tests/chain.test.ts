@@ -28,6 +28,14 @@ describe('EffectChain', () => {
     expect(chain.all().map((e) => e.id)).toEqual(['c', 'a', 'b', 'd']);
   });
 
+  test('insert rejects duplicate id and leaves the chain as it was', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('a'));
+    chain.add(createBloom('b'));
+    expect(() => chain.insert(0, createBloom('b'))).toThrow(/duplicate id "b"/);
+    expect(chain.all().map((e) => e.id)).toEqual(['a', 'b']);
+  });
+
   test('setEnabled toggles a named effect', () => {
     const chain = new EffectChain();
     chain.add(createVignette('v'));
@@ -48,12 +56,55 @@ describe('EffectChain', () => {
     expect(() => chain.setUniforms('v', { kind: 'bloom', threshold: 0.5, intensity: 1 })).toThrow();
   });
 
-  test('move reorders effects', () => {
+  test('setUniforms on an unknown id is a no-op', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('v', { intensity: 0.4, radius: 0.8 }));
+    chain.setUniforms('missing', { kind: 'bloom', threshold: 0.5, intensity: 1 });
+    expect(chain.all()).toEqual([
+      {
+        id: 'v',
+        enabled: true,
+        uniforms: { kind: 'vignette', intensity: 0.4, radius: 0.8, color: [0, 0, 0] },
+      },
+    ]);
+  });
+
+  function abc(): EffectChain {
     const chain = new EffectChain();
     chain.add(createVignette('a'));
     chain.add(createBloom('b'));
     chain.add(createBloom('c'));
+    return chain;
+  }
+
+  test('move reorders effects', () => {
+    const chain = abc();
     chain.move('a', 2);
+    expect(chain.all().map((e) => e.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  test('move toward the front', () => {
+    const chain = abc();
+    chain.move('c', 0);
+    expect(chain.all().map((e) => e.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  test('move with an unknown id leaves the order alone', () => {
+    const chain = abc();
+    chain.move('missing', 0);
+    expect(chain.all().map((e) => e.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('move clamps a negative index to the front', () => {
+    const chain = abc();
+    // -1 is the discriminating value: an unclamped splice would count from the end.
+    chain.move('c', -1);
+    expect(chain.all().map((e) => e.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  test('move clamps an index past the end to the back', () => {
+    const chain = abc();
+    chain.move('a', 999);
     expect(chain.all().map((e) => e.id)).toEqual(['b', 'c', 'a']);
   });
 

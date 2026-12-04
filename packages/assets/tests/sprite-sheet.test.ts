@@ -212,6 +212,43 @@ describe('SpriteSheet', () => {
       expect(bounce.frameIndices).toEqual([0, 1, 2, 1]);
     });
 
+    it('anchors each tag at its own from index and reads its own duration', () => {
+      const json = {
+        frames: [
+          { filename: 'f0', frame: { x: 0, y: 0, w: 8, h: 8 }, duration: 100 },
+          { filename: 'f1', frame: { x: 8, y: 0, w: 8, h: 8 }, duration: 100 },
+          { filename: 'f2', frame: { x: 16, y: 0, w: 8, h: 8 }, duration: 50 },
+          { filename: 'f3', frame: { x: 24, y: 0, w: 8, h: 8 }, duration: 50 },
+          { filename: 'f4', frame: { x: 32, y: 0, w: 8, h: 8 }, duration: 50 },
+        ],
+        meta: {
+          frameTags: [
+            { name: 'idle', from: 0, to: 1, direction: 'forward' },
+            { name: 'run', from: 2, to: 4, direction: 'pingpong' },
+            { name: 'back', from: 2, to: 4, direction: 'reverse' },
+            { name: 'tail', from: 3, to: 4, direction: 'forward' },
+          ],
+        },
+      };
+      const sheet = parseAseprite(json);
+      expect(sheet.animations.size).toBe(4);
+      expect(sheet.animations.get('idle')).toEqual({
+        name: 'idle',
+        frameIndices: [0, 1],
+        frameDuration: 0.1,
+        loop: true,
+      });
+      expect(sheet.animations.get('run')).toEqual({
+        name: 'run',
+        frameIndices: [2, 3, 4, 3],
+        frameDuration: 0.05,
+        loop: true,
+      });
+      expect(sheet.animations.get('back')?.frameIndices).toEqual([4, 3, 2]);
+      expect(sheet.animations.get('back')?.frameDuration).toBe(0.05);
+      expect(sheet.animations.get('tail')?.frameIndices).toEqual([3, 4]);
+    });
+
     it('works without frameTags', () => {
       const json = {
         frames: [

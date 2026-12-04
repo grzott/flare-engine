@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { EffectChain } from '../src/chain.js';
-import { type CompositeUniforms, createPostFxComposite, type EffectKind } from '../src/effect.js';
+import { type CompositeUniforms, createPostFxComposite } from '../src/effect.js';
 import {
   createPostFxRuntime,
   type SkiaPostFxModuleLike,
@@ -267,46 +267,7 @@ describe('globalIntensity scales composite intensity slots', () => {
   });
 });
 
-// ── 6. EffectKind exhaustiveness pin ─────────────────────────────────────────
-
-describe('EffectKind exhaustiveness', () => {
-  test('composite is a valid EffectKind value', () => {
-    const kind: EffectKind = 'composite';
-    // Compile-time exhaustiveness: if EffectKind ever drops 'composite', this test
-    // file will fail TypeScript compilation.
-    function assertExhaustive(k: EffectKind): string {
-      switch (k) {
-        case 'vignette':
-          return k;
-        case 'grayscale-flash':
-          return k;
-        case 'chromatic-aberration':
-          return k;
-        case 'crt':
-          return k;
-        case 'bloom':
-          return k;
-        case 'god-rays':
-          return k;
-        case 'color-grading-lut':
-          return k;
-        case 'weather-rain':
-          return k;
-        case 'weather-sun-shaft':
-          return k;
-        case 'weather-dark-vignette':
-          return k;
-        case 'weather-clouds':
-          return k;
-        case 'composite':
-          return k;
-      }
-    }
-    expect(assertExhaustive(kind)).toBe('composite');
-  });
-});
-
-// ── 7. COMPOSITE_SKSL source pin ─────────────────────────────────────────────
+// ── 6. COMPOSITE_SKSL source pin ─────────────────────────────────────────────
 
 describe('COMPOSITE_SKSL source', () => {
   test('contains all expected uniform declarations', () => {
@@ -370,7 +331,7 @@ describe('COMPOSITE_SKSL source', () => {
   });
 });
 
-// ── 8. Composite clouds branch — parity with WEATHER_CLOUDS_SKSL ─────────────
+// ── 7. Composite clouds branch — parity with WEATHER_CLOUDS_SKSL ─────────────
 
 /** The `weatherKind == 4` branch body: from its guard up to the grayscale-flash marker. */
 function compositeCloudsBranch(): string {

@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc';
 import { describe, expect, test } from 'bun:test';
 import {
   type ShapeBoundsBox,
@@ -10,6 +11,17 @@ import type { GlowSpec, ShapeSpec, ShipSpec } from '../src/types.js';
 
 const FRIENDLY: GlowSpec = { color: friendlyGlowArgb(), width: 3 };
 const HAZARD_RING: GlowSpec = { color: hazardGlowArgb(), width: 1 };
+
+/**
+ * Live JS cells, summed over every type. Unlike `heapStats().objectCount` and
+ * `process.memoryUsage().heapUsed`, which only move at a collection, this
+ * includes cells allocated since the last GC.
+ */
+function liveCellCount(): number {
+  let total = 0;
+  for (const count of Object.values(heapStats().objectTypeCounts)) total += count;
+  return total;
+}
 
 function reach(box: ShapeBoundsBox): number {
   return Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
@@ -294,16 +306,26 @@ describe('shapeBoundsBoxInto', () => {
     expect(out).toEqual({ minX: 0, minY: 0, maxX: 0, maxY: 0 });
   });
 
-  test('does not grow the heap over repeated calls', () => {
+  test('allocates nothing per call', () => {
     const out: ShapeBoundsBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
     for (let i = 0; i < 2_000; i++) shapeBoundsBoxInto(specs, out);
 
+    // No GC between the two readings, so every cell the loop allocates is still counted.
     Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
+    const before = liveCellCount();
     for (let i = 0; i < 50_000; i++) shapeBoundsBoxInto(specs, out);
-    Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    const allocated = liveCellCount() - before;
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    // One cell per call would be 50 000; the two readings themselves cost about 100.
+    expect(allocated).toBeLessThan(5_000);
+  });
+
+  test('the cell counter sees an allocation made since the last GC', () => {
+    const kept: number[][] = [];
+    Bun.gc(true);
+    const before = liveCellCount();
+    for (let i = 0; i < 50_000; i++) kept.push([i]);
+    expect(liveCellCount() - before).toBeGreaterThanOrEqual(50_000);
+    expect(kept).toHaveLength(50_000);
   });
 });

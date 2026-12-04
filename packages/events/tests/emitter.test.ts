@@ -162,19 +162,25 @@ describe('EventEmitter.off', () => {
 
   it('no-op for non-existent handler', () => {
     const em = new EventEmitter<TestEvents>();
-    em.off('ping', () => {}); // should not throw
+    let count = 0;
+    em.on('ping', () => {
+      count++;
+    });
+    em.off('ping', () => {});
+    em.emit('ping');
+    expect(count).toBe(1);
   });
 
   it('no-op for non-existent event', () => {
     const em = new EventEmitter<TestEvents>();
-    em.off('ping', () => {}); // should not throw
+    expect(() => em.off('ping', () => {})).not.toThrow();
   });
 });
 
 describe('EventEmitter.emit', () => {
   it('no-op for empty event', () => {
     const em = new EventEmitter<TestEvents>();
-    em.emit('ping'); // should not throw
+    expect(() => em.emit('ping')).not.toThrow();
   });
 
   it('allows removal during emit', () => {
@@ -303,6 +309,30 @@ describe('EventEmitter.removeAll', () => {
       updateCount++;
     });
     em.removeAll();
+    em.emit('ping');
+    em.emit('update', 0);
+    expect(pingCount).toBe(0);
+    expect(updateCount).toBe(0);
+  });
+
+  it('with no argument during emit leaves no handler for any later emit', () => {
+    const em = new EventEmitter<TestEvents>();
+    let pingCount = 0;
+    let updateCount = 0;
+    em.on('ping', () => {
+      pingCount++;
+      em.removeAll();
+    });
+    em.on('ping', () => {
+      pingCount++;
+    });
+    em.on('update', () => {
+      updateCount++;
+    });
+    em.emit('ping');
+    // Only later emits are checked: whether the second ping handler still runs
+    // in the emit that called removeAll() is not documented.
+    pingCount = 0;
     em.emit('ping');
     em.emit('update', 0);
     expect(pingCount).toBe(0);

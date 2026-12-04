@@ -125,4 +125,61 @@ describe('defineSnapshot', () => {
 
     expect(snap(world).marked).toEqual([40]);
   });
+
+  it('one snapshot function used on two worlds reads the entities of each', () => {
+    const snap = defineSnapshot({
+      hps: {
+        query: [Health],
+        project: (w, id) => w.get(id, Health)!.hp,
+      },
+    });
+
+    const first = new World();
+    first.add(first.spawn(), Health, { hp: 10 });
+    // The leading bare entity shifts the ids, so the first world's ids do not
+    // name the same entities here.
+    const second = new World();
+    second.spawn();
+    second.add(second.spawn(), Health, { hp: 20 });
+    second.add(second.spawn(), Health, { hp: 30 });
+
+    expect(snap(first).hps).toEqual([10]);
+    expect(snap(second).hps).toEqual([20, 30]);
+    expect(snap(first).hps).toEqual([10]);
+  });
+
+  it('registers its queries once per world and still sees later spawns', () => {
+    const world = new World();
+    world.add(world.spawn(), Health, { hp: 10 });
+    world.add(world.spawn(), Name, { label: 'a' });
+
+    const realQuery = world.query.bind(world);
+    let queryCalls = 0;
+    world.query = ((...args: Parameters<typeof realQuery>) => {
+      queryCalls++;
+      return realQuery(...args);
+    }) as typeof world.query;
+
+    const snap = defineSnapshot({
+      hps: {
+        query: [Health],
+        project: (w, id) => w.get(id, Health)!.hp,
+      },
+      names: {
+        query: [Name],
+        project: (w, id) => w.get(id, Name)!.label,
+      },
+    });
+
+    expect(snap(world)).toEqual({ hps: [10], names: ['a'] });
+    // One query per schema key.
+    expect(queryCalls).toBe(2);
+
+    world.add(world.spawn(), Health, { hp: 20 });
+    world.add(world.spawn(), Name, { label: 'b' });
+
+    expect(snap(world)).toEqual({ hps: [10, 20], names: ['a', 'b'] });
+    expect(snap(world)).toEqual({ hps: [10, 20], names: ['a', 'b'] });
+    expect(queryCalls).toBe(2);
+  });
 });

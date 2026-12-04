@@ -20,6 +20,7 @@ function createMockSkia(): {
   skia: SkiaAtlasModuleLike;
   calls: DrawCall[];
   surfaces: Array<{ w: number; h: number }>;
+  image: SkImageLike;
 } {
   const calls: DrawCall[] = [];
   const surfaces: Array<{ w: number; h: number }> = [];
@@ -65,7 +66,7 @@ function createMockSkia(): {
     XYWHRect: (x, y, w, h) => ({ x, y, width: w, height: h }),
   };
 
-  return { skia, calls, surfaces };
+  return { skia, calls, surfaces, image };
 }
 
 describe('createProceduralAtlas', () => {
@@ -83,6 +84,39 @@ describe('createProceduralAtlas', () => {
     expect(atlas.sheet.frames[2]).toEqual({ name: 'c', x: 48, y: 0, w: 48, h: 8 });
     expect(atlas.width).toBe(96);
     expect(atlas.height).toBe(32);
+  });
+
+  it('paints each frame at its packed rect into a surface of the packed size', () => {
+    const { skia, calls, surfaces, image } = createMockSkia();
+    const atlas = createProceduralAtlas(skia, [
+      { name: 'a', w: 32, h: 32, color: 0xffff0000 },
+      { name: 'b', w: 16, h: 16, color: 0xff00ff00 },
+      { name: 'c', w: 48, h: 8, color: 0xff0000ff },
+    ]);
+    expect(calls.map((c) => c.rect)).toEqual([
+      { x: 0, y: 0, width: 32, height: 32 },
+      { x: 32, y: 0, width: 16, height: 16 },
+      { x: 48, y: 0, width: 48, height: 8 },
+    ]);
+    expect(surfaces).toEqual([{ w: 96, h: 32 }]);
+    expect(atlas.image).toBe(image);
+  });
+
+  it('paints wrapped rows at their row offset, in a surface narrower than maxWidth', () => {
+    const { skia, calls, surfaces } = createMockSkia();
+    createProceduralAtlas(
+      skia,
+      [
+        { name: 'a', w: 64, h: 32, color: 0xffffffff },
+        { name: 'b', w: 40, h: 16, color: 0xffffffff },
+      ],
+      { maxWidth: 100, padding: 4 },
+    );
+    expect(calls.map((c) => c.rect)).toEqual([
+      { x: 0, y: 0, width: 64, height: 32 },
+      { x: 0, y: 36, width: 40, height: 16 },
+    ]);
+    expect(surfaces).toEqual([{ w: 64, h: 52 }]);
   });
 
   it('wraps to a new row when maxWidth is exceeded', () => {

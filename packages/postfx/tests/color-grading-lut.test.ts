@@ -119,10 +119,16 @@ describe('color-grading-lut effect', () => {
     const x = 31 * 64 + 31;
     const y = 31;
     const off = (y * 4096 + x) * 4;
-    const expected = Math.round((31 / 63) * 255);
-    expect(buf[off]).toBe(expected);
-    expect(buf[off + 1]).toBe(expected);
-    expect(buf[off + 2]).toBe(expected);
+    expect(buf[off]).toBe(125);
+    expect(buf[off + 1]).toBe(125);
+    expect(buf[off + 2]).toBe(125);
     expect(buf[off + 3]).toBe(255);
+  });
+
+  test('createNeutralLutBytes — blue picks the slice, red the column, green the row', () => {
+    const buf = createNeutralLutBytes();
+    // r=10, g=20, b=30: slice 30 starts at x=1920, column 10 → x=1930; row y=20.
+    const off = (20 * 4096 + 1930) * 4;
+    expect(Array.from(buf.subarray(off, off + 4))).toEqual([40, 81, 121, 255]);
   });
 });

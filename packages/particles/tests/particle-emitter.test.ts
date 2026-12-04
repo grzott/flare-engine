@@ -81,11 +81,11 @@ describe('ParticleEmitter', () => {
         speed: 0,
         direction: 0,
         spread: 0,
-        maxParticles: 5,
+        maxParticles: 50,
       },
       { maxParticles: 5 },
     );
-    emitter.update(1); // Would emit 1000 but capped at 5
+    emitter.update(1); // Would emit 1000; opts (5) overrides config (50)
     expect(emitter.pool.activeCount).toBe(5);
   });
 
@@ -122,7 +122,7 @@ describe('ParticleEmitter', () => {
         speed: 0,
         direction: 0,
         spread: 0,
-        maxParticles: 3,
+        maxParticles: 30,
       },
       { maxParticles: 3 },
     );
@@ -254,6 +254,246 @@ describe('ParticleEmitter cap enforcement', () => {
     });
     emitter.burst(100);
     expect(emitter.pool.activeCount).toBe(4);
+  });
+
+  it('opts.maxParticles wins over a smaller config.maxParticles too', () => {
+    const emitter = new ParticleEmitter(
+      { rate: 0, lifetime: 10, speed: 0, direction: 0, spread: 0, maxParticles: 3 },
+      { maxParticles: 8 },
+    );
+    emitter.burst(100);
+    expect(emitter.pool.activeCount).toBe(8);
+  });
+
+  it('caps at 256 when neither config nor opts sets maxParticles', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+    });
+    emitter.burst(300);
+    expect(emitter.pool.activeCount).toBe(256);
+  });
+
+  it('drops the emission backlog when the cap is hit', () => {
+    const emitter = new ParticleEmitter(
+      { rate: 8, lifetime: 100, speed: 0, direction: 0, spread: 0 },
+      { maxParticles: 2 },
+    );
+    emitter.update(1); // 8 due, 2 fit
+    expect(emitter.pool.activeCount).toBe(2);
+    emitter.pool.clear();
+    // Half a particle is due. A kept backlog of 5 would refill the pool here.
+    emitter.update(0.0625);
+    expect(emitter.pool.activeCount).toBe(0);
+    emitter.update(0.0625);
+    expect(emitter.pool.activeCount).toBe(1);
+  });
+});
+
+describe('ParticleEmitter emission contracts', () => {
+  it('carries fractional emission across updates', () => {
+    const emitter = new ParticleEmitter({
+      rate: 4,
+      lifetime: 100,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+    });
+    // 4/s * 0.125 s = half a particle per update.
+    emitter.update(0.125);
+    expect(emitter.pool.activeCount).toBe(0);
+    emitter.update(0.125);
+    expect(emitter.pool.activeCount).toBe(1);
+    emitter.update(0.125);
+    expect(emitter.pool.activeCount).toBe(1);
+    emitter.update(0.125);
+    expect(emitter.pool.activeCount).toBe(2);
+  });
+
+  it('keeps every velocity inside direction +/- spread, on both sides of direction', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 100,
+      direction: Math.PI / 2,
+      spread: Math.PI / 8,
+    });
+    emitter.burst(200);
+    expect(emitter.pool.activeCount).toBe(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      const angle = Math.atan2(p.vy, p.vx);
+      expect(angle).toBeGreaterThanOrEqual((3 * Math.PI) / 8 - 1e-9);
+      expect(angle).toBeLessThanOrEqual((5 * Math.PI) / 8 + 1e-9);
+      expect(Math.hypot(p.vx, p.vy)).toBeCloseTo(100, 9);
+      if (angle < min) min = angle;
+      if (angle > max) max = angle;
+    }
+    // The cone is two-sided: samples reach the outer half of each side.
+    expect(min).toBeLessThan((7 * Math.PI) / 16);
+    expect(max).toBeGreaterThan((9 * Math.PI) / 16);
+  });
+
+  it('draws speed between speed and speedMax', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 50,
+      speedMax: 150,
+      direction: 0,
+      spread: Math.PI,
+    });
+    emitter.burst(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      const speed = Math.hypot(p.vx, p.vy);
+      expect(speed).toBeGreaterThanOrEqual(50 - 1e-9);
+      expect(speed).toBeLessThanOrEqual(150 + 1e-9);
+      if (speed < min) min = speed;
+      if (speed > max) max = speed;
+    }
+    expect(min).toBeLessThan(75);
+    expect(max).toBeGreaterThan(125);
+  });
+
+  it('draws lifetime between lifetime and lifetimeMax', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 1,
+      lifetimeMax: 3,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+    });
+    emitter.burst(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      expect(p.life).toBeGreaterThanOrEqual(1);
+      expect(p.life).toBeLessThanOrEqual(3);
+      expect(p.maxLife).toBe(p.life);
+      if (p.life < min) min = p.life;
+      if (p.life > max) max = p.life;
+    }
+    expect(min).toBeLessThan(1.5);
+    expect(max).toBeGreaterThan(2.5);
+  });
+
+  it('uses lifetime exactly when lifetimeMax is not set', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 1.5,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+    });
+    emitter.burst(3);
+    for (const p of emitter.pool.particles) {
+      expect(p.life).toBe(1.5);
+      expect(p.maxLife).toBe(1.5);
+    }
+  });
+
+  it('applies angularVelocity and spins the particle with it', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+      angularVelocity: 2,
+    });
+    emitter.burst(1);
+    const p = emitter.pool.particles[0]!;
+    expect(p.angularVelocity).toBe(2);
+    expect(p.rotation).toBe(0);
+    emitter.update(0.5);
+    expect(p.rotation).toBe(1);
+  });
+
+  it('draws angular velocity between angularVelocity and angularVelocityMax', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+      angularVelocity: 2,
+      angularVelocityMax: 6,
+    });
+    emitter.burst(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      expect(p.angularVelocity).toBeGreaterThanOrEqual(2);
+      expect(p.angularVelocity).toBeLessThanOrEqual(6);
+      if (p.angularVelocity < min) min = p.angularVelocity;
+      if (p.angularVelocity > max) max = p.angularVelocity;
+    }
+    expect(min).toBeLessThan(3);
+    expect(max).toBeGreaterThan(5);
+  });
+
+  it('fills size, alpha, colour and spin defaults when the config omits them', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+    });
+    emitter.burst(1);
+    const p = emitter.pool.particles[0]!;
+    expect(p.startSize).toBe(4);
+    expect(p.endSize).toBe(0);
+    expect(p.startAlpha).toBe(1);
+    expect(p.endAlpha).toBe(0);
+    expect([p.startR, p.startG, p.startB, p.endR, p.endG, p.endB]).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(p.angularVelocity).toBe(0);
+    expect(p.rotation).toBe(0);
+  });
+
+  it('applies startAlpha and endAlpha', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 10,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+      startAlpha: 0.8,
+      endAlpha: 0.2,
+    });
+    emitter.burst(1);
+    const p = emitter.pool.particles[0]!;
+    expect(p.startAlpha).toBe(0.8);
+    expect(p.endAlpha).toBe(0.2);
+  });
+
+  it('starts a recycled particle at rotation 0', () => {
+    const emitter = new ParticleEmitter(
+      { rate: 0, lifetime: 1, speed: 0, direction: 0, spread: 0, angularVelocity: 4 },
+      { maxParticles: 1 },
+    );
+    emitter.burst(1);
+    const first = emitter.pool.particles[0]!;
+    emitter.update(0.5);
+    expect(first.rotation).toBe(2);
+    emitter.update(1);
+    expect(emitter.pool.activeCount).toBe(0);
+
+    emitter.burst(1);
+    const second = emitter.pool.particles[0]!;
+    expect(second).toBe(first);
+    expect(second.rotation).toBe(0);
   });
 });
 

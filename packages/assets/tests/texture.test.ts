@@ -28,14 +28,4 @@ describe('Texture', () => {
     w = 128;
     expect(tex.width).toBe(64);
   });
-
-  it('accepts a mock implementation returning a Uint8Array', () => {
-    const bytes = new Uint8Array([255, 0, 128, 255]);
-    const img: SkImageLike = {
-      width: () => 1,
-      height: () => 1,
-      readPixels: () => bytes,
-    };
-    expect(img.readPixels?.()).toBe(bytes);
-  });
 });

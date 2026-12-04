@@ -43,6 +43,18 @@ describe('vignette tint', () => {
     expect(packed[6]).toBe(0);
   });
 
+  test('uniforms set without color pack black at indices 4-6', () => {
+    const rt = createPostFxRuntime(null);
+    const chain = new EffectChain();
+    chain.add(createVignette('v', { color: [0.2, 0.4, 0.6] }));
+    chain.setUniforms('v', { kind: 'vignette', intensity: 0.5, radius: 0.7 });
+    const vignette = chain.get('v');
+    if (!vignette) throw new Error('no effect');
+    expect(Array.from(rt.packUniforms(vignette, 800, 600))).toEqual(
+      [800, 600, 0.5, 0.7, 0, 0, 0].map(Math.fround),
+    );
+  });
+
   test('globalIntensity=0.5 halves packed[2] (intensity) but leaves color components unchanged', () => {
     const rt = createPostFxRuntime(createMockSkia());
     const chain = new EffectChain();

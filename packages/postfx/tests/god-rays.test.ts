@@ -58,7 +58,7 @@ describe('god-rays effect', () => {
     }
   });
 
-  test('packUniforms layout and samples clamp', () => {
+  test('packUniforms layout — all 12 slots in shader declaration order', () => {
     const { skia } = createMockSkia();
     const rt = createPostFxRuntime(skia);
 
@@ -73,17 +73,23 @@ describe('god-rays effect', () => {
       samples: 32,
     });
     const packed = rt.packUniforms(e, 800, 600);
-    expect(packed.length).toBe(12);
-    expect(packed[0]).toBe(800); // width
-    expect(packed[1]).toBe(600); // height
-    expect(packed[2]).toBeCloseTo(0.3, 5); // lightX
-    expect(packed[7]).toBeCloseTo(0.8, 5); // intensity
-    expect(packed[11]).toBe(32); // samples
+    // width, height, lightX, lightY, color.rgb, intensity, decay, density, weight, samples
+    expect(Array.from(packed)).toEqual(
+      [800, 600, 0.3, 0.15, 1, 0.9, 0.7, 0.8, 0.95, 0.6, 0.3, 32].map(Math.fround),
+    );
+  });
 
-    // samples clamp: 200 → 64
-    const eClamped = createGodRays('gr2', { samples: 200 });
-    const packedClamped = rt.packUniforms(eClamped, 800, 600);
-    expect(packedClamped[11]).toBe(64);
+  test.each([
+    [200, 64],
+    [0, 1],
+    [-5, 1],
+    [32.6, 33],
+    [32.4, 32],
+  ])('packUniforms rounds and clamps samples %p to %p', (samples, expected) => {
+    const { skia } = createMockSkia();
+    const rt = createPostFxRuntime(skia);
+    const packed = rt.packUniforms(createGodRays('gr', { samples }), 800, 600);
+    expect(packed[11]).toBe(expected);
   });
 
   test('scaleIntensity via buildPass scales packed[7] only', () => {

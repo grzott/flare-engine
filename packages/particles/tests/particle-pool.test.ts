@@ -154,6 +154,79 @@ describe('ParticlePool', () => {
     expect(p2.active).toBe(true);
   });
 
+  it('hands a recycled particle back with every field at its default', () => {
+    const pool = new ParticlePool(1);
+    const p1 = pool.acquire();
+    p1.x = 11;
+    p1.y = 12;
+    p1.vx = 13;
+    p1.vy = 14;
+    p1.life = 0.5;
+    p1.maxLife = 2;
+    p1.startSize = 9;
+    p1.endSize = 7;
+    p1.startAlpha = 0.4;
+    p1.endAlpha = 0.6;
+    p1.startR = 0.1;
+    p1.startG = 0.2;
+    p1.startB = 0.3;
+    p1.endR = 0.7;
+    p1.endG = 0.8;
+    p1.endB = 0.9;
+    p1.rotation = 1.5;
+    p1.angularVelocity = 3;
+    // Survives this step, so the integrator dirties position, velocity and rotation too.
+    pool.update(0.25, 5, 5);
+    expect(pool.activeCount).toBe(1);
+    pool.update(1, 0, 0);
+    expect(pool.activeCount).toBe(0);
+
+    const p2 = pool.acquire();
+    expect(p2).toBe(p1);
+    expect(p2).toEqual({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 0,
+      startSize: 1,
+      endSize: 1,
+      startAlpha: 1,
+      endAlpha: 0,
+      startR: 1,
+      startG: 1,
+      startB: 1,
+      endR: 1,
+      endG: 1,
+      endB: 1,
+      rotation: 0,
+      angularVelocity: 0,
+      active: true,
+    });
+  });
+
+  it('hands back default fields after clear() as well', () => {
+    const pool = new ParticlePool(1);
+    const p1 = pool.acquire();
+    p1.life = 5;
+    p1.maxLife = 5;
+    p1.rotation = 2;
+    p1.angularVelocity = 4;
+    p1.startR = 0.25;
+    p1.endB = 0.5;
+    pool.clear();
+
+    const p2 = pool.acquire();
+    expect(p2).toBe(p1);
+    expect(p2.rotation).toBe(0);
+    expect(p2.angularVelocity).toBe(0);
+    expect(p2.startR).toBe(1);
+    expect(p2.endB).toBe(1);
+    expect(p2.life).toBe(0);
+    expect(p2.active).toBe(true);
+  });
+
   it('applies rotation over time', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();

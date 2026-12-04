@@ -42,6 +42,16 @@ describe('periodicTween', () => {
     expect(tw.value).toBeCloseTo(5, 1);
   });
 
+  it('second half returns from `to` instead of restarting from `from`', () => {
+    const tw = periodicTween(0, 10, 2.0, linear);
+    // 1.25 s is a quarter of the way back down the 1 s return leg: 10 - 2.5.
+    // A sawtooth restart would read 2.5 here.
+    expect(updatePeriodicTween(tw, 1.25)).toBe(7.5);
+    expect(tw.value).toBe(7.5);
+    // Three quarters of the way back.
+    expect(updatePeriodicTween(tw, 0.5)).toBe(2.5);
+  });
+
   it('explicit linear easing produces linear ramp at quarter-period', () => {
     const twLinear = periodicTween(0, 10, 2.0, linear);
     const twSine = periodicTween(0, 10, 2.0); // sineInOut default

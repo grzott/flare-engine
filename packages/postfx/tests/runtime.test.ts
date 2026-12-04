@@ -7,12 +7,27 @@ import {
   createGodRays,
   createGrayscaleFlash,
   createVignette,
+  type EffectKind,
 } from '../src/effect.js';
 import {
   createPostFxRuntime,
   type SkiaPostFxModuleLike,
   type SkiaRuntimeEffectLike,
 } from '../src/runtime.js';
+import {
+  BLOOM_SKSL,
+  CHROMATIC_ABERRATION_SKSL,
+  COLOR_GRADING_LUT_SKSL,
+  COMPOSITE_SKSL,
+  CRT_SKSL,
+  GOD_RAYS_SKSL,
+  GRAYSCALE_FLASH_SKSL,
+  VIGNETTE_SKSL,
+  WEATHER_CLOUDS_SKSL,
+  WEATHER_DARK_VIGNETTE_SKSL,
+  WEATHER_RAIN_SKSL,
+  WEATHER_SUN_SHAFT_SKSL,
+} from '../src/shaders.js';
 
 function createMockSkia(): { skia: SkiaPostFxModuleLike; compiled: string[] } {
   const compiled: string[] = [];
@@ -60,6 +75,36 @@ describe('createPostFxRuntime', () => {
     rt.reset();
     rt.compile('vignette');
     expect(compiled.length).toBe(2);
+  });
+
+  // Written out by hand, not read from the runtime's own kind → source record.
+  const SOURCE_BY_KIND: readonly (readonly [EffectKind, string])[] = [
+    ['vignette', VIGNETTE_SKSL],
+    ['grayscale-flash', GRAYSCALE_FLASH_SKSL],
+    ['chromatic-aberration', CHROMATIC_ABERRATION_SKSL],
+    ['crt', CRT_SKSL],
+    ['bloom', BLOOM_SKSL],
+    ['god-rays', GOD_RAYS_SKSL],
+    ['color-grading-lut', COLOR_GRADING_LUT_SKSL],
+    ['weather-rain', WEATHER_RAIN_SKSL],
+    ['weather-sun-shaft', WEATHER_SUN_SHAFT_SKSL],
+    ['weather-dark-vignette', WEATHER_DARK_VIGNETTE_SKSL],
+    ['weather-clouds', WEATHER_CLOUDS_SKSL],
+    ['composite', COMPOSITE_SKSL],
+  ];
+
+  test.each(SOURCE_BY_KIND)(
+    'compile(%p) hands its own SkSL to RuntimeEffect.Make',
+    (kind, source) => {
+      const { skia, compiled } = createMockSkia();
+      const rt = createPostFxRuntime(skia);
+      rt.compile(kind);
+      expect(compiled).toEqual([source]);
+    },
+  );
+
+  test('the twelve SkSL sources are pairwise distinct', () => {
+    expect(new Set(SOURCE_BY_KIND.map(([, source]) => source)).size).toBe(12);
   });
 
   test('packUniforms emits the right layout per kind', () => {
@@ -219,6 +264,21 @@ describe('createPostFxRuntime', () => {
       expect(msg).toContain('vignette');
       rt.compile('vignette');
       expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('buildPass skips an effect whose shader fails to compile and still emits the rest', () => {
+      const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
+      const bloomFails: SkiaPostFxModuleLike = {
+        RuntimeEffect: { Make: (sksl: string) => (sksl === BLOOM_SKSL ? null : fake) },
+      };
+      const rt = createPostFxRuntime(bloomFails);
+      const chain = new EffectChain();
+      chain.add(createVignette('v'));
+      chain.add(createBloom('b'));
+      chain.add(createCrt('c'));
+      const passes = rt.buildPass(chain, 800, 600);
+      expect(passes.map((p) => p.id)).toEqual(['v', 'c']);
+      expect(passes.map((p) => p.kind)).toEqual(['vignette', 'crt']);
     });
 
     test('logs info once when compile succeeds and getUniformFloatCount is available (verbose:true)', () => {

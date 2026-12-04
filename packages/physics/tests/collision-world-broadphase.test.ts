@@ -372,3 +372,87 @@ describe('CollisionWorld against a brute-force pair check (#579)', () => {
     expect(seen).toBeGreaterThan(200);
   });
 });
+
+// A collider with no extent on an axis still has a position on it. When that
+// position is a multiple of the 64-unit cell, it must land in a cell (#710).
+describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
+  const POINTS: readonly (readonly [string, Shape])[] = [
+    ['zero-size box', AABB(0, 0)],
+    ['zero-radius circle', CircleShape(0)],
+  ];
+  const SPOTS: readonly (readonly [number, number])[] = [
+    [0, 0],
+    [64, 64],
+    [-64, -64],
+    [64, 10],
+    [10, 64],
+    [-128, 10],
+    [10, 10],
+  ];
+
+  for (const [name, point] of POINTS) {
+    for (const [x, y] of SPOTS) {
+      it(`a ${name} at (${x}, ${y}) pairs with the box around it`, () => {
+        expect(shapeOverlap(point, x, y, AABB(10, 10), x, y)).toBe(true);
+        const world = new CollisionWorld();
+        const log = pairLog(world);
+        world.add(1, point, x, y);
+        world.add(2, AABB(10, 10), x, y);
+        world.step();
+        expect(log).toEqual(['start 1-2']);
+      });
+    }
+
+    it(`a ${name} pairs with the circle around it, at either id order`, () => {
+      const world = new CollisionWorld();
+      const log = pairLog(world);
+      world.add(1, CircleShape(8), 64, 64);
+      world.add(2, point, 64, 64);
+      world.add(3, point, 128, 64);
+      world.add(4, CircleShape(8), 128, 64);
+      world.step();
+      expect(log).toEqual(['start 1-2', 'start 3-4']);
+    });
+  }
+
+  it('a zero-width box on a cell edge pairs with the box it crosses', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(0, 10), 64, 30);
+    world.add(2, AABB(10, 10), 64, 30);
+    world.step();
+    expect(log).toEqual(['start 1-2']);
+  });
+
+  it('a zero-size box moved onto a cell edge keeps its pair, and ends it on leaving', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(0, 0), 60, 60);
+    world.add(2, AABB(20, 20), 62, 62);
+    world.step();
+    world.setPosition(1, 64, 64);
+    world.step();
+    expect(log).toEqual(['start 1-2']);
+    world.setPosition(1, 128, 128);
+    world.step();
+    expect(log).toEqual(['start 1-2', 'end 1-2']);
+    world.remove(1);
+    expect(world.broadphaseSize).toBe(1);
+  });
+
+  it('a zero-size box exactly on the edge of a box does not pair with it', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(0, 0), 64, 32);
+    world.add(2, AABB(64, 64), 32, 32);
+    world.step();
+    expect(log).toEqual([]);
+  });
+
+  it('a box whose far edge sits on a cell edge stays out of the next cell', () => {
+    const world = new CollisionWorld();
+    world.add(1, AABB(64, 64), 32, 32);
+    const grid = (world as unknown as { spatial: { _cells: Map<number, unknown> } }).spatial;
+    expect(grid._cells.size).toBe(1);
+  });
+});

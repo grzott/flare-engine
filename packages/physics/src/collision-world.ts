@@ -369,9 +369,8 @@ export class CollisionWorld {
     const minY = oy < ey ? oy : ey;
     // Padded so the rect always has non-zero extent on both axes. An axis-
     // aligned ray is otherwise degenerate — a horizontal ray has height 0 — and
-    // SpatialIndex derives its cell range with an exclusive end (`_cMax` is
-    // `ceil(v / CELL) - 1`), so a zero-height rect yields cyMin 0 > cyMax -1 and
-    // the cell loop never runs. The broadphase is a conservative prefilter
+    // the grid's bounds test is strict, so a zero-height rect misses a collider
+    // whose edge the ray runs along. The broadphase is a conservative prefilter
     // anyway, so over-including by a hair costs nothing: the exact ray test
     // below rejects the extras.
     const qMinX = minX - RAY_BOUNDS_PAD;

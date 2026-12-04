@@ -249,6 +249,60 @@ describe('SpatialIndex', () => {
     expect(hitsBeforeBoundary).toContain(1);
     expect(hitsBeforeBoundary).not.toContain(2);
   });
+
+  // A rect with no extent on an axis still has a position on it. When that
+  // position is a multiple of the 64-unit cell, it must land in a cell (#710).
+  describe('zero-extent rects on a cell edge (#710)', () => {
+    const around = (x: number, y: number) => ({ x: x - 5, y: y - 5, width: 10, height: 10 });
+    const SPOTS: readonly (readonly [number, number])[] = [
+      [0, 0],
+      [64, 64],
+      [-64, -64],
+      [64, 10],
+      [10, 64],
+      [-128, 10],
+      [10, 10],
+    ];
+
+    for (const [x, y] of SPOTS) {
+      it(`a zero-size rect inserted at (${x}, ${y}) is found by a query around it`, () => {
+        const idx = new SpatialIndex<number>();
+        idx.insert(1, { x, y, width: 0, height: 0 });
+        expect(idx.query(around(x, y))).toEqual([1]);
+      });
+
+      it(`a zero-size query at (${x}, ${y}) finds the rect around it`, () => {
+        const idx = new SpatialIndex<number>();
+        idx.insert(1, around(x, y));
+        expect(idx.query({ x, y, width: 0, height: 0 })).toEqual([1]);
+      });
+    }
+
+    it('a zero-width rect at x=64 is found, and not by a query that only touches it', () => {
+      const idx = new SpatialIndex<number>();
+      idx.insert(1, { x: 64, y: 0, width: 0, height: 10 });
+      expect(idx.query({ x: 60, y: 0, width: 10, height: 10 })).toEqual([1]);
+      expect(idx.query({ x: 0, y: 0, width: 64, height: 10 })).toEqual([]);
+      expect(idx.query({ x: 64, y: 0, width: 10, height: 10 })).toEqual([]);
+    });
+
+    it('a zero-size rect updated onto a cell edge is found, then removed cleanly', () => {
+      const idx = new SpatialIndex<number>();
+      idx.insert(1, { x: 60, y: 60, width: 0, height: 0 });
+      idx.insert(2, { x: 64, y: 64, width: 10, height: 10 });
+      idx.update(1, { x: 64, y: 64, width: 0, height: 0 });
+      expect(idx.query(around(64, 64)).sort()).toEqual([1, 2]);
+      expect(idx.remove(1)).toBe(true);
+      expect(idx.query(around(64, 64))).toEqual([2]);
+    });
+
+    it('a rect whose far edge sits on a cell edge stays out of the next cell', () => {
+      const idx = new SpatialIndex<number>();
+      idx.insert(1, { x: 0, y: 0, width: 64, height: 64 });
+      const cells = (idx as unknown as { _cells: Map<number, unknown[]> })._cells;
+      expect(cells.size).toBe(1);
+    });
+  });
 });
 
 describe('SpatialIndex update and bucket bookkeeping (#579)', () => {

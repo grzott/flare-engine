@@ -162,9 +162,9 @@ function setBounds(
   e.maxX = maxX;
   e.maxY = maxY;
   e.cxMin = cellMin(minX);
-  e.cxMax = cellMax(maxX);
+  e.cxMax = cellMax(minX, maxX);
   e.cyMin = cellMin(minY);
-  e.cyMax = cellMax(maxY);
+  e.cyMax = cellMax(minY, maxY);
 }
 
 /** Link a new entry at the given bounds. */
@@ -204,9 +204,9 @@ export function gridMove(
   maxY: number,
 ): void {
   const cxMin = cellMin(minX);
-  const cxMax = cellMax(maxX);
+  const cxMax = cellMax(minX, maxX);
   const cyMin = cellMin(minY);
-  const cyMax = cellMax(maxY);
+  const cyMax = cellMax(minY, maxY);
   if (cxMin === e.cxMin && cxMax === e.cxMax && cyMin === e.cyMin && cyMax === e.cyMax) {
     e.minX = minX;
     e.minY = minY;
@@ -241,9 +241,9 @@ export function gridQuery(
 ): void {
   const gen = ++grid.gen;
   const cxMin = cellMin(minX);
-  const cxMax = cellMax(maxX);
+  const cxMax = cellMax(minX, maxX);
   const cyMin = cellMin(minY);
-  const cyMax = cellMax(maxY);
+  const cyMax = cellMax(minY, maxY);
   for (let cx = cxMin; cx <= cxMax; cx++) {
     for (let cy = cyMin; cy <= cyMax; cy++) {
       const cell = grid._cells.get(cellKey(cx, cy));

@@ -41,10 +41,17 @@ export function cellMin(v: number): number {
 }
 
 /**
- * Inclusive last cell, clamped, for a range ending at world coordinate `v`.
+ * Inclusive last cell, clamped, for a range running from world coordinate
+ * `min` to `max`.
  * Exclusive-end: a coord falling exactly on a cell boundary is NOT part of the
  * adjacent cell — matches the strict-inequality overlap semantics of a query.
+ *
+ * A range with no extent (`max === min`) is the exception: it takes the cell
+ * `cellMin` gives it. On a cell boundary the exclusive end would otherwise
+ * fall one cell short of the start, leaving the range in no cell at all,
+ * although anything strictly around that coordinate overlaps it and is in
+ * that cell.
  */
-export function cellMax(v: number): number {
-  return clampCell(Math.ceil(v / CELL) - 1);
+export function cellMax(min: number, max: number): number {
+  return clampCell(max === min ? Math.floor(max / CELL) : Math.ceil(max / CELL) - 1);
 }

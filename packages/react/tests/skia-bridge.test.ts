@@ -1276,11 +1276,11 @@ describe('createSkiaFrameRenderer — per-sprite alpha', () => {
     const bridge = createSkiaFrameRenderer(makeMockSkia());
     bridge.beginFrame(800, 600);
     bridge.drawAtlas(mockImage(), [cmd({ alpha: 0.3 })]);
-    bridge.drawAtlas(mockImage(), [cmd({ alpha: 1 })]);
-    const calls = currentMockCanvas?.drawAtlasCalls ?? [];
-    // Snapshot at draw time — first call should have 0.3
-    expect(calls[0]?.paintAlphaf).toBe(0.3);
-    expect(calls[1]?.paintAlphaf).toBe(1);
+    const call = currentMockCanvas?.drawAtlasCalls[0];
+    // Snapshot taken inside drawAtlas: the draw itself used 0.3.
+    expect(call?.paintAlphaf).toBe(0.3);
+    // Live state of the same paint once drawAtlas has returned.
+    expect(call?.paint.alphaf).toBe(1);
   });
 });
 
@@ -1982,29 +1982,57 @@ describe('createSkiaFrameRenderer — per-sprite rotation round-trip', () => {
     expect(bottomLeft.y).toBeCloseTo(expectedCorner.y);
   });
 
-  it('rotation omitted vs rotation:0 produce identical RSXform', () => {
-    // Omitting rotation in cmd defaults to 0; explicit 0 must yield the same xform.
+  it('θ=π/2 at scale 3 on a non-square sprite: anchor and corner land at literal world positions', () => {
+    // Source frame 16×8 drawn 48×24, so scale = 48/16 = 24/8 = 3.
+    // Anchor (0.25, 0.75), world anchor (100, 200):
+    //   dstX = 100 - 0.25*48 = 88, dstY = 200 - 0.75*24 = 182.
+    // The anchor in source pixels is (0.25*16, 0.75*8) = (4, 6); in destination
+    // pixels it is (12, 18), so a source/destination mix-up moves the pivot.
+    // A rotation by π/2 maps an offset (x, y) to (-y, x).
     const bridge = createSkiaFrameRenderer(makeMockSkia());
     bridge.beginFrame(800, 600);
     bridge.drawAtlas(mockImage(), [
       cmd({
-        srcW: 32,
-        srcH: 32,
-        dstX: 50,
-        dstY: 70,
-        dstW: 32,
-        dstH: 32,
-        anchorX: 0.5,
-        anchorY: 0.5,
+        srcW: 16,
+        srcH: 8,
+        dstX: 88,
+        dstY: 182,
+        dstW: 48,
+        dstH: 24,
+        rotation: Math.PI / 2,
+        anchorX: 0.25,
+        anchorY: 0.75,
       }),
     ]);
-    const xfOmitted = currentMockCanvas?.drawAtlasCalls[0]?.dsts[0] as MockXform;
+    const xf = currentMockCanvas?.drawAtlasCalls[0]?.dsts[0] as MockXform;
 
-    // The second bridge's makeMockSkia reassigns currentMockCanvas via side
-    // effect — no manual reset (which would narrow the type to null for tsc).
-    const bridge2 = createSkiaFrameRenderer(makeMockSkia());
-    bridge2.beginFrame(800, 600);
-    bridge2.drawAtlas(mockImage(), [
+    // scos = 3*cos(π/2) = 0, ssin = 3*sin(π/2) = 3.
+    expect(xf.scos).toBeCloseTo(0);
+    expect(xf.ssin).toBeCloseTo(3);
+
+    // Source origin (0,0): offset from the anchor (-4, -6), scaled (-12, -18),
+    // rotated (18, -12), so it lands at (100+18, 200-12) = (118, 188).
+    expect(xf.tx).toBeCloseTo(118);
+    expect(xf.ty).toBeCloseTo(188);
+
+    // The anchor source point (4, 6) stays on the world anchor.
+    const anchorWorld = applyXform(xf, 4, 6);
+    expect(anchorWorld.x).toBeCloseTo(100);
+    expect(anchorWorld.y).toBeCloseTo(200);
+
+    // Bottom-right source corner (16, 8): offset (12, 2), scaled (36, 6),
+    // rotated (-6, 36), so it lands at (100-6, 200+36) = (94, 236).
+    const bottomRight = applyXform(xf, 16, 8);
+    expect(bottomRight.x).toBeCloseTo(94);
+    expect(bottomRight.y).toBeCloseTo(236);
+  });
+
+  it('rotation 0 with a center anchor: unrotated RSXform is scos 1, ssin 0, tx 50, ty 70', () => {
+    // The unrotated branch places the source origin at (dstX, dstY) as given;
+    // dstX/dstY are already anchor-baked, so the anchor must not be applied again.
+    const bridge = createSkiaFrameRenderer(makeMockSkia());
+    bridge.beginFrame(800, 600);
+    bridge.drawAtlas(mockImage(), [
       cmd({
         srcW: 32,
         srcH: 32,
@@ -2017,12 +2045,12 @@ describe('createSkiaFrameRenderer — per-sprite rotation round-trip', () => {
         anchorY: 0.5,
       }),
     ]);
-    const xfExplicit = currentMockCanvas?.drawAtlasCalls[0]?.dsts[0] as MockXform;
+    const xf = currentMockCanvas?.drawAtlasCalls[0]?.dsts[0] as MockXform;
 
-    expect(xfExplicit.scos).toBeCloseTo(xfOmitted.scos);
-    expect(xfExplicit.ssin).toBeCloseTo(xfOmitted.ssin);
-    expect(xfExplicit.tx).toBeCloseTo(xfOmitted.tx);
-    expect(xfExplicit.ty).toBeCloseTo(xfOmitted.ty);
+    expect(xf.scos).toBe(1);
+    expect(xf.ssin).toBe(0);
+    expect(xf.tx).toBe(50);
+    expect(xf.ty).toBe(70);
   });
 });
 

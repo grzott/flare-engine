@@ -268,12 +268,15 @@ describe('GameView safe-area integration', () => {
     expect(values[0]).toEqual(explicit);
   });
 
-  it('T5: explicit zero-insets prop is honored as the resolved safe area', () => {
-    const fallback: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
-    gameViewModule.GameView({ safeArea: fallback });
+  it('T5: explicit zero-insets prop beats non-zero context insets', () => {
+    // Non-zero context insets and an identity check: an all-zero prop that is
+    // treated as "unset" resolves to the context value or the fallback object.
+    _useContextReturn = RN_SAC_INSETS;
+    const explicitZero: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
+    gameViewModule.GameView({ safeArea: explicitZero });
     const values = findSafeAreaValues();
     expect(values.length).toBeGreaterThan(0);
-    expect(values[0]).toEqual(fallback);
+    expect(values[0]).toBe(explicitZero);
   });
 });
 

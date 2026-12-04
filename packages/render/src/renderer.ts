@@ -47,7 +47,7 @@ export class Renderer {
     this._canvas = canvas;
   }
 
-  /** Get the current canvas. Throws if not in a frame. */
+  /** Get the current canvas. Throws if no canvas has been set. */
   get canvas(): CanvasLike {
     if (!this._canvas) {
       throw new Error('Renderer: no canvas set');
@@ -68,11 +68,14 @@ export class Renderer {
     if (this._inFrame) {
       throw new Error('Renderer: begin() called while already in frame');
     }
+    // Resolve first: the getter throws when no canvas is set, and a failed
+    // begin() must not leave the renderer in-frame.
+    const canvas = this.canvas;
     this._inFrame = true;
     this.stats.drawCalls = 0;
     this.stats.batchCount = 0;
-    this.canvas.save();
-    this.canvas.clear(clearColor);
+    canvas.save();
+    canvas.clear(clearColor);
   }
 
   /**

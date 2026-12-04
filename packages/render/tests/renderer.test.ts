@@ -72,6 +72,17 @@ describe('Renderer', () => {
     expect(() => r.canvas).toThrow('no canvas set');
   });
 
+  it('begin before setCanvas throws without entering a frame', () => {
+    const r = new Renderer();
+    expect(() => r.begin()).toThrow('no canvas set');
+    expect(r.inFrame).toBe(false);
+
+    r.setCanvas(mockCanvas());
+    r.begin();
+    expect(r.inFrame).toBe(true);
+    r.end();
+  });
+
   it('resets stats on begin', () => {
     const r = new Renderer();
     r.setCanvas(mockCanvas());

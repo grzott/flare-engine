@@ -100,6 +100,11 @@ Scope from the issue's `scope:` label or the paths it names: `packages/**` → *
 
 **Interactive mode only:** present the plan and stop for the owner's approval before implementing.
 
+**Runner mode:** start each builder in the foreground (`run_in_background: false`) and take its
+result before the next step; several builders may run in parallel within one response. Never end
+the turn while a builder still runs: a headless session ends with its turn, which kills every
+builder and leaves the issue `status:in-progress` with nothing pushed (run 47315848092 on #722).
+
 Gate: `bash .claude/hooks/verify.sh <engine|game|mixed>`, in the foreground with the Bash tool's
 `timeout` at 900000 (15 minutes; the runners raise the cap). A command that outlives its timeout
 moves to the background. Then wait for its completion notice and read its output. Never end the

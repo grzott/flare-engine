@@ -38,6 +38,8 @@ export function createBenchSession(opts: BenchSessionOptions = {}): BenchSession
   });
 
   let doneResolved = false;
+  // Set only by a successful restore, so an out-of-order end() can be retried.
+  let ended = false;
 
   return {
     rng,
@@ -55,10 +57,12 @@ export function createBenchSession(opts: BenchSessionOptions = {}): BenchSession
     },
     whenDone,
     end(): void {
+      if (ended) return;
       // Only restore when our own patch is still active — guards against
       // out-of-order end() clobbering a newer session's patch.
       if (Math.random === patched) {
         Math.random = originalRandom;
+        ended = true;
       } else {
         console.warn(
           "[BenchSession] end() called out of order: Math.random is no longer this session's patch. " +

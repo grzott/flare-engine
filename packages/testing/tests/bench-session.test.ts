@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { SeededRNG } from '@flare-engine/math';
 import { createBenchSession } from '../src/bench-session.js';
 
@@ -27,10 +27,44 @@ describe('createBenchSession', () => {
     expect(Math.random).toBe(original);
   });
 
-  it('end() is idempotent — second call does not throw', () => {
-    session = createBenchSession({ seed: 1 });
-    session.end();
-    expect(() => session!.end()).not.toThrow();
+  it('end() is idempotent — second call is a silent no-op', () => {
+    const original = Math.random;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      session = createBenchSession({ seed: 1 });
+      session.end();
+      expect(() => session!.end()).not.toThrow();
+      expect(Math.random).toBe(original);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('out-of-order end() keeps the newer session patch and warns', () => {
+    const original = Math.random;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const s1 = createBenchSession({ seed: 3 });
+      const s2 = createBenchSession({ seed: 9 });
+      const s2Patch = Math.random;
+      const ref = new SeededRNG(9);
+
+      s1.end();
+
+      expect(Math.random).toBe(s2Patch);
+      for (let i = 0; i < 5; i++) {
+        expect(Math.random()).toBe(ref.next());
+      }
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('end() called out of order');
+
+      s2.end();
+    } finally {
+      // s2.end() hands Math.random back to s1's patch, not the real original.
+      Math.random = original;
+      warn.mockRestore();
+    }
   });
 
   it('getFlag returns false when unset', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike, RuntimeEffectLike } from '../src/frame-renderer.js';
+import type {
+  FrameRendererModule,
+  PaintLike,
+  RectLike,
+  RuntimeEffectLike,
+} from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import {
   type AnySpriteEffect,
@@ -293,52 +298,6 @@ describe('mountainHills', () => {
   });
 });
 
-describe('AnySpriteEffect — zone bg arms in exhaustive switch', () => {
-  it('discriminates all 6 zone-bg effect types', () => {
-    const effects: AnySpriteEffect[] = [
-      roofsCity({ skyColor: dark, roofColor: light }),
-      forestCanopy({ skyColor: sky, leafColor: green }),
-      riverWave({ waterColor: blue, foamColor: foam }),
-      moonCrater({ moonColor: gray, craterColor: rust }),
-      caveInterior({ caveColor: cave, glowColor: amber }),
-      mountainHills({ skyColor: sky, hillColor: hill }),
-    ];
-    const matched: string[] = [];
-    for (const e of effects) {
-      switch (e.type) {
-        case 'roofs-city':
-          matched.push(`roofs-city:${e.density}`);
-          break;
-        case 'forest-canopy':
-          matched.push(`forest-canopy:${e.density}`);
-          break;
-        case 'river-wave':
-          matched.push(`river-wave:${e.waveScale}`);
-          break;
-        case 'moon-crater':
-          matched.push(`moon-crater:${e.craterCount}`);
-          break;
-        case 'cave-interior':
-          matched.push(`cave-interior:${e.stalactiteCount}`);
-          break;
-        case 'mountain-hills':
-          matched.push(`mountain-hills:${e.ridgeScale}`);
-          break;
-        default:
-          matched.push('other');
-      }
-    }
-    expect(matched).toEqual([
-      'roofs-city:6',
-      'forest-canopy:5',
-      'river-wave:2',
-      'moon-crater:4',
-      'cave-interior:8',
-      'mountain-hills:1.5',
-    ]);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Frame-renderer zone-bg pass — recording FrameRendererModule stub (pattern
 // from frame-renderer-counters.test.ts). `mode` selects the shape of
@@ -347,9 +306,25 @@ describe('AnySpriteEffect — zone bg arms in exhaustive switch', () => {
 
 type RuntimeEffectMode = 'absent' | 'make-null' | 'compiled';
 
+/** Skia's numeric BlendMode values, as documented on `SpriteDrawCommand.blend`. */
+const SRC_OVER = 3;
+const PLUS = 12;
+
+/** One `drawRect` call: the rect's geometry and the paint's state, copied at call time. */
+interface RecordedRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  alpha: number;
+  blend: number;
+}
+
 interface DrawLog {
   /** Paint handed to each `drawRect`, in call order. */
   rectPaints: unknown[];
+  /** Parallel to `rectPaints`. */
+  rects: RecordedRect[];
   atlasCalls: number;
   imageRectCalls: number;
   /** Every paint the renderer created, in creation order — [0] is its default paint. */
@@ -358,10 +333,12 @@ interface DrawLog {
 }
 
 function makeLog(): DrawLog {
-  return { rectPaints: [], atlasCalls: 0, imageRectCalls: 0, paints: [], warnings: [] };
+  return { rectPaints: [], rects: [], atlasCalls: 0, imageRectCalls: 0, paints: [], warnings: [] };
 }
 
 function makeRecordingModule(mode: RuntimeEffectMode, log: DrawLog): FrameRendererModule {
+  // A new Skia paint is opaque and blends SrcOver.
+  const paintState = new Map<PaintLike, { alpha: number; blend: number }>();
   const fakeCanvas = {
     save() {
       return 0;
@@ -377,8 +354,18 @@ function makeRecordingModule(mode: RuntimeEffectMode, log: DrawLog): FrameRender
     drawImageRect() {
       log.imageRectCalls++;
     },
-    drawRect(_rect: unknown, paint: unknown) {
+    drawRect(rect: RectLike, paint: PaintLike) {
       log.rectPaints.push(paint);
+      // The renderer pools its rects and reuses its paint, so copy the values now.
+      const state = paintState.get(paint);
+      log.rects.push({
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        alpha: state?.alpha ?? Number.NaN,
+        blend: state?.blend ?? Number.NaN,
+      });
     },
   };
   const compiledEffect: RuntimeEffectLike = {
@@ -418,12 +405,19 @@ function makeRecordingModule(mode: RuntimeEffectMode, log: DrawLog): FrameRender
       return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
     },
     Paint() {
+      const state = { alpha: 1, blend: SRC_OVER };
       const paint: PaintLike = {
-        setAlphaf() {},
+        setAlphaf(alpha) {
+          state.alpha = alpha;
+        },
         setColorFilter() {},
         setShader() {},
         setImageFilter() {},
+        setBlendMode(mode) {
+          state.blend = mode;
+        },
       };
+      paintState.set(paint, state);
       log.paints.push(paint);
       return paint;
     },
@@ -575,4 +569,45 @@ describe('frame-renderer zone-bg pass — compiled effect present', () => {
       for (const p of log.rectPaints) expect(p).toBe(paint);
     });
   }
+
+  const effect = roofsCity({ skyColor: dark, roofColor: light });
+
+  function zoneCmd(
+    dstX: number,
+    dstY: number,
+    dstW: number,
+    dstH: number,
+    alpha: number,
+    blend: 'normal' | 'additive',
+  ): SpriteDrawCommand {
+    return { ...makeCmd(effect), dstX, dstY, dstW, dstH, alpha, blend };
+  }
+
+  it('draws each command at its own rect, at the run alpha', () => {
+    const log = record('compiled', (renderer) => {
+      renderer.beginFrame(320, 240);
+      renderer.drawAtlas({} as SkImageLike, [
+        zoneCmd(10, 20, 300, 200, 0.4, 'normal'),
+        zoneCmd(-5, 64, 120, 90, 0.4, 'normal'),
+      ]);
+      renderer.endFrame();
+    });
+    expect(log.rects).toEqual([
+      { x: 10, y: 20, width: 300, height: 200, alpha: 0.4, blend: SRC_OVER },
+      { x: -5, y: 64, width: 120, height: 90, alpha: 0.4, blend: SRC_OVER },
+    ]);
+  });
+
+  it('an additive run draws with Plus, and the next normal run is back on SrcOver', () => {
+    const log = record('compiled', (renderer) => {
+      renderer.beginFrame(320, 240);
+      renderer.drawAtlas({} as SkImageLike, [zoneCmd(0, 0, 320, 240, 0.75, 'additive')]);
+      renderer.drawAtlas({} as SkImageLike, [zoneCmd(8, 16, 32, 24, 1, 'normal')]);
+      renderer.endFrame();
+    });
+    expect(log.rects).toEqual([
+      { x: 0, y: 0, width: 320, height: 240, alpha: 0.75, blend: PLUS },
+      { x: 8, y: 16, width: 32, height: 24, alpha: 1, blend: SRC_OVER },
+    ]);
+  });
 });

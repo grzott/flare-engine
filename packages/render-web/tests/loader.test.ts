@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type GlueOpts = { locateFile: (file: string) => string; wasmBinary?: Uint8Array };
 type Glue = (opts: GlueOpts) => Promise<unknown>;
@@ -15,16 +18,26 @@ mock.module('canvaskit-wasm/bin/full/canvaskit.js', () => ({
   default: (opts: GlueOpts) => glue(opts),
 }));
 
-// Import loader AFTER the mock is in place.
-const { loadCanvasKit } = await import('../src/loader.js');
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  glue = defaultGlue;
+});
+
+// Each call imports a separate loader instance, with its own singleton, AFTER the mock is in place.
+async function freshLoader(): Promise<typeof import('../src/loader.js')> {
+  return import(`../src/loader.js?t=${Math.random()}`);
+}
 
 describe('loadCanvasKit', () => {
   it('resolves to the CanvasKit instance', async () => {
+    const { loadCanvasKit } = await freshLoader();
     const kit = await loadCanvasKit('/fake/canvaskit.wasm');
     expect((kit as unknown as { _brand: string })._brand).toBe('FakeCanvasKit');
   });
 
   it('returns the same promise on repeated calls (singleton gate)', async () => {
+    const { loadCanvasKit } = await freshLoader();
     const p1 = loadCanvasKit('/fake/canvaskit.wasm');
     const p2 = loadCanvasKit('/fake/canvaskit.wasm');
     expect(p1).toBe(p2);
@@ -32,23 +45,19 @@ describe('loadCanvasKit', () => {
     await p2;
   });
 
-  it('calls onProgress(1) immediately when load is already complete/in-flight', async () => {
+  it('calls onProgress(1) synchronously on a repeated call, in flight and after the load settled', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const first = loadCanvasKit('/fake/canvaskit.wasm');
+
     const calls: number[] = [];
-    // Singleton is set — returns cached promise immediately, fires onProgress(1).
     loadCanvasKit('/fake/canvaskit.wasm', (f) => calls.push(f));
     expect(calls).toEqual([1]);
+
+    await first;
+    loadCanvasKit('/fake/canvaskit.wasm', (f) => calls.push(f));
+    expect(calls).toEqual([1, 1]);
   });
 });
-
-const realFetch = globalThis.fetch;
-afterEach(() => {
-  globalThis.fetch = realFetch;
-  glue = defaultGlue;
-});
-
-async function freshLoader(): Promise<typeof import('../src/loader.js')> {
-  return import(`../src/loader.js?t=${Math.random()}`);
-}
 
 describe('loadCanvasKit with a second wasmUrl', () => {
   const FIRST_URL = '/first/canvaskit.wasm';
@@ -175,9 +184,14 @@ describe('loadCanvasKit resilience', () => {
 
     await loadCanvasKit('/nolen/canvaskit.wasm', (f) => fractions.push(f)).catch(() => {});
 
-    // Without a length the bar must creep, not sit at 0 and jump to 1.
-    const mid = fractions.filter((f) => f > 0 && f < 1);
-    expect(mid.length).toBeGreaterThan(0);
+    // Without a length the bar must creep, not sit at 0 and jump to 1: one value per chunk,
+    // each strictly inside (0, 1) and above the one before, then the closing 1.
+    expect(fractions).toHaveLength(3);
+    const [afterFirst, afterSecond, last] = fractions as [number, number, number];
+    expect(afterFirst).toBeGreaterThan(0);
+    expect(afterSecond).toBeGreaterThan(afterFirst);
+    expect(afterSecond).toBeLessThan(1);
+    expect(last).toBe(1);
   });
 });
 
@@ -310,5 +324,177 @@ describe('loadCanvasKit single download', () => {
     expect(located[0]?.startsWith('blob:')).toBe(true);
     expect(located[1]).toBe(WASM_URL);
     expect(network.hits()).toBe(2);
+  });
+});
+
+interface StreamedFetch {
+  /** True once the loader aborted the request. */
+  aborted(): boolean;
+}
+
+/**
+ * Stubs fetch with a response whose body delivers `chunks` one per `intervalMs`, the first at
+ * once, and then closes, or stays open when `close` is false. Aborting the request errors the
+ * body, as a real fetch does.
+ */
+function stubStreamedFetch(options: {
+  chunks: Uint8Array[];
+  intervalMs: number;
+  close: boolean;
+  contentLength?: number;
+}): StreamedFetch {
+  const { chunks, intervalMs, close, contentLength } = options;
+  let aborted = false;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          controller.error(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+        chunks.forEach((chunk, i) => {
+          setTimeout(() => {
+            if (!aborted) controller.enqueue(chunk);
+          }, i * intervalMs);
+        });
+        if (close) {
+          setTimeout(() => {
+            if (!aborted) controller.close();
+          }, chunks.length * intervalMs);
+        }
+      },
+    });
+    const headers = new Headers();
+    if (contentLength !== undefined) headers.set('Content-Length', String(contentLength));
+    return Promise.resolve({ ok: true, body, headers } as Response);
+  }) as unknown as typeof fetch;
+  return { aborted: () => aborted };
+}
+
+/** Swaps in a glue that records what each call was handed. */
+function recordGlue(): { located: string[]; binaries: (Uint8Array | undefined)[] } {
+  const located: string[] = [];
+  const binaries: (Uint8Array | undefined)[] = [];
+  glue = async (opts) => {
+    located.push(opts.locateFile('canvaskit.wasm'));
+    binaries.push(opts.wasmBinary);
+    return FAKE_KIT;
+  };
+  return { located, binaries };
+}
+
+describe('loadCanvasKit download progress with Content-Length', () => {
+  it('reports loaded / total per chunk, then 1, and hands the glue the chunks joined in order', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const bytes = wasmPattern(4000);
+    stubStreamedFetch({
+      chunks: [bytes.subarray(0, 1000), bytes.subarray(1000, 2000), bytes.subarray(2000)],
+      intervalMs: 1,
+      close: true,
+      contentLength: 4000,
+    });
+    const { binaries } = recordGlue();
+    const fractions: number[] = [];
+
+    await loadCanvasKit(WASM_URL, (f) => fractions.push(f));
+
+    // 1000/4000, 2000/4000, 4000/4000, then the closing 1 once the download is complete.
+    expect(fractions).toEqual([0.25, 0.5, 1, 1]);
+    expect(binaries).toEqual([bytes]);
+  });
+
+  it('never reports above 1 when the body outgrows Content-Length', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    // A compressed transfer: Content-Length counts the encoded bytes, the stream the decoded ones.
+    stubStreamedFetch({
+      chunks: [new Uint8Array(1000), new Uint8Array(1000), new Uint8Array(2000)],
+      intervalMs: 1,
+      close: true,
+      contentLength: 2000,
+    });
+    const fractions: number[] = [];
+
+    await loadCanvasKit(WASM_URL, (f) => fractions.push(f));
+
+    expect(fractions).toEqual([0.5, 1, 1, 1]);
+  });
+});
+
+describe('loadCanvasKit stall timer', () => {
+  it('does not abort a download that keeps delivering bytes for longer than stallMs in total', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const bytes = wasmPattern(1500);
+    const chunks: Uint8Array[] = [];
+    for (let i = 0; i < 15; i++) chunks.push(bytes.subarray(i * 100, (i + 1) * 100));
+    // 15 chunks 10 ms apart: about 150 ms in total, against a 100 ms stall bound.
+    const network = stubStreamedFetch({ chunks, intervalMs: 10, close: true, contentLength: 1500 });
+    const { binaries } = recordGlue();
+
+    const kit = await loadCanvasKit(WASM_URL, undefined, { stallMs: 100, deadlineMs: 5000 });
+
+    expect(kit as unknown).toBe(FAKE_KIT);
+    expect(network.aborted()).toBe(false);
+    expect(binaries).toEqual([bytes]);
+  });
+
+  it('aborts a download that stalls after its first chunk', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const network = stubStreamedFetch({
+      chunks: [new Uint8Array(1000)],
+      intervalMs: 1,
+      close: false,
+      contentLength: 4000,
+    });
+    const fractions: number[] = [];
+
+    await loadCanvasKit(WASM_URL, (f) => fractions.push(f), { stallMs: 30, deadlineMs: 300 }).catch(
+      () => {},
+    );
+
+    // The first chunk arrived, so the abort came from the stall timer re-armed inside the body.
+    expect(fractions[0]).toBe(0.25);
+    expect(network.aborted()).toBe(true);
+  });
+});
+
+describe('loadCanvasKit without a blob: route', () => {
+  it('reads the wasm from the filesystem when fetch is unavailable, and gives the glue the path', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const bytes = wasmPattern(2048);
+    const dir = await mkdtemp(join(tmpdir(), 'loader-test-'));
+    const path = join(dir, 'canvaskit.wasm');
+    await writeFile(path, bytes);
+    const { located, binaries } = recordGlue();
+    globalThis.fetch = undefined as unknown as typeof fetch;
+
+    try {
+      await loadCanvasKit(path);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    // The Node-mode glue reads locateFile() with fs.readFileSync, so it must stay a path.
+    expect(located).toEqual([path]);
+    expect(binaries).toEqual([bytes]);
+  });
+
+  it('gives the glue the network URL and the downloaded bytes when URL.createObjectURL is missing', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const bytes = wasmPattern(4096);
+    const network = stubNetwork(bytes);
+    const { located, binaries } = recordGlue();
+    const urlStatics = URL as { createObjectURL: unknown };
+    const createObjectURL = urlStatics.createObjectURL;
+    urlStatics.createObjectURL = undefined;
+
+    try {
+      await loadCanvasKit(WASM_URL);
+    } finally {
+      urlStatics.createObjectURL = createObjectURL;
+    }
+
+    expect(located).toEqual([WASM_URL]);
+    expect(binaries).toEqual([bytes]);
+    expect(network.hits()).toBe(1);
   });
 });

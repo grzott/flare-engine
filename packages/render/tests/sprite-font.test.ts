@@ -205,6 +205,65 @@ describe('SpriteFont', () => {
     });
   });
 
+  describe('glyph offsets', () => {
+    // 'D' sits 2px right of and 3px below the cursor.
+    function makeOffsetFontJSON() {
+      const json = makeFontJSON();
+      json.chars.push({
+        id: 68,
+        x: 29,
+        y: 5,
+        width: 8,
+        height: 12,
+        xoffset: 2,
+        yoffset: 3,
+        xadvance: 9,
+      });
+      return json;
+    }
+
+    it('parses xoffset and yoffset into xOffset and yOffset', () => {
+      const font = parseBMFontJSON(makeOffsetFontJSON());
+      expect(font.glyphs.get(68)).toEqual({
+        id: 68,
+        x: 29,
+        y: 5,
+        width: 8,
+        height: 12,
+        xOffset: 2,
+        yOffset: 3,
+        xAdvance: 9,
+      });
+    });
+
+    it('draws a glyph at the cursor plus its offsets', () => {
+      const font = parseBMFontJSON(makeOffsetFontJSON());
+      const batch = new SpriteBatch();
+      drawText(batch, font, mockImage(), 'D', 10, 20);
+      const commands: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => commands.push(...cmds));
+      expect(commands).toHaveLength(1);
+      expect(commands[0]?.dstX).toBe(12);
+      expect(commands[0]?.dstY).toBe(23);
+    });
+
+    it('scales the offsets with the text', () => {
+      const font = parseBMFontJSON(makeOffsetFontJSON());
+      const batch = new SpriteBatch();
+      drawText(batch, font, mockImage(), 'AD', 10, 20, 2);
+      const commands: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => commands.push(...cmds));
+      expect(commands).toHaveLength(2);
+      // 'A' has no offset and advances 12 * 2; 'D' adds 2 * 2 and 3 * 2.
+      expect(commands[0]?.dstX).toBe(10);
+      expect(commands[0]?.dstY).toBe(20);
+      expect(commands[1]?.dstX).toBe(38);
+      expect(commands[1]?.dstY).toBe(26);
+      expect(commands[1]?.dstW).toBe(16);
+      expect(commands[1]?.dstH).toBe(24);
+    });
+  });
+
   describe('drawText', () => {
     it('draws characters via SpriteBatch', () => {
       const font = parseBMFontJSON(makeFontJSON());

@@ -15,7 +15,6 @@ import {
   friendlyGlowArgb,
   hazardGlowArgb,
   type ShapeAtlas,
-  type ShapeAtlasSkia,
   type ShapeSpec,
 } from '@flare-engine/shapes';
 import type { CanvasKit, Image as CKImage } from 'canvaskit-wasm';
@@ -79,11 +78,6 @@ const BLUE = [0, 0, 255, 255];
 const CLEAR = [0, 0, 0, 0];
 
 describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
-  it('is a ShapeAtlasSkia with no cast', () => {
-    const skia: ShapeAtlasSkia = createWebShapeSkia(kit);
-    expect(typeof skia.Surface.Make).toBe('function');
-  });
-
   it('bakes fills, strokes and path kinds with their own colours', () => {
     const specs: ShapeSpec[] = [
       { kind: 'circle', r: 10, fill: 0xffff0000 },

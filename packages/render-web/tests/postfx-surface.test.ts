@@ -4,7 +4,6 @@ import type { SkImageLike } from '@flare-engine/postfx';
 import {
   COLOR_GRADING_LUT_SKSL,
   COMPOSITE_SKSL,
-  createBloom,
   createColorGradingLut,
   createGrayscaleFlash,
   createPostFxComposite,
@@ -71,24 +70,24 @@ describe('createPostFxSurface', () => {
     expect(canvas.height).toBe(600);
   });
 
-  it('chain is parameterized — different chains produce different surface instances', () => {
-    const { kit: kit1 } = makeMockKit();
-    const { kit: kit2 } = makeMockKit();
-    const canvas1 = makeEventfulCanvas();
-    const canvas2 = makeEventfulCanvas();
-    const chain1 = new EffectChain();
-    const chain2 = new EffectChain();
-    chain2.add(createBloom('bloom', { threshold: 0.5, intensity: 0.9 }));
-    const s1 = createPostFxSurface(kit1, canvas1, chain1);
-    const s2 = createPostFxSurface(kit2, canvas2, chain2);
-    expect(s1).not.toBe(s2);
-  });
-
-  it('sceneCanvas returns a canvas before dispose', () => {
-    const { kit } = makeMockKit();
+  it('sceneCanvas is the canvas clear() paints, onscreenCanvas the one composite() draws to', () => {
+    const m = makeMockKit();
     const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(kit, canvas, new EffectChain());
-    expect(surface!.sceneCanvas()).not.toBeNull();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    // The on-screen surface is the first one made; the scene is made from it.
+    const onscreenId = m.canvasSurfaceId(surface.onscreenCanvas());
+    const sceneId = m.canvasSurfaceId(surface.sceneCanvas());
+    expect(onscreenId).toBe(1);
+    expect(sceneId).toBeGreaterThan(1);
+
+    surface.clear([0, 0, 0]);
+    surface.composite();
+
+    expect(m.calls.map((c) => [c.method, c.surface])).toEqual([
+      ['clear', sceneId as number],
+      ['drawImage', 1],
+    ]);
   });
 
   it('resize recreates the onscreen surface and deletes the previous one', () => {
@@ -130,16 +129,7 @@ describe('composite / dispose behavior (mock, empty chain)', () => {
     expect(drawImageCall!.args?.[2]).toBe(0);
   });
 
-  it('dispose deletes scene, pong, fade, fx; does not throw', () => {
-    const { kit } = makeMockKit();
-    const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(kit, canvas, new EffectChain());
-    expect(surface).not.toBeNull();
-    // Should not throw
-    expect(() => surface!.dispose()).not.toThrow();
-  });
-
-  it('dispose calls delete on both offscreen surfaces', () => {
+  it('dispose deletes the on-screen, scene and pong surfaces and both paints, each once', () => {
     const { kit, deletedSurfaces, deletedPaints } = makeMockKit();
     const canvas = makeEventfulCanvas();
     const surface = createPostFxSurface(kit, canvas, new EffectChain())!;
@@ -147,8 +137,8 @@ describe('composite / dispose behavior (mock, empty chain)', () => {
 
     // The mock numbers surfaces in creation order: onscreen 1, scene 2, pong 3.
     expect([...deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3]);
-    // 2 paints (fade + fx) must be deleted
-    expect(deletedPaints.length).toBe(2);
+    // The fade and fx paints, by identity: one paint deleted twice does not pass.
+    expect([...deletedPaints].sort()).toEqual(['paint-1', 'paint-2']);
   });
 });
 
@@ -193,16 +183,6 @@ describe('multi-pass ping-pong (mock with runtime support)', () => {
     expect([...deletedSnapshots].sort()).toEqual(['snap-1', 'snap-2']);
   });
 
-  it('dispose after multi-pass composite does not throw', () => {
-    const { kit } = makeMockKit({ runtimeSupported: true });
-    const canvas = makeEventfulCanvas(64, 64);
-    const chain = new EffectChain();
-    chain.add(createVignette('v'));
-    const surface = createPostFxSurface(kit, canvas, chain)!;
-    surface.composite(1);
-    expect(() => surface.dispose()).not.toThrow();
-  });
-
   it('color-grading-lut pass binds the LUT as a second child and frees it', () => {
     const { kit, childrenCounts } = makeMockKit({ runtimeSupported: true });
     const canvas = makeEventfulCanvas(64, 64);
@@ -245,10 +225,6 @@ describe('multi-pass ping-pong (mock with runtime support)', () => {
 // ---------------------------------------------------------------------------
 
 describe('real CanvasKit CPU: shader compilation and pixel output', () => {
-  it('CanvasKit loads and MakeSurface is callable', () => {
-    expect(typeof ck.MakeSurface).toBe('function');
-  });
-
   it('grayscale-flash shader compiles and equalizes R/G on a red source', () => {
     // Build a 4x4 red source image.
     const src = ck.MakeSurface(4, 4);
@@ -581,6 +557,102 @@ describe('explicit WebGL context lifecycle', () => {
     expect(surface.width).toBe(1);
     expect(surface.height).toBe(1);
   });
+
+  it('floors a fractional canvas size at creation, and allocates at the floored size', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas(10.7, 20.9);
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    expect(surface.width).toBe(10);
+    expect(surface.height).toBe(20);
+    expect(m.onscreenSizes).toEqual([[10, 20]]);
+    // Scene and pong.
+    expect(m.offscreenSizes).toEqual([
+      [10, 20],
+      [10, 20],
+    ]);
+  });
+
+  it('resize floors a fractional size and clamps a non-positive one to 1', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    surface.resize(10.7, -3);
+
+    expect(surface.width).toBe(10);
+    expect(surface.height).toBe(1);
+    expect(canvas.width).toBe(10);
+    expect(canvas.height).toBe(1);
+    expect(m.onscreenSizes.at(-1)).toEqual([10, 1]);
+    expect(m.offscreenSizes.slice(-2)).toEqual([
+      [10, 1],
+      [10, 1],
+    ]);
+  });
+
+  it('resize clamps non-finite dimensions to 1', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    surface.resize(Number.NaN, Number.POSITIVE_INFINITY);
+
+    expect(surface.width).toBe(1);
+    expect(surface.height).toBe(1);
+    expect(m.onscreenSizes.at(-1)).toEqual([1, 1]);
+  });
+
+  it('reports lost and frees everything when resize cannot allocate the on-screen surface', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    expect(surface.isLost()).toBe(false);
+
+    m.failAt('surface');
+    surface.resize(200, 150);
+
+    expect(surface.isLost()).toBe(true);
+    expect(surface.sceneCanvas()).toBeNull();
+    expect(surface.onscreenCanvas()).toBeNull();
+    // The three surfaces from creation; the failed rebuild made none.
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(m.deletedGrContexts).toEqual([1]);
+    expect(m.deletedContexts).toEqual([1]);
+
+    const before = m.calls.length;
+    surface.clear([0, 0, 0]);
+    surface.fadeTrail([0, 0, 0], 0.5);
+    surface.composite(1);
+    surface.flush();
+    expect(m.calls.length).toBe(before);
+  });
+
+  it('reports lost and frees the new on-screen surface when resize cannot allocate the offscreen ones', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    m.failAt('offscreen');
+    surface.resize(200, 150);
+
+    expect(surface.isLost()).toBe(true);
+    expect(surface.sceneCanvas()).toBeNull();
+    expect(surface.onscreenCanvas()).toBeNull();
+    // Surface 4 is the on-screen surface the resize did manage to make.
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+    expect(m.deletedGrContexts).toEqual([1]);
+    expect(m.deletedContexts).toEqual([1]);
+  });
+
+  it('returns null and frees the on-screen surface when creation cannot allocate the offscreen ones', () => {
+    const m = makeMockKit();
+    m.failAt('offscreen');
+    const canvas = makeEventfulCanvas();
+    expect(createPostFxSurface(m.kit, canvas, new EffectChain())).toBeNull();
+    expect(m.deletedSurfaces).toEqual([1]);
+    expect(m.deletedGrContexts).toEqual([1]);
+    expect(m.deletedContexts).toEqual([1]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -647,23 +719,9 @@ describe('WebGL context loss and restore', () => {
     expect(surface.onscreenCanvas()).toBeNull();
   });
 
-  it('no-ops draw operations while lost instead of throwing', () => {
-    const m = makeMockKit();
-    const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
-    canvas.fire('webglcontextlost');
-    expect(() => {
-      surface.clear([0, 0, 0]);
-      surface.fadeTrail([0, 0, 0], 0.5);
-      surface.composite(1);
-      surface.flush();
-    }).not.toThrow();
-  });
-
   it('issues NO GPU calls at all while lost', () => {
-    // `not.toThrow()` above is necessary but not sufficient: the mock canvas never throws, so a
-    // broken implementation that happily drew into a dead context would still satisfy it. This
-    // asserts the calls genuinely did not reach the GPU.
+    // The mock canvas never throws, so "does not throw" would hold for an implementation that
+    // happily drew into a dead context. This asserts the calls did not reach the GPU.
     const m = makeMockKit();
     const canvas = makeEventfulCanvas();
     const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
@@ -691,6 +749,25 @@ describe('WebGL context loss and restore', () => {
 
     const lastClear = m.calls.filter((c) => c.method === 'clear').at(-1);
     expect(Array.from(lastClear!.args![0] as Float32Array)).toEqual([0, 0, 1, 1]);
+  });
+
+  it('replays the colour clear() was given, not what the caller wrote into that array afterwards', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    const bg = [1, 0.5, 0];
+    surface.clear(bg);
+    // A host that reuses one colour array for its next frame.
+    bg[0] = 0;
+    bg[1] = 0;
+    bg[2] = 1;
+
+    canvas.fire('webglcontextlost');
+    canvas.fire('webglcontextrestored');
+
+    const clears = m.calls.filter((c) => c.method === 'clear');
+    expect(clears).toHaveLength(2);
+    expect(Array.from(clears[1]!.args![0] as Float32Array)).toEqual([1, 0.5, 0, 1]);
   });
 
   it('rebuilds GPU objects on restore and clears to the last background', () => {
@@ -793,6 +870,41 @@ describe('composite blit blend mode', () => {
     surface.fadeTrail([0, 0, 0], 0.5);
     // The trail fade is a genuine alpha-over and must NOT become Src.
     expect(m.blendModes.slice(atConstruction)).toEqual([{ name: 'SrcOver' }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fadeTrail(): one full-frame rect on the scene, in the background colour at alpha
+// ---------------------------------------------------------------------------
+
+describe('fadeTrail()', () => {
+  it('draws one full-frame rect on the scene in the background colour at the given alpha', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas(320, 240);
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    const sceneId = m.canvasSurfaceId(surface.sceneCanvas());
+
+    // Values a Float32Array holds exactly.
+    surface.fadeTrail([0.25, 0.5, 0.75], 0.125);
+
+    expect(m.calls).toHaveLength(1);
+    const call = m.calls[0]!;
+    expect(call.method).toBe('drawRect');
+    expect(call.surface).toBe(sceneId as number);
+    // LTRB.
+    expect(call.rect).toEqual([0, 0, 320, 240]);
+    expect(m.paintColor(call.args![1])).toEqual([0.25, 0.5, 0.75, 0.125]);
+  });
+
+  it('covers the resized frame after a resize', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas(320, 240);
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    surface.resize(64, 48);
+    surface.fadeTrail([0, 0, 0], 1);
+
+    expect(m.calls.at(-1)?.rect).toEqual([0, 0, 64, 48]);
   });
 });
 

@@ -70,6 +70,74 @@ describe('Camera2D', () => {
       expect(world.x).toBeCloseTo(100);
       expect(world.y).toBeCloseTo(75);
     });
+
+    // Camera2D documents no rotation direction, so these follow the Renderer:
+    // applyCamera rotates the canvas by -rotation about the viewport centre,
+    // and a positive canvas angle turns +x towards +y. At rotation PI/2 the
+    // canvas turns by -90 degrees, so world +x lands on screen -y.
+    it('rotation PI/2 puts world +x above the viewport centre', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.rotation = Math.PI / 2;
+      const screen = cam.worldToScreen(10, 0);
+      expect(screen.x).toBeCloseTo(400, 9);
+      expect(screen.y).toBeCloseTo(290, 9);
+    });
+
+    it('rotation composes with position and zoom', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.x = 50;
+      cam.y = 50;
+      cam.zoom = 2;
+      cam.rotation = Math.PI / 2;
+      // (60, 55) is (10, 5) from the camera, (20, 10) after zoom; turned by
+      // -90 degrees that is (10, -20) from the centre (400, 300).
+      const screen = cam.worldToScreen(60, 55);
+      expect(screen.x).toBeCloseTo(410, 9);
+      expect(screen.y).toBeCloseTo(280, 9);
+    });
+
+    it('screenToWorld undoes rotation PI/2', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.rotation = Math.PI / 2;
+      const world = cam.screenToWorld(400, 290);
+      expect(world.x).toBeCloseTo(10, 9);
+      expect(world.y).toBeCloseTo(0, 9);
+    });
+  });
+
+  describe('Into variants', () => {
+    it('worldToScreenInto writes into and returns the passed object', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.zoom = 2;
+      const out = { x: -1, y: -1 };
+      expect(cam.worldToScreenInto(50, 10, out)).toBe(out);
+      expect(out).toEqual({ x: 500, y: 320 });
+    });
+
+    it('screenToWorldInto writes into and returns the passed object', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.zoom = 2;
+      const out = { x: -1, y: -1 };
+      expect(cam.screenToWorldInto(500, 320, out)).toBe(out);
+      expect(out).toEqual({ x: 50, y: 10 });
+    });
+
+    it('getBoundsInto writes into and returns the passed object', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.x = 100;
+      cam.y = 50;
+      cam.zoom = 2;
+      const out = { x: -1, y: -1, width: -1, height: -1 };
+      expect(cam.getBoundsInto(out)).toBe(out);
+      // Half extents are 800 / 4 and 600 / 4.
+      expect(out).toEqual({ x: -100, y: -100, width: 400, height: 300 });
+    });
   });
 
   describe('getBounds', () => {
@@ -99,12 +167,30 @@ describe('Camera2D', () => {
     it('follows target smoothly', () => {
       const cam = new Camera2D();
       cam.setViewport(800, 600);
-      const target = { x: 100, y: 0 };
+      const target = { x: 100, y: -40 };
       cam.follow(target, { smoothing: 0.01 });
       cam.update(1 / 60);
-      // Should have moved toward target
-      expect(cam.x).toBeGreaterThan(0);
-      expect(cam.x).toBeLessThan(100);
+      // One step covers 1 - 0.01^(1/60) = 0.0738812 of the distance.
+      expect(cam.x).toBeCloseTo(7.3881, 3);
+      expect(cam.y).toBeCloseTo(-2.9552, 3);
+    });
+
+    it('smoothing 0 reaches target plus offset in one update, on both axes', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.follow({ x: 10, y: 20 }, { smoothing: 0, offset: { x: 5, y: -7 } });
+      cam.update(1 / 60);
+      expect(cam.x).toBe(15);
+      expect(cam.y).toBe(13);
+    });
+
+    it('default smoothing is 0.1: one second covers 90% of the distance', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.follow({ x: 100, y: 50 });
+      cam.update(1);
+      expect(cam.x).toBeCloseTo(90, 9);
+      expect(cam.y).toBeCloseTo(45, 9);
     });
 
     it('follows with offset', () => {
@@ -147,6 +233,41 @@ describe('Camera2D', () => {
       expect(cam.x).toBe(50); // Centered
       expect(cam.y).toBe(50);
     });
+
+    // Bounds span x 100..1100 and y 200..1000. A 200x100 viewport has half
+    // extents 100 and 50 at zoom 1, 50 and 25 at zoom 2.
+    const clampCases: ReadonlyArray<{
+      name: string;
+      zoom: number;
+      from: { x: number; y: number };
+      to: { x: number; y: number };
+    }> = [
+      { name: 'x below min', zoom: 1, from: { x: -50, y: 600 }, to: { x: 200, y: 600 } },
+      { name: 'x above max', zoom: 1, from: { x: 5000, y: 600 }, to: { x: 1000, y: 600 } },
+      { name: 'y below min', zoom: 1, from: { x: 600, y: -50 }, to: { x: 600, y: 250 } },
+      { name: 'y above max', zoom: 1, from: { x: 600, y: 5000 }, to: { x: 600, y: 950 } },
+      { name: 'inside', zoom: 1, from: { x: 321, y: 654 }, to: { x: 321, y: 654 } },
+      { name: 'min corner at zoom 2', zoom: 2, from: { x: -50, y: -50 }, to: { x: 150, y: 225 } },
+      {
+        name: 'max corner at zoom 2',
+        zoom: 2,
+        from: { x: 5000, y: 5000 },
+        to: { x: 1050, y: 975 },
+      },
+    ];
+    for (const { name, zoom, from, to } of clampCases) {
+      it(`clamps ${name}`, () => {
+        const cam = new Camera2D();
+        cam.setViewport(200, 100);
+        cam.bounds = { x: 100, y: 200, width: 1000, height: 800 };
+        cam.zoom = zoom;
+        cam.x = from.x;
+        cam.y = from.y;
+        cam.update(0);
+        expect(cam.x).toBe(to.x);
+        expect(cam.y).toBe(to.y);
+      });
+    }
   });
 
   describe('shake', () => {
@@ -331,15 +452,27 @@ describe('Camera2D', () => {
       expect(cam.effectiveY).toBe(cam.y);
     });
 
-    it('coexists with shake() — shakePerlin contributes non-zero offset independently', () => {
-      // Verify shakePerlin itself produces a non-zero contribution.
-      const perlinOnlyCam = new Camera2D();
-      perlinOnlyCam.shakePerlin(10, 2.0);
-      perlinOnlyCam.update(0.05);
-      const perlinMag =
-        Math.abs(perlinOnlyCam.effectiveX - perlinOnlyCam.x) +
-        Math.abs(perlinOnlyCam.effectiveY - perlinOnlyCam.y);
-      expect(perlinMag).toBeGreaterThan(1e-6);
+    it('coexists with shake(): the effective position is the sum of both offsets', () => {
+      // Fresh cameras start from the same seeds, so each shake alone gives the
+      // offset it contributes when both run.
+      const shakeOnly = new Camera2D();
+      const perlinOnly = new Camera2D();
+      const both = new Camera2D();
+      shakeOnly.shake(10, 1);
+      perlinOnly.shakePerlin(10, 1);
+      both.shake(10, 1);
+      both.shakePerlin(10, 1);
+      shakeOnly.update(0.1);
+      perlinOnly.update(0.1);
+      both.update(0.1);
+
+      // An offset near zero would let a camera that drops it pass.
+      for (const cam of [shakeOnly, perlinOnly]) {
+        expect(Math.abs(cam.effectiveX)).toBeGreaterThan(0.01);
+        expect(Math.abs(cam.effectiveY)).toBeGreaterThan(0.01);
+      }
+      expect(both.effectiveX).toBeCloseTo(shakeOnly.effectiveX + perlinOnly.effectiveX, 12);
+      expect(both.effectiveY).toBeCloseTo(shakeOnly.effectiveY + perlinOnly.effectiveY, 12);
     });
 
     it('re-trigger cancels prior shakePerlin (does not stack)', () => {
@@ -564,5 +697,45 @@ describe('Camera2D — dead-zone follow', () => {
     cam.follow(target, { smoothing: SNAP, deadZone: { x: -10, y: -3, width: 20, height: 6 } });
     cam.update(INSTANT);
     expect(cam.y).toBeCloseTo(5, 5);
+  });
+
+  it('target outside top edge moves camera by exact excess', () => {
+    // dz.y = -3 → top boundary at camera.y - 3
+    // target at y=-8 → 5 above the boundary
+    const cam = new Camera2D();
+    cam.setViewport(200, 100);
+    const target = { x: 0, y: -8 };
+    cam.follow(target, { smoothing: SNAP, deadZone: { x: -10, y: -3, width: 20, height: 6 } });
+    cam.update(INSTANT);
+    expect(cam.x).toBe(0);
+    expect(cam.y).toBeCloseTo(-5, 5);
+  });
+
+  it('offset is added to the excess when the target leaves the dead zone', () => {
+    // Right boundary at 3, target x=7 → excess 4, plus offset 2 → 6.
+    // Bottom boundary at 3, target y=8 → excess 5, plus offset -4 → 1.
+    const cam = new Camera2D();
+    cam.setViewport(200, 100);
+    const target = { x: 7, y: 8 };
+    cam.follow(target, {
+      smoothing: SNAP,
+      offset: { x: 2, y: -4 },
+      deadZone: { x: -3, y: -3, width: 6, height: 6 },
+    });
+    cam.update(INSTANT);
+    expect(cam.x).toBeCloseTo(6, 5);
+    expect(cam.y).toBeCloseTo(1, 5);
+  });
+
+  it('offset does not move the camera while the target is inside the dead zone', () => {
+    const cam = new Camera2D();
+    cam.setViewport(200, 100);
+    cam.follow(
+      { x: 1, y: -1 },
+      { smoothing: SNAP, offset: { x: 2, y: -4 }, deadZone: { x: -3, y: -3, width: 6, height: 6 } },
+    );
+    cam.update(INSTANT);
+    expect(cam.x).toBe(0);
+    expect(cam.y).toBe(0);
   });
 });

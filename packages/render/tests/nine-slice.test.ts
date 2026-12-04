@@ -124,6 +124,53 @@ describe('drawNineSlice — destination rects', () => {
 });
 
 // ---------------------------------------------------------------------------
+// All nine rects
+// ---------------------------------------------------------------------------
+
+/** `[srcX, srcY, srcW, srcH, dstX, dstY, dstW, dstH]` of each command, in draw order. */
+function rectsOf(cmds: SpriteDrawCommand[]): number[][] {
+  return cmds.map((c) => [c.srcX, c.srcY, c.srcW, c.srcH, c.dstX, c.dstY, c.dstW, c.dstH]);
+}
+
+describe('drawNineSlice — every slice', () => {
+  const fr: SpriteFrame = { name: 'f', x: 10, y: 20, w: 64, h: 48 };
+
+  it('corners keep the inset, edges stretch along one axis, the centre along both', () => {
+    const img = mockImage();
+    const cmds = collectCmds((b) => drawNineSlice(b, img, fr, 5, 7, 200, 100, 10));
+    // Source columns start at 10, 20, 64 (widths 10, 44, 10) and rows at
+    // 20, 30, 58 (heights 10, 28, 10). Destination columns start at 5, 15, 195
+    // (widths 10, 180, 10) and rows at 7, 17, 97 (heights 10, 80, 10).
+    expect(rectsOf(cmds)).toEqual([
+      [10, 20, 10, 10, 5, 7, 10, 10],
+      [20, 20, 44, 10, 15, 7, 180, 10],
+      [64, 20, 10, 10, 195, 7, 10, 10],
+      [10, 30, 10, 28, 5, 17, 10, 80],
+      [20, 30, 44, 28, 15, 17, 180, 80],
+      [64, 30, 10, 28, 195, 17, 10, 80],
+      [10, 58, 10, 10, 5, 97, 10, 10],
+      [20, 58, 44, 10, 15, 97, 180, 10],
+      [64, 58, 10, 10, 195, 97, 10, 10],
+    ]);
+  });
+
+  it('a dst narrower than 2×inset shrinks the dst corners, not the source ones', () => {
+    const img = mockImage();
+    // dst 12×30: corners shrink to 6, which leaves no middle column, so only
+    // the four corners and the left and right edges (18 tall) are drawn.
+    const cmds = collectCmds((b) => drawNineSlice(b, img, fr, 5, 7, 12, 30, 10));
+    expect(rectsOf(cmds)).toEqual([
+      [10, 20, 10, 10, 5, 7, 6, 6],
+      [64, 20, 10, 10, 11, 7, 6, 6],
+      [10, 30, 10, 28, 5, 13, 6, 18],
+      [64, 30, 10, 28, 11, 13, 6, 18],
+      [10, 58, 10, 10, 5, 31, 6, 6],
+      [64, 58, 10, 10, 11, 31, 6, 6],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Effect and alpha passthrough
 // ---------------------------------------------------------------------------
 
@@ -197,7 +244,7 @@ describe('drawNineSlice — cullBounds coarse precheck', () => {
     expect(cmds).toHaveLength(0);
   });
 
-  it('does not skip when dst right edge just touches cull left edge', () => {
+  it('does not skip when dst overlaps the cull left edge', () => {
     const img = mockImage();
     const cmds = collectCmds((b) => {
       b.setCullBounds(50, 0, 400, 400);
@@ -206,6 +253,33 @@ describe('drawNineSlice — cullBounds coarse precheck', () => {
     });
     expect(cmds).toHaveLength(9);
   });
+
+  // Cull bounds x 100..400, y 150..300, dst 64×64. Each case is inside the
+  // bounds on the other axis, so one edge alone decides it, and the x and y
+  // limits differ, so a term reading the other axis' limit changes the result.
+  // A dst that only touches the bounds does not intersect them.
+  const edgeCases: ReadonlyArray<readonly [string, number, number, number]> = [
+    ['above the bounds', 200, 50, 0],
+    ['below the bounds', 200, 350, 0],
+    ['touching the left edge', 36, 200, 0],
+    ['touching the right edge', 400, 200, 0],
+    ['touching the top edge', 200, 86, 0],
+    ['touching the bottom edge', 200, 300, 0],
+    ['1px over the left edge', 37, 200, 9],
+    ['1px over the right edge', 399, 200, 9],
+    ['1px over the top edge', 200, 87, 9],
+    ['1px over the bottom edge', 200, 299, 9],
+  ];
+  for (const [name, x, y, drawn] of edgeCases) {
+    it(`${drawn === 0 ? 'skips' : 'draws'} a dst ${name}`, () => {
+      const img = mockImage();
+      const cmds = collectCmds((b) => {
+        b.setCullBounds(100, 150, 400, 300);
+        drawNineSlice(b, img, frame(), x, y, 64, 64, 8);
+      });
+      expect(cmds).toHaveLength(drawn);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------

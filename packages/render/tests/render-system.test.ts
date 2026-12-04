@@ -1,5 +1,6 @@
 import { describe, expect, it, mock } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
+import type { SpriteData } from '../src/render-system.js';
 import { Renderer } from '../src/renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { SpriteBatch } from '../src/sprite-batch.js';
@@ -333,6 +334,106 @@ describe('RenderSystem', () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.dstX).toBe(84);
     expect(captured[0]?.dstY).toBe(184);
+  });
+});
+
+describe('RenderSystem sprite fields on the batch command', () => {
+  const SRC_FRAME = { name: 'f', x: 4, y: 6, w: 32, h: 16 };
+
+  /** Spawns one sprite at (100, 200), runs a frame and returns the commands it queued. */
+  function commandsFor(fields: Omit<SpriteData, 'image' | 'frame' | 'z'>): SpriteDrawCommand[] {
+    const { world, query } = createECS();
+    const batch = new SpriteBatch();
+    const renderSystem = createRenderSystem(world, query, Position, Sprite, batch);
+    const id = world.spawn();
+    world.add(id, Position, { x: 100, y: 200 });
+    world.add(id, Sprite, { image: IMAGE, frame: SRC_FRAME, z: 0, ...fields });
+
+    renderSystem();
+    const captured: SpriteDrawCommand[] = [];
+    batch.flush((_image, commands) => {
+      captured.push(...commands.map((c) => ({ ...c })));
+    });
+    return captured;
+  }
+
+  it('forwards every optional field, each to its own slot', () => {
+    const fx = tint({ r: 1, g: 0, b: 0, a: 1 }, 0.5);
+    const captured = commandsFor({
+      width: 48,
+      height: 20,
+      effect: fx,
+      anchor: { x: 0.25, y: 0.75 },
+      alpha: 0.25,
+      rotation: 0.5,
+      stretch: true,
+      blend: 'additive',
+      flipX: true,
+      flipY: false,
+    });
+
+    expect(captured).toEqual([
+      {
+        image: IMAGE,
+        srcX: 4,
+        srcY: 6,
+        srcW: 32,
+        srcH: 16,
+        // The anchor is a fraction of the destination size: 100 - 0.25 * 48, 200 - 0.75 * 20.
+        dstX: 88,
+        dstY: 185,
+        dstW: 48,
+        dstH: 20,
+        effect: fx,
+        alpha: 0.25,
+        rotation: 0.5,
+        anchorX: 0.25,
+        anchorY: 0.75,
+        stretch: true,
+        blend: 'additive',
+        flipX: true,
+        flipY: false,
+      },
+    ]);
+  });
+
+  it('keeps flipY apart from flipX', () => {
+    const captured = commandsFor({ flipX: false, flipY: true });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.flipX).toBe(false);
+    expect(captured[0]?.flipY).toBe(true);
+  });
+
+  it('draws at alpha 0 when Sprite.alpha is 0', () => {
+    const captured = commandsFor({ alpha: 0 });
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.alpha).toBe(0);
+  });
+
+  it('applies the documented defaults when the optional fields are omitted', () => {
+    expect(commandsFor({})).toEqual([
+      {
+        image: IMAGE,
+        srcX: 4,
+        srcY: 6,
+        srcW: 32,
+        srcH: 16,
+        dstX: 100,
+        dstY: 200,
+        // The frame's own size.
+        dstW: 32,
+        dstH: 16,
+        effect: undefined,
+        alpha: 1,
+        rotation: 0,
+        anchorX: 0,
+        anchorY: 0,
+        stretch: false,
+        blend: 'normal',
+        flipX: false,
+        flipY: false,
+      },
+    ]);
   });
 });
 

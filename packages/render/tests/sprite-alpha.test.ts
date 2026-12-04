@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike, SpriteFrame } from '@flare-engine/assets';
-import type { SpriteData } from '../src/render-system.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { SpriteBatch } from '../src/sprite-batch.js';
 
@@ -11,37 +10,6 @@ function mockImage(): SkImageLike {
 function frame(): SpriteFrame {
   return { name: 'f', x: 0, y: 0, w: 32, h: 32 };
 }
-
-describe('SpriteData alpha field', () => {
-  it('alpha is optional — SpriteData without alpha field is valid', () => {
-    const data: SpriteData = {
-      image: mockImage(),
-      frame: frame(),
-      z: 0,
-    };
-    expect(data.alpha).toBeUndefined();
-  });
-
-  it('alpha can be set to 0.5', () => {
-    const data: SpriteData = {
-      image: mockImage(),
-      frame: frame(),
-      z: 0,
-      alpha: 0.5,
-    };
-    expect(data.alpha).toBe(0.5);
-  });
-
-  it('alpha=0 is valid (fully transparent)', () => {
-    const data: SpriteData = {
-      image: mockImage(),
-      frame: frame(),
-      z: 0,
-      alpha: 0,
-    };
-    expect(data.alpha).toBe(0);
-  });
-});
 
 describe('SpriteBatch alpha passthrough', () => {
   it('draw() defaults alpha to 1 when not provided', () => {

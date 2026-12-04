@@ -143,11 +143,98 @@ describe('raycast', () => {
     const hit = raycast(0, 0, 1, 0, 100, targets);
     expect(hit).not.toBeNull();
     expect(hit!.distance).toBeCloseTo(10, 5);
+    // The outward normal at the exit point.
+    expect(hit!.point).toEqual({ x: 10, y: 0 });
+    expect(hit!.normal).toEqual({ x: 1, y: 0 });
+  });
+});
+
+describe('diagonal ray', () => {
+  // Every ray is a 3-4-5 direction that travels 10 to its hit: 6 along x and
+  // 8 along y. The box is placed so that one slab is entered at distance 5 and
+  // the other at 10; the later one is the face the ray comes in through.
+  // [label, ox, oy, dx, dy, box x, box y, box w, box h, px, py, nx, ny]
+  const boxes: [
+    string,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ][] = [
+    // x 3..9, y 8..16: crosses x = 3 at 5, y = 8 at 10.
+    ['down-right into the top face', 0, 0, 0.6, 0.8, 6, 12, 6, 8, 6, 8, 0, -1],
+    // x 6..12, y 4..12: crosses y = 4 at 5, x = 6 at 10.
+    ['down-right into the left face', 0, 0, 0.6, 0.8, 9, 8, 6, 8, 6, 8, -1, 0],
+    // x 3..9, y 8..16 from (12, 24): crosses x = 9 at 5, y = 16 at 10.
+    ['up-left into the bottom face', 12, 24, -0.6, -0.8, 6, 12, 6, 8, 6, 16, 0, 1],
+    // x 0..6, y 4..12 from (12, 16): crosses y = 12 at 5, x = 6 at 10.
+    ['up-left into the right face', 12, 16, -0.6, -0.8, 3, 8, 6, 8, 6, 8, 1, 0],
+  ];
+
+  for (const [label, ox, oy, dx, dy, bx, by, bw, bh, px, py, nx, ny] of boxes) {
+    it(`hits a box ${label}`, () => {
+      const hit = raycast(ox, oy, dx, dy, 100, [{ entity: 7, shape: AABB(bw, bh), x: bx, y: by }]);
+      expect(hit).not.toBeNull();
+      expect(hit!.entity).toBe(7);
+      expect(hit!.distance).toBeCloseTo(10, 9);
+      expect(hit!.point.x).toBeCloseTo(px, 9);
+      expect(hit!.point.y).toBeCloseTo(py, 9);
+      expect(hit!.normal).toEqual({ x: nx, y: ny });
+    });
+  }
+
+  it('misses a box whose slabs it crosses at different times', () => {
+    // x 3..9, y 14..20: the ray is inside the x slab from 5 to 15 and inside
+    // the y slab from 17.5 to 25.
+    const targets: RaycastTarget[] = [{ entity: 7, shape: AABB(6, 6), x: 6, y: 17 }];
+    expect(raycast(0, 0, 0.6, 0.8, 100, targets)).toBeNull();
+  });
+
+  it('hits a circle on its centre line with the normal facing back down the ray', () => {
+    // Centre (9, 12) is 15 along the ray; radius 5 puts the rim at 10.
+    const hit = raycast(0, 0, 0.6, 0.8, 100, [{ entity: 7, shape: CircleShape(5), x: 9, y: 12 }]);
+    expect(hit!.distance).toBeCloseTo(10, 9);
+    expect(hit!.point.x).toBeCloseTo(6, 9);
+    expect(hit!.point.y).toBeCloseTo(8, 9);
+    expect(hit!.normal.x).toBeCloseTo(-0.6, 9);
+    expect(hit!.normal.y).toBeCloseTo(-0.8, 9);
+  });
+
+  it('hits a circle off its centre line with a normal on neither axis nor the ray', () => {
+    // Radius 25 about (-1, 32). The hit point (6, 8) is on the rim: 7 and 24
+    // from the centre (7-24-25), so the normal there is (7, -24) / 25.
+    const hit = raycast(0, 0, 0.6, 0.8, 100, [{ entity: 7, shape: CircleShape(25), x: -1, y: 32 }]);
+    expect(hit!.distance).toBeCloseTo(10, 9);
+    expect(hit!.point.x).toBeCloseTo(6, 9);
+    expect(hit!.point.y).toBeCloseTo(8, 9);
+    expect(hit!.normal.x).toBeCloseTo(0.28, 9);
+    expect(hit!.normal.y).toBeCloseTo(-0.96, 9);
+  });
+
+  it('an axis-aligned ray hits a circle off its centre line with a non-axis normal', () => {
+    // Radius 5 about (10, 3): the ray along y = 0 meets the rim at x = 6, 4
+    // and 3 from the centre (3-4-5).
+    const hit = raycast(0, 0, 1, 0, 100, [{ entity: 7, shape: CircleShape(5), x: 10, y: 3 }]);
+    expect(hit!.distance).toBeCloseTo(6, 9);
+    expect(hit!.point.x).toBeCloseTo(6, 9);
+    expect(hit!.point.y).toBeCloseTo(0, 9);
+    expect(hit!.normal.x).toBeCloseTo(-0.8, 9);
+    expect(hit!.normal.y).toBeCloseTo(-0.6, 9);
   });
 });
 
 // The box spans x 15..25 and y 15..25.
 const BOX: RaycastTarget = { entity: 1, shape: AABB(10, 10), x: 20, y: 20 };
+// The circle's rim crosses the axes through its centre at 15 and 25.
+const CIRCLE: RaycastTarget = { entity: 2, shape: CircleShape(5), x: 20, y: 20 };
 
 function newHit(): RaycastHit {
   return { entity: -1, distance: -1, point: { x: -1, y: -1 }, normal: { x: -1, y: -1 } };
@@ -156,6 +243,102 @@ function newHit(): RaycastHit {
 function castInto(ox: number, oy: number, dx: number, dy: number, maxDist = 100) {
   return rayVsShapeInto(ox, oy, dx, dy, maxDist, BOX.entity, BOX.shape, BOX.x, BOX.y, newHit());
 }
+
+describe('ray starting exactly on the edge, pointing in', () => {
+  // [label, ox, oy, dx, dy, nx, ny]
+  const starts: [string, number, number, number, number, number, number][] = [
+    ['the left edge', 15, 20, 1, 0, -1, 0],
+    ['the right edge', 25, 20, -1, 0, 1, 0],
+    ['the top edge', 20, 15, 0, 1, 0, -1],
+    ['the bottom edge', 20, 25, 0, -1, 0, 1],
+  ];
+
+  for (const [label, ox, oy, dx, dy, nx, ny] of starts) {
+    it(`hits a box at distance 0 from ${label}`, () => {
+      const hit = raycast(ox, oy, dx, dy, 100, [BOX]);
+      expect(hit).not.toBeNull();
+      expect(hit!.entity).toBe(1);
+      // Not toBe(0): against a negative direction the slab product is -0.
+      expect(hit!.distance).toBeCloseTo(0, 12);
+      expect(hit!.point).toEqual({ x: ox, y: oy });
+      expect(hit!.normal).toEqual({ x: nx, y: ny });
+    });
+
+    it(`hits a circle at distance 0 from the rim point on ${label}`, () => {
+      const hit = raycast(ox, oy, dx, dy, 100, [CIRCLE]);
+      expect(hit).not.toBeNull();
+      expect(hit!.entity).toBe(2);
+      expect(hit!.distance).toBe(0);
+      expect(hit!.point).toEqual({ x: ox, y: oy });
+      expect(hit!.normal).toEqual({ x: nx, y: ny });
+    });
+  }
+});
+
+describe('rayVsShapeInto out contract', () => {
+  it('a box hit is written into out and out is returned', () => {
+    const out = newHit();
+    const result = rayVsShapeInto(0, 20, 1, 0, 100, 1, BOX.shape, BOX.x, BOX.y, out);
+    expect(result).toBe(out);
+    expect(out).toEqual({
+      entity: 1,
+      distance: 15,
+      point: { x: 15, y: 20 },
+      normal: { x: -1, y: 0 },
+    });
+  });
+
+  it('a circle hit is written into out and out is returned', () => {
+    const out = newHit();
+    const result = rayVsShapeInto(0, 20, 1, 0, 100, 2, CIRCLE.shape, CIRCLE.x, CIRCLE.y, out);
+    expect(result).toBe(out);
+    expect(out).toEqual({
+      entity: 2,
+      distance: 15,
+      point: { x: 15, y: 20 },
+      normal: { x: -1, y: 0 },
+    });
+  });
+
+  // [label, ox, oy, dx, dy, maxDist]
+  const misses: [string, number, number, number, number, number][] = [
+    ['left of the x slab', 14.999, 0, 0, 1, 100],
+    ['right of the x slab', 25.001, 0, 0, 1, 100],
+    ['above the y slab', 0, 14.999, 1, 0, 100],
+    ['below the y slab', 0, 25.001, 1, 0, 100],
+    ['short of the shape by maxDist', 0, 20, 1, 0, 14],
+    ['pointing away from the shape', 0, 20, -1, 0, 100],
+    ['a diagonal that passes the shape', 0, 0, 0.6, -0.8, 100],
+    ['a zero-length direction', 20, 20, 0, 0, 100],
+  ];
+
+  for (const [label, ox, oy, dx, dy, maxDist] of misses) {
+    it(`a box miss returns null and leaves out untouched: ${label}`, () => {
+      const out = newHit();
+      const result = rayVsShapeInto(ox, oy, dx, dy, maxDist, 1, BOX.shape, BOX.x, BOX.y, out);
+      expect(result).toBeNull();
+      expect(out).toEqual(newHit());
+    });
+
+    it(`a circle miss returns null and leaves out untouched: ${label}`, () => {
+      const out = newHit();
+      const result = rayVsShapeInto(
+        ox,
+        oy,
+        dx,
+        dy,
+        maxDist,
+        2,
+        CIRCLE.shape,
+        CIRCLE.x,
+        CIRCLE.y,
+        out,
+      );
+      expect(result).toBeNull();
+      expect(out).toEqual(newHit());
+    });
+  }
+});
 
 describe('axis-parallel ray with its origin exactly on a slab edge', () => {
   // [label, ox, oy, dx, dy, distance, px, py, nx, ny]

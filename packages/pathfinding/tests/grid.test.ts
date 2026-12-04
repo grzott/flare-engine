@@ -72,6 +72,12 @@ describe('isWalkable / getCost', () => {
     const g = createGrid({ width: 2, height: 2 });
     expect(isWalkable(g, -1, 0)).toBe(false);
     expect(isWalkable(g, 5, 0)).toBe(false);
+    expect(isWalkable(g, 0, -1)).toBe(false);
+    expect(isWalkable(g, 0, 2)).toBe(false);
+    // Without the guard these land on a walkable cell of a neighbouring row:
+    // (2,0) is flat index 2 = cell (0,1), and (-1,1) is flat index 1 = cell (1,0).
+    expect(isWalkable(g, 2, 0)).toBe(false);
+    expect(isWalkable(g, -1, 1)).toBe(false);
   });
 
   test('getCost returns tile cost', () => {
@@ -86,6 +92,11 @@ describe('isWalkable / getCost', () => {
   test('getCost returns 0 for out of bounds', () => {
     const g = createGrid({ width: 2, height: 2 });
     expect(getCost(g, -1, 0)).toBe(0);
+    expect(getCost(g, 0, -1)).toBe(0);
+    expect(getCost(g, 0, 2)).toBe(0);
+    // Flat index 2 is cell (0,1) and flat index 1 is cell (1,0): both cost 1.
+    expect(getCost(g, 2, 0)).toBe(0);
+    expect(getCost(g, -1, 1)).toBe(0);
   });
 });
 
@@ -114,9 +125,22 @@ describe('setWalkable / setCost', () => {
   });
 
   test('out-of-bounds writes are no-ops', () => {
-    const g = createGrid({ width: 2, height: 2 });
+    const g = createGrid({ width: 2, height: 2, data: new Uint8Array([1, 2, 3, 4]) });
     setWalkable(g, -1, 0, false);
     setCost(g, 5, 0, 10);
-    // No throw
+    expect(Array.from(g.data)).toEqual([1, 2, 3, 4]);
+
+    // Unguarded, (2,0) is flat index 2 = cell (0,1) and (-1,1) is flat index 1 = cell (1,0).
+    setWalkable(g, 2, 0, false);
+    setWalkable(g, -1, 1, false);
+    setWalkable(g, 0, -1, false);
+    setWalkable(g, 0, 2, false);
+    expect(Array.from(g.data)).toEqual([1, 2, 3, 4]);
+
+    setCost(g, 2, 0, 9);
+    setCost(g, -1, 1, 9);
+    setCost(g, 0, -1, 9);
+    setCost(g, 0, 2, 9);
+    expect(Array.from(g.data)).toEqual([1, 2, 3, 4]);
   });
 });

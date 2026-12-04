@@ -80,6 +80,52 @@ function makeThreePolyMesh(): NavMeshPolygon[] {
   ];
 }
 
+function makeLShapedMesh(): NavMeshPolygon[] {
+  // Three squares in an L; the quadrant x > 4, y < 4 is outside the mesh, so
+  // (4,4) is the inner corner every path between polygon 0 and polygon 2 turns on.
+  //
+  //  0: (0,0)-(4,0)-(4,4)-(0,4)
+  //  1: (0,4)-(4,4)-(4,8)-(0,8)   2: (4,4)-(8,4)-(8,8)-(4,8)
+  //
+  // Portal `a` is the endpoint on the same side as in the fixtures above:
+  // travelling +x it is the one with the smaller y.
+  return [
+    {
+      id: 0,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 4, y: 0 },
+        { x: 4, y: 4 },
+        { x: 0, y: 4 },
+      ],
+      portals: [{ neighborId: 1, a: { x: 4, y: 4 }, b: { x: 0, y: 4 } }],
+    },
+    {
+      id: 1,
+      vertices: [
+        { x: 0, y: 4 },
+        { x: 4, y: 4 },
+        { x: 4, y: 8 },
+        { x: 0, y: 8 },
+      ],
+      portals: [
+        { neighborId: 0, a: { x: 0, y: 4 }, b: { x: 4, y: 4 } },
+        { neighborId: 2, a: { x: 4, y: 4 }, b: { x: 4, y: 8 } },
+      ],
+    },
+    {
+      id: 2,
+      vertices: [
+        { x: 4, y: 4 },
+        { x: 8, y: 4 },
+        { x: 8, y: 8 },
+        { x: 4, y: 8 },
+      ],
+      portals: [{ neighborId: 1, a: { x: 4, y: 8 }, b: { x: 4, y: 4 } }],
+    },
+  ];
+}
+
 // ─── Tests ───────────────────────────────────────────────────────
 
 describe('createNavMesh', () => {
@@ -179,5 +225,44 @@ describe('findNavMeshPath', () => {
     for (let i = 1; i < result!.path.length; i++) {
       expect(result!.path[i]!.x).toBeGreaterThanOrEqual(result!.path[i - 1]!.x);
     }
+  });
+
+  test('a straight corridor smooths to exactly start and end', () => {
+    const mesh = createNavMesh(makeThreePolyMesh());
+    // The segment crosses x = 4 at y = 1.6 and x = 8 at y = 2.4, inside both portals.
+    const result = findNavMeshPath(mesh, { x: 1, y: 1 }, { x: 11, y: 3 });
+    expect(result).not.toBeNull();
+    expect(result!.corridor).toEqual([0, 1, 2]);
+    expect(result!.path).toEqual([
+      { x: 1, y: 1 },
+      { x: 11, y: 3 },
+    ]);
+  });
+
+  test('a corridor that bends turns on the inner corner', () => {
+    const mesh = createNavMesh(makeLShapedMesh());
+    // The straight segment reaches x = 4 at y = 2.6, in the quadrant the mesh
+    // does not cover, so the shortest path inside the mesh touches (4,4).
+    const result = findNavMeshPath(mesh, { x: 2, y: 1 }, { x: 7, y: 5 });
+    expect(result).not.toBeNull();
+    expect(result!.corridor).toEqual([0, 1, 2]);
+    expect(result!.path).toEqual([
+      { x: 2, y: 1 },
+      { x: 4, y: 4 },
+      { x: 7, y: 5 },
+    ]);
+  });
+
+  test('the same bend travelled the other way turns on the same corner', () => {
+    // Reversed, the inner corner is on the other side of the funnel.
+    const mesh = createNavMesh(makeLShapedMesh());
+    const result = findNavMeshPath(mesh, { x: 7, y: 5 }, { x: 2, y: 1 });
+    expect(result).not.toBeNull();
+    expect(result!.corridor).toEqual([2, 1, 0]);
+    expect(result!.path).toEqual([
+      { x: 7, y: 5 },
+      { x: 4, y: 4 },
+      { x: 2, y: 1 },
+    ]);
   });
 });

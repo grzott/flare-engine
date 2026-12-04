@@ -74,6 +74,72 @@ describe('CollisionWorld.raycast — hits and ordering', () => {
     expect(world.raycast(0, 0, 1, 0, 100)).toBeNull();
     expect(world.raycast(0, 0, 0, 1, 1000)).not.toBeNull();
   });
+
+  test('a trigger collider is hit like any other', () => {
+    const world = new CollisionWorld();
+    world.add(1, AABB(10, 10), 20, 0, true);
+    const hit = world.raycast(0, 0, 1, 0, 100);
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(1);
+    expect(hit!.distance).toBe(15);
+  });
+});
+
+describe('CollisionWorld.raycast — every direction', () => {
+  // Each target is three or more 64-unit cells from the origin, so the ray's
+  // bounding box has to reach back from its origin to find it.
+  test('hits along -x', () => {
+    const world = new CollisionWorld();
+    world.add(1, AABB(10, 10), -200, 0); // x -205..-195
+    const hit = world.raycast(0, 0, -1, 0, 300);
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(1);
+    expect(hit!.distance).toBe(195);
+    expect(hit!.point.x).toBe(-195);
+    expect(hit!.point.y).toBe(0);
+    expect(hit!.normal.x).toBe(1);
+    expect(hit!.normal.y).toBe(0);
+  });
+
+  test('hits along -y', () => {
+    const world = new CollisionWorld();
+    world.add(1, AABB(10, 10), 0, -200); // y -205..-195
+    const hit = world.raycast(0, 0, 0, -1, 300);
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(1);
+    expect(hit!.distance).toBe(195);
+    expect(hit!.point.x).toBe(0);
+    expect(hit!.point.y).toBe(-195);
+    expect(hit!.normal.x).toBe(0);
+    expect(hit!.normal.y).toBe(1);
+  });
+
+  // A 3-4-5 direction from the origin travels 250 to (±150, ±200). The box is
+  // 120 wide and 60 tall, its near horizontal face at |y| = 200 and its near
+  // vertical face at |x| = 90: the ray crosses x at 150 and y at 250, so it
+  // comes in through the horizontal face.
+  // [label, dx, dy, box x, box y, px, py, ny]
+  const diagonals: [string, number, number, number, number, number, number, number][] = [
+    ['+x +y', 0.6, 0.8, 150, 230, 150, 200, -1],
+    ['-x +y', -0.6, 0.8, -150, 230, -150, 200, -1],
+    ['+x -y', 0.6, -0.8, 150, -230, 150, -200, 1],
+    ['-x -y', -0.6, -0.8, -150, -230, -150, -200, 1],
+  ];
+
+  for (const [label, dx, dy, bx, by, px, py, ny] of diagonals) {
+    test(`hits along the ${label} diagonal`, () => {
+      const world = new CollisionWorld();
+      world.add(1, AABB(120, 60), bx, by);
+      const hit = world.raycast(0, 0, dx, dy, 400);
+      expect(hit).not.toBeNull();
+      expect(hit!.entity).toBe(1);
+      expect(hit!.distance).toBeCloseTo(250, 9);
+      expect(hit!.point.x).toBeCloseTo(px, 9);
+      expect(hit!.point.y).toBeCloseTo(py, 9);
+      expect(hit!.normal.x).toBe(0);
+      expect(hit!.normal.y).toBe(ny);
+    });
+  }
 });
 
 describe('CollisionWorld.raycast — layer mask', () => {

@@ -32,23 +32,27 @@ describe('parseTiled', () => {
           width: 4,
           height: 3,
           data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-          visible: true,
-          opacity: 1,
+          visible: false,
+          opacity: 0.5,
+          properties: [{ name: 'depth', type: 'int', value: 2 }],
         },
       ],
     });
     const map = parseTiled(json);
-    expect(map.layers).toHaveLength(1);
-    const layer = map.layers[0]!;
-    expect(layer.type).toBe('tile');
-    if (layer.type === 'tile') {
-      expect(layer.name).toBe('ground');
-      expect(layer.width).toBe(4);
-      expect(layer.height).toBe(3);
-      expect(layer.tiles).toHaveLength(12);
-      expect(layer.tiles[0]).toBe(1);
-      expect(layer.tiles[11]).toBe(12);
-    }
+    expect(map.layers).toEqual([
+      {
+        type: 'tile',
+        name: 'ground',
+        width: 4,
+        height: 3,
+        tiles: new Uint32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+        visible: false,
+        opacity: 0.5,
+        offsetX: 0,
+        offsetY: 0,
+        properties: { depth: 2 },
+      },
+    ]);
   });
 
   test('TileLayer.tiles is a Uint32Array that preserves flip-bit GIDs', () => {
@@ -106,18 +110,19 @@ describe('parseTiled', () => {
         {
           type: 'objectgroup',
           name: 'entities',
-          visible: true,
-          opacity: 1,
+          visible: false,
+          opacity: 0.5,
+          properties: [{ name: 'group', type: 'string', value: 'spawns' }],
           objects: [
             {
-              id: 1,
+              id: 7,
               name: 'spawn',
               type: 'PlayerSpawn',
               x: 32,
               y: 48,
-              width: 16,
-              height: 16,
-              rotation: 0,
+              width: 24,
+              height: 12,
+              rotation: 90,
               properties: [{ name: 'direction', type: 'string', value: 'right' }],
             },
           ],
@@ -125,41 +130,62 @@ describe('parseTiled', () => {
       ],
     });
     const map = parseTiled(json);
-    expect(map.layers).toHaveLength(1);
-    const layer = map.layers[0]!;
-    expect(layer.type).toBe('object');
-    if (layer.type === 'object') {
-      expect(layer.objects).toHaveLength(1);
-      expect(layer.objects[0]!.name).toBe('spawn');
-      expect(layer.objects[0]!.type).toBe('PlayerSpawn');
-      expect(layer.objects[0]!.x).toBe(32);
-      expect(layer.objects[0]!.y).toBe(48);
-      expect(layer.objects[0]!.properties.direction).toBe('right');
-    }
+    expect(map.layers).toEqual([
+      {
+        type: 'object',
+        name: 'entities',
+        objects: [
+          {
+            id: 7,
+            name: 'spawn',
+            type: 'PlayerSpawn',
+            x: 32,
+            y: 48,
+            width: 24,
+            height: 12,
+            rotation: 90,
+            properties: { direction: 'right' },
+          },
+        ],
+        visible: false,
+        opacity: 0.5,
+        properties: { group: 'spawns' },
+      },
+    ]);
   });
 
   test('parses tilesets', () => {
     const json = makeTiledJSON({
       tilesets: [
         {
-          firstgid: 1,
+          firstgid: 5,
           name: 'terrain',
           tilewidth: 16,
-          tileheight: 16,
+          tileheight: 8,
           columns: 10,
           tilecount: 40,
           image: 'terrain.png',
           imagewidth: 160,
-          imageheight: 64,
+          imageheight: 32,
         },
       ],
     });
     const map = parseTiled(json);
-    expect(map.tilesets).toHaveLength(1);
-    expect(map.tilesets[0]!.firstGid).toBe(1);
-    expect(map.tilesets[0]!.name).toBe('terrain');
-    expect(map.tilesets[0]!.columns).toBe(10);
-    expect(map.tilesets[0]!.tileCount).toBe(40);
+    expect(map.tilesets).toEqual([
+      {
+        firstGid: 5,
+        name: 'terrain',
+        tileWidth: 16,
+        tileHeight: 8,
+        columns: 10,
+        tileCount: 40,
+        image: 'terrain.png',
+        imageWidth: 160,
+        imageHeight: 32,
+        tileProperties: new Map(),
+        solidTiles: new Set(),
+      },
+    ]);
   });
 
   test('parses tileset solid tiles', () => {
@@ -285,8 +311,16 @@ describe('parseTiled — flip-bit fixture', () => {
   test('extractColliders finds all five flipped solid tiles and no terrain tiles', () => {
     const map = parseTiled(twoTilesetFlippedTmj);
     const colliders = extractColliders(map);
-    // 5 solid tiles: unflipped + H + V + D + all-flipped variants of GID 19
-    expect(colliders).toHaveLength(5);
+    // 5 solid tiles: unflipped + H + V + D in row 0, the all-flipped variant of GID 19 at
+    // (col 0, row 1). 16x16 tiles, so a centre is (col * 16 + 8, row * 16 + 8).
+    const shape = { type: 'aabb', hw: 8, hh: 8 } as const;
+    expect(colliders).toEqual([
+      { x: 8, y: 8, shape, col: 0, row: 0, gid: 19 },
+      { x: 24, y: 8, shape, col: 1, row: 0, gid: 19 },
+      { x: 40, y: 8, shape, col: 2, row: 0, gid: 19 },
+      { x: 56, y: 8, shape, col: 3, row: 0, gid: 19 },
+      { x: 8, y: 24, shape, col: 0, row: 1, gid: 19 },
+    ]);
   });
 
   test('decodeGidFlags correctly identifies H-flipped GID', () => {
@@ -368,6 +402,64 @@ describe('parseTiled — validation errors', () => {
     } catch (e) {
       expect((e as Error).message).toMatch(/CSV/);
     }
+  });
+
+  test('throws TilemapParseError for compressed layer data (compression, no encoding)', () => {
+    // `data` stays a number array so only the `compression` check can reject it.
+    const bad = makeTiledJSON({
+      layers: [
+        {
+          type: 'tilelayer',
+          name: 'ground',
+          width: 4,
+          height: 3,
+          data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+          compression: 'zlib',
+          visible: true,
+          opacity: 1,
+        },
+      ],
+    });
+    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
+    expect(() => parseTiled(bad)).toThrow(/CSV/);
+  });
+
+  test('throws TilemapParseError for chunked layer data on a non-infinite map', () => {
+    // `data` stays a number array so only the `chunks` check can reject it.
+    const bad = makeTiledJSON({
+      layers: [
+        {
+          type: 'tilelayer',
+          name: 'ground',
+          width: 4,
+          height: 3,
+          data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+          chunks: [],
+          visible: true,
+          opacity: 1,
+        },
+      ],
+    });
+    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
+    expect(() => parseTiled(bad)).toThrow(/CSV/);
+  });
+
+  test('throws TilemapParseError for string layer data with no encoding field', () => {
+    const bad = makeTiledJSON({
+      layers: [
+        {
+          type: 'tilelayer',
+          name: 'ground',
+          width: 4,
+          height: 3,
+          data: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
+          visible: true,
+          opacity: 1,
+        },
+      ],
+    });
+    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
+    expect(() => parseTiled(bad)).toThrow(/CSV/);
   });
 
   test('throws TilemapParseError for group layer (unsupported type)', () => {

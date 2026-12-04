@@ -160,6 +160,49 @@ describe('isBlockedAABB', () => {
     // x = 12, halfW = 5 → x+halfW = 17
     expect(isBlockedAABB(grid, 12, 8, halfW, 4)).toBe(true);
   });
+
+  // A box centred (40, 40) with half extents 24 spans x 16..64 and y 16..64:
+  // cols 1-3 and rows 1-3, a 3x3 block whose corner cells are (1,1), (1,3),
+  // (3,1) and (3,3).
+  // [where, row, col]
+  const underTheBox: [string, number, number][] = [
+    ['the centre cell', 2, 2],
+    ['the middle of the top edge', 1, 2],
+    ['the middle of the bottom edge', 3, 2],
+    ['the middle of the left edge', 2, 1],
+    ['the middle of the right edge', 2, 3],
+  ];
+
+  for (const [where, row, col] of underTheBox) {
+    test(`a box three tiles wide is blocked by one solid tile in ${where} of its span`, () => {
+      expect(isBlockedAABB(solidAt(row, col), 40, 40, 24, 24)).toBe(true);
+    });
+  }
+
+  test('a box three tiles wide is not blocked by solid tiles just outside its span', () => {
+    const grid = makeGrid([
+      { row: 2, col: 0 },
+      { row: 2, col: 4 },
+      { row: 0, col: 2 },
+      { row: 4, col: 2 },
+    ]);
+    expect(isBlockedAABB(grid, 40, 40, 24, 24)).toBe(false);
+  });
+
+  test('HALF-OPEN boundary: min x exactly on a solid tile far boundary does NOT block', () => {
+    // Solid col 1 is x 16..32. The box spans x 32..40.
+    const grid = solidAt(0, 1);
+    expect(isBlockedAABB(grid, 36, 8, 4, 4)).toBe(false);
+    // 1 px into the tile (x 31..41) it is blocked.
+    expect(isBlockedAABB(grid, 36, 8, 5, 4)).toBe(true);
+  });
+
+  test('HALF-OPEN boundary: min y exactly on a solid tile far boundary does NOT block', () => {
+    // Solid row 1 is y 16..32. The box spans y 32..40.
+    const grid = solidAt(1, 0);
+    expect(isBlockedAABB(grid, 8, 36, 4, 4)).toBe(false);
+    expect(isBlockedAABB(grid, 8, 36, 4, 5)).toBe(true);
+  });
 });
 
 describe('moveAndSlideInto', () => {

@@ -138,14 +138,35 @@ describe('CollisionWorld', () => {
     expect(pairs.length).toBe(1);
   });
 
-  it('clear removes everything', () => {
-    const world = new CollisionWorld();
-    world.add(1, AABB(20, 20), 0, 0);
-    world.add(2, AABB(20, 20), 5, 0);
-    world.step();
-    world.clear();
-    expect(world.size).toBe(0);
-  });
+  // The active pairs live in one of two buffers that swap each step, so the
+  // pair sits in a different buffer after one step than after two.
+  for (const steps of [1, 2]) {
+    it(`clear removes everything: entities, broadphase records and active pairs (after ${steps} step(s))`, () => {
+      const world = new CollisionWorld();
+      const events: string[] = [];
+      world.onCollisionStart.add((p) => events.push(`start ${p.entityA}-${p.entityB}`));
+      world.add(1, AABB(20, 20), 0, 0);
+      world.add(2, AABB(20, 20), 5, 0);
+      for (let i = 0; i < steps; i++) world.step();
+      expect(events).toEqual(['start 1-2']);
+      expect(world.raycast(-50, 0, 1, 0, 100)).not.toBeNull();
+
+      world.clear();
+      expect(world.size).toBe(0);
+      expect(world.broadphaseSize).toBe(0);
+      // Through where both boxes were, along both axes.
+      expect(world.raycast(-50, 0, 1, 0, 100)).toBeNull();
+      expect(world.raycast(2, -50, 0, 1, 100)).toBeNull();
+
+      // The same overlapping pair, added again, is a new collision.
+      world.add(1, AABB(20, 20), 0, 0);
+      world.add(2, AABB(20, 20), 5, 0);
+      expect(world.size).toBe(2);
+      expect(world.broadphaseSize).toBe(2);
+      world.step();
+      expect(events).toEqual(['start 1-2', 'start 1-2']);
+    });
+  }
 
   it('emits collision end when entity is removed during active collision', () => {
     const world = new CollisionWorld();

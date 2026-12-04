@@ -133,7 +133,7 @@ describe('tilemap-data', () => {
     expect(r7).toEqual({ x: 32, y: 16, width: 16, height: 16 });
   });
 
-  test('getTileSourceRectInto writes into `out` with no allocation, and getTileSourceRect delegates to it', () => {
+  test('getTileSourceRectInto writes into and returns `out`, and getTileSourceRect gives the same rect', () => {
     const tileset = makeTileset('tiles', 1, 20, 16, 16, 5);
     const out = { x: 0, y: 0, width: 0, height: 0 };
     const result = getTileSourceRectInto(tileset, 5, out);

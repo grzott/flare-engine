@@ -1,5 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
-import type { Rect } from '@flare-engine/math';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 import type { TileAnimation, TileLayer, TilemapData, TilesetRef } from '../src/tilemap-data.js';
 
 // Restore real @flare-engine/ecs FIRST — render/dist/index.mjs has a static
@@ -21,6 +20,9 @@ const { Camera2D, SpriteBatch, tint } = await import('@flare-engine/render');
 // in turn imports { defineComponent } from '@flare-engine/ecs'.  Loading it
 // statically would trigger that chain before mock.module() runs.
 const { TilemapRenderer } = await import('../src/tilemap-renderer.js');
+
+// The module namespace, so a test can spy on an export the renderer must not call.
+const tilemapData = await import('../src/tilemap-data.js');
 
 function mockImage() {
   return {
@@ -75,6 +77,15 @@ function makeMap(): TilemapData {
   };
 }
 
+/** Flushes `batch` and returns each queued tile's [dstX, dstY], sorted by row then column. */
+function queuedCells(batch: InstanceType<typeof SpriteBatch>): [number, number][] {
+  const cells: [number, number][] = [];
+  batch.flush((_image, commands) => {
+    for (const cmd of commands) cells.push([cmd.dstX, cmd.dstY]);
+  });
+  return cells.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+}
+
 describe('TilemapRenderer', () => {
   test('creates a renderer with a map', () => {
     const map = makeMap();
@@ -94,16 +105,13 @@ describe('TilemapRenderer', () => {
     camera.x = 32; // center at (32, 32)
     camera.y = 32;
 
-    let flushed = false;
+    let count = -1;
     renderer.draw(camera, (batch) => {
-      // Visible area: (0, 0) to (64, 64) → cols 0..3, rows 0..3 → 4*4 = 16 tiles, but
-      // camera bounds = center - half viewport → (0, 0) to (64, 64)
-      // startCol = floor((0-0)/16) = 0, endCol = floor((64-0)/16) = 4 → 0..4 = 5 cols
-      // Similarly 5 rows → 5*5 = 25 tiles... actually let's just check count > 0
-      expect(batch.count).toBeGreaterThan(0);
-      flushed = true;
+      count = batch.count;
     });
-    expect(flushed).toBe(true);
+    // View (0, 0)..(64, 64). The far edge is inclusive: column 4 and row 4 start exactly
+    // on it and are kept, so cols 0..4 x rows 0..4 = 25 tiles.
+    expect(count).toBe(25);
   });
 
   test('culls tiles outside camera bounds', () => {
@@ -117,11 +125,66 @@ describe('TilemapRenderer', () => {
     camera.x = 16; // center at (16, 16) → world (0,0) to (32,32)
     camera.y = 16;
 
+    let count = -1;
     renderer.draw(camera, (batch) => {
-      // Should only draw tiles in the visible region, not all 100
-      expect(batch.count).toBeLessThan(100);
-      expect(batch.count).toBeGreaterThan(0);
+      count = batch.count;
     });
+    // View (0, 0)..(32, 32), far edge inclusive: cols 0..2 x rows 0..2 = 9 of the 100 tiles.
+    expect(count).toBe(9);
+  });
+
+  test('a camera away from the map origin queues exactly the cells its view touches', () => {
+    const renderer = new TilemapRenderer(makeMap());
+    renderer.setTilesetImage('terrain', mockImage());
+
+    const camera = new Camera2D();
+    camera.setViewport(32, 32);
+    camera.x = 88; // view x 72..104 → columns 4 (64..80), 5 (80..96), 6 (96..112)
+    camera.y = 56; // view y 40..72 → rows 2 (32..48), 3 (48..64), 4 (64..80)
+
+    const external = new SpriteBatch();
+    renderer.drawInto(camera, external);
+
+    expect(queuedCells(external)).toEqual([
+      [64, 32],
+      [80, 32],
+      [96, 32],
+      [64, 48],
+      [80, 48],
+      [96, 48],
+      [64, 64],
+      [80, 64],
+      [96, 64],
+    ]);
+  });
+
+  test('culling follows a non-zero layer offset', () => {
+    const map = makeMap();
+    const layer = map.layers[0] as TileLayer;
+    layer.offsetX = 20;
+    layer.offsetY = -6;
+    const renderer = new TilemapRenderer(map);
+    renderer.setTilesetImage('terrain', mockImage());
+
+    const camera = new Camera2D();
+    camera.setViewport(32, 32);
+    camera.x = 88; // view x 72..104; column c spans 16c + 20 .. 16c + 36 → columns 3, 4, 5
+    camera.y = 56; // view y 40..72; row r spans 16r - 6 .. 16r + 10 → rows 2, 3, 4
+
+    const external = new SpriteBatch();
+    renderer.drawInto(camera, external);
+
+    expect(queuedCells(external)).toEqual([
+      [68, 26],
+      [84, 26],
+      [100, 26],
+      [68, 42],
+      [84, 42],
+      [100, 42],
+      [68, 58],
+      [84, 58],
+      [100, 58],
+    ]);
   });
 
   test('skips invisible layers', () => {
@@ -181,10 +244,14 @@ describe('TilemapRenderer', () => {
       fullCount = batch.count;
     });
 
+    // The camera covers the whole 10x10 map: all 100 tiles, then the 50 at odd indices.
+    expect(fullCount).toBe(100);
+
+    let count = -1;
     renderer.draw(camera, (batch) => {
-      expect(batch.count).toBeLessThan(fullCount);
-      expect(batch.count).toBeGreaterThan(0);
+      count = batch.count;
     });
+    expect(count).toBe(50);
   });
 });
 
@@ -203,7 +270,8 @@ describe('TilemapRenderer.drawInto', () => {
     const external = new SpriteBatch();
     renderer.drawInto(camera, external);
 
-    expect(external.count).toBeGreaterThan(0);
+    // The camera covers the whole 10x10 map.
+    expect(external.count).toBe(100);
     expect(renderer.batch.count).toBe(0);
   });
 
@@ -866,15 +934,11 @@ describe('TilemapRenderer — animated tiles', () => {
   });
 });
 
-describe('TilemapRenderer — animated frame lookup keeps buffer identity (identity pin, not a heap measure)', () => {
-  // JS cannot observe a transient allocation directly, so this pins what the lookup
-  // must reuse: the tileset's animations map, each TileAnimation and its typed arrays,
-  // and the renderer's one source-rect buffer, across many draws at varying times.
-  function internals(renderer: InstanceType<typeof TilemapRenderer>): { _srcBuf: Rect } {
-    return renderer as unknown as { _srcBuf: Rect };
-  }
-
-  test('after warm-up, 200 draws at different times keep every animation object and _srcBuf identity', () => {
+describe('TilemapRenderer — drawInto stays on the non-allocating forms', () => {
+  // JS cannot observe a transient object literal directly. What can be measured is that
+  // drawInto never reaches the two allocating forms it has `…Into` replacements for:
+  // `camera.getBounds()` (a Rect per draw) and `getTileSourceRect()` (a Rect per tile).
+  test('200 animated draws never call camera.getBounds or getTileSourceRect', () => {
     const anim: TileAnimation = {
       frames: Uint32Array.of(4, 5, 6),
       ends: Float64Array.of(0.1, 0.35, 0.5),
@@ -924,21 +988,25 @@ describe('TilemapRenderer — animated frame lookup keeps buffer identity (ident
     camera.y = 8;
     const external = new SpriteBatch();
 
-    renderer.drawInto(camera, external, { time: 0.05 });
-    external.flush(() => {});
-    const frames = anim.frames;
-    const ends = anim.ends;
-    const srcBuf = internals(renderer)._srcBuf;
+    const getBounds = spyOn(camera, 'getBounds');
+    const getTileSourceRect = spyOn(tilemapData, 'getTileSourceRect');
+    try {
+      for (let i = 0; i < 200; i++) {
+        renderer.drawInto(camera, external, { time: i * 0.037 - 1 });
+        expect(external.count).toBe(4);
+        external.flush(() => {});
+      }
+      expect(getBounds).toHaveBeenCalledTimes(0);
+      expect(getTileSourceRect).toHaveBeenCalledTimes(0);
 
-    for (let i = 0; i < 200; i++) {
-      renderer.drawInto(camera, external, { time: i * 0.037 - 1 });
-      expect(external.count).toBe(4);
-      external.flush(() => {});
-      expect(tileset.animations).toBe(animations);
-      expect(animations.get(0)).toBe(anim);
-      expect(anim.frames).toBe(frames);
-      expect(anim.ends).toBe(ends);
-      expect(internals(renderer)._srcBuf).toBe(srcBuf);
+      // Not vacuous: both spies are live and count a call made through them.
+      camera.getBounds();
+      tilemapData.getTileSourceRect(tileset, 1);
+      expect(getBounds).toHaveBeenCalledTimes(1);
+      expect(getTileSourceRect).toHaveBeenCalledTimes(1);
+    } finally {
+      getBounds.mockRestore();
+      getTileSourceRect.mockRestore();
     }
   });
 });

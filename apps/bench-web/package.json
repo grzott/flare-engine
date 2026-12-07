@@ -26,7 +26,7 @@
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "canvaskit-wasm": "^0.42.0",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "typescript": "^5.9"
   }
 }

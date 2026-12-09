@@ -659,3 +659,108 @@ describe('end state is not retroactively overwritten by clear()', () => {
     expect(handle.error).toBe(boom);
   });
 });
+
+describe('synchronous throw in the body', () => {
+  it('a throw after a yield ends the coroutine failed with the thrown value', () => {
+    const mgr = new CoroutineManager();
+    const boom = new Error('boom');
+    const handle = mgr.start(
+      (function* () {
+        yield undefined;
+        throw boom;
+      })(),
+    );
+    expect(handle.done).toBe(false);
+
+    expect(() => mgr.update(0)).not.toThrow();
+
+    expect(handle.done).toBe(true);
+    expect(handle.failed).toBe(true);
+    expect(handle.error).toBe(boom);
+    expect(handle.cancelled).toBe(false);
+    expect(mgr.count).toBe(0);
+  });
+
+  it('the other coroutines still advance in the update() where one throws', () => {
+    const mgr = new CoroutineManager();
+    const boom = new Error('boom');
+    let first = 0;
+    let last = 0;
+    const a = mgr.start(
+      (function* () {
+        yield undefined;
+        first = 1;
+        yield undefined;
+      })(),
+    );
+    const b = mgr.start(
+      (function* () {
+        yield undefined;
+        throw boom;
+      })(),
+    );
+    const c = mgr.start(
+      (function* () {
+        yield undefined;
+        last = 1;
+        yield undefined;
+      })(),
+    );
+
+    expect(() => mgr.update(0)).not.toThrow();
+
+    expect(first).toBe(1);
+    expect(last).toBe(1);
+    expect(a.done).toBe(false);
+    expect(c.done).toBe(false);
+    expect(b.done).toBe(true);
+    expect(b.failed).toBe(true);
+    expect(b.error).toBe(boom);
+    expect(mgr.count).toBe(2);
+  });
+
+  it('a throw before the first yield returns an already-failed handle from start()', () => {
+    const mgr = new CoroutineManager();
+    const boom = new Error('boom');
+    let handle: CoroutineHandle | undefined;
+
+    expect(() => {
+      handle = mgr.start(
+        (function* () {
+          if (boom) throw boom;
+          yield undefined;
+        })(),
+      );
+    }).not.toThrow();
+
+    expect(handle?.done).toBe(true);
+    expect(handle?.failed).toBe(true);
+    expect(handle?.error).toBe(boom);
+    expect(handle?.cancelled).toBe(false);
+
+    mgr.update(0);
+    expect(mgr.count).toBe(0);
+    expect(handle?.failed).toBe(true);
+    expect(handle?.error).toBe(boom);
+  });
+
+  it('cancel() on a failed handle changes nothing', () => {
+    const mgr = new CoroutineManager();
+    const boom = new Error('boom');
+    const handle = mgr.start(
+      (function* () {
+        yield undefined;
+        throw boom;
+      })(),
+    );
+    mgr.update(0);
+    expect(handle.failed).toBe(true);
+
+    handle.cancel();
+
+    expect(handle.done).toBe(true);
+    expect(handle.failed).toBe(true);
+    expect(handle.error).toBe(boom);
+    expect(handle.cancelled).toBe(false);
+  });
+});

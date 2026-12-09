@@ -44,7 +44,7 @@ describe('EventEmitter.on', () => {
     expect(count).toBe(2);
   });
 
-  it('returns unsubscribe function', () => {
+  it('calling the returned function stops delivery to that handler', () => {
     const em = new EventEmitter<TestEvents>();
     let count = 0;
     const unsub = em.on('ping', () => {
@@ -79,7 +79,7 @@ describe('EventEmitter.once', () => {
     expect(count).toBe(1);
   });
 
-  it('returns unsubscribe function', () => {
+  it('calling the returned function before any emit keeps the handler from firing', () => {
     const em = new EventEmitter<TestEvents>();
     let called = false;
     const unsub = em.once('ping', () => {

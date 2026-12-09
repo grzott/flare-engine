@@ -6,8 +6,8 @@ import {
 } from '../src/intersection.js';
 
 /**
- * OSS-M9 — `intersection.ts` could previously only answer *whether* things
- * intersect. These cover *where*, and the cases where "where" has no answer.
+ * The rest of `intersection.ts` answers *whether* things intersect. These cover
+ * *where* two segments cross, and the cases where "where" has no answer.
  */
 
 describe('segmentIntersection', () => {
@@ -101,29 +101,29 @@ describe('segmentsIntersect — collinear handling', () => {
     expect(segmentsIntersect(0, 0, 10, 0, 0, 1, 10, 1)).toBe(false);
   });
 
-  test('agrees with segmentIntersection wherever a unique point exists', () => {
-    const cases: [number, number, number, number, number, number, number, number][] = [
-      [5, 0, 5, 10, 0, 5, 10, 5],
-      [0, 0, 10, 10, 0, 10, 10, 0],
-      [0, 0, 2, 2, 10, 0, 8, 2],
-      [0, 0, 10, 0, 0, 5, 10, 5],
-      [0, 0, 5, 5, 5, 5, 10, 0],
+  test('answers true exactly where segmentIntersection finds a point, on non-collinear pairs', () => {
+    type Pair = [number, number, number, number, number, number, number, number];
+    const cases: [Pair, boolean][] = [
+      [[5, 0, 5, 10, 0, 5, 10, 5], true], // perpendicular cross
+      [[0, 0, 10, 10, 0, 10, 10, 0], true], // diagonals of a square
+      [[0, 0, 2, 2, 10, 0, 8, 2], false], // would cross only if extended
+      [[0, 0, 10, 0, 0, 5, 10, 5], false], // parallel
+      [[0, 0, 5, 5, 5, 5, 10, 0], true], // shared endpoint
     ];
-    for (const c of cases) {
-      if (segmentIntersection(...c) !== null) {
-        expect(segmentsIntersect(...c)).toBe(true);
-      }
+    for (const [c, hit] of cases) {
+      expect([c, segmentsIntersect(...c)]).toEqual([c, hit]);
+      expect([c, segmentIntersection(...c) !== null]).toEqual([c, hit]);
     }
   });
 
-  test('a degenerate zero-length segment is handled without NaN', () => {
+  test('a zero-length segment intersects only when its point lies on the other segment', () => {
     // A point on the other segment, and a point off it.
     expect(segmentsIntersect(5, 5, 5, 5, 0, 5, 10, 5)).toBe(true);
     expect(segmentsIntersect(5, 9, 5, 9, 0, 5, 10, 5)).toBe(false);
   });
 });
 
-describe('degenerate segments (found by test, fixed in M9)', () => {
+describe('degenerate (zero-length) segments', () => {
   test('a point ON a segment yields that point, not null', () => {
     // A zero-length segment lying on another does have a unique intersection.
     expect(segmentIntersection(5, 5, 5, 5, 0, 5, 10, 5)).toEqual({ x: 5, y: 5 });
@@ -131,9 +131,9 @@ describe('degenerate segments (found by test, fixed in M9)', () => {
   });
 
   test('a point OFF a segment misses on both axes, not just one', () => {
-    // The original bug: `denom` and the collinearity test are both trivially 0
-    // for a zero-length segment, so it was judged collinear with everything and
-    // then overlap-tested on x alone — (5,9) "hit" a segment at y=5.
+    // `denom` and the collinearity test are both trivially 0 for a zero-length
+    // segment, so without its own branch it is judged collinear with everything
+    // and overlap-tested on x alone — (5,9) would "hit" a segment at y=5.
     expect(segmentsIntersect(5, 9, 5, 9, 0, 5, 10, 5)).toBe(false);
     expect(segmentIntersection(5, 9, 5, 9, 0, 5, 10, 5)).toBeNull();
     // Off the far end of the span, on the right line.

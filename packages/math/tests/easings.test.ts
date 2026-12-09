@@ -73,12 +73,6 @@ const allEasings: [string, EasingFn][] = [
 
 describe('easings — boundary tests', () => {
   for (const [name, fn] of allEasings) {
-    if (name === 'step') {
-      // step is special: f(0) = 0, f(1) = 1, but f(<1) = 0
-      it(`${name}(0) ≈ 0`, () => expect(fn(0)).toBeCloseTo(0, 4));
-      it(`${name}(1) = 1`, () => expect(fn(1)).toBeCloseTo(1, 4));
-      continue;
-    }
     it(`${name}(0) ≈ 0`, () => expect(fn(0)).toBeCloseTo(0, 4));
     it(`${name}(1) ≈ 1`, () => expect(fn(1)).toBeCloseTo(1, 4));
   }
@@ -122,10 +116,10 @@ describe('easings — monotonicity for standard curves', () => {
 });
 
 describe('easings — midpoint tests', () => {
-  it('linear(0.5) = 0.5', () => expect(linear(0.5)).toBeCloseTo(0.5));
-  it('easeInOutQuad(0.5) = 0.5', () => expect(easeInOutQuad(0.5)).toBeCloseTo(0.5));
-  it('easeInOutCubic(0.5) = 0.5', () => expect(easeInOutCubic(0.5)).toBeCloseTo(0.5));
-  it('easeInOutSine(0.5) = 0.5', () => expect(easeInOutSine(0.5)).toBeCloseTo(0.5));
+  it('linear(0.5) = 0.5', () => expect(linear(0.5)).toBe(0.5));
+  it('easeInOutQuad(0.5) = 0.5', () => expect(easeInOutQuad(0.5)).toBe(0.5));
+  it('easeInOutCubic(0.5) = 0.5', () => expect(easeInOutCubic(0.5)).toBe(0.5));
+  it('easeInOutSine(0.5) = 0.5', () => expect(easeInOutSine(0.5)).toBeCloseTo(0.5, 12));
 });
 
 // Known answers at t = 0.25 and t = 0.75, worked from the published Penner /
@@ -181,6 +175,11 @@ describe('easings — known answers', () => {
     expect(step(0.5)).toBe(0);
     expect(step(0.75)).toBe(0);
     expect(step(0.999)).toBe(0);
+  });
+
+  it('step is exactly 0 at t = 0 and jumps to exactly 1 at t = 1', () => {
+    expect(step(0)).toBe(0);
+    expect(step(1)).toBe(1);
   });
 });
 

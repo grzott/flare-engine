@@ -65,7 +65,7 @@ describe('angle-parity: angleDelta vs reference', () => {
       for (const b of GRID_ANGLES) {
         const got = angleDelta(a, b);
         const want = refAngleDelta(a, b);
-        expect(Object.is(got, want)).toBe(true);
+        expect(got, `angleDelta(${a}, ${b})`).toBe(want);
       }
     }
   });
@@ -77,7 +77,7 @@ describe('angle-parity: angleDelta vs reference', () => {
       const b = (rng.next() * 2 - 1) * Math.PI;
       const got = angleDelta(a, b);
       const want = refAngleDelta(a, b);
-      expect(Object.is(got, want)).toBe(true);
+      expect(got, `angleDelta(${a}, ${b})`).toBe(want);
     }
   });
 });
@@ -90,7 +90,7 @@ describe('angle-parity: rotateTowards vs reference', () => {
         for (const maxStep of maxSteps) {
           const got = rotateTowards(cur, target, maxStep);
           const want = refRotateTowards(cur, target, maxStep);
-          expect(Object.is(got, want)).toBe(true);
+          expect(got, `rotateTowards(${cur}, ${target}, ${maxStep})`).toBe(want);
         }
       }
     }
@@ -104,7 +104,7 @@ describe('angle-parity: rotateTowards vs reference', () => {
       const maxStep = rng.next() * Math.PI * 2;
       const got = rotateTowards(cur, target, maxStep);
       const want = refRotateTowards(cur, target, maxStep);
-      expect(Object.is(got, want)).toBe(true);
+      expect(got, `rotateTowards(${cur}, ${target}, ${maxStep})`).toBe(want);
     }
   });
 });
@@ -126,8 +126,9 @@ describe('angle-parity: turnVelocityTowardInto vs reference homing step', () => 
             Vec2.turnVelocityTowardInto(vx, vy, dx, dy, maxStep, out);
             // rate * dt = maxStep (dt=1, rate=maxStep)
             const want = refHomingStep(vx, vy, dx, dy, maxStep, 1);
-            expect(Object.is(out.x, want.x)).toBe(true);
-            expect(Object.is(out.y, want.y)).toBe(true);
+            const call = `turnVelocityTowardInto(${vx}, ${vy}, ${dx}, ${dy}, ${maxStep})`;
+            expect(out.x, `${call}.x`).toBe(want.x);
+            expect(out.y, `${call}.y`).toBe(want.y);
           }
         }
       }
@@ -147,8 +148,9 @@ describe('angle-parity: turnVelocityTowardInto vs reference homing step', () => 
       const dy = Math.sin(targetAng);
       Vec2.turnVelocityTowardInto(vx, vy, dx, dy, maxStep, out);
       const want = refHomingStep(vx, vy, dx, dy, maxStep, 1);
-      expect(Object.is(out.x, want.x)).toBe(true);
-      expect(Object.is(out.y, want.y)).toBe(true);
+      const call = `turnVelocityTowardInto(${vx}, ${vy}, ${dx}, ${dy}, ${maxStep})`;
+      expect(out.x, `${call}.x`).toBe(want.x);
+      expect(out.y, `${call}.y`).toBe(want.y);
     }
   });
 });

@@ -2,17 +2,16 @@ import { describe, expect, it } from 'bun:test';
 import type { ComponentDef } from '../src/component.js';
 import { defineComponent } from '../src/component.js';
 import { World } from '../src/world.js';
+import { defs, registerAll } from './support/world.js';
 
 // Boundary tests for the 32nd and 33rd component type of one World: the last
 // bit of an archetype's first word (the sign bit of an int32) and the first bit
 // of its second word.
 
-function register(world: World, count: number, prefix: string): ComponentDef<undefined>[] {
-  const defs = Array.from({ length: count }, (_, i) => defineComponent(`${prefix}${i}`));
-  const e = world.spawn();
-  for (const def of defs) world.add(e, def);
-  world.destroy(e);
-  return defs;
+function register(world: World, count: number, prefix: string): ComponentDef<unknown>[] {
+  const types = defs(count, prefix);
+  registerAll(world, types);
+  return types;
 }
 
 describe('32-component boundary', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { approxEquals, argbToFloat4Into, Color, type Oklab } from '../src/index.js';
+import { argbToFloat4Into, Color, type Oklab } from '../src/index.js';
 
 describe('Color constants', () => {
   it('WHITE', () => expect(Color.WHITE).toEqual({ r: 1, g: 1, b: 1, a: 1 }));
@@ -22,32 +22,34 @@ describe('Color.create', () => {
 });
 
 describe('Color.fromHex', () => {
+  // Every channel is its parsed byte over 255, so whole colours compare exactly.
   it('#RRGGBB', () => {
-    const c = Color.fromHex('#ff8000');
-    expect(approxEquals(c.r, 1, 0.01)).toBe(true);
-    expect(approxEquals(c.g, 0.502, 0.01)).toBe(true);
-    expect(approxEquals(c.b, 0, 0.01)).toBe(true);
-    expect(c.a).toBe(1);
+    expect(Color.fromHex('#ff8000')).toEqual({ r: 1, g: 128 / 255, b: 0, a: 1 });
   });
   it('#RRGGBBAA', () => {
-    const c = Color.fromHex('#ff000080');
-    expect(approxEquals(c.r, 1, 0.01)).toBe(true);
-    expect(approxEquals(c.a, 0.502, 0.01)).toBe(true);
+    expect(Color.fromHex('#ff000080')).toEqual({ r: 1, g: 0, b: 0, a: 128 / 255 });
+    expect(Color.fromHex('#11223344')).toEqual({
+      r: 0x11 / 255,
+      g: 0x22 / 255,
+      b: 0x33 / 255,
+      a: 0x44 / 255,
+    });
   });
   it('#RGB shorthand', () => {
-    const c = Color.fromHex('#f00');
-    expect(approxEquals(c.r, 1, 0.01)).toBe(true);
-    expect(c.g).toBe(0);
-    expect(c.b).toBe(0);
+    expect(Color.fromHex('#f00')).toEqual({ r: 1, g: 0, b: 0, a: 1 });
   });
-  it('#RGBA shorthand', () => {
-    const c = Color.fromHex('#f008');
-    expect(approxEquals(c.r, 1, 0.01)).toBe(true);
-    expect(approxEquals(c.a, 0.533, 0.01)).toBe(true);
+  it('#RGBA shorthand doubles each digit', () => {
+    expect(Color.fromHex('#f008')).toEqual({ r: 1, g: 0, b: 0, a: 136 / 255 });
+    expect(Color.fromHex('#1234')).toEqual({
+      r: 0x11 / 255,
+      g: 0x22 / 255,
+      b: 0x33 / 255,
+      a: 0x44 / 255,
+    });
   });
   it('without hash prefix', () => {
-    const c = Color.fromHex('ffffff');
-    expect(approxEquals(c.r, 1, 0.01)).toBe(true);
+    expect(Color.fromHex('ffffff')).toEqual({ r: 1, g: 1, b: 1, a: 1 });
+    expect(Color.fromHex('3a7bc8')).toEqual({ r: 0x3a / 255, g: 0x7b / 255, b: 0xc8 / 255, a: 1 });
   });
 });
 
@@ -75,9 +77,7 @@ describe('Color.lerp', () => {
   });
   it('t=0.5 returns midpoint', () => {
     const c = Color.lerp(Color.BLACK, Color.WHITE, 0.5);
-    expect(approxEquals(c.r, 0.5)).toBe(true);
-    expect(approxEquals(c.g, 0.5)).toBe(true);
-    expect(approxEquals(c.b, 0.5)).toBe(true);
+    expect(c).toEqual({ r: 0.5, g: 0.5, b: 0.5, a: 1 });
   });
   it('interpolates every channel, alpha included', () => {
     const c = Color.lerp({ r: 0, g: 0, b: 0, a: 0 }, { r: 1, g: 0.5, b: 0.25, a: 1 }, 0.5);
@@ -89,10 +89,7 @@ describe('Color.multiply', () => {
   it('white * color = color', () => {
     const c = { r: 0.5, g: 0.6, b: 0.7, a: 0.8 };
     const result = Color.multiply(Color.WHITE, c);
-    expect(approxEquals(result.r, 0.5)).toBe(true);
-    expect(approxEquals(result.g, 0.6)).toBe(true);
-    expect(approxEquals(result.b, 0.7)).toBe(true);
-    expect(approxEquals(result.a, 0.8)).toBe(true);
+    expect(result).toEqual({ r: 0.5, g: 0.6, b: 0.7, a: 0.8 });
   });
   it('black * anything = black', () => {
     const result = Color.multiply(Color.BLACK, Color.WHITE);
@@ -130,10 +127,8 @@ describe('Color.toSkColor', () => {
     expect(result).toBe(0x80ffffff);
   });
   it('clamps out-of-range components', () => {
-    const result = Color.toSkColor({ r: 2, g: -1, b: 0.5, a: 1 });
-    // r clamped to 1 → 0xFF, g clamped to 0 → 0x00, b → 0x80, a → 0xFF
-    const expected = Color.toSkColor({ r: 1, g: 0, b: 0.5, a: 1 });
-    expect(result).toBe(expected);
+    // r clamped to 1 → 0xFF, g clamped to 0 → 0x00, b = round(127.5) → 0x80, a → 0xFF
+    expect(Color.toSkColor({ r: 2, g: -1, b: 0.5, a: 1 })).toBe(0xffff0080);
   });
 });
 

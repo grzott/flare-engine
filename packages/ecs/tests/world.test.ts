@@ -26,7 +26,19 @@ describe('World.spawn/destroy', () => {
 
   it('destroy non-existent is no-op', () => {
     const world = new World();
-    world.destroy(999); // Should not throw
+    const keep = world.spawn();
+    world.add(keep, Position, { x: 1, y: 2 });
+    const q = world.query(Position);
+    const removed: number[] = [];
+    q.onEntityRemoved.add((id) => removed.push(id));
+
+    world.destroy(999);
+
+    expect(world.entityCount).toBe(1);
+    expect(world.exists(keep)).toBe(true);
+    expect(world.get(keep, Position)).toEqual({ x: 1, y: 2 });
+    expect([...q.entities]).toEqual([keep]);
+    expect(removed).toEqual([]);
   });
 });
 
@@ -43,6 +55,45 @@ describe('World.add/get/has/remove', () => {
     const e = world.spawn();
     world.add(e, Position);
     expect(world.get(e, Position)).toEqual({ x: 0, y: 0 });
+  });
+
+  for (const falsy of [0, false, '', null]) {
+    it(`stores ${JSON.stringify(falsy)} as given instead of the default`, () => {
+      const Loose = defineComponent<number | boolean | string | null>('Loose', () => 7);
+      const world = new World();
+      const e = world.spawn();
+      world.add(e, Loose, falsy);
+      expect(world.has(e, Loose)).toBe(true);
+      expect(world.get(e, Loose)).toBe(falsy);
+    });
+  }
+
+  it('an explicit undefined falls back to the default', () => {
+    const Count = defineComponent<number>('Count', () => 7);
+    const world = new World();
+    const e = world.spawn();
+    world.add(e, Count, undefined);
+    expect(world.get(e, Count)).toBe(7);
+  });
+
+  it('re-adding a component replaces its data without a second onEntityAdded', () => {
+    const world = new World();
+    const q = world.query(Position);
+    const added: number[] = [];
+    const removed: number[] = [];
+    q.onEntityAdded.add((id) => added.push(id));
+    q.onEntityRemoved.add((id) => removed.push(id));
+    const e = world.spawn();
+    world.add(e, Position, { x: 1, y: 2 });
+    const replacement = { x: 3, y: 4 };
+
+    world.add(e, Position, replacement);
+
+    expect(world.get(e, Position)).toBe(replacement);
+    expect(world.has(e, Position)).toBe(true);
+    expect(added).toEqual([e]);
+    expect(removed).toEqual([]);
+    expect([...q.entities]).toEqual([e]);
   });
 
   it('has returns true for existing components', () => {
@@ -258,7 +309,22 @@ describe('World.removeQuery', () => {
   it('is a no-op for a query not registered on this world', () => {
     const world = new World();
     const other = new World();
-    world.removeQuery(other.query(Position)); // should not throw
+    const first = world.query(Position);
+    const last = world.query(Position);
+    const foreign = other.query(Position);
+
+    world.removeQuery(foreign);
+
+    // Both of this World's queries still update, the last-registered one included.
+    const e = world.spawn();
+    world.add(e, Position);
+    expect([...first.entities]).toEqual([e]);
+    expect([...last.entities]).toEqual([e]);
+
+    // The foreign query is still registered on its own World.
+    const o = other.spawn();
+    other.add(o, Position);
+    expect([...foreign.entities]).toEqual([o]);
   });
 
   it('is safe when a query removes itself from inside a signal handler', () => {

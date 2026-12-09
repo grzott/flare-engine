@@ -1,28 +1,13 @@
-import { describe, expect, mock, test } from 'bun:test';
-
-// Restore real @flare-engine/core and @flare-engine/ecs before importing
-// test-world.ts.  Other test files (react/game-view.test.ts etc.) mock both
-// packages with stripped stubs.  The plain-object spread is required because
-// Bun's mock.module won't replace a cached entry when the factory returns a
-// module namespace object.
-//
-// NOTE: use _realEcs.defineComponent directly — do NOT re-import
-// @flare-engine/ecs after mock.module(), because Bun's ESM live-binding cache
-// keeps the export shape of the previously-cached mock (only { World, Position })
-// and silently drops any new exports returned by the factory.
-const _realCore = await import('../../core/src/index.js');
-mock.module('@flare-engine/core', () => ({ ..._realCore }));
-const _realEcs = await import('../../ecs/src/index.js');
-mock.module('@flare-engine/ecs', () => ({ ..._realEcs }));
-
-const { createTestWorld } = await import('../src/test-world.js');
-const defineComponent = _realEcs.defineComponent;
+import { describe, expect, test } from 'bun:test';
+import { GameLoop } from '@flare-engine/core';
+import { defineComponent, World } from '@flare-engine/ecs';
+import { createTestWorld } from '../src/test-world.js';
 
 describe('createTestWorld', () => {
   test('returns a wired World + GameLoop + FakeClock', () => {
     const t = createTestWorld();
-    expect(t.world).toBeDefined();
-    expect(t.loop).toBeDefined();
+    expect(t.world).toBeInstanceOf(World);
+    expect(t.loop).toBeInstanceOf(GameLoop);
     expect(t.clock.now).toBe(0);
     expect(t.loop.tick).toBe(t.clock.requestFrame);
     expect(t.loop.cancelTick).toBe(t.clock.cancelFrame);
@@ -86,7 +71,10 @@ describe('createTestWorld', () => {
   });
 
   test('forwards fixedDt and maxDt to the loop', () => {
-    const t = createTestWorld({ fixedDt: 1 / 30 });
+    const t = createTestWorld({ fixedDt: 1 / 30, maxDt: 0.1 });
     expect(t.loop.clock.fixedDt).toBeCloseTo(1 / 30);
+    // A 1 s frame is capped to maxDt before the clock sees it.
+    t.step(1);
+    expect(t.loop.clock.rawDt).toBe(0.1);
   });
 });

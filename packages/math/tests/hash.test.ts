@@ -31,14 +31,6 @@ describe('hashU32', () => {
     }
   });
 
-  it('is deterministic across repeated calls', () => {
-    const rng = new SeededRNG(0xdeadbeef);
-    for (let i = 0; i < 2000; i++) {
-      const seed = (rng.next() * 0xffffffff) | 0;
-      expect(hashU32(seed)).toBe(hashU32(seed));
-    }
-  });
-
   it('no two consecutive outputs collide in 1000 pairs', () => {
     let collisions = 0;
     for (let i = 0; i < 1000; i++) {
@@ -80,12 +72,6 @@ describe('seededIndex', () => {
       const idx = seededIndex(seed, count);
       expect(idx).toBeGreaterThanOrEqual(0);
       expect(idx).toBeLessThan(count);
-    }
-  });
-
-  it('is deterministic — same seed + count always gives same result', () => {
-    for (let seed = 0; seed < 100; seed++) {
-      expect(seededIndex(seed, 8)).toBe(seededIndex(seed, 8));
     }
   });
 

@@ -16,57 +16,61 @@ const rect = { x: 0, y: 0, width: 10, height: 10 };
 const circle = { x: 0, y: 0, radius: 5 };
 
 describe('pointInRect', () => {
-  it('inside', () => expect(pointInRect({ x: 5, y: 5 }, rect)).toBe(true));
-  it('outside', () => expect(pointInRect({ x: 15, y: 5 }, rect)).toBe(false));
-  it('on edge', () => expect(pointInRect({ x: 0, y: 0 }, rect)).toBe(true));
-  it('on far corner', () => expect(pointInRect({ x: 10, y: 10 }, rect)).toBe(true));
+  it('is true for a point inside', () => expect(pointInRect({ x: 5, y: 5 }, rect)).toBe(true));
+  it('is false for a point outside', () => expect(pointInRect({ x: 15, y: 5 }, rect)).toBe(false));
+  it('is true for a point on the min corner', () =>
+    expect(pointInRect({ x: 0, y: 0 }, rect)).toBe(true));
+  it('is true for a point on the max corner', () =>
+    expect(pointInRect({ x: 10, y: 10 }, rect)).toBe(true));
 });
 
 describe('pointInCircle', () => {
-  it('center', () => expect(pointInCircle({ x: 0, y: 0 }, circle)).toBe(true));
-  it('inside', () => expect(pointInCircle({ x: 3, y: 0 }, circle)).toBe(true));
-  it('on edge', () => expect(pointInCircle({ x: 5, y: 0 }, circle)).toBe(true));
-  it('outside', () => expect(pointInCircle({ x: 6, y: 0 }, circle)).toBe(false));
+  it('is true for the centre', () => expect(pointInCircle({ x: 0, y: 0 }, circle)).toBe(true));
+  it('is true for a point inside', () => expect(pointInCircle({ x: 3, y: 0 }, circle)).toBe(true));
+  it('is true for a point on the circumference', () =>
+    expect(pointInCircle({ x: 5, y: 0 }, circle)).toBe(true));
+  it('is false for a point outside', () =>
+    expect(pointInCircle({ x: 6, y: 0 }, circle)).toBe(false));
 });
 
 describe('rectVsRect', () => {
-  it('overlap', () => {
+  it('is true for partially overlapping rects', () => {
     expect(rectVsRect(rect, { x: 5, y: 5, width: 10, height: 10 })).toBe(true);
   });
-  it('no overlap', () => {
+  it('is false for disjoint rects', () => {
     expect(rectVsRect(rect, { x: 20, y: 20, width: 5, height: 5 })).toBe(false);
   });
-  it('touching edges', () => {
+  it('is false for rects that only share an edge', () => {
     expect(rectVsRect(rect, { x: 10, y: 0, width: 5, height: 5 })).toBe(false);
   });
-  it('contained', () => {
+  it('is true when one rect contains the other', () => {
     expect(rectVsRect(rect, { x: 2, y: 2, width: 3, height: 3 })).toBe(true);
   });
 });
 
 describe('rectVsCircle', () => {
-  it('overlap', () => {
+  it('is true for a circle inside the rect', () => {
     expect(rectVsCircle(rect, { x: 5, y: 5, radius: 3 })).toBe(true);
   });
-  it('no overlap', () => {
+  it('is false for a circle clear of the rect', () => {
     expect(rectVsCircle(rect, { x: 20, y: 20, radius: 2 })).toBe(false);
   });
-  it('circle on corner', () => {
+  it('is true for a circle tangent to a corner', () => {
     expect(rectVsCircle(rect, { x: -3, y: -4, radius: 5 })).toBe(true);
   });
 });
 
 describe('circleVsCircle', () => {
-  it('overlap', () => {
+  it('is true for overlapping circles', () => {
     expect(circleVsCircle(circle, { x: 8, y: 0, radius: 5 })).toBe(true);
   });
-  it('no overlap', () => {
+  it('is false for disjoint circles', () => {
     expect(circleVsCircle(circle, { x: 20, y: 0, radius: 3 })).toBe(false);
   });
-  it('touching', () => {
+  it('is false for externally tangent circles', () => {
     expect(circleVsCircle(circle, { x: 10, y: 0, radius: 5 })).toBe(false);
   });
-  it('same', () => {
+  it('is true for a circle against itself', () => {
     expect(circleVsCircle(circle, circle)).toBe(true);
   });
 });
@@ -272,25 +276,29 @@ describe('lineVsCircle', () => {
 });
 
 describe('rayVsRect', () => {
-  it('ray hitting rect', () => {
-    const t = rayVsRect(-5, 5, 1, 0, rect);
-    expect(t).not.toBeNull();
-    expect(t).toBeCloseTo(5);
-  });
-  it('ray missing rect', () => {
+  it('returns null for a ray whose line misses the rect', () => {
     expect(rayVsRect(-5, -5, 1, 0, rect)).toBeNull();
   });
-  it('ray starting inside', () => {
-    const t = rayVsRect(5, 5, 1, 0, rect);
-    expect(t).not.toBeNull();
-    expect(t!).toBeGreaterThanOrEqual(0);
+  it('returns the exit distance for a ray starting inside', () => {
+    expect(rayVsRect(5, 5, 1, 0, rect)).toBe(5);
+    expect(rayVsRect(5, 5, 0, -1, rect)).toBe(5);
   });
-  it('ray pointing away', () => {
+  it('returns null for a ray pointing away from the rect', () => {
     expect(rayVsRect(-5, 5, -1, 0, rect)).toBeNull();
   });
-  it('diagonal ray', () => {
-    const t = rayVsRect(-5, -5, 1, 1, rect);
-    expect(t).not.toBeNull();
+  it('returns the entry distance for a diagonal ray entering through the min corner', () => {
+    expect(rayVsRect(-5, -5, 1, 1, rect)).toBe(5);
+  });
+  it('measures distance in units of the direction length', () => {
+    expect(rayVsRect(15, 5, -2, 0, rect)).toBe(2.5);
+  });
+  it('a diagonal ray that only grazes a corner hits there', () => {
+    // (-5,5) + t(1,-1) meets the rect at the single point (0,0), at t = 5.
+    expect(rayVsRect(-5, 5, 1, -1, rect)).toBe(5);
+  });
+  it('a parallel diagonal ray passing just outside that corner misses', () => {
+    // (-5,4) + t(1,-1) crosses x = 0 at y = -1, already below the rect.
+    expect(rayVsRect(-5, 4, 1, -1, rect)).toBeNull();
   });
 
   describe('vertical ray (dirX === 0)', () => {
@@ -378,51 +386,45 @@ describe('rayVsRect', () => {
       expect(rayVsRect(10, 10, 0, 0, rect)).toBeNull();
     });
   });
-
-  it('non-zero-direction behaviour is unchanged', () => {
-    expect(rayVsRect(5, 5, 1, 0, rect)).toBe(5);
-    expect(rayVsRect(5, 5, 0, -1, rect)).toBe(5);
-    expect(rayVsRect(-5, -5, 1, 1, rect)).toBe(5);
-    expect(rayVsRect(15, 5, -2, 0, rect)).toBe(2.5);
-  });
 });
 
-describe('lineVsRect matches its previous allocating body (#118)', () => {
-  // The body lineVsRect had before #118, kept verbatim as the reference.
-  function lineVsRectReference(
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    r: { x: number; y: number; width: number; height: number },
-  ): boolean {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    let tMin = 0;
-    let tMax = 1;
-    const edges = [
-      { p: -dx, q: x1 - r.x },
-      { p: dx, q: r.x + r.width - x1 },
-      { p: -dy, q: y1 - r.y },
-      { p: dy, q: r.y + r.height - y1 },
-    ];
-    for (const { p, q } of edges) {
-      if (Math.abs(p) < 1e-12) {
-        if (q < 0) return false;
+// The allocating Liang-Barsky body lineVsRect used to have, kept verbatim as the single reference
+// its zero-alloc replacement must agree with on every input.
+function lineVsRectReference(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  r: { x: number; y: number; width: number; height: number },
+): boolean {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let tMin = 0;
+  let tMax = 1;
+  const edges = [
+    { p: -dx, q: x1 - r.x },
+    { p: dx, q: r.x + r.width - x1 },
+    { p: -dy, q: y1 - r.y },
+    { p: dy, q: r.y + r.height - y1 },
+  ];
+  for (const { p, q } of edges) {
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > tMax) return false;
+        if (t > tMin) tMin = t;
       } else {
-        const t = q / p;
-        if (p < 0) {
-          if (t > tMax) return false;
-          if (t > tMin) tMin = t;
-        } else {
-          if (t < tMin) return false;
-          if (t < tMax) tMax = t;
-        }
+        if (t < tMin) return false;
+        if (t < tMax) tMax = t;
       }
     }
-    return tMin <= tMax;
   }
+  return tMin <= tMax;
+}
 
+describe('lineVsRect agrees with the allocating Liang-Barsky reference', () => {
   it('agrees on a seeded random sweep, including grid-aligned and degenerate segments', () => {
     let seed = 0x5eed118;
     const rand = (): number => {
@@ -469,8 +471,8 @@ describe('lineVsRect matches its previous allocating body (#118)', () => {
   });
 });
 
-describe('lineVsRect non-finite inputs match the previous body (#118)', () => {
-  it('treats NaN and infinite coordinates exactly as before', () => {
+describe('lineVsRect with non-finite coordinates', () => {
+  it('answers NaN and infinite coordinates as the reference does', () => {
     const r = { x: 0, y: 0, width: 10, height: 10 };
     const values = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, 5, 10, -3];
     let checked = 0;
@@ -478,42 +480,11 @@ describe('lineVsRect non-finite inputs match the previous body (#118)', () => {
       for (const y1 of values) {
         for (const x2 of values) {
           for (const y2 of [5, Number.NaN]) {
-            // Reference inlined from the previous body.
-            const dx = x2 - x1;
-            const dy = y2 - y1;
-            let tMin = 0;
-            let tMax = 1;
-            let ref = true;
-            for (const [p, q] of [
-              [-dx, x1 - r.x],
-              [dx, r.x + r.width - x1],
-              [-dy, y1 - r.y],
-              [dy, r.y + r.height - y1],
-            ] as const) {
-              if (Math.abs(p) < 1e-12) {
-                if (q < 0) {
-                  ref = false;
-                  break;
-                }
-              } else {
-                const t = q / p;
-                if (p < 0) {
-                  if (t > tMax) {
-                    ref = false;
-                    break;
-                  }
-                  if (t > tMin) tMin = t;
-                } else {
-                  if (t < tMin) {
-                    ref = false;
-                    break;
-                  }
-                  if (t < tMax) tMax = t;
-                }
-              }
-            }
-            if (ref) ref = tMin <= tMax;
-            expect(lineVsRect(x1, y1, x2, y2, r)).toBe(ref);
+            const segment = [x1, y1, x2, y2];
+            expect([segment, lineVsRect(x1, y1, x2, y2, r)]).toEqual([
+              segment,
+              lineVsRectReference(x1, y1, x2, y2, r),
+            ]);
             checked++;
           }
         }
@@ -523,10 +494,10 @@ describe('lineVsRect non-finite inputs match the previous body (#118)', () => {
   });
 });
 
-describe('lineVsRect with a NaN rect field matches the previous body (#118)', () => {
-  it('a vertical segment against a rect with NaN x still clips the other edges, as before', () => {
-    // dx = 0, so the x edges are parallel with q = x1 - NaN = NaN; the previous body skipped them
-    // (NaN < 0 is false) and went on to the y edges.
+describe('lineVsRect with a NaN rect field', () => {
+  it('a vertical segment against a rect with NaN x still clips against the y edges', () => {
+    // dx = 0, so the x edges are parallel with q = x1 - NaN = NaN; the reference body skips them
+    // (NaN < 0 is false) and goes on to the y edges.
     const r = { x: Number.NaN, y: 0, width: 10, height: 10 };
     expect(lineVsRect(5, -5, 5, 15, r)).toBe(true);
     expect(lineVsRect(5, 20, 5, 30, r)).toBe(false);

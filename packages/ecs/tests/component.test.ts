@@ -25,7 +25,7 @@ describe('defineComponent', () => {
     expect(world.has(e, second)).toBe(false);
   });
 
-  it('has no limit on how many definitions a process makes', () => {
+  it('does not throw past 32 definitions', () => {
     const many = Array.from({ length: 200 }, (_, i) => defineComponent(`Many${i}`));
     expect(new Set(many).size).toBe(200);
   });

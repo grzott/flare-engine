@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { ComponentDef } from '../src/component.js';
 import { defineComponent } from '../src/component.js';
 import { World } from '../src/world.js';
+import { at, countDeletesOf, registerAll, sorted } from './support/world.js';
 
 // A World keys storage and query matching by the definition object. Hand-built
 // definitions stand in for what a second copy of the package would produce:
@@ -73,8 +74,8 @@ describe('World registry: two definitions with the same name', () => {
     const qb = world.query(B);
     const qab = world.query(A, B);
 
-    expect([...qa.entities].sort()).toEqual([ea, both]);
-    expect([...qb.entities].sort()).toEqual([eb, both]);
+    expect(sorted(qa)).toEqual([ea, both]);
+    expect(sorted(qb)).toEqual([eb, both]);
     expect([...qab.entities]).toEqual([both]);
   });
 
@@ -155,7 +156,7 @@ describe('World registry: queries over definitions', () => {
     world.add(e, CopyA);
     world.add(other, CopyA);
 
-    expect([...world.query(CopyA).entities].sort()).toEqual([e, other]);
+    expect(sorted(world.query(CopyA))).toEqual([e, other]);
     expect([...world.query(CopyC).entities]).toEqual([e]);
   });
 
@@ -196,8 +197,7 @@ describe('World registry: queries over definitions', () => {
 describe('World registry: read-only probes', () => {
   it('has / get / remove on unknown definitions do not throw', () => {
     const world = new World();
-    const holder = world.spawn();
-    for (const def of tags(32, 'Full')) world.add(holder, def);
+    registerAll(world, tags(32, 'Full'));
     const bare = world.spawn();
 
     for (let i = 0; i < 8; i++) {
@@ -242,7 +242,7 @@ describe('World registry: one registry per World', () => {
     const Shared = tag('Shared');
     const first = new World();
     const second = new World();
-    for (const def of tags(5, 'Pad')) second.add(second.spawn(), def);
+    registerAll(second, tags(5, 'Pad'));
     const e1 = first.spawn();
     const e2 = second.spawn();
 
@@ -256,27 +256,19 @@ describe('World registry: one registry per World', () => {
 });
 
 describe('World registry: destroy', () => {
-  it('deletes only from the stores the entity has', () => {
+  it('cost pin, not behaviour: destroy makes one Map delete per store the entity is in', () => {
     const world = new World();
     const defs = tags(10, 'Store');
-    for (const def of defs) world.add(world.spawn(), def);
+    registerAll(world, defs);
     const e = world.spawn();
-    const own = defs[4] as ComponentDef<undefined>;
+    const own = at(defs, 4);
     world.add(e, own);
 
-    const original = Map.prototype.delete;
-    let deletesOfEntity = 0;
-    try {
-      Map.prototype.delete = function (this: Map<unknown, unknown>, key: unknown): boolean {
-        if (key === e) deletesOfEntity++;
-        return original.call(this, key);
-      };
-      world.destroy(e);
-    } finally {
-      Map.prototype.delete = original;
-    }
+    const deletesOfEntity = countDeletesOf(e, () => world.destroy(e));
 
-    // One for the archetype entry, one for the single store it was in.
+    // Tied to the World's private storage layout, so a storage refactor may
+    // change the number: one for the archetype entry, one for the single
+    // store it was in.
     expect(deletesOfEntity).toBe(2);
     expect(world.exists(e)).toBe(false);
     expect(world.get(e, own)).toBeUndefined();
@@ -285,19 +277,19 @@ describe('World registry: destroy', () => {
   it('removes every component the entity had', () => {
     const world = new World();
     const all = Array.from({ length: 32 }, (_, i) => literal(`Held${i}`, () => ({ i })));
-    for (const def of all) world.add(world.spawn(), def);
+    registerAll(world, all);
     const held = [0, 5, 31];
     const e = world.spawn();
     const keep = world.spawn();
     for (const i of held) {
-      world.add(e, all[i] as ComponentDef<{ i: number }>);
-      world.add(keep, all[i] as ComponentDef<{ i: number }>);
+      world.add(e, at(all, i));
+      world.add(keep, at(all, i));
     }
 
     world.destroy(e);
 
     for (const i of held) {
-      const def = all[i] as ComponentDef<{ i: number }>;
+      const def = at(all, i);
       expect(world.get(e, def)).toBeUndefined();
       expect(world.get(keep, def)).toEqual({ i });
     }
@@ -305,32 +297,58 @@ describe('World registry: destroy', () => {
 });
 
 describe('World registry: the 32nd definition', () => {
-  it('adds, queries, removes and destroys', () => {
+  /** `Top` is the World's 32nd type (the int32 sign bit); `e` holds only `Low`, the 1st. */
+  function signBitWorld() {
     const world = new World();
     const Low = literal('Low', () => ({ l: 1 }));
     const e = world.spawn();
     world.add(e, Low);
-    for (const def of tags(30, 'Fill')) world.add(world.spawn(), def);
+    registerAll(world, tags(30, 'Fill'));
     const Top = literal('Top', () => ({ t: 1 }));
     const q = world.query(Top);
-    const qWithout = world.queryBuilder().with(Low).without(Top).build();
+    return { world, e, Low, Top, q };
+  }
 
-    expect(qWithout.has(e)).toBe(true);
+  it('add stores its data and matches a query on it', () => {
+    const { world, e, Top, q } = signBitWorld();
+    expect(world.has(e, Top)).toBe(false);
+    expect(q.has(e)).toBe(false);
+
     world.add(e, Top, { t: 7 });
 
     expect(world.has(e, Top)).toBe(true);
     expect(world.get(e, Top)).toEqual({ t: 7 });
     expect(q.has(e)).toBe(true);
+  });
+
+  it('a without() query on it drops the entity once it is added', () => {
+    const { world, e, Low, Top } = signBitWorld();
+    const qWithout = world.queryBuilder().with(Low).without(Top).build();
+    expect(qWithout.has(e)).toBe(true);
+
+    world.add(e, Top, { t: 7 });
+
     expect(qWithout.has(e)).toBe(false);
+  });
+
+  it('remove clears it and leaves a lower type in place', () => {
+    const { world, e, Low, Top, q } = signBitWorld();
+    world.add(e, Top, { t: 7 });
 
     world.remove(e, Top);
+
     expect(world.has(e, Top)).toBe(false);
     expect(world.get(e, Top)).toBeUndefined();
     expect(world.has(e, Low)).toBe(true);
     expect(q.has(e)).toBe(false);
+  });
 
+  it('destroy empties its store along with the lower ones', () => {
+    const { world, e, Low, Top, q } = signBitWorld();
     world.add(e, Top);
+
     world.destroy(e);
+
     expect(world.get(e, Top)).toBeUndefined();
     expect(world.get(e, Low)).toBeUndefined();
     expect(q.count).toBe(0);

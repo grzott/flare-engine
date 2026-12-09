@@ -201,7 +201,7 @@ describe('shuffle', () => {
   it('preserves all elements', () => {
     const arr = [1, 2, 3, 4, 5];
     shuffle(arr);
-    expect(arr.sort()).toEqual([1, 2, 3, 4, 5]);
+    expect([...arr].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
   });
   it('handles empty array', () => {
     expect(shuffle([])).toEqual([]);
@@ -226,7 +226,7 @@ describe('choose', () => {
   });
 });
 
-describe('SeededRNG state round-trip (M9)', () => {
+describe('SeededRNG state round-trip', () => {
   it('restoring a captured state replays the identical sequence', () => {
     // The point of the feature: a save file stores getState(), and a reload
     // continues the run exactly where it left off.

@@ -1,32 +1,36 @@
 import { describe, expect, it } from 'bun:test';
-import type { ComponentDef } from '../src/component.js';
-import { defineComponent } from '../src/component.js';
 import type { Query } from '../src/query.js';
 import { World } from '../src/world.js';
+import { at, countDeletesOf, defs, registerAll, sorted } from './support/world.js';
 
 // A World's archetype masks grow one 32-bit word per 32 registered component
 // types. These tests put required and excluded types in different words, and
 // cross the 32nd, 64th and 96th registration with entities and queries alive.
 
-function defs(count: number, prefix: string): ComponentDef<{ i: number }>[] {
-  return Array.from({ length: count }, (_, i) => defineComponent(`${prefix}${i}`, () => ({ i })));
+/** A 128-type World and one bare entity, for queries that span archetype words. */
+function wideWorld(prefix: string) {
+  const types = defs(128, prefix);
+  const world = new World();
+  registerAll(world, types);
+  return { types, world, e: world.spawn() };
 }
 
-function at<T>(list: readonly T[], i: number): T {
-  const item = list[i];
-  if (item === undefined) throw new Error(`no element ${i}`);
-  return item;
-}
-
-function sorted(q: Query): number[] {
-  return [...q.entities].sort((a, b) => a - b);
-}
-
-/** Register every definition in order, so `types[i]` is the World's i-th type. */
-function registerAll(world: World, types: readonly ComponentDef<unknown>[]): void {
-  const e = world.spawn();
-  for (const def of types) world.add(e, def);
-  world.destroy(e);
+/**
+ * A one-word World holding `before` (types 0 and 1) and two queries built on
+ * it. `grow()` registers types 3..79 on `before`, taking the World to three words.
+ */
+function worldAboutToGrow() {
+  const types = defs(80, 'Old');
+  const world = new World();
+  const before = world.spawn();
+  world.add(before, at(types, 0));
+  world.add(before, at(types, 1));
+  const required = world.query(at(types, 0), at(types, 1));
+  const excluding = world.queryBuilder().with(at(types, 0)).without(at(types, 2)).build();
+  const grow = (): void => {
+    for (let t = 3; t < 80; t++) world.add(before, at(types, t));
+  };
+  return { types, world, before, required, excluding, grow };
 }
 
 describe('World with more than 32 component types', () => {
@@ -80,48 +84,47 @@ describe('World with more than 32 component types', () => {
     expect(q.has(e)).toBe(false);
   });
 
-  it('with() in one word and without() in another', () => {
-    const types = defs(128, 'Exc');
-    const world = new World();
-    registerAll(world, types);
-    const lowWithHighWithout = world
-      .queryBuilder()
-      .with(at(types, 1))
-      .without(at(types, 70))
-      .build();
-    const highWithLowWithout = world
-      .queryBuilder()
-      .with(at(types, 70))
-      .without(at(types, 1))
-      .build();
-    const highWithHighWithout = world
+  it('with() in the first word and without() in a high word', () => {
+    const { types, world, e } = wideWorld('ExcLowHigh');
+    const q = world.queryBuilder().with(at(types, 1)).without(at(types, 70)).build();
+
+    world.add(e, at(types, 1));
+    expect(q.has(e)).toBe(true);
+    world.add(e, at(types, 70));
+    expect(q.has(e)).toBe(false);
+    world.remove(e, at(types, 1));
+    expect(q.has(e)).toBe(false);
+  });
+
+  it('with() in a high word and without() in the first word', () => {
+    const { types, world, e } = wideWorld('ExcHighLow');
+    const q = world.queryBuilder().with(at(types, 70)).without(at(types, 1)).build();
+
+    world.add(e, at(types, 1));
+    expect(q.has(e)).toBe(false);
+    world.add(e, at(types, 70));
+    expect(q.has(e)).toBe(false);
+    world.remove(e, at(types, 1));
+    expect(q.has(e)).toBe(true);
+  });
+
+  it('with() and without() in four different high-word positions', () => {
+    const { types, world, e } = wideWorld('ExcHighHigh');
+    const q = world
       .queryBuilder()
       .with(at(types, 33), at(types, 127))
       .without(at(types, 64), at(types, 96))
       .build();
-    const e = world.spawn();
-
-    world.add(e, at(types, 1));
-    expect(lowWithHighWithout.has(e)).toBe(true);
-    expect(highWithLowWithout.has(e)).toBe(false);
-
-    world.add(e, at(types, 70));
-    expect(lowWithHighWithout.has(e)).toBe(false);
-    expect(highWithLowWithout.has(e)).toBe(false);
-
-    world.remove(e, at(types, 1));
-    expect(lowWithHighWithout.has(e)).toBe(false);
-    expect(highWithLowWithout.has(e)).toBe(true);
 
     world.add(e, at(types, 33));
     world.add(e, at(types, 127));
-    expect(highWithHighWithout.has(e)).toBe(true);
+    expect(q.has(e)).toBe(true);
     world.add(e, at(types, 96));
-    expect(highWithHighWithout.has(e)).toBe(false);
+    expect(q.has(e)).toBe(false);
     world.remove(e, at(types, 96));
-    expect(highWithHighWithout.has(e)).toBe(true);
+    expect(q.has(e)).toBe(true);
     world.add(e, at(types, 64));
-    expect(highWithHighWithout.has(e)).toBe(false);
+    expect(q.has(e)).toBe(false);
   });
 
   it('fires onEntityAdded / onEntityRemoved for transitions in a high word', () => {
@@ -169,7 +172,7 @@ describe('World with more than 32 component types', () => {
     for (const q of queries) expect([...q.entities]).toEqual([keep]);
   });
 
-  it('destroy deletes only from the stores the entity is in', () => {
+  it('cost pin, not behaviour: destroy makes one Map delete per store the entity is in', () => {
     const types = defs(100, 'Del');
     const world = new World();
     registerAll(world, types);
@@ -178,19 +181,11 @@ describe('World with more than 32 component types', () => {
     world.add(e, at(types, 50));
     world.add(e, at(types, 99));
 
-    const original = Map.prototype.delete;
-    let deletesOfEntity = 0;
-    try {
-      Map.prototype.delete = function (this: Map<unknown, unknown>, key: unknown): boolean {
-        if (key === e) deletesOfEntity++;
-        return original.call(this, key);
-      };
-      world.destroy(e);
-    } finally {
-      Map.prototype.delete = original;
-    }
+    const deletesOfEntity = countDeletesOf(e, () => world.destroy(e));
 
-    // The three stores it was in, its archetype entry and its row entry; no query is registered.
+    // Tied to the World's private storage layout, so a storage refactor may
+    // change the number: the three stores it was in, its archetype entry and
+    // its row entry; no query is registered.
     expect(deletesOfEntity).toBe(5);
   });
 
@@ -268,23 +263,22 @@ describe('World growing past 32 component types', () => {
     expect(world.get(at(early, 69), at(types, 69))).toEqual({ i: -69 });
   });
 
-  it('a query created before the World grew keeps matching, for old and new entities', () => {
-    const types = defs(80, 'Old');
-    const world = new World();
-    const before = world.spawn();
-    world.add(before, at(types, 0));
-    world.add(before, at(types, 1));
-    const required = world.query(at(types, 0), at(types, 1));
-    const excluding = world.queryBuilder().with(at(types, 0)).without(at(types, 2)).build();
+  it('a query created before the World grew keeps the entity it already matched', () => {
+    const { before, required, excluding, grow } = worldAboutToGrow();
     expect(required.has(before)).toBe(true);
     expect(excluding.has(before)).toBe(true);
 
-    for (let t = 3; t < 80; t++) world.add(before, at(types, t));
+    grow();
 
     expect(required.has(before)).toBe(true);
     expect(excluding.has(before)).toBe(true);
+  });
 
+  it('a query created before the World grew matches an entity spawned after', () => {
+    const { types, world, required, excluding, grow } = worldAboutToGrow();
+    grow();
     const after = world.spawn();
+
     world.add(after, at(types, 79));
     expect(required.has(after)).toBe(false);
     world.add(after, at(types, 0));
@@ -294,6 +288,14 @@ describe('World growing past 32 component types', () => {
     expect(required.has(after)).toBe(true);
     world.add(after, at(types, 2));
     expect(excluding.has(after)).toBe(false);
+  });
+
+  it('a query created before the World grew drops entities on remove and destroy', () => {
+    const { types, world, before, required, excluding, grow } = worldAboutToGrow();
+    grow();
+    const after = world.spawn();
+    for (const t of [79, 0, 1, 2]) world.add(after, at(types, t));
+    expect(sorted(required)).toEqual([before, after]);
 
     world.remove(before, at(types, 1));
     expect(required.has(before)).toBe(false);

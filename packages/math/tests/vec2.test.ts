@@ -133,13 +133,15 @@ describe('Vec2.slerp', () => {
     const a = { x: 1, y: 0 };
     const b = { x: 0, y: 1 };
     const r = Vec2.slerp(a, b, 0);
-    expect(Vec2.equals(r, a)).toBe(true);
+    expect(r.x).toBeCloseTo(1, 12);
+    expect(r.y).toBeCloseTo(0, 12);
   });
   it('t=1 returns b', () => {
     const a = { x: 1, y: 0 };
     const b = { x: 0, y: 1 };
     const r = Vec2.slerp(a, b, 1);
-    expect(Vec2.equals(r, b)).toBe(true);
+    expect(r.x).toBeCloseTo(0, 12);
+    expect(r.y).toBeCloseTo(1, 12);
   });
   it('midpoint has unit length for unit inputs', () => {
     const r = Vec2.slerp({ x: 1, y: 0 }, { x: 0, y: 1 }, 0.5);
@@ -154,7 +156,7 @@ describe('Vec2.slerp', () => {
     const a = { x: 1, y: 0 };
     const b = { x: 1, y: 0 };
     const r = Vec2.slerp(a, b, 0.5);
-    expect(Vec2.equals(r, a)).toBe(true);
+    expect(r).toEqual({ x: 1, y: 0 });
   });
 });
 
@@ -296,25 +298,26 @@ describe('Vec2.angle', () => {
     expect(Vec2.angle({ x: 1, y: 0 })).toBe(0);
   });
   it('up is -PI/2', () => {
-    expect(Vec2.angle({ x: 0, y: -1 })).toBeCloseTo(-Math.PI / 2);
+    expect(Vec2.angle({ x: 0, y: -1 })).toBeCloseTo(-Math.PI / 2, 12);
   });
   it('left is PI', () => {
-    expect(Vec2.angle({ x: -1, y: 0 })).toBeCloseTo(Math.PI);
+    expect(Vec2.angle({ x: -1, y: 0 })).toBeCloseTo(Math.PI, 12);
   });
 });
 
 describe('Vec2.rotate', () => {
   it('rotate right by PI/2 gives up (screen coords)', () => {
     const r = Vec2.rotate({ x: 1, y: 0 }, -Math.PI / 2);
-    expect(Vec2.equals(r, { x: 0, y: -1 })).toBe(true);
+    expect(r.x).toBeCloseTo(0, 12);
+    expect(r.y).toBeCloseTo(-1, 12);
   });
   it('rotate by 0 is identity', () => {
-    const v = { x: 3, y: 4 };
-    expect(Vec2.equals(Vec2.rotate(v, 0), v)).toBe(true);
+    expect(Vec2.rotate({ x: 3, y: 4 }, 0)).toEqual({ x: 3, y: 4 });
   });
   it('rotate by 2PI is identity', () => {
-    const v = { x: 3, y: 4 };
-    expect(Vec2.equals(Vec2.rotate(v, Math.PI * 2), v)).toBe(true);
+    const r = Vec2.rotate({ x: 3, y: 4 }, Math.PI * 2);
+    expect(r.x).toBeCloseTo(3, 12);
+    expect(r.y).toBeCloseTo(4, 12);
   });
   it('rotate down by PI/2 gives left', () => {
     const r = Vec2.rotate({ x: 0, y: 1 }, Math.PI / 2);
@@ -384,8 +387,8 @@ describe('Vec2.scaleToLengthInto', () => {
   it('diagonal vector preserves direction with magnitude == length', () => {
     const out = vec2();
     Vec2.scaleToLengthInto(3, 4, 10, out);
-    expect(out.x).toBeCloseTo(6);
-    expect(out.y).toBeCloseTo(8);
+    // |(3,4)| = 5, so the factor is exactly 10 / 5 = 2.
+    expect(out).toEqual({ x: 6, y: 8 });
   });
   it('zero vector writes zeros', () => {
     const out = vec2(99, 99);
@@ -445,10 +448,12 @@ describe('Vec2.turnVelocityTowardInto', () => {
     expect(out.y).toBe(0);
   });
 
-  it('writes into out and does not allocate a new object', () => {
+  it('overwrites stale out values with the turned velocity', () => {
+    // Unit velocity at angle 0, target at angle PI: the turn is clamped to +0.2 rad.
     const out = vec2(99, 99);
     Vec2.turnVelocityTowardInto(1, 0, -1, 0, 0.2, out);
-    expect(out.x).not.toBe(99);
+    expect(out.x).toBeCloseTo(Math.cos(0.2), 12);
+    expect(out.y).toBeCloseTo(Math.sin(0.2), 12);
   });
 });
 
@@ -468,7 +473,7 @@ describe('Vec2.perp', () => {
     expect(Vec2.length(Vec2.perp(v))).toBeCloseTo(5, 12);
   });
 
-  it('writes into out and returns it without allocating', () => {
+  it('writes into out and returns it', () => {
     const out = { x: 0, y: 0 };
     const r = Vec2.perp({ x: 2, y: 5 }, out);
     expect(r).toBe(out);
@@ -497,7 +502,7 @@ describe('Vec2.crossSV', () => {
     expect(Vec2.crossSV(0, { x: 3, y: 4 })).toEqual({ x: -0, y: 0 });
   });
 
-  it('writes into out and returns it without allocating', () => {
+  it('writes into out and returns it', () => {
     const out = { x: 0, y: 0 };
     const r = Vec2.crossSV(3, { x: 1, y: 2 }, out);
     expect(r).toBe(out);

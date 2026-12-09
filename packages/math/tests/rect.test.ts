@@ -3,22 +3,26 @@ import { Rect } from '../src/index.js';
 
 describe('Rect.contains', () => {
   const r = { x: 0, y: 0, width: 10, height: 10 };
-  it('point inside', () => expect(Rect.contains(r, { x: 5, y: 5 })).toBe(true));
-  it('point on edge', () => expect(Rect.contains(r, { x: 0, y: 0 })).toBe(true));
-  it('point on far edge', () => expect(Rect.contains(r, { x: 10, y: 10 })).toBe(true));
-  it('point outside left', () => expect(Rect.contains(r, { x: -1, y: 5 })).toBe(false));
-  it('point outside right', () => expect(Rect.contains(r, { x: 11, y: 5 })).toBe(false));
-  it('point outside top', () => expect(Rect.contains(r, { x: 5, y: -1 })).toBe(false));
-  it('point outside bottom', () => expect(Rect.contains(r, { x: 5, y: 11 })).toBe(false));
+  it('contains a point inside', () => expect(Rect.contains(r, { x: 5, y: 5 })).toBe(true));
+  it('contains its min corner', () => expect(Rect.contains(r, { x: 0, y: 0 })).toBe(true));
+  it('contains its max corner', () => expect(Rect.contains(r, { x: 10, y: 10 })).toBe(true));
+  it('does not contain a point left of it', () =>
+    expect(Rect.contains(r, { x: -1, y: 5 })).toBe(false));
+  it('does not contain a point right of it', () =>
+    expect(Rect.contains(r, { x: 11, y: 5 })).toBe(false));
+  it('does not contain a point above it', () =>
+    expect(Rect.contains(r, { x: 5, y: -1 })).toBe(false));
+  it('does not contain a point below it', () =>
+    expect(Rect.contains(r, { x: 5, y: 11 })).toBe(false));
 });
 
 describe('Rect.intersects', () => {
-  it('overlapping rects', () => {
+  it('partially overlapping rects intersect', () => {
     expect(
       Rect.intersects({ x: 0, y: 0, width: 10, height: 10 }, { x: 5, y: 5, width: 10, height: 10 }),
     ).toBe(true);
   });
-  it('non-overlapping rects', () => {
+  it('disjoint rects do not intersect', () => {
     expect(
       Rect.intersects({ x: 0, y: 0, width: 5, height: 5 }, { x: 10, y: 10, width: 5, height: 5 }),
     ).toBe(false);
@@ -28,7 +32,7 @@ describe('Rect.intersects', () => {
       Rect.intersects({ x: 0, y: 0, width: 5, height: 5 }, { x: 5, y: 0, width: 5, height: 5 }),
     ).toBe(false);
   });
-  it('contained rect', () => {
+  it('a rect intersects one it contains', () => {
     expect(
       Rect.intersects({ x: 0, y: 0, width: 10, height: 10 }, { x: 2, y: 2, width: 3, height: 3 }),
     ).toBe(true);

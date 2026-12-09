@@ -129,6 +129,44 @@ describe('Clock.repeat', () => {
     clock.update(0.15);
     expect(count).toBe(1);
   });
+
+  it('fires at most once per update, paying a multi-interval dt back one fire per later update', () => {
+    const clock = new Clock();
+    let count = 0;
+    // Binary fractions, so the remaining-time arithmetic below is exact.
+    clock.repeat(0.25, () => {
+      count++;
+    });
+    // Four intervals elapse in one update: one fire, three still owed.
+    clock.update(1);
+    expect(count).toBe(1);
+    // The debt is carried, so each later update fires once even with no time passing.
+    clock.update(0);
+    expect(count).toBe(2);
+    clock.update(0);
+    expect(count).toBe(3);
+    clock.update(0);
+    expect(count).toBe(4);
+    // Debt paid: the next fire needs a full interval again.
+    clock.update(0);
+    expect(count).toBe(4);
+    clock.update(0.25);
+    expect(count).toBe(5);
+  });
+
+  it('repeat(0) fires once on the next update and never again, like a one-shot', () => {
+    const clock = new Clock();
+    let count = 0;
+    clock.repeat(0, () => {
+      count++;
+    });
+    expect(count).toBe(0);
+    clock.update(0.1);
+    expect(count).toBe(1);
+    clock.update(0.1);
+    clock.update(0.1);
+    expect(count).toBe(1);
+  });
 });
 
 describe('Clock.reset', () => {

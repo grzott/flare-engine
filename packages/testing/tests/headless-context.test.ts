@@ -1,26 +1,9 @@
-import { describe, expect, mock, test } from 'bun:test';
-
-// Same restore-the-real-module dance as test-world.test.ts / mock-input.test.ts:
-// other packages' test files mock these modules with stripped stubs, and the
-// plain-object spread is what makes Bun's mock.module replace a cached entry.
-// ecs is mocked before render is imported so render-system.ts resolves the
-// same ecs module the context's World comes from.
-const _realCore = await import('../../core/src/index.js');
-mock.module('@flare-engine/core', () => ({ ..._realCore }));
-const _realEcs = await import('../../ecs/src/index.js');
-mock.module('@flare-engine/ecs', () => ({ ..._realEcs }));
-const _realInput = await import('../../input/src/index.js');
-mock.module('@flare-engine/input', () => ({ ..._realInput }));
-const _realAssets = await import('../../assets/src/index.js');
-mock.module('@flare-engine/assets', () => ({ ..._realAssets }));
-const _realRender = await import('../../render/src/index.js');
-mock.module('@flare-engine/render', () => ({ ..._realRender }));
-
-const { createHeadlessContext } = await import('../src/headless-context.js');
-const { MockInputManager } = await import('../src/mock-input.js');
-const { Position, Velocity } = _realEcs;
-const { AssetManager, getFrame } = _realAssets;
-const { Camera2D } = _realRender;
+import { describe, expect, test } from 'bun:test';
+import { AssetManager, getFrame } from '@flare-engine/assets';
+import { Position, Velocity } from '@flare-engine/ecs';
+import { Camera2D } from '@flare-engine/render';
+import { createHeadlessContext } from '../src/headless-context.js';
+import { MockInputManager } from '../src/mock-input.js';
 
 const DT = 1 / 60;
 const FRAMES = 1000;
@@ -72,7 +55,8 @@ describe('createHeadlessContext', () => {
   });
 
   test('builds on createTestWorld: fake clock wired, fixedDt and maxDt forwarded', () => {
-    const ctx = createHeadlessContext({ fixedDt: 1 / 30, maxDt: 0.1 });
+    // 0.12 s is 3.6 fixed steps: three ticks with a remainder, away from a step boundary.
+    const ctx = createHeadlessContext({ fixedDt: 1 / 30, maxDt: 0.12 });
     expect(ctx.loop.tick).toBe(ctx.clock.requestFrame);
     expect(ctx.loop.cancelTick).toBe(ctx.clock.cancelFrame);
     expect(ctx.loop.clock.fixedDt).toBeCloseTo(1 / 30);
@@ -81,7 +65,7 @@ describe('createHeadlessContext', () => {
       fixedTicks++;
     });
     ctx.step(1);
-    expect(ctx.loop.clock.rawDt).toBe(0.1);
+    expect(ctx.loop.clock.rawDt).toBe(0.12);
     expect(fixedTicks).toBe(3);
   });
 

@@ -12,8 +12,8 @@ import {
 } from '../src/curves.js';
 import type { Vec2 } from '../src/vec2.js';
 
-/** OSS-M9. Known-answer tests against values derived by hand, not by running
- *  the implementation and pasting the output. */
+/** Known-answer tests against values derived by hand, not by running the
+ *  implementation and pasting the output. */
 
 const v = (): Vec2 => ({ x: 0, y: 0 });
 

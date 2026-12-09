@@ -17,15 +17,14 @@ export interface CoroutineHandle {
    */
   readonly cancelled: boolean;
   /**
-   * Whether a rejected `yield Promise` ended the coroutine without the generator recovering.
-   * Implies `done`; mutually exclusive with `cancelled`. The failure is never re-raised as an
-   * unhandled rejection; this is the channel.
+   * Whether the generator threw: a synchronous throw in its body, or a rejected `yield Promise`
+   * it did not recover from. Implies `done`; mutually exclusive with `cancelled`. The throw never
+   * escapes `update()` or `start()`, nor becomes an unhandled rejection; this is the channel.
    */
   readonly failed: boolean;
   /**
-   * What the generator threw when `failed` — the rejection reason, unless a `catch`/`finally`
-   * block threw something else. `undefined` while running, after a clean finish, or after a
-   * cancel. Test `failed` rather than `error`: a bare `reject()` rejects with `undefined`.
+   * What the generator threw when `failed`. `undefined` while running, after a clean finish, or
+   * after a cancel. Test `failed` rather than `error`: a bare `reject()` rejects with `undefined`.
    */
   readonly error: unknown;
   /** Cancel the coroutine. Its pending `finally` blocks run; it will not resume. */
@@ -149,8 +148,19 @@ export class CoroutineManager {
   }
 
   private advance(state: CoroutineState): void {
+    let result: IteratorResult<CoroutineYield, void>;
     state.running = true;
-    const result = state.gen.next();
+    try {
+      result = state.gen.next();
+    } catch (thrown) {
+      state.running = false;
+      // Cancelled itself before throwing: stays cancelled, never both
+      if (state.done) return;
+      state.done = true;
+      state.failed = true;
+      state.error = thrown;
+      return;
+    }
     state.running = false;
     this.dispatch(state, result);
   }

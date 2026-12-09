@@ -28,6 +28,10 @@ export function decodeImage(
   Skia: SkiaImageDecodeModuleLike,
   bytes: Uint8Array,
 ): SkImageLike | null {
-  const data = Skia.Data.fromBytes(bytes);
-  return Skia.Image.MakeImageFromEncoded(data);
+  try {
+    const data = Skia.Data.fromBytes(bytes);
+    return Skia.Image.MakeImageFromEncoded(data);
+  } catch {
+    return null;
+  }
 }

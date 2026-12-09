@@ -10,7 +10,7 @@ export interface EmitterConfig {
   rate: number;
   /** Particle lifetime in seconds. */
   lifetime: number;
-  /** Min lifetime (if set, actual lifetime is random between lifetime and lifetimeMax). */
+  /** Max lifetime (if set, actual lifetime is random between lifetime and lifetimeMax). */
   lifetimeMax?: number;
   /** Initial speed in pixels/second. */
   speed: number;
@@ -165,7 +165,7 @@ export class ParticleEmitter {
       p.x = this.x;
       p.y = this.y;
       const angle = c.direction + this._randomRange(-c.spread, c.spread);
-      const speed = c.speedMax ? this._randomRange(c.speed, c.speedMax) : c.speed;
+      const speed = c.speedMax !== undefined ? this._randomRange(c.speed, c.speedMax) : c.speed;
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed;
     } else {
@@ -176,12 +176,13 @@ export class ParticleEmitter {
       // otherwise `direction` still rules, exactly as for a point emitter.
       const base = hasRadialNormal(shape) ? Math.atan2(s.ny, s.nx) : c.direction;
       const angle = base + this._randomRange(-c.spread, c.spread);
-      const speed = c.speedMax ? this._randomRange(c.speed, c.speedMax) : c.speed;
+      const speed = c.speedMax !== undefined ? this._randomRange(c.speed, c.speedMax) : c.speed;
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed;
     }
 
-    const lifetime = c.lifetimeMax ? this._randomRange(c.lifetime, c.lifetimeMax) : c.lifetime;
+    const lifetime =
+      c.lifetimeMax !== undefined ? this._randomRange(c.lifetime, c.lifetimeMax) : c.lifetime;
     p.life = lifetime;
     p.maxLife = lifetime;
 
@@ -203,9 +204,10 @@ export class ParticleEmitter {
     }
 
     if (c.angularVelocity !== undefined) {
-      p.angularVelocity = c.angularVelocityMax
-        ? this._randomRange(c.angularVelocity, c.angularVelocityMax)
-        : c.angularVelocity;
+      p.angularVelocity =
+        c.angularVelocityMax !== undefined
+          ? this._randomRange(c.angularVelocity, c.angularVelocityMax)
+          : c.angularVelocity;
     }
 
     return true;

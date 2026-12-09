@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { flip } from '../../src/core/presets';
+import { flip, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import type { ToastStore } from '../../src/runtime/toast-store';
@@ -112,10 +112,95 @@ test('a toast enters with the toaster preset, or with its own', () => {
   show('a');
   // A slide and its paint: two animations on the element.
   expect(waapi.liveOn(toastOf('a'))).toHaveLength(2);
+  expect(waapi.liveOn(toastOf('a'))[0]!.keyframes[0]!.transform).toBe(
+    'translate(0px, 48px) rotate(0deg) scale(1)',
+  );
 
   show('b', { enter: flip() });
   expect(toastOf('b').style.transformOrigin).not.toBe('');
   expect(toastOf('a').style.transformOrigin).toBe('');
+});
+
+const FLIP_POSE =
+  'perspective(800px) translate(0px, 0px) rotateX(0deg) rotateY(90deg) rotate(0deg) scale(1)';
+
+test('enter of the toaster is what a toast enters with, unless it has its own', () => {
+  mountToaster({ enter: flip() });
+  show('a');
+  expect(toastOf('a').style.transformOrigin).toBe('50% 50%');
+  expect(waapi.liveOn(toastOf('a'))[0]!.keyframes[0]!.transform).toBe(FLIP_POSE);
+
+  show('b', { enter: slide({ from: 'left' }) });
+  expect(toastOf('b').style.transformOrigin).toBe('');
+  expect(waapi.liveOn(toastOf('b'))[0]!.keyframes[0]!.transform).toBe(
+    'translate(-48px, 0px) rotate(0deg) scale(1)',
+  );
+});
+
+test('exit of the toaster is what a toast exits with, unless it has its own', async () => {
+  mountToaster({ exit: flip(), duration: Number.POSITIVE_INFINITY });
+  show('a');
+  show('b', { exit: slide({ from: 'right' }) });
+  await finish(waapi.animations);
+  expect(toastOf('a').style.transformOrigin).toBe('');
+  waapi.reset();
+
+  act(() => store.dismiss());
+  expect(toastOf('a').style.transformOrigin).toBe('50% 50%');
+  expect(waapi.liveOn(toastOf('a'))[0]!.keyframes.at(-1)!.transform).toBe(FLIP_POSE);
+  expect(toastOf('b').style.transformOrigin).toBe('');
+  expect(waapi.liveOn(toastOf('b'))[0]!.keyframes.at(-1)!.transform).toBe(
+    'translate(48px, 0px) rotate(0deg) scale(1)',
+  );
+});
+
+test('offset is how far the container keeps from its edges, inside the safe area', () => {
+  mountToaster({ offset: 32 });
+  show('a');
+  const { style } = document.body.querySelector<HTMLElement>('[data-flare-toaster]')!;
+  expect(style.left).toBe('calc(32px + env(safe-area-inset-left, 0px))');
+  expect(style.right).toBe('calc(32px + env(safe-area-inset-right, 0px))');
+  expect(style.bottom).toBe('calc(32px + env(safe-area-inset-bottom, 0px))');
+  expect(style.top).toBe('');
+});
+
+test('a top position keeps the offset from the top, and the default offset is 16', () => {
+  mountToaster({ position: 'top-left' });
+  show('a');
+  const { style } = document.body.querySelector<HTMLElement>('[data-flare-toaster]')!;
+  expect(style.top).toBe('calc(16px + env(safe-area-inset-top, 0px))');
+  expect(style.left).toBe('calc(16px + env(safe-area-inset-left, 0px))');
+  expect(style.bottom).toBe('');
+  expect(style.alignItems).toBe('flex-start');
+});
+
+test('a -left position keeps the stack to the left', () => {
+  mountToaster({ position: 'bottom-left' });
+  show('a');
+  const container = document.body.querySelector<HTMLElement>('[data-flare-toaster]')!;
+  expect(container.style.alignItems).toBe('flex-start');
+  expect(container.style.flexDirection).toBe('column-reverse');
+});
+
+test('two toasters on one store both show its toasts, each with a timer of its own', () => {
+  mount(
+    <FlareProvider reducedMotion={staticReducedMotion(false)}>
+      <FlareToaster store={store} duration={2} position="top" />
+      <FlareToaster store={store} duration={2} position="bottom" />
+    </FlareProvider>,
+  );
+  show('a');
+  const top = document.body.querySelector<HTMLElement>('[data-flare-toaster="top"]')!;
+  const bottom = document.body.querySelector<HTMLElement>('[data-flare-toaster="bottom"]')!;
+  expect(toasts(top)).toEqual(['a']);
+  expect(toasts(bottom)).toEqual(['a']);
+
+  // Only the timer of the toast under the pointer stops: the other toaster's still dismisses it.
+  pointer(top.querySelector('[data-toast="a"]')!.parentElement!, 'pointerover');
+  advance(1999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
 });
 
 test('a fourth toast waits until one dismisses', async () => {

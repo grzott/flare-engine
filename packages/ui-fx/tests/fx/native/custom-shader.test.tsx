@@ -9,7 +9,7 @@ import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { ContextProbe, settle } from './support';
+import { ContextProbe, freshHost, settle } from './support';
 
 installDom();
 installRnMock();
@@ -19,8 +19,8 @@ const skia = installSkiaMock();
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-const { FlareFxHost } = await import('../../../src/fx/native/host');
-const { compileCustomShader, customShaderEffect } = await import(
+let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { compileCustomShader, customShaderEffect } = await import(
   '../../../src/fx/native/layers/custom-shader'
 );
 
@@ -43,7 +43,14 @@ half4 main(float2 xy) { return image.eval(xy); }`;
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The layer keeps every SkSL text it compiled, and the module under it every text it warned
+  // of, for the life of the process, so each test takes new ones: they have compiled and warned
+  // of nothing, whatever ran before.
+  ({ FlareFxHost } = await freshHost('fx/custom-shader', 'fx/native/layers/custom-shader'));
+  ({ compileCustomShader, customShaderEffect } = await import(
+    '../../../src/fx/native/layers/custom-shader'
+  ));
   skia.reset();
   reanimated.reset();
   warn.mockClear();
@@ -179,6 +186,54 @@ uniform half4 u_tint; half4 main(float2 xy) { return image.eval(xy) * u_tint; }`
     expect(layout.progressAt).toBe(0);
     expect(layout.sizeAt).toBe(5);
   });
+
+  test('a matrix takes its columns times its rows, and moves the uniforms after it', async () => {
+    const sksl = `uniform shader image; uniform float u_progress; uniform float3x3 u_warp;
+uniform float2 u_size; uniform float u_gain;
+half4 main(float2 xy) { return image.eval((u_warp * float3(xy, 1.0)).xy) * half(u_gain); }`;
+    const warp = [1, 0, 0, 0, 1, 0, 5, 6, 1];
+    const preset = shaderEffect({ sksl, uniforms: { u_warp: warp, u_gain: 2 } });
+
+    const { layout } = compileCustomShader(preset);
+    expect(layout.names).toEqual(['u_progress', 'u_warp', 'u_size', 'u_gain']);
+    expect(layout.sizes).toEqual([1, 9, 2, 1]);
+    expect([...layout.floats]).toEqual([0, 1, 0, 0, 0, 1, 0, 5, 6, 1, 0, 0, 2]);
+    expect(layout.progressAt).toBe(0);
+    expect(layout.sizeAt).toBe(10);
+
+    const { events } = await play(preset);
+    frame(0);
+    expect(events).toEqual(['handoff']);
+    expect(uniforms()).toEqual({
+      u_progress: 0,
+      u_warp: warp,
+      u_size: [RECT.width, RECT.height],
+      u_gain: 2,
+    });
+  });
+
+  test('an array takes a float per element, and moves the uniforms after it', async () => {
+    const sksl = `uniform shader image; uniform float u_progress; uniform float u_stops[4];
+uniform float2 u_size; uniform float2 u_points[2];
+half4 main(float2 xy) { return image.eval(xy + u_points[1]) * half(u_stops[3]); }`;
+    const preset = shaderEffect({
+      sksl,
+      uniforms: { u_stops: [0.1, 0.2, 0.3, 0.4], u_points: [5, 6, 7, 8] },
+    });
+
+    const { layout } = compileCustomShader(preset);
+    expect(layout.names).toEqual(['u_progress', 'u_stops', 'u_size', 'u_points']);
+    expect(layout.sizes).toEqual([1, 4, 2, 4]);
+    expect(layout.floats).toEqual(new Float32Array([0, 0.1, 0.2, 0.3, 0.4, 0, 0, 5, 6, 7, 8]));
+    expect(layout.progressAt).toBe(0);
+    expect(layout.sizeAt).toBe(5);
+
+    const { events } = await play(preset);
+    frame(0);
+    expect(events).toEqual(['handoff']);
+    expect(uniforms().u_size).toEqual([RECT.width, RECT.height]);
+    expect(uniforms().u_points).toEqual([5, 6, 7, 8]);
+  });
 });
 
 describe('the shader effect layer', () => {
@@ -311,7 +366,6 @@ describe('SkSL that breaks the contract', () => {
   });
 
   test('a later run of the same preset falls back again, without compiling or warning again', async () => {
-    // Compiled SkSL is kept by its text for the life of the process, so this test has its own.
     const sksl = `${NO_PROGRESS_SKSL} // a later run`;
     const preset = shaderEffect({ sksl });
     await play(preset);
@@ -399,13 +453,30 @@ describe('SkSL that breaks the contract', () => {
 
   test('SkSL that does not compile throws with the compiler error, and falls back', async () => {
     skia.failEffect = true;
-    // Its own text: an earlier test compiled `PLAIN_SKSL`, and that is kept.
-    const preset = shaderEffect({ sksl: `${PLAIN_SKSL} // does not compile` });
+    const preset = shaderEffect({ sksl: PLAIN_SKSL });
     const { events } = await play(preset);
 
     expect(events).toEqual(['fallback']);
     expect(() => compileCustomShader(preset)).toThrow(
       new RangeError('ui-fx: shaderEffect SkSL failed: mock-skia: the SkSL did not compile'),
     );
+    expect(skia.effects).toEqual([PLAIN_SKSL]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test('a compiler that answers null, and throws nothing, falls back the same way', async () => {
+    skia.failEffect = 'null';
+    const preset = shaderEffect({ sksl: PLAIN_SKSL });
+    const { events } = await play(preset);
+
+    expect(events).toEqual(['fallback']);
+    expect(skia.shader.mounts).toBe(0);
+    expect(() => compileCustomShader(preset)).toThrow(
+      new RangeError('ui-fx: shaderEffect SkSL failed: the shader did not compile'),
+    );
+    expect(skia.effects).toEqual([PLAIN_SKSL]);
+    expect(warn.mock.calls).toEqual([
+      ['ui-fx: shaderEffect SkSL failed: the shader did not compile. Playing the live fallback.'],
+    ]);
   });
 });

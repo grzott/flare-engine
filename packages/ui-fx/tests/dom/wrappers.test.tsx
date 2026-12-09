@@ -33,16 +33,30 @@ for (const name of ['react-native', 'react-native-reanimated']) {
 /** The query of every `matchMedia` call. */
 const mediaQueries: string[] = [];
 const media = { matches: false };
+const mediaListeners: ((event: { matches: boolean }) => void)[] = [];
 Reflect.set(globalThis, 'matchMedia', (query: string) => {
   mediaQueries.push(query);
   return {
     get matches() {
       return media.matches;
     },
-    addEventListener() {},
+    addEventListener(_type: string, listener: (event: { matches: boolean }) => void) {
+      mediaListeners.push(listener);
+    },
     removeEventListener() {},
   };
 });
+
+/**
+ * What the media query answers from now on. It tells whoever listens, as a browser does: the
+ * default source of `FlareProvider` is made once per process and keeps what it last heard.
+ */
+const setPrefersReducedMotion = (matches: boolean): void => {
+  media.matches = matches;
+  act(() => {
+    for (const listener of mediaListeners) listener({ matches });
+  });
+};
 
 /** Every press point the wrappers handed to the runtime. */
 const pressPoints: (Vec2Out | null)[] = [];
@@ -119,6 +133,8 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const r of rendered.splice(0)) r.unmount();
+  // A test that failed while the query matched must not calm the ones after it.
+  if (media.matches) setPrefersReducedMotion(false);
 });
 
 test('importing ./dom loads neither react-native nor Reanimated', () => {
@@ -486,23 +502,29 @@ test('unmounting removes the animations from the host', () => {
   expect(waapi.liveOn(box)).toHaveLength(0);
 });
 
-test('the default reduced-motion source is the prefers-reduced-motion media query', () => {
-  media.matches = true;
-  mount(
+test('the default reduced-motion source is the prefers-reduced-motion media query, kept live', () => {
+  const tree = (
     <FlareProvider>
       <FlareDiv enter={slide({ from: 'right' })} />
-    </FlareProvider>,
+    </FlareProvider>
   );
-  media.matches = false;
-  expect(mediaQueries).toEqual(['(prefers-reduced-motion: reduce)']);
+  setPrefersReducedMotion(true);
+  mount(tree);
   // The calm fallback of a slide does not move.
   expect(waapi.animations[0]!.keyframes[0]!.transform).toBe(
     'translate(0px, 0px) rotate(0deg) scale(1)',
   );
 
-  // Every provider shares the one source, so the query is made once.
-  mount(<FlareProvider />);
-  expect(mediaQueries).toHaveLength(1);
+  setPrefersReducedMotion(false);
+  waapi.reset();
+  mount(tree);
+  expect(waapi.animations[0]!.keyframes[0]!.transform).toBe(
+    'translate(48px, 0px) rotate(0deg) scale(1)',
+  );
+
+  // Every provider shares the one source, so the query is made once in the life of the process,
+  // by whichever test first rendered a provider without a source of its own.
+  expect(mediaQueries).toEqual(['(prefers-reduced-motion: reduce)']);
 });
 
 test('a reducedMotion source given to FlareProvider replaces the default one', () => {

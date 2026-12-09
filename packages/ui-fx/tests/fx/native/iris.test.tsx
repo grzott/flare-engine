@@ -16,7 +16,7 @@ import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { ContextProbe, settle } from './support';
+import { ContextProbe, freshHost, settle } from './support';
 
 installDom();
 installRnMock();
@@ -26,8 +26,8 @@ const skia = installSkiaMock();
 spyOn(console, 'warn').mockImplementation(() => {});
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-const { FlareFxHost } = await import('../../../src/fx/native/host');
-const { irisEffect } = await import('../../../src/fx/native/layers/iris');
+let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { irisEffect } = await import('../../../src/fx/native/layers/iris');
 
 type Uniforms = Record<(typeof IRIS_UNIFORMS)[number], number | number[]>;
 
@@ -37,7 +37,11 @@ const PIXEL_RATIO = 2;
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The layer keeps its compiled shader for the life of the process, so each test takes a new
+  // one: it has compiled nothing, whatever ran before.
+  ({ FlareFxHost } = await freshHost('fx/native/layers/iris'));
+  ({ irisEffect } = await import('../../../src/fx/native/layers/iris'));
   skia.reset();
   reanimated.reset();
 });
@@ -137,11 +141,11 @@ const offsetOf = (transform: Record<string, number>[]): { x: number; y: number }
 const linear = (o: Parameters<typeof iris>[0] = {}) =>
   iris({ easing: 'linear', duration: 1, ...o });
 
-// First in the file: the compiled effect is kept for the life of the module once it is made.
 describe('SkSL that does not compile', () => {
   test('plays the live fallback, and mounts nothing', async () => {
     skia.failEffect = true;
     expect(irisEffect()).toBeNull();
+    expect(skia.effects).toEqual([IRIS_SKSL]);
     const { events, target } = await play(iris());
 
     expect(skia.effects).toContain(IRIS_SKSL);
@@ -157,11 +161,22 @@ describe('the iris layer', () => {
     await play(iris());
     frame(0);
 
+    expect(skia.effects).toEqual([IRIS_SKSL]);
     expect(skia.rect.mounts).toBe(1);
     expect(skia.shader.mounts).toBe(1);
     expect(propOf<unknown>(skia.shader.props, 'source')).toEqual({ source: IRIS_SKSL });
     expect(skia.runtimeShader.mounts).toBe(0);
     expect(skia.atlas.mounts).toBe(1);
+  });
+
+  test('a later run draws with the shader the first one compiled', async () => {
+    await play(iris());
+    frame(0);
+    await play(iris());
+    frame(1);
+
+    expect(skia.effects).toEqual([IRIS_SKSL]);
+    expect(skia.shader.mounts).toBe(2);
   });
 
   test('the rect is the whole capture, with the shader measuring from its corner', async () => {

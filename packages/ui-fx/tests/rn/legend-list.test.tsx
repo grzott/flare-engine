@@ -107,6 +107,28 @@ test('the rows of the first render do not enter, and a later one does', () => {
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
 });
 
+test('with animateInitial the rows of the first render enter too', () => {
+  const r = mount(tree(items('a', 'b'), { enter: fade(), animateInitial: true }));
+  expect(reanimated.timings.map((timing) => timing.duration)).toEqual([250, 250]);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(0);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(0);
+});
+
+test('rows appended in one commit wait a stagger apart, and a later commit waits from 0', () => {
+  const options = { enter: fade(), stagger: 0.04 };
+  const r = mount(tree(items('a'), options));
+  r.rerender(tree(items('a', 'b', 'c', 'd'), options));
+  r.rerender(tree(items('a', 'b', 'c', 'd', 'e'), options));
+
+  // A `fade()` runs 250 ms, after the wait of its row.
+  const ran = reanimated.timings.map((timing) => timing.duration ?? Number.NaN);
+  expect(ran).toHaveLength(4);
+  expect(ran[0]).toBe(250);
+  expect(ran[1]).toBeCloseTo(290, 6);
+  expect(ran[2]).toBeCloseTo(330, 6);
+  expect(ran[3]).toBe(250);
+});
+
 test('a row scrolled out and back does not enter again', () => {
   const options = { enter: fade() };
   const r = mount(tree(items('a', 'b'), options));

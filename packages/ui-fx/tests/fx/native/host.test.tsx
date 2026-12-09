@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createRef, StrictMode } from 'react';
 import type { View } from 'react-native';
 import { emerge, shatter } from '../../../src/core/presets';
+import { EMERGE_SKSL } from '../../../src/core/sksl';
 import type { FxRuntime } from '../../../src/runtime/contracts';
 import type { FlareContextValue } from '../../../src/runtime/provider-context';
 import {
@@ -21,6 +22,7 @@ import {
   done,
   drawFirstFrame,
   firstFrame,
+  freshHost,
   layerEffects,
   layers,
   settle,
@@ -33,14 +35,16 @@ installReanimatedMock();
 const skia = installSkiaMock();
 
 // Loaded after the mocks, so the host never reaches the real Skia.
-const { CAPTURE_PADDING, FlareFxHost, FxCaptureRoot, handOff, NativeFxHost } = await import(
-  '../../../src/fx/native/host'
-);
+const { CAPTURE_PADDING, FxCaptureRoot } = await import('../../../src/fx/native/host');
+let { FlareFxHost, handOff, NativeFxHost } = await import('../../../src/fx/native/host');
 const { captureView } = await import('../../../src/fx/native/capture');
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The emerge layer keeps its compiled shader for the life of the process, so each test takes a
+  // new one: it has compiled nothing, whatever ran before.
+  ({ FlareFxHost, handOff, NativeFxHost } = await freshHost('fx/native/layers/emerge'));
   rn.reset();
   skia.reset();
 });
@@ -166,27 +170,32 @@ describe('FlareFxHost', () => {
     expect(skia.canvas.props?.android).toEqual(android);
   });
 
-  test('with no effect for a preset, the run falls back', async () => {
-    // Every snapshot preset has an effect, unless its shader does not compile.
-    skia.failEffect = true;
-    let fx: FxRuntime | null = null;
-    rendered.push(
-      render(
-        <FlareFxHost>
-          <ContextProbe
-            onContext={(ctx) => {
-              fx = ctx.fx;
-            }}
-          />
-        </FlareFxHost>,
-      ),
-    );
-    if (fx === null) throw new Error('no runtime');
-    const { events } = start(fx, emerge({ variant: 'shader' }));
-    await settle();
+  test.each(['throw', 'null'] as const)(
+    'with no effect for a preset, the run falls back: SkSL the compiler answers with a %s',
+    async (failure) => {
+      // Every snapshot preset has an effect, unless its shader does not compile.
+      skia.failEffect = failure;
+      let fx: FxRuntime | null = null;
+      rendered.push(
+        render(
+          <FlareFxHost>
+            <ContextProbe
+              onContext={(ctx) => {
+                fx = ctx.fx;
+              }}
+            />
+          </FlareFxHost>,
+        ),
+      );
+      if (fx === null) throw new Error('no runtime');
+      const { events } = start(fx, emerge({ variant: 'shader' }));
+      await settle();
 
-    expect(events).toEqual(['fallback']);
-  });
+      expect(skia.effects).toEqual([EMERGE_SKSL]);
+      expect(events).toEqual(['fallback']);
+      expect(skia.shader.mounts).toBe(0);
+    },
+  );
 });
 
 describe('a run', () => {
@@ -353,14 +362,33 @@ describe('a run', () => {
     expect(events).toEqual(['end:false']);
   });
 
-  test('the host unmounting ends a playing run unfinished', async () => {
+  test('the host unmounting ends a playing run unfinished, and an exit stays hidden', async () => {
     const { fx, view } = mount();
-    const { events } = start(fx, shatter());
+    const { target, events } = start(fx, shatter());
     await settle();
     firstFrame(layers[0]!);
+    expect(target.hidden.value).toBe(1);
 
     rendered.splice(rendered.indexOf(view), 1);
     view.unmount();
+    expect(events).toEqual(['handoff', 'end:false']);
+    // The element is on its way out: showing it again would flash it.
+    expect(target.hidden.value).toBe(1);
+  });
+
+  test('the host unmounting after the handoff of an enter shows the target again', async () => {
+    const { fx, view } = mount();
+    const { target, events } = start(fx, shatter(), { direction: 1 });
+    await settle();
+    expect(layers[0]!.run.direction).toBe(1);
+    firstFrame(layers[0]!);
+    expect(target.hidden.value).toBe(1);
+    expect(events).toEqual(['handoff']);
+
+    rendered.splice(rendered.indexOf(view), 1);
+    view.unmount();
+    // Only the overlay's last frame would have revealed the element, and that frame never comes.
+    expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['handoff', 'end:false']);
   });
 
@@ -431,6 +459,9 @@ describe('captureView', () => {
     expect(image!.handle).toBe(surface.snapshot);
     // The full-size bitmap is tens of megabytes, so it is released at once.
     expect(full.disposed).toBe(true);
+    // The surface it was redrawn on goes too. The snapshot is the caller's to keep.
+    expect(surface.disposes).toBe(1);
+    expect(surface.snapshot?.disposed).toBe(false);
   });
 
   test('a wide capture is limited by its width', async () => {
@@ -448,6 +479,15 @@ describe('captureView', () => {
   test('resolves null when makeImageFromView rejects', async () => {
     skia.nextImage = null;
     expect(await captureView({ current: {} }, 2048, 24)).toBeNull();
+  });
+
+  test('resolves null when makeImageFromView resolves null', async () => {
+    skia.captureResult = 'null';
+    const ref = { current: {} };
+
+    expect(await captureView(ref, 2048, 24)).toBeNull();
+    expect(skia.captured).toEqual([ref.current]);
+    expect(skia.surfaces).toHaveLength(0);
   });
 
   test('resolves null when the downscale surface cannot be made', async () => {

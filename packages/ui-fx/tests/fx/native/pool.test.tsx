@@ -11,6 +11,7 @@ import {
   cancel,
   done,
   firstFrame,
+  freshHost,
   layerEffects,
   layers,
   settle,
@@ -24,7 +25,7 @@ const skia = installSkiaMock();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
 const { createSpritePool, SPRITE_POOL_CAPACITY } = await import('../../../src/fx/native/pool');
-const { NativeFxHost } = await import('../../../src/fx/native/host');
+let { NativeFxHost } = await import('../../../src/fx/native/host');
 
 interface Xform {
   scos: number;
@@ -42,7 +43,10 @@ interface SrcRect {
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The host remembers that it warned of a full pool for the life of the process, so each test
+  // takes a new one: it has warned of nothing, whatever ran before.
+  ({ NativeFxHost } = await freshHost());
   skia.reset();
 });
 

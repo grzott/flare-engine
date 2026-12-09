@@ -10,7 +10,7 @@ import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { ContextProbe, settle } from './support';
+import { ContextProbe, freshHost, settle } from './support';
 
 installDom();
 installRnMock();
@@ -20,9 +20,9 @@ const skia = installSkiaMock();
 spyOn(console, 'warn').mockImplementation(() => {});
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-const { FlareFxHost } = await import('../../../src/fx/native/host');
-const { dustEffect } = await import('../../../src/fx/native/layers/dust');
-const { emergeEffect } = await import('../../../src/fx/native/layers/emerge');
+let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { dustEffect } = await import('../../../src/fx/native/layers/dust');
+let { emergeEffect } = await import('../../../src/fx/native/layers/emerge');
 
 interface Xform {
   scos: number;
@@ -46,7 +46,12 @@ const PIXEL_RATIO = 2;
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Both layers keep their compiled shader for the life of the process, so each test takes new
+  // ones: they have compiled nothing, whatever ran before.
+  ({ FlareFxHost } = await freshHost('fx/native/layers/dust', 'fx/native/layers/emerge'));
+  ({ dustEffect } = await import('../../../src/fx/native/layers/dust'));
+  ({ emergeEffect } = await import('../../../src/fx/native/layers/emerge'));
   skia.reset();
   reanimated.reset();
 });
@@ -142,7 +147,6 @@ const offsetOf = (transform: Record<string, number>[]): { x: number; y: number }
   return at;
 };
 
-// First in the file: the compiled effect is kept for the life of the module once it is made.
 describe('SkSL that does not compile', () => {
   test('plays the live fallback, and mounts nothing', async () => {
     skia.failEffect = true;
@@ -172,9 +176,20 @@ describe('the dust layer', () => {
     await play(dust());
     frame(0);
 
+    expect(skia.effects).toEqual([DUST_SKSL]);
     expect(skia.rect.mounts).toBe(1);
     expect(skia.shader.mounts).toBe(1);
     expect(propOf<unknown>(skia.shader.props, 'source')).toEqual({ source: DUST_SKSL });
+  });
+
+  test('a later run draws with the shader the first one compiled', async () => {
+    await play(dust());
+    frame(0);
+    await play(dust());
+    frame(1);
+
+    expect(skia.effects).toEqual([DUST_SKSL]);
+    expect(skia.shader.mounts).toBe(2);
   });
 
   test('never mounts the RuntimeShader image filter', async () => {

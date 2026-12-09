@@ -406,6 +406,34 @@ test('phase is exiting from the removing render until release', async () => {
   expect(h.phases.slice(before).every((phase) => phase === 'exiting')).toBe(true);
 });
 
+test('phase is exiting before the snapshot handoff hides the target', async () => {
+  const h = harness();
+  const options = { exit: shatter() };
+  const r = h.mount(options);
+  // What the tree had committed at the moment the runtime hid the target.
+  const phaseAtHide: (string | null)[] = [];
+  const hideSync = h.target.hideSync;
+  h.target.hideSync = () => {
+    phaseAtHide.push(phaseOf(r));
+    hideSync();
+  };
+
+  r.rerender(h.tree(false, options));
+  expect(h.handle().phase).toBe('exiting');
+  expect(phaseOf(r)).toBe('exiting');
+  expect(h.target.hidden.value).toBe(0);
+
+  await settle();
+  expect(h.fx.runs[0]!.mounted).toBe(true);
+  expect(h.handle().phase).toBe('exiting');
+  expect(h.target.hidden.value).toBe(0);
+  expect(phaseAtHide).toEqual([]);
+
+  act(() => h.fx.handoff());
+  expect(phaseAtHide).toEqual(['exiting']);
+  expect(h.target.hidden.value).toBe(1);
+});
+
 test('phase returns to present when the element re-presents', () => {
   const h = harness();
   const options = { exit: fade() };
@@ -763,6 +791,36 @@ test('onFx reports the start and end of each cause', () => {
     'exit:start:false',
     'exit:end:true',
   ]);
+});
+
+test('an element removed while entering: the enter ends unfinished and its late end is ignored', () => {
+  const h = harness();
+  const events: string[] = [];
+  const options: FlareElementOptions = {
+    enter: fade(),
+    exit: fade(),
+    onFx: (e) => events.push(`${e.cause}:${e.phase}:${e.finished}`),
+  };
+  const r = h.mount(options);
+  expect(phaseOf(r)).toBe('entering');
+
+  r.rerender(h.tree(false, options));
+  expect(events).toEqual(['enter:start:false', 'enter:end:false', 'exit:start:false']);
+  expect(h.driver.plays.map((play) => play.direction)).toEqual([1, -1]);
+  expect(h.onEntered).not.toHaveBeenCalled();
+
+  // The driver reports the replaced enter animation as over, after the exit took the element.
+  act(() => h.driver.plays[0]!.onEnd(true));
+  expect(h.onEntered).not.toHaveBeenCalled();
+  expect(events).toEqual(['enter:start:false', 'enter:end:false', 'exit:start:false']);
+  expect(phaseOf(r)).toBe('exiting');
+  expect(boxes(r)).toHaveLength(1);
+  expect(h.onExited).not.toHaveBeenCalled();
+
+  act(() => h.driver.end(true));
+  expect(boxes(r)).toHaveLength(0);
+  expect(h.onExited.mock.calls).toEqual([[true]]);
+  expect(events.at(-1)).toBe('exit:end:true');
 });
 
 test('a removed element without an exit preset is released at once', () => {

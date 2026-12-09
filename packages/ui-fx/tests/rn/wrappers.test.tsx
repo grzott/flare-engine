@@ -758,6 +758,41 @@ test('createFlareComponent forwards a callback ref too', () => {
   expectSameNode(seen.at(-1), find(r, 'card'));
 });
 
+test('a callback ref that stays the same is called once per mount, then with null', () => {
+  const seen: unknown[] = [];
+  const ref = (node: RNView | null): void => void seen.push(node);
+  const r = mount(<FlareCard ref={ref} title="Hello" />);
+  const card = find(r, 'card');
+  r.rerender(<FlareCard ref={ref} title="Again" />);
+  expect(find(r, 'title')!.textContent).toBe('Again');
+  expect(seen).toHaveLength(1);
+  expectSameNode(seen[0], card);
+
+  r.unmount();
+  rendered.splice(rendered.indexOf(r), 1);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toBeNull();
+});
+
+test('a callback ref that returns a cleanup gets the cleanup called on unmount, never null', () => {
+  const seen: unknown[] = [];
+  const cleanup = mock(() => {});
+  const ref = (node: RNView | null) => {
+    seen.push(node);
+    return cleanup;
+  };
+  const r = mount(<FlareCard ref={ref} title="Hello" />);
+  const card = find(r, 'card');
+  r.rerender(<FlareCard ref={ref} title="Again" />);
+  expect(cleanup).not.toHaveBeenCalled();
+
+  r.unmount();
+  rendered.splice(rendered.indexOf(r), 1);
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  expect(seen).toHaveLength(1);
+  expectSameNode(seen[0], card);
+});
+
 test('createAnimatedComponent is applied once per wrapped component, never during a render', () => {
   expect(createdAtImport).toBeGreaterThanOrEqual(4);
   const before = reanimated.created.length;

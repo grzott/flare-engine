@@ -10,6 +10,7 @@ import {
   cancel,
   done,
   firstFrame,
+  freshHost,
   layerEffects,
   layers,
   settle,
@@ -22,8 +23,8 @@ installReanimatedMock();
 installSkiaMock();
 
 // Loaded after the mocks, so neither module reaches the real React Native or Skia.
-const { acquireFastDisplayMode } = await import('../../../src/fx/native/display-mode');
-const { NativeFxHost } = await import('../../../src/fx/native/host');
+let { acquireFastDisplayMode } = await import('../../../src/fx/native/display-mode');
+let { NativeFxHost } = await import('../../../src/fx/native/host');
 
 /** The calls the native module got, in order. */
 let calls: string[] = [];
@@ -41,7 +42,12 @@ const installModule = (): void => {
 
 const rendered: Rendered[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The module counts its holders, and remembers that it warned, for the life of the process, so
+  // each test takes a new one: nothing holds the mode and nothing was warned of, whatever ran
+  // before.
+  ({ NativeFxHost } = await freshHost('fx/native/display-mode'));
+  ({ acquireFastDisplayMode } = await import('../../../src/fx/native/display-mode'));
   rn.reset();
   calls = [];
   installModule();

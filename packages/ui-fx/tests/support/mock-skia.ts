@@ -36,6 +36,8 @@ export interface MockSurface {
   flushes: number;
   /** The image `makeImageSnapshot` returned, or `null` before it was called. */
   snapshot: MockImage | null;
+  /** How often the surface was disposed of. */
+  disposes: number;
 }
 
 /** Every node of one mocked component: how often it mounted, and its latest props. */
@@ -73,12 +75,20 @@ export const skia = {
   runtimeShader: nodes(),
   /** The source of every `Skia.RuntimeEffect.Make` call. */
   effects: [] as string[],
-  /** `Skia.RuntimeEffect.Make` throws, as it does for SkSL that does not compile. */
-  failEffect: false,
+  /**
+   * `Skia.RuntimeEffect.Make` fails, as it does for SkSL that does not compile: `true` and
+   * `'throw'` make it throw, `'null'` makes it return `null`.
+   */
+  failEffect: false as boolean | 'throw' | 'null',
   /** The `current` of the ref each `makeImageFromView` call was given. */
   captured: [] as unknown[],
-  /** What the next `makeImageFromView` resolves with. `null` rejects instead. */
+  /** What the next `makeImageFromView` resolves with under `captureResult: 'image'`. */
   nextImage: null as MockImage | null,
+  /**
+   * How `makeImageFromView` settles: `'image'` resolves with `nextImage`, and rejects when that is
+   * `null`; `'null'` resolves with `null`; `'reject'` rejects.
+   */
+  captureResult: 'image' as 'image' | 'null' | 'reject',
   surfaces: [] as MockSurface[],
   /** `Skia.Surface.Make` returns `null`. */
   failSurface: false,
@@ -100,6 +110,7 @@ export const skia = {
     }
     skia.captured = [];
     skia.nextImage = null;
+    skia.captureResult = 'image';
     skia.surfaces = [];
     skia.failSurface = false;
     skia.effects = [];
@@ -180,10 +191,11 @@ const skiaModule = {
   useRSXformBuffer: buffer(() => rsxform(1, 0, 0, 0)),
   useRectBuffer: buffer(() => rect(0, 0, 0, 0)),
   useColorBuffer: buffer(() => new Float32Array([0, 0, 0, 1])),
-  makeImageFromView(ref: { current: unknown }): Promise<MockImage> {
+  makeImageFromView(ref: { current: unknown }): Promise<MockImage | null> {
     skia.captured.push(ref.current);
+    if (skia.captureResult === 'null') return Promise.resolve(null);
     const image = skia.nextImage;
-    return image === null
+    return image === null || skia.captureResult === 'reject'
       ? Promise.reject(new Error('mock-skia: the capture failed'))
       : Promise.resolve(image);
   },
@@ -191,9 +203,10 @@ const skiaModule = {
     XYWHRect: rect,
     RSXform: rsxform,
     RuntimeEffect: {
-      Make(source: string): { source: string } {
+      Make(source: string): { source: string } | null {
         skia.effects.push(source);
-        if (skia.failEffect) throw new Error('mock-skia: the SkSL did not compile');
+        if (skia.failEffect === 'null') return null;
+        if (skia.failEffect !== false) throw new Error('mock-skia: the SkSL did not compile');
         // The reflection sits on the prototype, so the effect still equals `{ source }`.
         const effect: { source: string } = Object.create(uniformReflection(source));
         effect.source = source;
@@ -202,7 +215,14 @@ const skiaModule = {
     },
     Surface: {
       Make(width: number, height: number) {
-        const surface: MockSurface = { width, height, draws: [], flushes: 0, snapshot: null };
+        const surface: MockSurface = {
+          width,
+          height,
+          draws: [],
+          flushes: 0,
+          snapshot: null,
+          disposes: 0,
+        };
         skia.surfaces.push(surface);
         if (skia.failSurface) return null;
         return {
@@ -224,7 +244,9 @@ const skiaModule = {
             surface.snapshot = createMockImage(width, height);
             return surface.snapshot;
           },
-          dispose(): void {},
+          dispose(): void {
+            surface.disposes++;
+          },
         };
       },
     },
@@ -236,9 +258,10 @@ const skiaModule = {
  *
  * `Canvas` renders a `div` around its children, and `Group`, `Vertices`, `Rect`, `Shader` and
  * `RuntimeShader` render their children alone; `Atlas`, `Image` and `ImageShader` render nothing.
- * Each records its mounts and its latest props. `makeImageFromView` resolves with
- * `skia.nextImage`, `Skia.Surface.Make` records what is drawn into the surface it returns, and
- * `Skia.RuntimeEffect.Make` records the SkSL it is given and reports the uniforms it declares.
+ * Each records its mounts and its latest props. `makeImageFromView` settles as
+ * `skia.captureResult` says, `Skia.Surface.Make` records what is drawn into the surface it
+ * returns and how often it is disposed of, and `Skia.RuntimeEffect.Make` records the SkSL it is
+ * given and reports the uniforms it declares.
  */
 export const installSkiaMock = (): typeof skia => {
   mock.module('@shopify/react-native-skia', () => skiaModule);

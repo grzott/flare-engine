@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode, StrictMode, useLayoutEffect, useState } from 'react';
-import { shatter } from '../../src/core/presets';
+import { fade, shatter, slide } from '../../src/core/presets';
 import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
@@ -111,6 +111,62 @@ test('a visible modal is a transparent Modal with no animation of its own, aroun
   expect(flat(rn.props(backdrop()).style).backgroundColor).toBe('rgba(0, 0, 0, 0.6)');
   // The enters of the backdrop and of the content.
   expect(reanimated.timings).toHaveLength(2);
+});
+
+interface Pose {
+  opacity: number;
+  translateY: number;
+}
+
+/** Where the animated style of a host puts it now. */
+const poseOf = (el: Element): Pose => {
+  const style = reanimated.styleOf(rn.props(el).style);
+  const transform = style.transform as Record<string, number>[];
+  const shift = transform.find((entry) => 'translateY' in entry);
+  if (shift === undefined) throw new Error('no translateY in the transform list');
+  return { opacity: style.opacity as number, translateY: shift.translateY! };
+};
+
+/** Milliseconds of every timing started since `from`, oldest first. */
+const durationsSince = (from: number): (number | undefined)[] =>
+  reanimated.timings.slice(from).map((timing) => timing.duration);
+
+test('by default the content slides up 24 px in 0.35 s and fades out, over a backdrop that fades', () => {
+  const r = mount(tree());
+  expect(poseOf(backdrop())).toEqual({ opacity: 0, translateY: 0 });
+  expect(poseOf(content())).toEqual({ opacity: 1, translateY: 24 });
+  // In mount order: the backdrop's fade, then the content's slide.
+  expect(durationsSince(0)).toEqual([250, 350]);
+
+  flush();
+  expect(poseOf(backdrop())).toEqual({ opacity: 1, translateY: 0 });
+  expect(poseOf(content())).toEqual({ opacity: 1, translateY: 0 });
+
+  r.rerender(tree({ visible: false }));
+  expect(durationsSince(2)).toEqual([250, 250]);
+  // The end of both exits, before their callbacks unmount the modal.
+  act(() => reanimated.advance(1));
+  expect(poseOf(backdrop())).toEqual({ opacity: 0, translateY: 0 });
+  expect(poseOf(content())).toEqual({ opacity: 0, translateY: 0 });
+});
+
+test('enter and exit play on the content, and backdrop on the backdrop both ways', () => {
+  const props: Props = {
+    enter: fade({ duration: 0.5 }),
+    exit: slide({ from: 'top', distance: 40, duration: 0.3 }),
+    backdrop: fade({ opacity: 0.5, duration: 0.1 }),
+  };
+  const r = mount(tree(props));
+  expect(poseOf(backdrop())).toEqual({ opacity: 0.5, translateY: 0 });
+  expect(poseOf(content())).toEqual({ opacity: 0, translateY: 0 });
+  expect(durationsSince(0)).toEqual([100, 500]);
+  flush();
+
+  r.rerender(tree({ ...props, visible: false }));
+  expect(durationsSince(2)).toEqual([100, 300]);
+  act(() => reanimated.advance(1));
+  expect(poseOf(backdrop())).toEqual({ opacity: 0.5, translateY: 0 });
+  expect(poseOf(content())).toEqual({ opacity: 1, translateY: -40 });
 });
 
 test('the backdrop takes the size of the view that fills the modal', () => {

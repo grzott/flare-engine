@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type {
   RevenueCatCustomerInfo,
   RevenueCatEntitlement,
@@ -72,8 +72,11 @@ mock.module('react-native-purchases', () => ({
   },
 }));
 
+// Mutable so a test can pick the platform; `afterEach` puts it back to android.
+const platform = { OS: 'android' };
+
 mock.module('react-native', () => ({
-  Platform: { OS: 'android' },
+  Platform: platform,
   View: 'View',
   Text: 'Text',
   Pressable: 'Pressable',
@@ -110,6 +113,10 @@ describe('createRevenueCatProvider', () => {
     removeListenerMock.mockClear();
   });
 
+  afterEach(() => {
+    platform.OS = 'android';
+  });
+
   test('returns an object with all 4 IAPProvider methods', () => {
     const provider = createRevenueCatProvider(testConfig);
     expect(typeof provider.getProducts).toBe('function');
@@ -142,6 +149,23 @@ describe('createRevenueCatProvider', () => {
     expect(p.priceMicros).toBeCloseTo(990000);
     expect(p.currency).toBe('USD');
     expect(p.type).toBe('consumable');
+  });
+
+  test('configure uses the iOS key on ios and passes appUserId through', async () => {
+    platform.OS = 'ios';
+    const provider = createRevenueCatProvider({ ...testConfig, appUserId: 'u1' });
+    await provider.getProducts(['x']);
+
+    expect(configureMock).toHaveBeenCalledTimes(1);
+    expect(configureMock).toHaveBeenCalledWith({ apiKey: 'ios-key', appUserID: 'u1' });
+  });
+
+  test('configure uses the Android key on android and passes appUserId through', async () => {
+    const provider = createRevenueCatProvider({ ...testConfig, appUserId: 'u2' });
+    await provider.getProducts(['x']);
+
+    expect(configureMock).toHaveBeenCalledTimes(1);
+    expect(configureMock).toHaveBeenCalledWith({ apiKey: 'android-key', appUserID: 'u2' });
   });
 
   test('fakes typed as the exported RevenueCat SDK shapes map to Product and PurchaseResult', async () => {
@@ -296,6 +320,73 @@ describe('createRevenueCatProvider', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toBeInstanceOf(Error);
     expect(result.transaction).toBeUndefined();
+  });
+
+  test('purchase fails with "Product not found" and never calls the store when it lists no product', async () => {
+    getProductsMock.mockImplementationOnce(async () => []);
+
+    const provider = createRevenueCatProvider(testConfig);
+    const result = await provider.purchase('x');
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toBeInstanceOf(Error);
+    expect(result.error?.message).toBe('Product not found: x');
+    expect(result.transaction).toBeUndefined();
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
+  test('purchase wraps a non-Error rejection in an Error', async () => {
+    purchaseMock.mockImplementationOnce(async () => {
+      throw 'boom';
+    });
+
+    const provider = createRevenueCatProvider(testConfig);
+    const result = await provider.purchase('x');
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toBeInstanceOf(Error);
+    expect(result.error?.message).toBe('boom');
+  });
+
+  test('purchase treats a rejection with userCancelled: false as failed, not cancelled', async () => {
+    purchaseMock.mockImplementationOnce(async () => {
+      throw { userCancelled: false };
+    });
+
+    const provider = createRevenueCatProvider(testConfig);
+    const result = await provider.purchase('x');
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toBeInstanceOf(Error);
+  });
+
+  test('purchase resolves failed when getProducts rejects, without calling the store', async () => {
+    const lookupError = new Error('lookup failed');
+    getProductsMock.mockImplementationOnce(async () => {
+      throw lookupError;
+    });
+
+    const provider = createRevenueCatProvider(testConfig);
+    const result = await provider.purchase('x');
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toBe(lookupError);
+    expect(purchaseMock).not.toHaveBeenCalled();
+  });
+
+  test('purchase resolves failed when configure throws, without touching the store', async () => {
+    const configureError = new Error('configure failed');
+    configureMock.mockImplementationOnce(() => {
+      throw configureError;
+    });
+
+    const provider = createRevenueCatProvider(testConfig);
+    const result = await provider.purchase('x');
+
+    expect(result.status).toBe('failed');
+    expect(result.error).toBe(configureError);
+    expect(getProductsMock).not.toHaveBeenCalled();
+    expect(purchaseMock).not.toHaveBeenCalled();
   });
 
   test('onTransaction registers listener and unsubscribe removes it', async () => {

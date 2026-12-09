@@ -72,6 +72,133 @@ describe('AgentField (stigmergy)', () => {
     expect(max / mean).toBeGreaterThan(3);
   });
 
+  test('onMove fires once per agent per update with the post-move position and heading', () => {
+    const count = 8;
+    const f = createScalarField(200, 200, 4);
+    const calls: { index: number; x: number; y: number; heading: number }[] = [];
+    const agents = createStigmergy(
+      f,
+      {
+        ...BASE_CFG,
+        count,
+        onMove: (index, x, y, heading) => {
+          calls.push({ index, x, y, heading });
+        },
+      },
+      new SeededRNG(5),
+    );
+    const beforeX = Array.from(agents.px);
+    const beforeY = Array.from(agents.py);
+    // Shortest separation on the 200 px torus, so an agent that wrapped still reads as one step.
+    const torus = (a: number, b: number): number =>
+      Math.min(Math.abs(a - b), 200 - Math.abs(a - b));
+
+    agents.update();
+
+    expect(calls.map((c) => c.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    for (const c of calls) {
+      // The hook gets the doubles that were just stored into the Float32 arrays.
+      expect(Math.fround(c.x)).toBe(agents.px[c.index] ?? Number.NaN);
+      expect(Math.fround(c.y)).toBe(agents.py[c.index] ?? Number.NaN);
+      expect(Math.fround(c.heading)).toBe(agents.heading[c.index] ?? Number.NaN);
+      // ...and that position is one stepSize (2 px) away from where the agent started.
+      const moved = Math.hypot(
+        torus(c.x, beforeX[c.index] ?? Number.NaN),
+        torus(c.y, beforeY[c.index] ?? Number.NaN),
+      );
+      expect(moved).toBeCloseTo(2, 3);
+    }
+
+    agents.update();
+    expect(calls.length).toBe(16);
+    expect(calls.slice(8).map((c) => c.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  test('clamp edge mode pins agents that overshoot to 0 and size − 1', () => {
+    const count = 16;
+    const f = createScalarField(40, 30, 4, 'clamp');
+    let target = 0;
+    const agents = createStigmergy(
+      f,
+      {
+        ...BASE_CFG,
+        count,
+        chaos: 0,
+        stepSize: 50, // longer than the field, so every agent overshoots the edge it faces
+        onSense: (_i, _x, _y, heading) => target - heading, // force the heading to `target`
+      },
+      new SeededRNG(11),
+    );
+    const startY = Array.from(agents.py);
+    const all = (v: number): number[] => new Array<number>(count).fill(v);
+
+    agents.update(); // heading 0: +x
+    expect(Array.from(agents.px)).toEqual(all(39));
+    expect(Array.from(agents.py)).toEqual(startY);
+
+    target = Math.PI; // −x
+    agents.update();
+    expect(Array.from(agents.px)).toEqual(all(0));
+
+    target = Math.PI / 2; // +y
+    agents.update();
+    expect(Array.from(agents.py)).toEqual(all(29));
+
+    target = -Math.PI / 2; // −y
+    agents.update();
+    expect(Array.from(agents.py)).toEqual(all(0));
+  });
+
+  test('forEachAgent with a stride visits every stride-th agent', () => {
+    const f = createScalarField(200, 200, 4);
+    const agents = createStigmergy(f, { ...BASE_CFG, count: 7 }, new SeededRNG(3));
+    for (let i = 0; i < 7; i++) {
+      agents.px[i] = i * 10;
+      agents.py[i] = i * 10 + 1;
+    }
+    const visit = (stride: number): number[][] => {
+      const seen: number[][] = [];
+      agents.forEachAgent((x, y) => seen.push([x, y]), stride);
+      return seen;
+    };
+
+    expect(visit(2)).toEqual([
+      [0, 1],
+      [20, 21],
+      [40, 41],
+      [60, 61],
+    ]);
+    expect(visit(3)).toEqual([
+      [0, 1],
+      [30, 31],
+      [60, 61],
+    ]);
+  });
+
+  test('resize wraps positions into the new bounds on a toroidal field', () => {
+    const f = createScalarField(200, 200, 4);
+    const agents = createStigmergy(f, { ...BASE_CFG, count: 3 }, new SeededRNG(3));
+    agents.px.set([125, 10, 50]);
+    agents.py.set([95, 7, 30]);
+
+    agents.resize(50, 30);
+
+    expect(Array.from(agents.px)).toEqual([25, 10, 0]); // 125 mod 50, inside, exactly on the bound
+    expect(Array.from(agents.py)).toEqual([5, 7, 0]); // 95 mod 30
+  });
+
+  test('resize clamps positions into the new bounds on a clamp field', () => {
+    const f = createScalarField(200, 200, 4, 'clamp');
+    const agents = createStigmergy(f, { ...BASE_CFG, count: 3 }, new SeededRNG(3));
+    agents.px.set([125, 10, 50]);
+    agents.py.set([95, 7, 30]);
+
+    agents.resize(50, 30);
+
+    expect(Array.from(agents.px)).toEqual([49, 10, 49]);
+    expect(Array.from(agents.py)).toEqual([29, 7, 29]);
+  });
+
   test('onSense hook pulls mean agent position measurably toward target vs no-hook control', () => {
     const targetX = 170;
     const targetY = 30;

@@ -87,6 +87,62 @@ describe('parseUrl', () => {
     expect(custom?.host).not.toBeNull();
     expect(relative?.host).not.toBe('');
   });
+
+  test('returns null for a non-string input', () => {
+    expect(parseUrl(42 as unknown as string)).toBeNull();
+    expect(parseUrl(null as unknown as string)).toBeNull();
+    expect(parseUrl(undefined as unknown as string)).toBeNull();
+  });
+
+  test('percent-decodes path segments; an encoded slash does not split the segment', () => {
+    const p = parseUrl('/a%2Fb/caf%C3%A9');
+    expect(p?.segments).toEqual(['a/b', 'café']);
+  });
+
+  test('malformed percent-escapes are kept raw instead of throwing', () => {
+    // %E0%A4%A is a truncated UTF-8 sequence and %ZZ is not hex: both make
+    // decodeURIComponent throw.
+    const p = parseUrl('/a%2Fb/%E0%A4%A?x=%ZZ&%ZZ=y&ok=%41');
+    expect(p?.segments).toEqual(['a/b', '%E0%A4%A']);
+    expect(p?.query).toEqual({ x: '%ZZ', '%ZZ': 'y', ok: 'A' });
+  });
+
+  test('malformed escape in a custom-scheme link still yields segments', () => {
+    const p = parseUrl('myapp://item/%E0%A4%A');
+    expect(p?.scheme).toBe('myapp');
+    expect(p?.segments).toEqual(['item', '%E0%A4%A']);
+  });
+
+  test('http scheme: userinfo and port stay in host verbatim', () => {
+    const p = parseUrl('https://user:pass@h:8080/p');
+    expect(p?.scheme).toBe('https');
+    expect(p?.host).toBe('user:pass@h:8080');
+    expect(p?.segments).toEqual(['p']);
+  });
+
+  test('http scheme is matched case-insensitively', () => {
+    const upper = parseUrl('HTTPS://Example.com/p');
+    expect(upper?.host).toBe('Example.com');
+    expect(upper?.segments).toEqual(['p']);
+    const mixed = parseUrl('Http://example.com/zone/4');
+    expect(mixed?.host).toBe('example.com');
+    expect(mixed?.segments).toEqual(['zone', '4']);
+  });
+
+  test('opaque scheme without // is treated as a relative path', () => {
+    const p = parseUrl('mailto:x@y');
+    expect(p?.scheme).toBeNull();
+    expect(p?.host).toBeNull();
+    expect(p?.segments).toEqual(['mailto:x@y']);
+    expect(p?.query).toEqual({});
+  });
+
+  test('empty-key and empty pairs are skipped', () => {
+    const p = parseUrl('/p?=v&&a=1&');
+    expect(p?.segments).toEqual(['p']);
+    expect(p?.query).toEqual({ a: '1' });
+    expect(Object.keys(p?.query ?? {})).toEqual(['a']);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -109,10 +165,20 @@ describe('parseUrl — null-prototype query (B23b)', () => {
     expect(Object.getPrototypeOf(parsed!.query)).toBeNull();
   });
 
-  test('a __proto__ query key does not reach the prototype', () => {
+  test('a __proto__ query key is kept as plain own data', () => {
     const parsed = parseUrl('app://open?__proto__=polluted&ok=1');
     expect(parsed).not.toBeNull();
-    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    expect(parsed!.query.ok).toBe('1');
+    const query = parsed!.query;
+    // On an object literal the inherited __proto__ setter would swallow the
+    // string and the pair would vanish.
+    expect(Object.getOwnPropertyDescriptor(query, '__proto__')).toEqual({
+      value: 'polluted',
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    expect(Object.keys(query)).toEqual(['__proto__', 'ok']);
+    expect(Object.getPrototypeOf(query)).toBeNull();
+    expect(query.ok).toBe('1');
   });
 });

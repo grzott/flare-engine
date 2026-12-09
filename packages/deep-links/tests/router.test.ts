@@ -94,4 +94,24 @@ describe('DeepLinkRouter — null-prototype params (B23b)', () => {
     expect(Object.getPrototypeOf(match!.params)).toBeNull();
     expect((match!.params as Record<string, unknown>).valueOf).toBeUndefined();
   });
+
+  test('a :__proto__ path param is kept as plain own data', () => {
+    const router = new DeepLinkRouter().register('/user/:__proto__', 'profile');
+    const match = router.match('/user/42?ref=mail');
+    expect(match).not.toBeNull();
+    const params = match!.params;
+    expect(Object.getOwnPropertyDescriptor(params, '__proto__')?.value).toBe('42');
+    expect(Object.keys(params)).toEqual(['ref', '__proto__']);
+    expect(Object.getPrototypeOf(params)).toBeNull();
+  });
+
+  test('a __proto__ query key survives the query + path merge as own data', () => {
+    const router = new DeepLinkRouter().register('/user/:id', 'profile');
+    const match = router.match('/user/42?__proto__=polluted');
+    expect(match).not.toBeNull();
+    const params = match!.params;
+    expect(Object.getOwnPropertyDescriptor(params, '__proto__')?.value).toBe('polluted');
+    expect(params.id).toBe('42');
+    expect(Object.getPrototypeOf(params)).toBeNull();
+  });
 });

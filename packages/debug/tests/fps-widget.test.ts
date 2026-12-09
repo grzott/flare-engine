@@ -16,9 +16,20 @@ describe('FpsWidget', () => {
   test('rounds fps and rounds dt to configurable precision', () => {
     const widget = createFpsWidget({ msPrecision: 2 });
     const tracker = createStatsTracker();
-    tracker.updateFromClock(59.4, 0.01678, 0.01678, 1);
+    // 59.6 separates round (60) from floor / truncation (59).
+    tracker.updateFromClock(59.6, 0.01678, 0.01678, 1);
     widget.update(tracker.stats);
-    expect(widget.line.startsWith('59 FPS | 16.78ms')).toBe(true);
+    expect(widget.line).toBe('60 FPS | 16.78ms | e:0 d:0');
+    expect(widget.lines).toEqual(['FPS: 60', 'dt: 16.78ms', 'frame: 1', 'entities: 0', 'draws: 0']);
+  });
+
+  test('rounds fps down below the half', () => {
+    const widget = createFpsWidget();
+    const tracker = createStatsTracker();
+    // 59.4 separates round (59) from ceil (60); 0.0166 s is 16.6 ms at the default precision.
+    tracker.updateFromClock(59.4, 0.0166, 0.0166, 1);
+    widget.update(tracker.stats);
+    expect(widget.line).toBe('59 FPS | 16.6ms | e:0 d:0');
   });
 
   test('optional flags suppress entity / draw call segments', () => {

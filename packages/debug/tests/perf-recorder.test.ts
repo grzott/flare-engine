@@ -280,6 +280,69 @@ describe('emitPerfReport — sentinel-tag stability', () => {
   });
 });
 
+describe('createPerfRecorder — durationMs', () => {
+  const withClock = (run: (setClock: (t: number) => void) => void) => {
+    let clock = 0;
+    const spy = spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      run((t) => {
+        clock = t;
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  test('is 0 when flushed before any recordFrame, even after sections ran', () => {
+    withClock((setClock) => {
+      const rec = createPerfRecorder({ label: 'test', ringSize: 4 });
+      setClock(50);
+      rec.beginSection('a');
+      setClock(80);
+      rec.endSection('a');
+      setClock(500);
+      expect(rec.flush().durationMs).toBe(0);
+    });
+  });
+
+  test('spans from the first recordFrame to the flush', () => {
+    withClock((setClock) => {
+      const rec = createPerfRecorder({ label: 'test', ringSize: 4 });
+      // A section before the first frame must not start the run.
+      setClock(40);
+      rec.beginSection('a');
+      setClock(60);
+      rec.endSection('a');
+      setClock(100);
+      rec.recordFrame();
+      // A later frame must not restart it.
+      setClock(200);
+      rec.recordFrame();
+      setClock(350);
+      expect(rec.flush().durationMs).toBe(250);
+      // flush does not end the run: a later flush keeps measuring from t=100.
+      setClock(600);
+      expect(rec.flush().durationMs).toBe(500);
+    });
+  });
+
+  test('reset restarts the run at the next recordFrame', () => {
+    withClock((setClock) => {
+      const rec = createPerfRecorder({ label: 'test', ringSize: 4 });
+      setClock(100);
+      rec.recordFrame();
+      setClock(350);
+      rec.reset();
+      setClock(380);
+      expect(rec.flush().durationMs).toBe(0);
+      setClock(400);
+      rec.recordFrame();
+      setClock(420);
+      expect(rec.flush().durationMs).toBe(20);
+    });
+  });
+});
+
 describe('createPerfRecorder — reset', () => {
   test('reset clears frameCount + sections + counters', () => {
     const rec = createPerfRecorder({ label: 'test', ringSize: 10 });

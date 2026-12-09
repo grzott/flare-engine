@@ -41,11 +41,35 @@ describe('RipplePool', () => {
     expect(rp.count).toBe(0);
   });
 
-  test('emitting past capacity reuses slots, never overflows', () => {
+  test('emitting past capacity keeps the pool exactly full', () => {
     const rp = createRipplePool(3);
     for (let i = 0; i < 10; i++) rp.emit(0, 0, i, 10, 100, 30, 5);
-    expect(rp.count).toBeLessThanOrEqual(3);
-    expect(rp.count).toBeGreaterThan(0);
+    expect(rp.count).toBe(3);
+  });
+
+  test('a full pool evicts the oldest front and keeps the newer ones', () => {
+    // Origins are 1000 px apart and each ring is at most 300 px wide when sampled, so a point on
+    // one ring is hundreds of px (many packet widths) from every other: its height is that one
+    // front's crest, amp · e^(−age/life) / √(1 + R/320), or exactly 0 if the front is gone.
+    const AGE1 = 7.1464; // 10 · e^(−1/5) / √(1 + 100/320)
+    const AGE2 = 5.2584; // 10 · e^(−2/5) / √(1 + 200/320)
+    const rp = createRipplePool(2);
+    rp.emit(0, 0, 0, 10, 100, 30, 5); // A
+    rp.emit(1000, 0, 1, 10, 100, 30, 5); // B
+    expect(rp.heightAt(200, 0, 2)).toBeCloseTo(AGE2, 3); // A is live before the overflow
+
+    rp.emit(0, 1000, 2, 10, 100, 30, 5); // C evicts A, the oldest
+    expect(rp.count).toBe(2);
+    expect(rp.heightAt(300, 0, 3)).toBe(0); // A's ring (age 3, R 300)
+    expect(rp.heightAt(1200, 0, 3)).toBeCloseTo(AGE2, 3); // B's ring
+    expect(rp.heightAt(0, 1100, 3)).toBeCloseTo(AGE1, 3); // C's ring
+
+    // The oldest is now B in slot 1, not whatever sits in slot 0.
+    rp.emit(1000, 1000, 3, 10, 100, 30, 5); // D evicts B
+    expect(rp.count).toBe(2);
+    expect(rp.heightAt(1300, 0, 4)).toBe(0); // B's ring (age 3, R 300)
+    expect(rp.heightAt(0, 1200, 4)).toBeCloseTo(AGE2, 3); // C's ring
+    expect(rp.heightAt(1000, 1100, 4)).toBeCloseTo(AGE1, 3); // D's ring
   });
 
   test('clear drops everything', () => {

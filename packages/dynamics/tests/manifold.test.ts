@@ -82,9 +82,8 @@ describe('collideInto', () => {
   });
 });
 
-function assertFiniteManifold(pool: ReturnType<typeof setup>, hit: boolean) {
+function assertFiniteManifold(pool: ReturnType<typeof setup>) {
   const m = pool.manifolds[0]!;
-  if (!hit) return;
   expect(Number.isFinite(m.normalX)).toBe(true);
   expect(Number.isFinite(m.normalY)).toBe(true);
   expect(Number.isFinite(m.tangentX)).toBe(true);
@@ -98,41 +97,49 @@ function assertFiniteManifold(pool: ReturnType<typeof setup>, hit: boolean) {
 }
 
 describe('degenerate geometry', () => {
-  it('does not emit NaN or Infinity for a zero-extent body', () => {
+  it('reports no contact for a zero-extent body', () => {
     const a = createBody({ position: { x: 0, y: 0 }, half: { x: 0, y: 0 } });
     const b = createBody({ position: { x: 0, y: 0 }, half: { x: 1, y: 1 } });
     const pool = setup(a, b);
-    const hit = collideInto(a, b, pool.verts, pool.normals, 0, 1, pool.manifolds[0]!);
     // A zero-extent body has no real faces (every edge normal collapses to
     // (0,0) in writeBoxNormals), so the SAT axis test rejects it before any
-    // contact is built. No contact is the correct, and current, behavior.
-    expect(hit).toBe(false);
-    assertFiniteManifold(pool, hit);
+    // contact is built.
+    expect(collideInto(a, b, pool.verts, pool.normals, 0, 1, pool.manifolds[0]!)).toBe(false);
   });
 
-  it('does not divide by zero on a sub-denormal reference edge', () => {
-    // half.y here is small enough that (2 * half.y)^2 underflows to exactly 0
-    // in IEEE754 double precision, which makes writeBoxNormals's own `|| 1`
-    // guard fire and hand back an *unnormalized*, non-(0,0) "normal" for that
-    // edge — unlike the exactly-zero case above, this slips past the SAT
-    // early-exit with a nonzero (if minuscule) negative separation and
-    // reaches manifold.ts's own side-plane normalize with a reference edge
-    // whose squared length also underflows to 0. Traced with instrumented
-    // copies of the algorithm outside this suite: before the `|| 1` guard on
-    // that division, `sideInv` evaluates to `Infinity` and poisons
-    // `negSide`/`posSide` to `NaN` at this exact input. This suite can only
-    // observe the public `collideInto` contract, where — both before and
-    // after the guard — the corrupted/degenerate axis loses out to
-    // Sutherland-Hodgman clipping (a NaN-driven or a natural underflow-driven
-    // point-count shortfall) and `collideInto` reports no contact either way.
-    // The assertions below lock in that outcome and, more importantly, that
-    // no non-finite value ever reaches the manifold if a future refactor
-    // changes the clipping path enough to let one through.
+  it('reports no contact when a sub-denormal reference edge clips to one point', () => {
+    // a's short edges are 2e-170 long: the squared length underflows to 0, so
+    // writeBoxNormals leaves their normals unnormalized (2e-170 long) and one
+    // of them wins the SAT as the reference face. b's incident edge spans
+    // y = -1..1, far outside that edge's slab, so the clip keeps one point.
     const a = createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 1e-170 } });
     const b = createBody({ position: { x: 0, y: 0 }, half: { x: 1, y: 1 } });
     const pool = setup(a, b);
-    const hit = collideInto(a, b, pool.verts, pool.normals, 0, 1, pool.manifolds[0]!);
-    expect(hit).toBe(false);
-    assertFiniteManifold(pool, hit);
+    expect(collideInto(a, b, pool.verts, pool.normals, 0, 1, pool.manifolds[0]!)).toBe(false);
+  });
+
+  it('builds a finite manifold on a reference edge whose squared length underflows', () => {
+    // Same reference face as above (a's +x edge, normal left at (2e-170, 0)),
+    // but b is only 2e-160 tall, so its incident edge (x = -1, y = ±1e-160)
+    // lies inside the slab: 2e-170 * 1e-160 underflows to 0 against both side
+    // planes and the clip keeps both points. Dividing the side vector by its
+    // underflowed length would make it NaN and drop the contact instead.
+    const a = createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 1e-170 } });
+    const b = createBody({ position: { x: 0, y: 0 }, half: { x: 1, y: 1e-160 } });
+    const pool = setup(a, b);
+    const m = pool.manifolds[0]!;
+    expect(collideInto(a, b, pool.verts, pool.normals, 0, 1, m)).toBe(true);
+    assertFiniteManifold(pool);
+    expect(m.pointCount).toBe(2);
+    expect(m.normalX).toBe(2e-170);
+    expect(Math.abs(m.normalY)).toBe(0);
+    expect(m.points[0]!.x).toBe(-1);
+    expect(m.points[0]!.y).toBe(1e-160);
+    expect(m.points[1]!.x).toBe(-1);
+    expect(m.points[1]!.y).toBe(-1e-160);
+    // Depth along the unnormalized normal: 2e-170 * (5 - -1) = 1.2e-169.
+    for (let i = 0; i < 2; i++) {
+      expect(m.points[i]!.penetration / 1.2e-169).toBeCloseTo(1, 9);
+    }
   });
 });

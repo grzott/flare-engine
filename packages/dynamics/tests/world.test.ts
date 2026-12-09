@@ -124,3 +124,148 @@ describe('step', () => {
     expect(run()).toEqual(run());
   });
 });
+
+describe('restitution', () => {
+  /** Drops a half-5 box from y = 0 onto the floor (top at y = 90) and returns
+   *  its fastest upward velocity (most negative `velocity.y`) within a second. */
+  function reboundVelocity(boxRestitution: number, floorRestitution: number): number {
+    const world = createWorld({ gravity: { x: 0, y: 1800 } });
+    addBody(
+      world,
+      createBody({
+        position: { x: 0, y: 100 },
+        half: { x: 500, y: 10 },
+        static: true,
+        restitution: floorRestitution,
+      }),
+    );
+    const b = addBody(
+      world,
+      createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 }, restitution: boxRestitution }),
+    );
+    let rebound = 0;
+    for (let i = 0; i < 120; i++) {
+      step(world, DT);
+      rebound = Math.min(rebound, b.velocity.y);
+    }
+    return rebound;
+  }
+
+  // The box falls 85 px, so it lands at sqrt(2 * 1800 * 85) = 553 px/s (555
+  // on the 15 px/s step grid). Baumgarte alone pushes back at most
+  // (0.2 / DT) * (555 * DT - 0.5) = 99 px/s, with no restitution at all.
+
+  it('bounces a 0.8 box off a 0.8 floor at about 0.8 of the impact speed', () => {
+    const rebound = reboundVelocity(0.8, 0.8);
+    expect(rebound).toBeLessThan(-430);
+    expect(rebound).toBeGreaterThan(-555);
+  });
+
+  it('does not bounce when either body of the pair has restitution 0', () => {
+    expect(reboundVelocity(0, 0.8)).toBeGreaterThan(-100);
+    expect(reboundVelocity(0.8, 0)).toBeGreaterThan(-100);
+    expect(reboundVelocity(0, 0)).toBeGreaterThan(-100);
+  });
+});
+
+describe('friction', () => {
+  /** Starts a wide box resting on the floor with `vx` and steps 2 s. */
+  function slide(boxFriction: number, floorFriction: number, vx: number) {
+    const world = createWorld({ gravity: { x: 0, y: 1800 } });
+    addBody(
+      world,
+      createBody({
+        position: { x: 0, y: 100 },
+        half: { x: 500, y: 10 },
+        static: true,
+        friction: floorFriction,
+      }),
+    );
+    const b = addBody(
+      world,
+      createBody({
+        position: { x: 0, y: 85 },
+        half: { x: 20, y: 5 },
+        velocity: { x: vx, y: 0 },
+        friction: boxFriction,
+      }),
+    );
+    settle(world, 240);
+    return b;
+  }
+
+  it('lets a friction 0 box keep its speed, even on a friction 1 floor', () => {
+    const b = slide(0, 1, 40);
+    expect(b.velocity.x).toBeCloseTo(40, 1);
+    // 40 px/s for 2 s.
+    expect(b.position.x).toBeCloseTo(80, 1);
+  });
+
+  it('stops a friction 1 box on a friction 1 floor', () => {
+    const b = slide(1, 1, 40);
+    expect(Math.abs(b.velocity.x)).toBeLessThan(0.01);
+    // Coulomb stopping distance v² / (2 * mu * g) = 1600 / 3600 = 0.44 px.
+    expect(b.position.x).toBeGreaterThan(0);
+    expect(b.position.x).toBeLessThan(1);
+  });
+
+  it('mixes the pair as the geometric mean: 0.25 against 1 brakes like 0.5', () => {
+    // v² / (2 * mu * g) at 300 px/s: 50 px for mu = 0.5 (less up to
+    // v * DT / 2 = 1.25 px of step error). The other mixing rules land far
+    // outside the band: 40 for the arithmetic mean, 100 for min, 25 for max.
+    for (const b of [slide(0.25, 1, 300), slide(1, 0.25, 300), slide(0.5, 0.5, 300)]) {
+      expect(Math.abs(b.velocity.x)).toBeLessThan(0.01);
+      expect(b.position.x).toBeGreaterThan(47.5);
+      expect(b.position.x).toBeLessThan(50.5);
+    }
+  });
+});
+
+describe('iterations', () => {
+  it('defaults to 10 and takes the option', () => {
+    expect(createWorld().iterations).toBe(10);
+    expect(createWorld({ iterations: 4 }).iterations).toBe(4);
+  });
+
+  it('solves no contacts with 0 iterations: a box falls through the floor', () => {
+    const world = createWorld({ gravity: { x: 0, y: 1800 }, iterations: 0 });
+    addBody(
+      world,
+      createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
+    );
+    const b = addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    settle(world, 240);
+    // Free fall on the step grid: v = 1800 * DT * n, y = 1800 * DT² * n(n+1)/2.
+    expect(b.velocity.y).toBeCloseTo(3600, 6);
+    expect(b.position.y).toBeCloseTo(3615, 6);
+  });
+
+  it('holds a stack more stiffly with more iterations', () => {
+    /** Settled y of the top box of five stacked face to face (ideal: 45). */
+    const topOfStack = (iterations: number): number => {
+      const world = createWorld({ gravity: { x: 0, y: 1800 }, iterations });
+      addBody(
+        world,
+        createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
+      );
+      let top = world.bodies[0]!;
+      for (let i = 0; i < 5; i++) {
+        top = addBody(
+          world,
+          createBody({ position: { x: 0, y: 85 - i * 10 }, half: { x: 5, y: 5 } }),
+        );
+      }
+      settle(world, 600);
+      return top.position.y;
+    };
+    const sag1 = topOfStack(1) - 45;
+    const sag10 = topOfStack(10) - 45;
+    const sag40 = topOfStack(40) - 45;
+    expect(sag1).toBeGreaterThan(sag10);
+    expect(sag10).toBeGreaterThan(sag40);
+    // Five contacts at the 0.5 px penetration slop allow 2.5 px; the bound
+    // leaves room for the resting jitter.
+    expect(sag40).toBeGreaterThan(0);
+    expect(sag40).toBeLessThan(3);
+  });
+});

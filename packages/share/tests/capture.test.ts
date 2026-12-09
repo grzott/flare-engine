@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { base64ToBytes, bytesToBase64, captureScreenshot } from '../src/capture.js';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  type CaptureOptions,
+  captureScreenshot,
+} from '../src/capture.js';
 
 describe('base64 roundtrip', () => {
   test('empty buffer', () => {
@@ -13,6 +18,54 @@ describe('base64 roundtrip', () => {
     expect(bytesToBase64(new Uint8Array([102, 111, 111]))).toBe('Zm9v');
     expect(bytesToBase64(new Uint8Array([102, 111, 111, 98]))).toBe('Zm9vYg==');
     expect(bytesToBase64(new Uint8Array([102, 111, 111, 98, 97]))).toBe('Zm9vYmE=');
+  });
+
+  // Sextets 62 and 63 ('+' and '/') appear in none of the vectors above.
+  // 0xfb 0xff 0xfe = 111110 111111 111111 111110 = 62 63 63 62.
+  test('encodes sextets 62 and 63 as + and /', () => {
+    expect(bytesToBase64(new Uint8Array([0xfb, 0xff, 0xfe]))).toBe('+//+');
+    // 0xff = 111111 11(0000) = 63 48; 0xff 0xff = 111111 111111 1111(00) = 63 63 60.
+    expect(bytesToBase64(new Uint8Array([0xff]))).toBe('/w==');
+    expect(bytesToBase64(new Uint8Array([0xff, 0xff]))).toBe('//8=');
+  });
+
+  test('decodes known values, with and without padding', () => {
+    expect(base64ToBytes('Zm9v')).toEqual(new Uint8Array([102, 111, 111]));
+    expect(base64ToBytes('Zm9vYg==')).toEqual(new Uint8Array([102, 111, 111, 98]));
+    expect(base64ToBytes('Zm9vYmE=')).toEqual(new Uint8Array([102, 111, 111, 98, 97]));
+    expect(base64ToBytes('+//+')).toEqual(new Uint8Array([0xfb, 0xff, 0xfe]));
+    expect(base64ToBytes('/w==')).toEqual(new Uint8Array([0xff]));
+    expect(base64ToBytes('//8=')).toEqual(new Uint8Array([0xff, 0xff]));
+  });
+
+  // The RFC 4648 alphabet in index order is the sextets 0..63, so it must map
+  // to exactly these 48 bytes. Group k packs sextets 4k..4k+3 into
+  // (16k | k>>2), ((4(k%4)+1)<<4 | k), (0x80 | 4k+3). Any permutation of the
+  // alphabet changes at least one byte in one direction.
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  // biome-ignore format: one sextet group per row
+  const ALPHABET_BYTES = new Uint8Array([
+    0x00, 0x10, 0x83,
+    0x10, 0x51, 0x87,
+    0x20, 0x92, 0x8b,
+    0x30, 0xd3, 0x8f,
+    0x41, 0x14, 0x93,
+    0x51, 0x55, 0x97,
+    0x61, 0x96, 0x9b,
+    0x71, 0xd7, 0x9f,
+    0x82, 0x18, 0xa3,
+    0x92, 0x59, 0xa7,
+    0xa2, 0x9a, 0xab,
+    0xb2, 0xdb, 0xaf,
+    0xc3, 0x1c, 0xb3,
+    0xd3, 0x5d, 0xb7,
+    0xe3, 0x9e, 0xbb,
+    0xf3, 0xdf, 0xbf,
+  ]);
+
+  test('every alphabet character is pinned in both directions', () => {
+    expect(bytesToBase64(ALPHABET_BYTES)).toBe(ALPHABET);
+    expect(base64ToBytes(ALPHABET)).toEqual(ALPHABET_BYTES);
   });
 
   test('roundtrip preserves binary', () => {
@@ -45,7 +98,7 @@ describe('captureScreenshot', () => {
     expect(shot?.width).toBe(64);
     expect(shot?.height).toBe(32);
     expect(shot?.format).toBe('png');
-    expect(shot?.base64).toBe(bytesToBase64(bytes));
+    expect(shot?.base64).toBe('AQID');
   });
 
   test('falls back to encodeToBase64 when bytes are unavailable', () => {
@@ -58,7 +111,7 @@ describe('captureScreenshot', () => {
       }),
     });
     expect(shot?.base64).toBe(base64);
-    expect(shot?.bytes).toEqual(base64ToBytes(base64));
+    expect(shot?.bytes).toEqual(new Uint8Array([102, 111, 111]));
   });
 
   test('returns null when neither encoder works', () => {
@@ -85,6 +138,57 @@ describe('captureScreenshot', () => {
       { format: 'jpeg', quality: 60 },
     );
     expect(shot?.format).toBe('jpeg');
+  });
+});
+
+describe('captureScreenshot — format and quality reach the encoder', () => {
+  // Records the (format code, quality) pair each encoder was called with.
+  function encoderArgs(options?: CaptureOptions) {
+    const bytesArgs: (number | undefined)[][] = [];
+    const base64Args: (number | undefined)[][] = [];
+    const shot = captureScreenshot(
+      {
+        makeImageSnapshot: () => ({
+          width: () => 1,
+          height: () => 1,
+          encodeToBytes: (fmt?: number, quality?: number) => {
+            bytesArgs.push([fmt, quality]);
+            return new Uint8Array([1, 2, 3]);
+          },
+          encodeToBase64: (fmt?: number, quality?: number) => {
+            base64Args.push([fmt, quality]);
+            return 'AQID';
+          },
+        }),
+      },
+      options,
+    );
+    return { shot, bytesArgs, base64Args };
+  }
+
+  test('explicit jpeg + quality 60 is passed to both encoders', () => {
+    const { shot, bytesArgs, base64Args } = encoderArgs({ format: 'jpeg', quality: 60 });
+    expect(bytesArgs).toEqual([[3, 60]]);
+    expect(base64Args).toEqual([[3, 60]]);
+    expect(shot?.format).toBe('jpeg');
+  });
+
+  test('omitted options default to png at quality 90', () => {
+    const { shot, bytesArgs, base64Args } = encoderArgs();
+    expect(bytesArgs).toEqual([[4, 90]]);
+    expect(base64Args).toEqual([[4, 90]]);
+    expect(shot?.format).toBe('png');
+  });
+
+  test('an empty options object takes the same defaults', () => {
+    const { shot, bytesArgs } = encoderArgs({});
+    expect(bytesArgs).toEqual([[4, 90]]);
+    expect(shot?.format).toBe('png');
+  });
+
+  test('quality 0 is a value, not a request for the default', () => {
+    const { bytesArgs } = encoderArgs({ format: 'jpeg', quality: 0 });
+    expect(bytesArgs).toEqual([[3, 0]]);
   });
 });
 

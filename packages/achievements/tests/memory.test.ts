@@ -42,6 +42,26 @@ function makeFlakyStore(
   return store;
 }
 
+/** Store whose first `set` rejects with `error` and writes nothing; every later one lands. */
+function makeFailingFirstWriteStore(
+  error: Error,
+): AchievementsStore & { map: Map<string, string>; attempts: number } {
+  const map = new Map<string, string>();
+  const store = {
+    map,
+    attempts: 0,
+    async get(key: string): Promise<string | null> {
+      return map.get(key) ?? null;
+    },
+    async set(key: string, value: string): Promise<void> {
+      store.attempts += 1;
+      if (store.attempts === 1) throw error;
+      map.set(key, value);
+    },
+  };
+  return store;
+}
+
 /**
  * Store whose first `set` stays pending until `releaseFirst()`; later ones land at once.
  * So an unserialized second write would land before the first and be overwritten by it.
@@ -152,6 +172,16 @@ describe('createMemoryAchievements', () => {
 
     await a.unlock('nan', Number.NaN);
     expect(await a.getState('nan')).toEqual({ id: 'nan', unlocked: false, progress: 0 });
+  });
+
+  test('infinite progress is treated as 0, not clamped to 1', async () => {
+    const a = createMemoryAchievements({ now: () => 7 });
+
+    await a.unlock('inf', Number.POSITIVE_INFINITY);
+    expect(await a.getState('inf')).toEqual({ id: 'inf', unlocked: false, progress: 0 });
+
+    await a.unlock('neg_inf', Number.NEGATIVE_INFINITY);
+    expect(await a.getState('neg_inf')).toEqual({ id: 'neg_inf', unlocked: false, progress: 0 });
   });
 
   test('getState returns the default for an untracked id', async () => {
@@ -266,6 +296,20 @@ describe('createStorageAchievements', () => {
       { id: 'a', unlocked: true, progress: 1, unlockedAt: 100 },
       { id: 'b', unlocked: false, progress: 0.3 },
     ]);
+  });
+
+  test('a rejected store.set rejects that unlock; a later unlock still runs and persists', async () => {
+    const store = makeFailingFirstWriteStore(new Error('disk full'));
+    const a = createStorageAchievements(store, { now: () => 5 });
+
+    await expect(a.unlock('x')).rejects.toThrow('disk full');
+    expect(store.attempts).toBe(1);
+    expect(store.map.has('flare.achievements')).toBe(false);
+
+    await a.unlock('y');
+    expect(store.attempts).toBe(2);
+    expect(idsOf(store.map.get('flare.achievements'))).toContain('y');
+    expect(await a.getState('y')).toEqual({ id: 'y', unlocked: true, progress: 1, unlockedAt: 5 });
   });
 
   test('concurrent callers share one failed hydration; the next call reads exactly once more', async () => {

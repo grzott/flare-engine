@@ -46,6 +46,8 @@ export class AppLifecycle {
   foreground(): void {
     this._inBackground = false;
     if (this.wasRunningBeforeBackground) {
+      // Spent here, so a later foreground() cannot undo a pause the user made since.
+      this.wasRunningBeforeBackground = false;
       this.loop.resume();
     }
     this.onForeground.emit();

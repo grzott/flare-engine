@@ -1,6 +1,6 @@
 # @flare-engine/events
 
-Type-safe event primitives — `EventEmitter<EventMap>` for keyed events and `Signal<T>` for single-payload broadcast. Both support `once()`, deferred-remove during `emit()`, and zero-alloc `Unsubscribe` returns.
+Type-safe event primitives — `EventEmitter<EventMap>` for keyed events and `Signal<T>` for single-payload broadcast. Both support `once()` and deferred-remove during `emit()`, and every subscription returns an `Unsubscribe` function (a new closure per `on()` / `add()` / `once()` call).
 
 ## Install
 

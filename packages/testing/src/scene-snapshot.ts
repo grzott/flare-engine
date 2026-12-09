@@ -65,6 +65,8 @@ export function serializeScene(
 /**
  * Deep-equal comparison good enough for snapshot assertions. Compares plain
  * objects, arrays, and primitives — no Date, Map, Set, or cyclic graphs.
+ * Primitives are compared with `Object.is`, so `NaN` equals `NaN` and `0` does
+ * not equal `-0`. An array never equals a plain object, whatever its keys.
  */
 export function snapshotsEqual(a: SceneSnapshot, b: SceneSnapshot): boolean {
   return deepEqual(a, b);
@@ -81,6 +83,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     }
     return true;
   }
+  if (Array.isArray(b)) return false;
   if (typeof a === 'object' && typeof b === 'object') {
     const ao = a as Record<string, unknown>;
     const bo = b as Record<string, unknown>;

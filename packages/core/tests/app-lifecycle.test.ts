@@ -75,6 +75,20 @@ describe('AppLifecycle.foreground', () => {
   });
 });
 
+describe('AppLifecycle.foreground after the user pauses', () => {
+  it('a repeat foreground() does not resume a loop the user paused since', () => {
+    const loop = createLoop();
+    const lifecycle = new AppLifecycle(loop);
+    loop.start();
+    lifecycle.background();
+    lifecycle.foreground();
+    loop.pause();
+    lifecycle.foreground();
+    expect(loop.isPaused).toBe(true);
+    loop.stop();
+  });
+});
+
 describe('AppLifecycle.memoryWarning', () => {
   it('fires onMemoryWarning signal', () => {
     const loop = createLoop();

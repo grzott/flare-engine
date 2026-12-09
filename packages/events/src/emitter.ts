@@ -64,8 +64,10 @@ export class EventEmitter<E extends EventMap> {
   }
 
   /**
-   * Emit an event to all subscribers. Zero-alloc on the hot path; re-entrant and
-   * throw-safe (see the class docstring for the add/remove-during-emit semantics).
+   * Emit an event to all subscribers. Iterates the listener set live, with no
+   * per-emit copy; whether a call allocates is not measured, so this is not a
+   * zero-alloc guarantee. Re-entrant and throw-safe (see the class docstring for
+   * the add/remove-during-emit semantics).
    */
   emit<K extends keyof E>(event: K, ...args: Parameters<E[K]>): void {
     const set = this.listeners.get(event);

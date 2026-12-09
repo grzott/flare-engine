@@ -41,7 +41,7 @@
 | API                      | Description                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------- |
 | `EventEmitter<EventMap>` | `on`, `once`, `off`, `emit`, `removeAll`. Returns `Unsubscribe` function.               |
-| `Signal<T>`              | Single-event emitter. `add`, `remove`, `emit`, `once`. Zero-alloc `emit()` via deferred-remove pattern. |
+| `Signal<T>`              | Single-event emitter. `add`, `remove`, `emit`, `once`. `emit()` iterates the handler set live, with no per-emit copy; a removal during an emit is deferred until it ends. |
 
 ---
 

@@ -393,6 +393,7 @@ function scaleIntensity(kind: EffectKind, packed: Float32Array, scale: number): 
       packed[8] = (packed[8] ?? 0) * scale; // bloomIntensity
       packed[9] = (packed[9] ?? 0) * scale; // flashIntensity
       packed[10] = (packed[10] ?? 0) * scale; // chromaAmount
+      packed[11] = (packed[11] ?? 0) * scale; // crtScanlineIntensity
       packed[15] = (packed[15] ?? 0) * scale; // weatherIntensity
       return;
   }

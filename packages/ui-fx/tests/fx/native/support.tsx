@@ -4,6 +4,22 @@ import type { EffectLayerProps, NativeEffects } from '../../../src/fx/native/hos
 import type { FxRun, FxRuntime, FxTarget } from '../../../src/runtime/contracts';
 import { type FlareContextValue, useFlareContext } from '../../../src/runtime/provider-context';
 import { createFakeTarget, type FakeTarget } from '../../support/fakes';
+import { forgetSource } from '../../support/fresh';
+
+/**
+ * The native host, loaded anew together with the modules of `src` named in `also`, as
+ * `'fx/native/layers/dust'`. The host and those modules keep a compiled shader, or what they have
+ * warned of, for the life of the process and have no reset for it. A test file calls this before
+ * each test, so that no test depends on what an earlier one compiled or warned of.
+ *
+ * Import a module named in `also` again after this, to reach the instance the new host uses.
+ */
+export async function freshHost(
+  ...also: string[]
+): Promise<typeof import('../../../src/fx/native/host')> {
+  forgetSource('fx/native/host', ...also);
+  return await import('../../../src/fx/native/host');
+}
 
 /** Lets the promises a run waits on settle, and flushes the renders they cause. */
 export const settle = async (): Promise<void> => {
@@ -69,12 +85,12 @@ export interface Started {
 export const start = (
   fx: FxRuntime,
   preset: SnapshotPreset,
-  o: { deferCapture?: boolean; target?: FxTarget & FakeTarget } = {},
+  o: { deferCapture?: boolean; target?: FxTarget & FakeTarget; direction?: 1 | -1 } = {},
 ): Started => {
   const target = o.target ?? createFakeTarget({ deferCapture: o.deferCapture });
   const events: string[] = [];
   const run = fx.run(target, preset, {
-    direction: -1,
+    direction: o.direction ?? -1,
     press: null,
     onHandoff: () => events.push('handoff'),
     onEnd: (finished) => events.push(`end:${finished}`),

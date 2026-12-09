@@ -592,11 +592,16 @@ describe('swap, queueing and the element life', () => {
     const next = swap(h, 'new', flip());
     await settle();
     expect(rejected).toBe(true);
+    expect(h.log).not.toContain('update:never');
     expect(h.driver.plays).toHaveLength(1);
+    // The next swap's exit half is still playing, so nothing has changed the content yet.
+    expect(h.content()).toBe('old');
     await endLive(h, true);
     await endLive(h, true);
     await settle();
     expect(next.result).toBe(true);
+    expect(h.log.filter((entry) => entry.startsWith('update'))).toEqual(['update:new']);
+    expect(h.content()).toBe('new');
   });
 
   test('swap reports one start and one end as a play', async () => {

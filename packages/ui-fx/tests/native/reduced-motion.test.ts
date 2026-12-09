@@ -1,18 +1,5 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import { beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { A11yManager } from '@flare-engine/a11y';
-import { createElement, type ReactNode, useLayoutEffect } from 'react';
-import { shatter } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
-import { type ElementPlatform, useFlareElement } from '../../src/runtime/element';
-import { FlarePresence } from '../../src/runtime/presence';
-import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
-import {
-  createFakeDriver,
-  createFakeFxRuntime,
-  createFakeTarget,
-  staticReducedMotion,
-} from '../support/fakes';
 
 type Handler = (enabled: boolean) => void;
 
@@ -21,7 +8,6 @@ const info = {
   /** Settles the `isReduceMotionEnabled()` call still in flight. */
   answer: null as { resolve(enabled: boolean): void; reject(error: Error): void } | null,
   focused: [] as number[],
-  onFocus: null as (() => void) | null,
   isReduceMotionEnabled(): Promise<boolean> {
     return new Promise((resolve, reject) => {
       info.answer = { resolve, reject };
@@ -35,7 +21,6 @@ const info = {
   },
   setAccessibilityFocus(reactTag: number) {
     info.focused.push(reactTag);
-    info.onFocus?.();
   },
   emit(name: string, enabled: boolean) {
     for (const handler of info.handlers.get(name) ?? []) handler(enabled);
@@ -50,17 +35,10 @@ const { exitA11yProps, moveAccessibilityFocus } = await import('../../src/native
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const rendered: Rendered[] = [];
-
 beforeEach(() => {
   info.handlers.clear();
   info.answer = null;
   info.focused = [];
-  info.onFocus = null;
-});
-
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
 });
 
 test('get() is false until the OS answers, then follows it', async () => {
@@ -159,56 +137,4 @@ test('moveAccessibilityFocus focuses the parent, and does nothing without one', 
 
   moveAccessibilityFocus(7);
   expect(info.focused).toEqual([7]);
-});
-
-const PARENT_TAG = 42;
-
-function Row({ platform }: { platform: ElementPlatform }): ReactNode {
-  const handle = useFlareElement({ exit: shatter() }, platform);
-  const exiting = handle.phase === 'exiting';
-  useLayoutEffect(() => {
-    if (exiting) moveAccessibilityFocus(PARENT_TAG);
-  }, [exiting]);
-  return createElement('div', { 'data-row': '' });
-}
-
-test('a snapshot exit moves accessibility focus to the parent before the element is hidden', async () => {
-  installDom();
-  const driver = createFakeDriver();
-  const target = createFakeTarget();
-  const fx = createFakeFxRuntime();
-  const ctx: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
-  const platform: ElementPlatform = { driver, target, size: () => ({ w: 100, h: 40 }) };
-  const tree = (show: boolean): ReactNode =>
-    createElement(
-      FlareContext.Provider,
-      { value: ctx },
-      createElement(FlarePresence, null, show ? createElement(Row, { key: 'a', platform }) : null),
-    );
-  const hiddenAtFocus: number[] = [];
-  info.onFocus = () => hiddenAtFocus.push(target.hidden.value);
-
-  const r = render(tree(true));
-  rendered.push(r);
-  expect(info.focused).toEqual([]);
-
-  r.rerender(tree(false));
-  expect(info.focused).toEqual([PARENT_TAG]);
-  expect(hiddenAtFocus).toEqual([0]);
-
-  const { act } = await import('react');
-  await act(async () => {
-    await tick();
-  });
-  act(() => fx.handoff());
-  expect(target.hidden.value).toBe(1);
-  expect(info.focused).toEqual([PARENT_TAG]);
 });

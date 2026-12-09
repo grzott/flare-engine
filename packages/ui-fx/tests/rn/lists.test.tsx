@@ -390,3 +390,36 @@ test('on the web the list is a plain FlatList, with no layout animation', () => 
   const list = rn.props(r.container.querySelector('[data-testid="list"]'));
   expect('itemLayoutAnimation' in list).toBe(false);
 });
+
+function OwnCell({ children }: { children?: ReactNode }): ReactNode {
+  return <View>{children}</View>;
+}
+
+const withOwnCell = (data: Item[]): ReactNode => (
+  <FlareContext.Provider value={ctx}>
+    <FlareFlatList
+      testID="list"
+      data={data}
+      keyExtractor={keyOf}
+      renderItem={renderRow}
+      CellRendererComponent={OwnCell}
+    />
+  </FlareContext.Provider>
+);
+
+test('on native a CellRendererComponent is not passed on to the Reanimated list', () => {
+  const r = mount(withOwnCell(items('a', 'b')));
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(reanimated.lists).toHaveLength(1);
+  const list = reanimated.lists[0]!;
+  expect('CellRendererComponent' in list).toBe(false);
+  expect(list.itemLayoutAnimation).toBe(reanimated.LinearTransition);
+});
+
+test('on the web the FlatList gets the caller’s CellRendererComponent', () => {
+  rn.platform.OS = 'web';
+  const r = mount(withOwnCell(items('a', 'b')));
+  expect(reanimated.lists).toEqual([]);
+  const list = rn.props(r.container.querySelector('[data-testid="list"]'));
+  expect(list.CellRendererComponent).toBe(OwnCell);
+});

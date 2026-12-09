@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import {
   act,
   type ReactElement,
@@ -9,13 +9,13 @@ import {
   useEffect,
   useState,
 } from 'react';
-import { fade } from '../../src/core/presets';
+import { fade, shatter } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import type { FlareFlashListProps } from '../../src/rn/flare-flash-list';
 import { RecycleKeyContext } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import { installDom, type Rendered, render } from '../support/dom';
-import { createFakeFxRuntime, staticReducedMotion } from '../support/fakes';
+import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
 import { installFlashListMock } from '../support/mock-flash-list';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
@@ -24,6 +24,18 @@ installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
 const flashList = await installFlashListMock();
+
+const element = await import('../../src/runtime/element');
+// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
+const useRealElement = element.useFlareElement;
+mock.module('../../src/runtime/element', () => ({
+  ...element,
+  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
+    // The wrappers give an element no capture target, so the tests give it one.
+    args[1].target ??= createFakeTarget();
+    return useRealElement(...args);
+  },
+}));
 
 // Loaded after the mocks, so the entry never reaches the real `react-native` or FlashList.
 const { FlareFlashList } = await import('../../src/flash-list');
@@ -44,6 +56,7 @@ const renderRow = ({ item }: { item: Item }): ReactElement => (
   <Text testID={`row-${item.id}`}>{item.id}</Text>
 );
 
+let fx = createFakeFxRuntime();
 let ctx: FlareContextValue;
 
 const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
@@ -83,10 +96,11 @@ beforeEach(() => {
   rn.reset();
   reanimated.reset();
   flashList.reset();
+  fx = createFakeFxRuntime();
   ctx = {
     registry: createPresetRegistry(),
     reducedMotion: staticReducedMotion(false),
-    fx: createFakeFxRuntime(),
+    fx,
     capture: null,
     overlay: null,
     hostFactory: null,
@@ -148,6 +162,108 @@ test('a recycled cell enters for a new row, and not for one that has been on scr
   expect(rows(r)).toEqual(['c']);
   expect(reanimated.timings).toHaveLength(1);
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
+});
+
+/** Milliseconds each enter runs, its wait included, oldest first. A `fade()` alone runs 250. */
+const durations = (): number[] => reanimated.timings.map((timing) => timing.duration ?? Number.NaN);
+
+/** Lets the measure of a snapshot exit land, so its run starts. */
+const settle = async (): Promise<void> => {
+  await act(async () => {});
+};
+
+test('the rows of the first render do not enter, unless animateInitial is set', () => {
+  mount(tree(items('a', 'b'), { enter: fade() }));
+  expect(reanimated.timings).toHaveLength(0);
+
+  const r = mount(tree(items('a', 'b'), { enter: fade(), animateInitial: true }));
+  expect(durations()).toEqual([250, 250]);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(0);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(0);
+});
+
+test('three rows appended in one commit wait 0, 0.04 and 0.08 s before their enter', () => {
+  const options = { enter: fade(), stagger: 0.04 };
+  const r = mount(tree(items('a'), options));
+  r.rerender(tree(items('a', 'b', 'c', 'd'), options));
+
+  const ran = durations();
+  expect(ran).toHaveLength(3);
+  expect(ran[0]).toBe(250);
+  expect(ran[1]).toBeCloseTo(290, 6);
+  expect(ran[2]).toBeCloseTo(330, 6);
+});
+
+test('a recycled cell given a new row in a later commit waits from 0 again', () => {
+  const options = { enter: fade(), stagger: 0.04 };
+  const r = mount(tree(items('a'), options));
+  r.rerender(tree(items('a', 'b', 'c'), options));
+  expect(durations()).toHaveLength(2);
+  act(() => reanimated.flush());
+
+  // Every cell moves on one row: the third, which held `c`, gets the new row.
+  rn.listWindow = { first: 1, last: 3 };
+  r.rerender(tree(items('a', 'b', 'c', 'd'), options));
+  expect(rows(r)).toEqual(['b', 'c', 'd']);
+  const ran = durations();
+  expect(ran).toHaveLength(3);
+  expect(ran[1]).toBeCloseTo(290, 6);
+  expect(ran[2]).toBe(250);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'd')).style).opacity).toBe(0);
+});
+
+test('a snapshot exit releases the row at handoff, while the overlay still plays', async () => {
+  const options = { exit: shatter() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
+
+  r.rerender(tree(items('a', 'c'), options));
+  await settle();
+  expect(fx.runs).toHaveLength(1);
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  expect(listed()).toEqual(['a', 'b', 'c']);
+
+  act(() => fx.handoff());
+  expect(rows(r)).toEqual(['a', 'c']);
+  expect(listed()).toEqual(['a', 'c']);
+
+  act(() => fx.end(true));
+  expect(rows(r)).toEqual(['a', 'c']);
+});
+
+test('a key that comes back before the release keeps its row, and its run is cancelled', async () => {
+  const options = { enter: fade(), exit: shatter() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
+  const before = flashList.renders.at(-1)!.keys;
+  r.rerender(tree(items('a', 'c'), options));
+  await settle();
+
+  r.rerender(tree(items('a', 'b', 'c'), options));
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  expect(flashList.renders.at(-1)!.keys).toEqual(before);
+  expect(fx.runs[0]!.cancelResults).toEqual([true]);
+  expect(reanimated.timings).toHaveLength(0);
+});
+
+test('a key that comes back after the release is a new row, which enters', async () => {
+  const options = { enter: fade(), exit: shatter() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
+  const before = flashList.renders.at(-1)!.keys;
+  r.rerender(tree(items('a', 'c'), options));
+  await settle();
+  act(() => fx.handoff());
+  expect(reanimated.timings).toHaveLength(0);
+
+  r.rerender(tree(items('a', 'b', 'c'), options));
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  const after = flashList.renders.at(-1)!.keys;
+  expect(after[0]).toBe(before[0]!);
+  expect(after[1]).not.toBe(before[1]!);
+  expect(after[2]).toBe(before[2]!);
+  expect(durations()).toEqual([250]);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(0);
+  // Nothing reaches the overlay of the row that left.
+  expect(fx.runs).toHaveLength(1);
+  expect(fx.runs[0]!.cancelResults).toEqual([]);
 });
 
 let rowMounts = 0;

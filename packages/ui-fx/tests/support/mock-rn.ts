@@ -1,5 +1,13 @@
 import { mock } from 'bun:test';
-import { createElement, Fragment, type ReactNode, type Ref } from 'react';
+import {
+  createElement,
+  Fragment,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 
 type Handler = (enabled: boolean) => void;
 
@@ -67,21 +75,58 @@ export const rn = {
   },
 };
 
-const host = (tag: string) =>
-  function Host(props: HostProps): ReactNode {
-    const { ref, testID, children } = props;
-    const attach = (node: Element | null): void => {
-      if (node !== null) {
-        hostProps.set(node, props);
+/**
+ * The ref of the DOM node behind a host component. It changes identity only when the caller's
+ * `ref` does, so React attaches and detaches the caller's ref when it would on a real host: not
+ * on every render, and through the cleanup a callback ref returned, when it returned one.
+ * `rn.props` answers the props of the last commit.
+ */
+function useHostRef(
+  props: HostProps,
+  ref: Ref<unknown> | undefined,
+  measurable: boolean,
+): (node: Element) => () => void {
+  const mounted = useRef<Element | null>(null);
+  // After the node of this commit is attached, and before any effect of the component under test.
+  useLayoutEffect(() => {
+    if (mounted.current !== null) hostProps.set(mounted.current, props);
+  });
+  // React 19 detaches through the cleanup this returns, so it never calls it with `null`.
+  return useCallback(
+    (node: Element) => {
+      mounted.current = node;
+      if (measurable) {
         Reflect.set(node, 'measureInWindow', (done: MeasureCallback) => {
           rn.measured.push(node);
           const { x, y, width, height } = rn.windowRect;
           done(x, y, width, height);
         });
       }
-      if (typeof ref === 'function') ref(node);
-      else if (ref != null) ref.current = node;
-    };
+      const detach = (): void => {
+        mounted.current = null;
+      };
+      if (typeof ref === 'function') {
+        const cleanup = ref(node);
+        return () => {
+          detach();
+          if (typeof cleanup === 'function') cleanup();
+          else ref(null);
+        };
+      }
+      if (ref != null) ref.current = node;
+      return () => {
+        detach();
+        if (ref != null) ref.current = null;
+      };
+    },
+    [ref, measurable],
+  );
+}
+
+const host = (tag: string) =>
+  function Host(props: HostProps): ReactNode {
+    const { ref, testID, children } = props;
+    const attach = useHostRef(props, ref, true);
     const content = typeof children === 'function' ? children({ pressed: false }) : children;
     return createElement(
       tag,
@@ -99,9 +144,8 @@ interface ListProps extends HostProps {
 /** A `FlatList` that mounts the rows inside `rn.listWindow` and unmounts the others. */
 export function MockFlatList(props: ListProps): ReactNode {
   const { data, renderItem, keyExtractor, testID } = props;
-  const attach = (node: Element | null): void => {
-    if (node !== null) hostProps.set(node, props);
-  };
+  // A `FlatList` ref is a list handle, not a node, so the caller's is not attached to the `div`.
+  const attach = useHostRef(props, undefined, false);
   const window = rn.listWindow;
   const cells: ReactNode[] = [];
   Array.from(data ?? []).forEach((item, index) => {

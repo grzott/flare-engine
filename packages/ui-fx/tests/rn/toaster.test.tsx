@@ -131,6 +131,76 @@ test('a message that is a string is put in a Text', () => {
   expect(text.textContent).toBe('Saved');
 });
 
+test('a message that is a number is put in a Text too', () => {
+  mountToaster();
+  act(() => {
+    store.show(42, { id: 'a' });
+  });
+  const texts = [...document.body.querySelectorAll('span')].map((node) => node.textContent);
+  expect(texts).toEqual(['42']);
+});
+
+test('a toast exits with the toaster preset, or with its own', () => {
+  mountToaster({ exit: fade({ duration: 0.6 }) });
+  show('a');
+  show('b', { exit: fade({ duration: 0.3 }) });
+  act(() => reanimated.flush());
+  const before = reanimated.timings.length;
+
+  act(() => store.dismiss('a'));
+  act(() => store.dismiss('b'));
+  expect(reanimated.timings.slice(before).map((timing) => timing.duration)).toEqual([600, 300]);
+});
+
+test('a position that ends in left keeps the toasts to the left edge', () => {
+  mountToaster({ position: 'top-left' });
+  show('a');
+  expect(slotStyle('a')).toEqual({
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    alignItems: 'flex-start',
+    top: 16,
+  });
+});
+
+test('visibleToasts above the default stacks every one of them at its own distance', () => {
+  mountToaster({ visibleToasts: 5 });
+  const heights = { a: 10, b: 20, c: 30, d: 40, e: 50 };
+  for (const [id, height] of Object.entries(heights)) {
+    show(id);
+    layOut(id, height);
+  }
+  show('f');
+  expect(toasts()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  // Each toast sits above the heights before it, 14 apart, from 16 off the edge.
+  expect(['a', 'b', 'c', 'd', 'e'].map((id) => slotStyle(id).bottom)).toEqual([
+    16, 40, 74, 118, 172,
+  ]);
+});
+
+test('two toasters given the same store both render its toasts, each with a timer of its own', () => {
+  const first = mountToaster({ duration: 2 });
+  const second = mountToaster({ duration: 5 });
+  show('a');
+  expect(toasts(first.container)).toEqual(['a']);
+  expect(toasts(second.container)).toEqual(['a']);
+
+  // A finger on the first toaster's toast holds that toaster's timer, and not the other's.
+  const held = first.container.querySelector('[data-testid="toast-a"]')!.parentElement;
+  const onTouchStart = rn.props(held).onTouchStart as (event: unknown) => void;
+  act(() => onTouchStart({ nativeEvent: { locationX: 1, locationY: 1 } }));
+  advance(4999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+  expect(toasts(first.container)).toEqual(['a']);
+  expect(toasts(second.container)).toEqual(['a']);
+
+  act(() => reanimated.flush());
+  expect(toasts()).toEqual([]);
+});
+
 test('a toast enters with the toaster preset, or with its own', () => {
   mountToaster({ enter: fade({ duration: 0.5 }) });
   show('a');

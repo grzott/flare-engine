@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { act, type ReactNode, StrictMode, useState } from 'react';
-import { presetDuration, shatter } from '../../src/core/presets';
+import { fade, flip, presetDuration, shatter } from '../../src/core/presets';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { WebRasterizer } from '../../src/web/capture';
@@ -227,6 +227,72 @@ test('Escape is prevented and routed through the exit, then the dialog closes an
   expect(closed).toBe(1);
   expect(el.open).toBe(false);
   expect(el.isConnected).toBe(false);
+});
+
+test('a cancel that bubbles from inside the modal, as from a file input, is left alone', async () => {
+  const onClose = mock(() => {});
+  mount(tree({ onClose }));
+  await finishAll();
+  const before = waapi.animations.length;
+
+  const event = new Event('cancel', { bubbles: true, cancelable: true });
+  act(() => {
+    inside()!.dispatchEvent(event);
+  });
+  expect(event.defaultPrevented).toBe(false);
+  expect(exiting(content())).toBe(false);
+  expect(waapi.animations).toHaveLength(before);
+
+  await finishAll();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()!.open).toBe(true);
+});
+
+test('a close that bubbles from inside the modal is not the dialog’s own', async () => {
+  const onClose = mock(() => {});
+  mount(tree({ onClose }));
+  await finishAll();
+
+  // The dialog's own `close` counts once it is no longer open, so this one is told apart by its
+  // target alone.
+  dialog()!.removeAttribute('open');
+  act(() => {
+    inside()!.dispatchEvent(new Event('close', { bubbles: true }));
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()).not.toBeNull();
+});
+
+const FLIP_POSE =
+  'perspective(800px) translate(0px, 0px) rotateX(0deg) rotateY(90deg) rotate(0deg) scale(1)';
+
+test('by default the content slides up 24 px and the backdrop fades in from nothing', () => {
+  mount(tree());
+  const [move] = waapi.liveOn(content());
+  expect(move!.keyframes[0]!.transform).toBe('translate(0px, 24px) rotate(0deg) scale(1)');
+  expect(content().style.transformOrigin).toBe('');
+  const [still, paint] = waapi.liveOn(backdrop());
+  expect(still!.keyframes[0]!.transform).toBe('translate(0px, 0px) rotate(0deg) scale(1)');
+  expect(paint!.keyframes[0]!.opacity).toBe(0);
+});
+
+test('enter is played by the content and backdrop by the backdrop, forwards and back', async () => {
+  const props: Props = { enter: flip(), backdrop: fade({ opacity: 0.5, duration: 0.75 }) };
+  const r = mount(tree(props));
+
+  expect(content().style.transformOrigin).toBe('50% 50%');
+  expect(waapi.liveOn(content())[0]!.keyframes[0]!.transform).toBe(FLIP_POSE);
+  expect(backdrop().style.transformOrigin).toBe('');
+  const [, paint] = waapi.liveOn(backdrop());
+  expect(paint!.keyframes[0]!.opacity).toBe(0.5);
+  expect(paint!.options.duration).toBe(750);
+
+  await finishAll();
+  waapi.reset();
+  r.rerender(tree({ ...props, visible: false }));
+  const [, back] = waapi.liveOn(backdrop());
+  expect(back!.keyframes.at(-1)!.opacity).toBe(0.5);
+  expect(back!.options.duration).toBe(750);
 });
 
 test('a caller that keeps the modal visible after onClose gets it back, entering', async () => {

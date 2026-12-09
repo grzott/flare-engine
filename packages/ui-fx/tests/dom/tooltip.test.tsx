@@ -167,6 +167,33 @@ test('a pointer that leaves before openDelay never opens it', () => {
   expectSameNode(slot(), null);
 });
 
+test('a hover by a touch never opens it, and one by a mouse does', () => {
+  mount(tree({ openDelay: 0.3 }));
+  const over = (pointerType: string): void =>
+    fire(
+      trigger(),
+      new PointerEvent('pointerover', { bubbles: true, relatedTarget: null, pointerType }),
+    );
+
+  over('touch');
+  advance(10_000);
+  expectSameNode(slot(), null);
+
+  pointer('pointerout');
+  over('mouse');
+  advance(300);
+  expect(slot()).not.toBeNull();
+});
+
+test('a long press ends when the pointer leaves the anchor while it is down', () => {
+  mount(tree({ trigger: 'long-press', openDelay: 0.3, closeDelay: 0 }));
+  pointer('pointerdown');
+  advance(299);
+  pointer('pointerout');
+  advance(10_000);
+  expectSameNode(slot(), null);
+});
+
 test('by default focus opens it at once and blur closes it', () => {
   mount(tree());
   fire(trigger(), new FocusEvent('focusin', { bubbles: true }));
@@ -238,6 +265,42 @@ test('the bubble is a tooltip that describes the anchor’s element while it sho
   click();
   await finish(waapi.liveOn(bubble()));
   expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+});
+
+test('a child that is described already keeps its own description beside the bubble', async () => {
+  mount(
+    <FlareProvider reducedMotion={staticReducedMotion(false)}>
+      <FlareTooltip content="Saves the file" trigger="press">
+        <button type="button" data-trigger="" aria-describedby="hint" />
+      </FlareTooltip>
+    </FlareProvider>,
+  );
+  expect(trigger().getAttribute('aria-describedby')).toBe('hint');
+
+  click();
+  expect(bubble().id).not.toBe('');
+  expect(trigger().getAttribute('aria-describedby')).toBe(`hint ${bubble().id}`);
+  expect(trigger().parentElement!.hasAttribute('aria-describedby')).toBe(false);
+
+  click();
+  await finish(waapi.liveOn(bubble()));
+  expect(trigger().getAttribute('aria-describedby')).toBe('hint');
+});
+
+test('a Fragment child is described through the anchor', () => {
+  mount(
+    <FlareTooltip content="Saves the file" trigger="press">
+      {/* biome-ignore lint/complexity/noUselessFragments: the Fragment is the child under test */}
+      <>
+        <i data-trigger="" />
+      </>
+    </FlareTooltip>,
+  );
+  const anchor = trigger().parentElement!;
+  expect(anchor.hasAttribute('aria-describedby')).toBe(false);
+  click();
+  expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+  expect(anchor.getAttribute('aria-describedby')).toBe(bubble().id);
 });
 
 test('children that are not one element are described through the anchor', () => {

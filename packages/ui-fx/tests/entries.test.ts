@@ -153,6 +153,27 @@ describe('entries report which one they are', () => {
     expect((await import('../src/fx.web')).UI_FX_ENTRY).toBe('fx-web');
   });
 
+  test('the ./fx export map gives react-native the native file, and browser and default the web one', () => {
+    const manifest: { exports: Record<string, unknown> } = JSON.parse(
+      readFileSync(join(SRC, '..', 'package.json'), 'utf8'),
+    );
+    const web = {
+      import: { types: './dist/fx.web.d.mts', default: './dist/fx.web.mjs' },
+      require: { types: './dist/fx.web.d.ts', default: './dist/fx.web.js' },
+    };
+    const fx = manifest.exports['./fx'];
+    expect(fx).toEqual({
+      'react-native': {
+        import: { types: './dist/fx.native.d.mts', default: './dist/fx.native.mjs' },
+        require: { types: './dist/fx.native.d.ts', default: './dist/fx.native.js' },
+      },
+      browser: web,
+      default: web,
+    });
+    // A resolver takes the first condition that matches, so `default` has to come last.
+    expect(Object.keys(fx as object)).toEqual(['react-native', 'browser', 'default']);
+  });
+
   test('./fx on native exports the host, the capture seam, the pool and the display mode', async () => {
     expect(Object.keys(await import('../src/fx.native')).sort()).toEqual([
       'CAPTURE_PADDING',

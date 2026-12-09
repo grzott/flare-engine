@@ -20,8 +20,10 @@ describe('defineSystem', () => {
     world.add(e2, SysPos, { x: 0, y: 0 }); // No velocity
 
     const q = world.query(SysPos, SysVel);
-    const moveSys = defineSystem(q, (entities, dt, w) => {
-      for (const id of entities) {
+    const moveSys = defineSystem(q, (query, dt, w) => {
+      const ids = query.entities;
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i]!;
         const pos = w.get(id, SysPos)!;
         const vel = w.get(id, SysVel)!;
         pos.x += vel.vx * dt;
@@ -40,7 +42,7 @@ describe('defineSystem', () => {
     const world = new World();
     const q = world.query(SysTag);
     let receivedDt = 0;
-    const sys = defineSystem(q, (_entities, dt) => {
+    const sys = defineSystem(q, (_query, dt) => {
       receivedDt = dt;
     });
     world.addSystem(sys.worldFn);
@@ -63,9 +65,13 @@ describe('defineSystem', () => {
     expect(count).toBe(1);
   });
 
-  it('returns exactly query, fn and worldFn', () => {
+  it('returns exactly the query and fn it was given, plus worldFn', () => {
     const world = new World();
-    const sys = defineSystem(world.query(SysTag), () => {});
+    const q = world.query(SysTag);
+    const fn = () => {};
+    const sys = defineSystem(q, fn);
     expect(Object.keys(sys).sort()).toEqual(['fn', 'query', 'worldFn']);
+    expect(sys.query).toBe(q);
+    expect(sys.fn).toBe(fn);
   });
 });

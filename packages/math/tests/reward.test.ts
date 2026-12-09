@@ -29,16 +29,24 @@ describe('cappedBonus', () => {
     expect(cappedBonus(100, 0.6, 1.0)).toBe(60);
   });
 
-  it('chain × perLink pattern matches PT reference', () => {
-    const killPay = 25;
-    const fracPerLink = 0.04;
-    const capFrac = 1.0;
-    // PT: Math.floor(killPay * Math.min(chain * fracPerLink, capFrac))
-    for (let chain = 1; chain <= 30; chain++) {
-      const frac = chain * fracPerLink;
-      const expected = Math.floor(killPay * Math.min(frac, capFrac));
-      expect(cappedBonus(killPay, frac, capFrac)).toBe(expected);
+  it('a 4%-per-link chain bonus on pay 25 grows one unit per link up to the cap', () => {
+    // [frac, bonus]: 25 × 0.04 = 1, 25 × 0.52 = 13, 25 × 1 = 25, and 1.2 is capped to 1.
+    const cases: [number, number][] = [
+      [0.04, 1],
+      [0.52, 13],
+      [1, 25],
+      [1.2, 25],
+    ];
+    for (const [frac, bonus] of cases) {
+      expect([frac, cappedBonus(25, frac, 1)]).toEqual([frac, bonus]);
     }
+    // The same schedule fed the way a caller builds it, frac = chain × 0.04 for chains 1 to 30.
+    const bonuses: number[] = [];
+    for (let chain = 1; chain <= 30; chain++) bonuses.push(cappedBonus(25, chain * 0.04, 1));
+    expect(bonuses).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25,
+      25, 25, 25, 25,
+    ]);
   });
 });
 
@@ -63,19 +71,22 @@ describe('advanceWindowedStreak', () => {
     expect(advanceWindowedStreak(3, 12.51, 10.0, 2.5)).toBe(1);
   });
 
-  it('matches PT advanceChain reference byte-for-byte', () => {
-    // PT: if (lastKillT >= 0 && elapsed - lastKillT <= CHAIN_WINDOW_SEC) return prev + 1; return 1;
-    const window = 2.5;
-    const cases: [number, number, number][] = [
-      [1, 5.0, 3.0],
-      [10, 5.0, 2.6],
-      [7, 5.0, 2.4],
-      [1, 5.0, -1],
-      [3, 10.0, 7.4],
+  it('increments or resets across gaps either side of a 2.5 s window', () => {
+    // [prev, elapsed, lastT, streak]
+    const cases: [number, number, number, number][] = [
+      [1, 5.0, 3.0, 2], // gap 2.0: inside
+      [10, 5.0, 2.6, 11], // gap 2.4: inside
+      [7, 5.0, 2.4, 1], // gap 2.6: lapsed
+      [1, 5.0, -1, 1], // no prior event
+      [3, 10.0, 7.4, 1], // gap 2.6: lapsed
     ];
-    for (const [prev, elapsed, lastT] of cases) {
-      const ptRef = lastT >= 0 && elapsed - lastT <= window ? prev + 1 : 1;
-      expect(advanceWindowedStreak(prev, elapsed, lastT, window)).toBe(ptRef);
+    for (const [prev, elapsed, lastT, streak] of cases) {
+      expect([prev, elapsed, lastT, advanceWindowedStreak(prev, elapsed, lastT, 2.5)]).toEqual([
+        prev,
+        elapsed,
+        lastT,
+        streak,
+      ]);
     }
   });
 });
@@ -97,19 +108,21 @@ describe('windowExpired', () => {
     expect(windowExpired(12.51, 10.0, 2.5)).toBe(true);
   });
 
-  it('matches PT chainLapsed reference byte-for-byte', () => {
-    // PT: return lastKillT >= 0 && elapsed - lastKillT > CHAIN_WINDOW_SEC;
-    const window = 2.5;
-    const cases: [number, number][] = [
-      [10.0, -1],
-      [12.5, 10.0],
-      [12.51, 10.0],
-      [0.0, 0.0],
-      [5.1, 2.6],
+  it('expires only once the gap exceeds a 2.5 s window', () => {
+    // [elapsed, lastT, expired]
+    const cases: [number, number, boolean][] = [
+      [10.0, -1, false], // no prior event
+      [12.5, 10.0, false], // gap exactly the window
+      [12.51, 10.0, true], // gap 2.51
+      [0.0, 0.0, false], // gap 0
+      [5.1, 2.6, false], // gap 2.5: not past the window
     ];
-    for (const [elapsed, lastT] of cases) {
-      const ptRef = lastT >= 0 && elapsed - lastT > window;
-      expect(windowExpired(elapsed, lastT, window)).toBe(ptRef);
+    for (const [elapsed, lastT, expired] of cases) {
+      expect([elapsed, lastT, windowExpired(elapsed, lastT, 2.5)]).toEqual([
+        elapsed,
+        lastT,
+        expired,
+      ]);
     }
   });
 });
@@ -131,12 +144,9 @@ describe('remainingInWindow', () => {
     expect(remainingInWindow(10, 8)).toBe(0);
   });
 
-  it('matches PT grazeRemainingThisSec pattern', () => {
-    // PT: return Math.max(0, GRAZE_PER_SEC_CAP - awardedThisSec);
-    const cap = 8;
-    for (let awarded = 0; awarded <= 12; awarded++) {
-      const ptRef = Math.max(0, cap - awarded);
-      expect(remainingInWindow(awarded, cap)).toBe(ptRef);
-    }
+  it('counts down from a cap of 8 and stays at 0 past it', () => {
+    const remaining: number[] = [];
+    for (let awarded = 0; awarded <= 12; awarded++) remaining.push(remainingInWindow(awarded, 8));
+    expect(remaining).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0]);
   });
 });

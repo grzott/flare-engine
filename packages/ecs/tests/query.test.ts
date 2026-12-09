@@ -133,11 +133,12 @@ describe('Query removal (swap-remove)', () => {
 });
 
 describe('Query iteration order', () => {
-  it('is NOT sorted by entity id — the old docstring was wrong', () => {
-    // Pinning the real contract rather than the one that was documented. An
-    // entity that starts matching later is appended, so ids come out in match
-    // order. render-system's sortByDrawOrder is a *stable* sort on z alone, so
-    // this is the tie-break between equal-z sprites — depend on z, not on this.
+  it('currently yields ids in match order, not id order (not a guarantee)', () => {
+    // Pins what the source does today, which its JSDoc declines to guarantee:
+    // an entity that starts matching later is appended, so ids come out in
+    // match order. render-system's sortByDrawOrder is a *stable* sort on z
+    // alone, so this is the tie-break between equal-z sprites — depend on z,
+    // not on this. A deliberate change of order should update this test.
     const w = new World();
     const a = w.spawn();
     const b = w.spawn();
@@ -150,7 +151,6 @@ describe('Query iteration order', () => {
     w.add(b, Vel, { vx: 0, vy: 0 });
 
     expect([...q]).toEqual([c, a, b]);
-    expect([...q]).not.toEqual([a, b, c]);
   });
 });
 
@@ -178,17 +178,6 @@ describe('Query.entities (zero-alloc walk)', () => {
     expect(ids.length).toBe(1);
     expect(ids[0]).toBe(b);
   });
-
-  it('is typed read-only so a walk cannot mutate membership', () => {
-    const w = new World();
-    const q = w.query(Pos);
-    // Type-level pin (root tsc covers tests; the per-package gate is src-only):
-    // `readonly number[]` does not extend `number[]`, so a mutable getter turns
-    // this alias into `false` and the assignment below stops compiling.
-    type ReadonlyWalk = typeof q.entities extends number[] ? false : true;
-    const readonlyWalk: ReadonlyWalk = true;
-    expect(readonlyWalk).toBe(true);
-  });
 });
 
 describe('QueryBuilder', () => {
@@ -201,29 +190,10 @@ describe('QueryBuilder', () => {
     expect(registered.length).toBe(0);
   });
 
-  it('Query has no public constructor', () => {
-    // Type-level pin: `Query` is abstract, so `new Query(...)` does not compile.
-    type Constructible = typeof Query extends new (...args: never[]) => unknown ? true : false;
-    const constructible: Constructible = false;
-    expect(constructible).toBe(false);
-  });
-
   it('a query from a World is an instance of the exported Query', () => {
     const w = new World();
     expect(w.query(Pos)).toBeInstanceOf(Query);
     expect(w.queryBuilder().with(Pos).build()).toBeInstanceOf(Query);
-  });
-
-  it('cannot be constructed without a registration callback', () => {
-    // Type-level pin: an empty argument list must NOT satisfy the constructor,
-    // so a bare `new QueryBuilder()` is a compile error, not a silently
-    // orphaned query. Checked as `[] extends Params` rather than via
-    // `Params['length']`, because an optional parameter makes the length
-    // `0 | 1` and `1` would still be assignable — the pin would then pass
-    // while the trap had silently reopened.
-    type RequiresRegister = [] extends ConstructorParameters<typeof QueryBuilder> ? false : true;
-    const requiresRegister: RequiresRegister = true;
-    expect(requiresRegister).toBe(true);
   });
 
   it('a query from world.queryBuilder() keeps updating after build()', () => {

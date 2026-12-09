@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { GameLoop } from '../src/game-loop.js';
+import { captureFrameRequests, createStubbedLoop } from './support/stub-loop.js';
 
 describe('GameLoop.step', () => {
   it('fires onUpdate with scaled dt', () => {
@@ -72,13 +73,11 @@ describe('GameLoop.step', () => {
   });
 
   it('does nothing when paused', () => {
-    const loop = new GameLoop();
+    const loop = createStubbedLoop();
     let called = false;
     loop.onUpdate.add(() => {
       called = true;
     });
-    loop.tick = () => 1;
-    loop.cancelTick = () => {};
     loop.start();
     loop.pause();
     loop.step(1 / 60);
@@ -112,9 +111,7 @@ describe('GameLoop.step', () => {
 
 describe('GameLoop.start/stop', () => {
   it('sets isRunning', () => {
-    const loop = new GameLoop();
-    loop.tick = () => 1;
-    loop.cancelTick = () => {};
+    const loop = createStubbedLoop();
     expect(loop.isRunning).toBe(false);
     loop.start();
     expect(loop.isRunning).toBe(true);
@@ -123,10 +120,9 @@ describe('GameLoop.start/stop', () => {
   });
 
   it('start is idempotent', () => {
-    const loop = new GameLoop();
+    const loop = createStubbedLoop();
     let requested = 0;
     loop.tick = () => ++requested;
-    loop.cancelTick = () => {};
     loop.start();
     loop.start();
     // A second frame request would start a second frame chain.
@@ -137,9 +133,7 @@ describe('GameLoop.start/stop', () => {
 
 describe('GameLoop.pause/resume', () => {
   it('sets isPaused', () => {
-    const loop = new GameLoop();
-    loop.tick = () => 1;
-    loop.cancelTick = () => {};
+    const loop = createStubbedLoop();
     loop.start();
     expect(loop.isPaused).toBe(false);
     loop.pause();
@@ -157,12 +151,7 @@ describe('GameLoop.pause/resume', () => {
 
   it('resume before pause is no-op', () => {
     const loop = new GameLoop();
-    const callbacks: ((time: number) => void)[] = [];
-    loop.tick = (cb) => {
-      callbacks.push(cb);
-      return callbacks.length;
-    };
-    loop.cancelTick = () => {};
+    const callbacks = captureFrameRequests(loop);
     const dts: number[] = [];
     loop.onUpdate.add((dt) => {
       dts.push(dt);
@@ -185,12 +174,7 @@ describe('GameLoop.pause/resume', () => {
 describe('GameLoop with custom tick', () => {
   it('drives frames via custom tick', () => {
     const loop = new GameLoop();
-    const callbacks: ((time: number) => void)[] = [];
-    loop.tick = (cb) => {
-      callbacks.push(cb);
-      return callbacks.length;
-    };
-    loop.cancelTick = () => {};
+    const callbacks = captureFrameRequests(loop);
 
     const dts: number[] = [];
     loop.onUpdate.add((dt) => {

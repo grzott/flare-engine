@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Follower, Lifetime, Position, Velocity } from '../src/components.js';
 import type { Query } from '../src/query.js';
-import type { CullBounds } from '../src/systems.js';
 import {
   createBoundsCullSystem,
   createFollowerSystem,
@@ -10,6 +9,28 @@ import {
   createOrphanCullSystem,
 } from '../src/systems.js';
 import { World } from '../src/world.js';
+
+/** A callback log in id order: which ids were reported is the contract, their order is not. */
+function asc(ids: readonly number[]): number[] {
+  return [...ids].sort((a, b) => a - b);
+}
+
+/** A fresh, mutable box each call: the live-bounds test mutates its own. */
+function bounds100() {
+  return { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+}
+
+/** Step a bounds-cull system once over a single entity at (x, y); returns it and the ids reported. */
+function cullAt(x: number, y: number): { e: number; culled: number[] } {
+  const world = new World();
+  const e = world.spawn();
+  world.add(e, Position, { x, y });
+  const culled: number[] = [];
+  const sys = createBoundsCullSystem(world, bounds100(), (id) => culled.push(id));
+  world.addSystem(sys.worldFn);
+  world.step(1);
+  return { e, culled };
+}
 
 // ---------------------------------------------------------------------------
 // movementSystem
@@ -59,12 +80,30 @@ describe('createMovementSystem', () => {
     expect(pos.x).toBeCloseTo(2);
     expect(pos.y).toBeCloseTo(1);
   });
+});
 
-  it('no-op with zero matching entities', () => {
+// ---------------------------------------------------------------------------
+// all five systems, nothing matching
+// ---------------------------------------------------------------------------
+describe('built-in systems with no matching entity', () => {
+  it('call no callback and leave a non-matching entity as it was', () => {
     const world = new World();
-    const sys = createMovementSystem(world);
-    world.addSystem(sys.worldFn);
-    expect(() => world.step(1)).not.toThrow();
+    // Velocity alone matches none of the five systems' queries.
+    const bystander = world.spawn();
+    world.add(bystander, Velocity, { x: 3, y: 4 });
+    const calls: string[] = [];
+
+    world.addSystem(createMovementSystem(world).worldFn);
+    world.addSystem(createLifetimeSystem(world, () => calls.push('expire')).worldFn);
+    world.addSystem(createBoundsCullSystem(world, bounds100(), () => calls.push('cull')).worldFn);
+    world.addSystem(createFollowerSystem(world).worldFn);
+    world.addSystem(createOrphanCullSystem(world, () => calls.push('orphan')).worldFn);
+    world.step(1);
+
+    expect(calls).toEqual([]);
+    expect(world.entityCount).toBe(1);
+    expect(world.get(bystander, Velocity)).toEqual({ x: 3, y: 4 });
+    expect(world.has(bystander, Position)).toBe(false);
   });
 });
 
@@ -97,7 +136,7 @@ describe('createLifetimeSystem', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(expired).toContain(e);
+    expect(expired).toEqual([e]);
     expect(world.exists(e)).toBe(false);
   });
 
@@ -124,6 +163,30 @@ describe('createLifetimeSystem', () => {
     expect(expired).toEqual([short, long]);
   });
 
+  it('each step reports only what is expired in that step', () => {
+    const world = new World();
+    const rearmed = world.spawn();
+    world.add(rearmed, Lifetime, { remaining: 1 });
+    const left = world.spawn();
+    world.add(left, Lifetime, { remaining: 1 });
+
+    const expired: number[] = [];
+    const sys = createLifetimeSystem(world, (id, w) => {
+      expired.push(id);
+      if (id === rearmed) w.get(id, Lifetime)!.remaining = 10;
+    });
+    world.addSystem(sys.worldFn);
+
+    world.step(1);
+    expect(asc(expired)).toEqual([rearmed, left]);
+
+    // The re-armed entity is not carried over from the previous step. The one
+    // left at remaining <= 0 and not destroyed is reported again, once.
+    expired.length = 0;
+    world.step(1);
+    expect(expired).toEqual([left]);
+  });
+
   it('BATCH-CULL GUARD: all 5 entities expiring the same step are all destroyed', () => {
     const world = new World();
     const ids: number[] = [];
@@ -141,7 +204,7 @@ describe('createLifetimeSystem', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(destroyed.length).toBe(5);
+    expect(asc(destroyed)).toEqual(ids);
     for (const id of ids) {
       expect(world.exists(id)).toBe(false);
     }
@@ -164,106 +227,73 @@ describe('createLifetimeSystem', () => {
     expect(receivedId).toBe(e);
     expect(receivedWorld === world).toBe(true);
   });
-
-  it('no-op with zero matching entities', () => {
-    const world = new World();
-    const sys = createLifetimeSystem(world, () => {});
-    world.addSystem(sys.worldFn);
-    expect(() => world.step(1)).not.toThrow();
-  });
 });
 
 // ---------------------------------------------------------------------------
 // boundsCullSystem
 // ---------------------------------------------------------------------------
 describe('createBoundsCullSystem', () => {
-  it('entity inside bounds is NOT culled', () => {
-    const world = new World();
-    const e = world.spawn();
-    world.add(e, Position, { x: 50, y: 50 });
+  // Bounds are (0, 0) to (100, 100), edges included.
+  const placements: [name: string, x: number, y: number, isCulled: boolean][] = [
+    ['inside bounds', 50, 50, false],
+    ['past the minX edge', -1, 50, true],
+    ['past the maxX edge', 101, 50, true],
+    ['past the minY edge', 50, -1, true],
+    ['past the maxY edge', 50, 101, true],
+    ['exactly on minX', 0, 50, false],
+    ['exactly on maxX', 100, 50, false],
+    ['exactly on minY', 50, 0, false],
+    ['exactly on maxY', 50, 100, false],
+  ];
 
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const culled: number[] = [];
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).not.toContain(e);
-  });
-
-  it('entity past minX edge IS culled', () => {
-    const world = new World();
-    const e = world.spawn();
-    world.add(e, Position, { x: -1, y: 50 });
-
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const culled: number[] = [];
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).toContain(e);
-  });
-
-  it('entity past maxX edge IS culled', () => {
-    const world = new World();
-    const e = world.spawn();
-    world.add(e, Position, { x: 101, y: 50 });
-
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const culled: number[] = [];
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).toContain(e);
-  });
-
-  it('entity past minY edge IS culled', () => {
-    const world = new World();
-    const e = world.spawn();
-    world.add(e, Position, { x: 50, y: -1 });
-
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const culled: number[] = [];
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).toContain(e);
-  });
-
-  it('entity past maxY edge IS culled', () => {
-    const world = new World();
-    const e = world.spawn();
-    world.add(e, Position, { x: 50, y: 101 });
-
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const culled: number[] = [];
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).toContain(e);
-  });
+  for (const [name, x, y, isCulled] of placements) {
+    it(`entity ${name} is ${isCulled ? 'culled' : 'NOT culled'}`, () => {
+      const { e, culled } = cullAt(x, y);
+      expect(culled).toEqual(isCulled ? [e] : []);
+    });
+  }
 
   it('live-bounds mutation: entity becomes outside on next step after mutation', () => {
     const world = new World();
     const e = world.spawn();
     world.add(e, Position, { x: 50, y: 50 });
 
-    const bounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+    const bounds = bounds100();
     const culled: number[] = [];
     const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
     world.addSystem(sys.worldFn);
 
     world.step(1);
-    expect(culled).not.toContain(e);
+    expect(culled).toEqual([]);
 
     // Shrink bounds so entity is now outside
     bounds.maxX = 10;
     world.step(1);
-    expect(culled).toContain(e);
+    expect(culled).toEqual([e]);
+  });
+
+  it('each step reports only what is outside in that step', () => {
+    const world = new World();
+    const wrapped = world.spawn();
+    world.add(wrapped, Position, { x: -1, y: 50 });
+    const left = world.spawn();
+    world.add(left, Position, { x: 101, y: 50 });
+
+    const culled: number[] = [];
+    const sys = createBoundsCullSystem(world, bounds100(), (id, w) => {
+      culled.push(id);
+      if (id === wrapped) w.get(id, Position)!.x = 50;
+    });
+    world.addSystem(sys.worldFn);
+
+    world.step(1);
+    expect(asc(culled)).toEqual([wrapped, left]);
+
+    // The entity moved back inside is not carried over from the previous step.
+    // The one left outside and not destroyed is reported again, once.
+    culled.length = 0;
+    world.step(1);
+    expect(culled).toEqual([left]);
   });
 
   it('BATCH-CULL GUARD: all 5 entities outside bounds are culled in one step', () => {
@@ -276,62 +306,17 @@ describe('createBoundsCullSystem', () => {
     }
 
     const culled: number[] = [];
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, (id, w) => {
+    const sys = createBoundsCullSystem(world, bounds100(), (id, w) => {
       culled.push(id);
       w.destroy(id);
     });
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(culled.length).toBe(5);
+    expect(asc(culled)).toEqual(ids);
     for (const id of ids) {
       expect(world.exists(id)).toBe(false);
     }
-  });
-
-  it('INCLUSIVE-BOUNDARY: entities exactly on minX or maxX are NOT culled', () => {
-    const world = new World();
-    const onMin = world.spawn();
-    world.add(onMin, Position, { x: 0, y: 50 });
-    const onMax = world.spawn();
-    world.add(onMax, Position, { x: 100, y: 50 });
-
-    const culled: number[] = [];
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).not.toContain(onMin);
-    expect(culled).not.toContain(onMax);
-    expect(culled.length).toBe(0);
-  });
-
-  it('INCLUSIVE-BOUNDARY: entities exactly on minY or maxY are NOT culled', () => {
-    const world = new World();
-    const onMin = world.spawn();
-    world.add(onMin, Position, { x: 50, y: 0 });
-    const onMax = world.spawn();
-    world.add(onMax, Position, { x: 50, y: 100 });
-
-    const culled: number[] = [];
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
-    world.addSystem(sys.worldFn);
-    world.step(1);
-
-    expect(culled).not.toContain(onMin);
-    expect(culled).not.toContain(onMax);
-    expect(culled.length).toBe(0);
-  });
-
-  it('no-op with zero matching entities', () => {
-    const world = new World();
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, () => {});
-    world.addSystem(sys.worldFn);
-    expect(() => world.step(1)).not.toThrow();
   });
 });
 
@@ -416,13 +401,6 @@ describe('createFollowerSystem', () => {
     expect(pos.x).toBe(3);
     expect(pos.y).toBe(4);
   });
-
-  it('no-op with zero matching entities', () => {
-    const world = new World();
-    const sys = createFollowerSystem(world);
-    world.addSystem(sys.worldFn);
-    expect(() => world.step(1)).not.toThrow();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -447,8 +425,7 @@ describe('createOrphanCullSystem', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(orphaned.length).toBe(1);
-    expect(orphaned[0]).toBe(follower);
+    expect(orphaned).toEqual([follower]);
     expect(world.exists(follower)).toBe(false);
   });
 
@@ -465,7 +442,7 @@ describe('createOrphanCullSystem', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(orphaned.length).toBe(0);
+    expect(orphaned).toEqual([]);
   });
 
   it('CROSS-STEP re-fire: onOrphan fires each step while orphan persists', () => {
@@ -478,23 +455,14 @@ describe('createOrphanCullSystem', () => {
 
     world.destroy(target);
 
-    let callCount = 0;
-    const sys = createOrphanCullSystem(world, () => {
-      callCount++;
-    });
+    const orphaned: number[] = [];
+    const sys = createOrphanCullSystem(world, (id) => orphaned.push(id));
     world.addSystem(sys.worldFn);
     world.step(1);
     world.step(1);
 
-    expect(callCount).toBe(2);
+    expect(orphaned).toEqual([follower, follower]);
     expect(world.exists(follower)).toBe(true);
-  });
-
-  it('no-op with zero matching entities', () => {
-    const world = new World();
-    const sys = createOrphanCullSystem(world, () => {});
-    world.addSystem(sys.worldFn);
-    expect(() => world.step(1)).not.toThrow();
   });
 });
 
@@ -512,7 +480,7 @@ describe('createLifetimeSystem — caller-supplied query', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(expired).toContain(a);
+    expect(expired).toEqual([a]);
   });
 
   it('injected narrower query limits entities visited', () => {
@@ -532,11 +500,11 @@ describe('createLifetimeSystem — caller-supplied query', () => {
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(expired).toContain(narrow);
-    expect(expired).not.toContain(wideOnly);
+    expect(expired).toEqual([narrow]);
+    expect(world.get(wideOnly, Lifetime)).toEqual({ remaining: 0.1 });
   });
 
-  it('injected query is used at construction time, not per-frame', () => {
+  it('exposes the injected query as sys.query', () => {
     const world = new World();
     const e = world.spawn();
     world.add(e, Lifetime, { remaining: 0.1 });
@@ -545,7 +513,7 @@ describe('createLifetimeSystem — caller-supplied query', () => {
     const narrowQuery: Query = world.query(Lifetime, Velocity);
     const sys = createLifetimeSystem(world, () => {}, narrowQuery);
 
-    expect(sys.query === narrowQuery).toBe(true);
+    expect(sys.query).toBe(narrowQuery);
   });
 });
 
@@ -556,12 +524,11 @@ describe('createBoundsCullSystem — caller-supplied query', () => {
     world.add(e, Position, { x: -999, y: 0 });
 
     const culled: number[] = [];
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id));
+    const sys = createBoundsCullSystem(world, bounds100(), (id) => culled.push(id));
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(culled).toContain(e);
+    expect(culled).toEqual([e]);
   });
 
   it('injected narrower query limits entities culled', () => {
@@ -577,21 +544,18 @@ describe('createBoundsCullSystem — caller-supplied query', () => {
     const narrowQuery: Query = world.query(Position, Velocity);
 
     const culled: number[] = [];
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, (id) => culled.push(id), narrowQuery);
+    const sys = createBoundsCullSystem(world, bounds100(), (id) => culled.push(id), narrowQuery);
     world.addSystem(sys.worldFn);
     world.step(1);
 
-    expect(culled).toContain(narrow);
-    expect(culled).not.toContain(wideOnly);
+    expect(culled).toEqual([narrow]);
   });
 
-  it('injected query is used at construction time, not per-frame', () => {
+  it('exposes the injected query as sys.query', () => {
     const world = new World();
     const narrowQuery: Query = world.query(Position, Velocity);
-    const bounds: CullBounds = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
-    const sys = createBoundsCullSystem(world, bounds, () => {}, narrowQuery);
+    const sys = createBoundsCullSystem(world, bounds100(), () => {}, narrowQuery);
 
-    expect(sys.query === narrowQuery).toBe(true);
+    expect(sys.query).toBe(narrowQuery);
   });
 });

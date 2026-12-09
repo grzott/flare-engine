@@ -118,7 +118,7 @@ describe('createFakeClock', () => {
 
   test('advance backwards throws', () => {
     const c = createFakeClock();
-    expect(() => c.advance(-1)).toThrow();
+    expect(() => c.advance(-1)).toThrow('[@flare-engine/testing] cannot advance backwards');
   });
 
   test('reset clears time and callbacks', () => {

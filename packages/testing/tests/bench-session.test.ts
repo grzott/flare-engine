@@ -92,15 +92,12 @@ describe('createBenchSession', () => {
     expect(resolved).toBe(true);
   });
 
-  it('done() is idempotent — calling twice does not reject', async () => {
-    session = createBenchSession({ seed: 1 });
-    session.done();
-    await expect(
-      new Promise<void>((res) => {
-        session!.done();
-        res();
-      }),
-    ).resolves.toBeUndefined();
+  it('done() is idempotent — a second call does not throw and whenDone still resolves', async () => {
+    const s = createBenchSession({ seed: 1 });
+    session = s;
+    s.done();
+    expect(() => s.done()).not.toThrow();
+    await expect(s.whenDone).resolves.toBeUndefined();
   });
 
   it('same seed produces the same sequence', () => {
@@ -116,7 +113,7 @@ describe('createBenchSession', () => {
     session = null;
   });
 
-  it('default seed (1) reproduces the exact SeededRNG(1) sequence (known-answer)', () => {
+  it('with no seed option, Math.random matches the SeededRNG(1) sequence', () => {
     session = createBenchSession();
     const ref = new SeededRNG(1);
     for (let i = 0; i < 5; i++) {

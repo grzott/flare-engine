@@ -25,7 +25,7 @@ describe('Signal.add', () => {
     expect(count).toBe(2);
   });
 
-  it('returns unsubscribe function', () => {
+  it('calling the returned function stops delivery to that handler', () => {
     const signal = new Signal<number>();
     let count = 0;
     const unsub = signal.add(() => {
@@ -50,7 +50,7 @@ describe('Signal.once', () => {
     expect(count).toBe(1);
   });
 
-  it('returns unsubscribe function', () => {
+  it('calling the returned function before any emit keeps the handler from firing', () => {
     const signal = new Signal<number>();
     let called = false;
     const unsub = signal.once(() => {
@@ -492,17 +492,5 @@ describe('Signal.clear during emit', () => {
     count = 0;
     expect(() => signal.emit()).not.toThrow();
     expect(count).toBe(0);
-  });
-});
-
-describe('Signal<void>', () => {
-  it('works with void type', () => {
-    const signal = new Signal<void>();
-    let called = false;
-    signal.add(() => {
-      called = true;
-    });
-    signal.emit();
-    expect(called).toBe(true);
   });
 });

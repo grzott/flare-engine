@@ -143,22 +143,31 @@ describe('ScreenManager.viewport', () => {
     expect(vp.height).toBe(600);
   });
 
-  it('returns cropped rect in fill mode', () => {
+  it('returns a vertically centred, vertically cropped rect in fill mode on a wide screen', () => {
     const sm = new ScreenManager({
       designWidth: 800,
       designHeight: 600,
       scaleMode: 'fill',
     });
     sm.resize(1600, 600);
-    const vp = sm.viewport;
-    // Scale = 2, visible width = 1600/2 = 800, visible height = 600/2 = 300
-    expect(vp.width).toBe(800);
-    expect(vp.height).toBe(300);
+    // Scale = 2: visible 1600/2 = 800 wide and 600/2 = 300 high, so y = (600 - 300) / 2
+    expect(sm.viewport).toEqual({ x: 0, y: 150, width: 800, height: 300 });
+  });
+
+  it('returns a horizontally centred, horizontally cropped rect in fill mode on a tall screen', () => {
+    const sm = new ScreenManager({
+      designWidth: 800,
+      designHeight: 600,
+      scaleMode: 'fill',
+    });
+    sm.resize(800, 1200);
+    // Scale = 2: visible 800/2 = 400 wide and 1200/2 = 600 high, so x = (800 - 400) / 2
+    expect(sm.viewport).toEqual({ x: 200, y: 0, width: 400, height: 600 });
   });
 });
 
 describe('ScreenManager.safeArea', () => {
-  it('defaults to an empty rect before insets are set', () => {
+  it('equals the full screen when no insets are set', () => {
     const sm = new ScreenManager({ designWidth: 800, designHeight: 600 });
     sm.resize(800, 600);
     expect(sm.safeArea.x).toBe(0);

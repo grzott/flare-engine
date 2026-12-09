@@ -1,17 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { AppLifecycle } from '../src/app-lifecycle.js';
-import { GameLoop } from '../src/game-loop.js';
-
-function createLoop(): GameLoop {
-  const loop = new GameLoop();
-  loop.tick = () => 1;
-  loop.cancelTick = () => {};
-  return loop;
-}
+import { createStubbedLoop } from './support/stub-loop.js';
 
 describe('AppLifecycle.background', () => {
   it('pauses the game loop', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     lifecycle.background();
@@ -19,7 +12,7 @@ describe('AppLifecycle.background', () => {
   });
 
   it('fires onBackground signal', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     let fired = false;
     lifecycle.onBackground.add(() => {
@@ -30,7 +23,7 @@ describe('AppLifecycle.background', () => {
   });
 
   it('does not pause if already paused', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     loop.pause(); // Manually paused
@@ -45,7 +38,7 @@ describe('AppLifecycle.background', () => {
 
 describe('AppLifecycle.foreground', () => {
   it('resumes the game loop', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     lifecycle.background();
@@ -55,7 +48,7 @@ describe('AppLifecycle.foreground', () => {
   });
 
   it('fires onForeground signal', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     let fired = false;
     lifecycle.onForeground.add(() => {
@@ -66,7 +59,7 @@ describe('AppLifecycle.foreground', () => {
   });
 
   it('does not resume if loop was not running before background', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     // Loop never started
     lifecycle.background();
@@ -77,7 +70,7 @@ describe('AppLifecycle.foreground', () => {
 
 describe('AppLifecycle.foreground after the user pauses', () => {
   it('a repeat foreground() does not resume a loop the user paused since', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     lifecycle.background();
@@ -91,7 +84,7 @@ describe('AppLifecycle.foreground after the user pauses', () => {
 
 describe('AppLifecycle.memoryWarning', () => {
   it('fires onMemoryWarning signal', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     let fired = false;
     lifecycle.onMemoryWarning.add(() => {
@@ -104,7 +97,7 @@ describe('AppLifecycle.memoryWarning', () => {
 
 describe('AppLifecycle idempotency', () => {
   it('second background() call is a no-op — foreground() still resumes', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     lifecycle.background();
@@ -116,7 +109,7 @@ describe('AppLifecycle idempotency', () => {
   });
 
   it('onBackground fires only on the first background() call', () => {
-    const loop = createLoop();
+    const loop = createStubbedLoop();
     const lifecycle = new AppLifecycle(loop);
     loop.start();
     let count = 0;

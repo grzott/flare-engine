@@ -90,9 +90,9 @@ describe('Pool.available', () => {
     expect(pool.available).toBe(0);
     pool.prewarm(5);
     expect(pool.available).toBe(5);
-    pool.acquire();
+    const obj = pool.acquire();
     expect(pool.available).toBe(4);
-    pool.release({});
+    pool.release(obj);
     expect(pool.available).toBe(5);
   });
 });
@@ -158,9 +158,11 @@ describe('Pool.tryAcquire (capacity cap)', () => {
     pool.prewarm(2);
     pool.tryAcquire();
     pool.tryAcquire();
-    // tryAcquire would return null here — but acquire() ignores cap
-    const extra = pool.acquire();
-    expect(extra).not.toBeNull();
+    expect(pool.tryAcquire()).toBeNull();
+    // At the cap with the prewarmed objects used up, acquire() still creates one.
+    pool.acquire();
+    expect(pool.live).toBe(3);
+    expect(pool.created).toBe(1);
   });
 
   it('live getter reflects currently out-of-pool count', () => {

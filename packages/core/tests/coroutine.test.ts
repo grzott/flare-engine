@@ -23,10 +23,12 @@ describe('CoroutineManager.start', () => {
     expect(step).toBe(3);
   });
 
-  it('handles empty generator', () => {
+  it('an empty generator finishes inside start(): done, not cancelled, not failed', () => {
     const mgr = new CoroutineManager();
     const handle = mgr.start((function* () {})());
     expect(handle.done).toBe(true);
+    expect(handle.cancelled).toBe(false);
+    expect(handle.failed).toBe(false);
   });
 });
 
@@ -160,14 +162,6 @@ describe('CoroutineHandle', () => {
     expect(handle.cancelled).toBe(true);
     expect(handle.failed).toBe(false);
   });
-
-  it('reports cancelled: false and failed: false on a clean finish', () => {
-    const mgr = new CoroutineManager();
-    const handle = mgr.start((function* () {})());
-    expect(handle.done).toBe(true);
-    expect(handle.cancelled).toBe(false);
-    expect(handle.failed).toBe(false);
-  });
 });
 
 describe('CoroutineManager.clear', () => {
@@ -236,34 +230,42 @@ describe('multiple coroutines', () => {
     );
     expect(log).toEqual(['a1', 'b1']);
     mgr.update(0);
-    expect(log).toEqual(['a1', 'b1', 'b2', 'a2']);
+    // Both resume in the same update; which one resumes first is not documented.
+    expect(log.length).toBe(4);
+    expect(log.slice(2).sort()).toEqual(['a2', 'b2']);
   });
 });
 
 describe('CoroutineManager re-entrancy', () => {
-  it('clear() called inside a running coroutine does not throw', () => {
+  it('clear() from the first coroutine update() resumes cancels the ones it has not reached', () => {
     const mgr = new CoroutineManager();
-    // A yields once (start advances past that), then calls clear() during update()
+    const resumed: string[] = [];
+    const handleA = mgr.start(
+      (function* () {
+        yield undefined;
+        resumed.push('a');
+      })(),
+    );
+    const handleB = mgr.start(
+      (function* () {
+        yield undefined;
+        resumed.push('b');
+      })(),
+    );
+    // Started last, so update() resumes it first, while A and B are still paused
+    // at their yield: clear() empties the list under the walk that is in progress.
     mgr.start(
       (function* () {
         yield undefined;
         mgr.clear();
       })(),
     );
-    mgr.start(
-      (function* () {
-        yield undefined;
-      })(),
-    );
-    mgr.start(
-      (function* () {
-        yield undefined;
-      })(),
-    );
-    // All 3 coroutines are now paused at their first yield.
-    // update() will advance them; A's body calls clear() mid-iteration.
+    expect(mgr.count).toBe(3);
     expect(() => mgr.update(0)).not.toThrow();
     expect(mgr.count).toBe(0);
+    expect(resumed).toEqual([]);
+    expect(handleA.cancelled).toBe(true);
+    expect(handleB.cancelled).toBe(true);
   });
 });
 

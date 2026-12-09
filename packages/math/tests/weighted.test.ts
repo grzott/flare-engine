@@ -17,6 +17,9 @@ const BANDS: readonly (readonly [number, number])[] = [
   [0.999999, 4],
 ];
 
+// Rolls spanning [0, 1), ending on the largest double below 1.
+const ROLLS: readonly number[] = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 - 2 ** -53];
+
 describe('weightedIndex', () => {
   it('empty array returns 0', () => {
     expect(weightedIndex([], 0.5)).toBe(0);
@@ -67,6 +70,11 @@ describe('weightedIndex', () => {
       expect(weightedIndex(weights, roll)).toBe(want);
     }
   });
+
+  it('a roll of 1, past every band, falls through to the last index', () => {
+    // target = 26 is not below the final cumulative weight 26, so no band claims it.
+    expect(weightedIndex([10, 3, 7, 1, 5], 1)).toBe(4);
+  });
 });
 
 describe('weightedIndexBy', () => {
@@ -74,11 +82,19 @@ describe('weightedIndexBy', () => {
     expect(weightedIndexBy([], (x: number) => x, 0.5)).toBe(0);
   });
 
+  it('all-zero accessor weights return 0', () => {
+    expect(weightedIndexBy([{ w: 0 }, { w: 0 }], (x) => x.w, 0.5)).toBe(0);
+  });
+
   it('picks by accessor weight', () => {
     const items = [{ w: 0 }, { w: 10 }, { w: 0 }];
-    for (let roll = 0; roll < 1; roll += 0.1) {
-      expect(weightedIndexBy(items, (x) => x.w, roll)).toBe(1);
+    for (const roll of ROLLS) {
+      expect([roll, weightedIndexBy(items, (x) => x.w, roll)]).toEqual([roll, 1]);
     }
+  });
+
+  it('a roll of 1, past every band, falls through to the last index', () => {
+    expect(weightedIndexBy([{ w: 2 }, { w: 5 }, { w: 3 }], (x) => x.w, 1)).toBe(2);
   });
 
   it('matches weightedIndex when weights extracted', () => {
@@ -103,9 +119,17 @@ describe('weightedPick', () => {
       { name: 'b', w: 10 },
       { name: 'c', w: 0 },
     ];
-    for (let roll = 0; roll < 1; roll += 0.1) {
-      expect(weightedPick(items, (x) => x.w, roll)?.name).toBe('b');
+    for (const roll of ROLLS) {
+      expect([roll, weightedPick(items, (x) => x.w, roll)?.name]).toEqual([roll, 'b']);
     }
+  });
+
+  it('returns the last item when the roll falls through every band', () => {
+    const items = [
+      { name: 'a', w: 1 },
+      { name: 'b', w: 1 },
+    ];
+    expect(weightedPick(items, (x) => x.w, 1)?.name).toBe('b');
   });
 
   it('single item always returned', () => {

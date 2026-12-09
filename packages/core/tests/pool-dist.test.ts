@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const CORE_DIR = join(__dirname, '..');
@@ -22,16 +22,9 @@ const DIST_ESM = join(CORE_DIR, 'dist', 'index.mjs');
 // frozen at build time.
 //
 // Build order comes from turbo (`test.dependsOn: ["build"]`); a bare `bun test`
-// fails the existence assertions clearly, and the fix is `bun run build`.
+// with no build fails every test here with ENOENT naming the dist file, and the
+// fix is `bun run build`.
 describe('pool dist: the hot dev-flag read stays a property access', () => {
-  test('dist/index.js exists after build', () => {
-    expect(existsSync(DIST_CJS)).toBe(true);
-  });
-
-  test('dist/index.mjs exists after build', () => {
-    expect(existsSync(DIST_ESM)).toBe(true);
-  });
-
   for (const [label, path] of [
     ['dist/index.js', DIST_CJS],
     ['dist/index.mjs', DIST_ESM],

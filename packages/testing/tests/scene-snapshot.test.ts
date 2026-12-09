@@ -1,18 +1,7 @@
-import { describe, expect, mock, test } from 'bun:test';
-
-// Restore real @flare-engine/ecs before loading scene-snapshot.ts.
-// The react/game-view.test.ts mock strips World to a class with no spawn().
-type RealEcsModule = typeof import('@flare-engine/ecs');
-type ComponentDef<T> = import('@flare-engine/ecs').ComponentDef<T>;
-const _realEcs = (await import('../../ecs/src/index.js')) as unknown as RealEcsModule;
-mock.module('@flare-engine/ecs', () => ({ ..._realEcs }));
-
-const { serializeScene, snapshotsEqual } = await import('../src/scene-snapshot.js');
-// Do NOT destructure from `await import('@flare-engine/ecs')` — Bun's ESM
-// live-binding cache keeps the export shape of the originally-cached mock
-// (only { World, Position }) and silently drops exports absent from it.
-const World = _realEcs.World;
-const defineComponent = _realEcs.defineComponent;
+import { describe, expect, test } from 'bun:test';
+import type { ComponentDef } from '@flare-engine/ecs';
+import { defineComponent, World } from '@flare-engine/ecs';
+import { serializeScene, snapshotsEqual } from '../src/scene-snapshot.js';
 
 // Components are defined once at module scope.  Each test creates a fresh World,
 // so the WeakMap-based query memoization in serializeScene starts empty per test.
@@ -30,7 +19,9 @@ describe('serializeScene', () => {
     w.add(b, Vel, { dx: 5, dy: 6 });
 
     const snap = serializeScene(w, [Pos, Vel]);
-    expect(snap.entities.map((e) => e.id)).toEqual([b, a].sort((x, y) => x - y));
+    // b is spawned first, so it holds the lower id.
+    expect(b).toBeLessThan(a);
+    expect(snap.entities.map((e) => e.id)).toEqual([b, a]);
     const byId = new Map(snap.entities.map((e) => [e.id, e]));
     expect(byId.get(a)?.components).toEqual({ Pos: { x: 1, y: 2 } });
     expect(byId.get(b)?.components).toEqual({ Pos: { x: 3, y: 4 }, Vel: { dx: 5, dy: 6 } });

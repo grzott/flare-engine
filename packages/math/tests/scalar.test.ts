@@ -50,15 +50,15 @@ describe('map', () => {
 
 describe('degToRad', () => {
   it('converts 0', () => expect(degToRad(0)).toBe(0));
-  it('converts 180', () => expect(approxEquals(degToRad(180), Math.PI)).toBe(true));
-  it('converts 360', () => expect(approxEquals(degToRad(360), Math.PI * 2)).toBe(true));
-  it('converts negative', () => expect(approxEquals(degToRad(-90), -Math.PI / 2)).toBe(true));
+  it('converts 180', () => expect(degToRad(180)).toBeCloseTo(Math.PI, 12));
+  it('converts 360', () => expect(degToRad(360)).toBeCloseTo(Math.PI * 2, 12));
+  it('converts negative', () => expect(degToRad(-90)).toBeCloseTo(-Math.PI / 2, 12));
 });
 
 describe('radToDeg', () => {
   it('converts 0', () => expect(radToDeg(0)).toBe(0));
-  it('converts PI', () => expect(approxEquals(radToDeg(Math.PI), 180)).toBe(true));
-  it('converts 2PI', () => expect(approxEquals(radToDeg(Math.PI * 2), 360)).toBe(true));
+  it('converts PI', () => expect(radToDeg(Math.PI)).toBeCloseTo(180, 12));
+  it('converts 2PI', () => expect(radToDeg(Math.PI * 2)).toBeCloseTo(360, 12));
 });
 
 describe('approxEquals', () => {
@@ -68,7 +68,7 @@ describe('approxEquals', () => {
   it('custom epsilon', () => expect(approxEquals(1, 1.01, 0.1)).toBe(true));
   it('NaN is not approx equal to NaN', () =>
     expect(approxEquals(Number.NaN, Number.NaN)).toBe(false));
-  it('Infinity equals Infinity', () =>
+  it('Infinity is not approx equal to Infinity (the difference is NaN)', () =>
     expect(approxEquals(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY)).toBe(false));
 });
 
@@ -87,8 +87,8 @@ describe('wrap', () => {
 describe('pingPong', () => {
   it('t=0 returns 0', () => expect(pingPong(0, 5)).toBe(0));
   it('t=length returns length', () => expect(pingPong(5, 5)).toBe(5));
-  it('t=2*length returns 0', () => expect(approxEquals(pingPong(10, 5), 0)).toBe(true));
-  it('t=1.5*length returns half', () => expect(approxEquals(pingPong(7.5, 5), 2.5)).toBe(true));
+  it('t=2*length returns 0', () => expect(pingPong(10, 5)).toBe(0));
+  it('t=1.5*length returns half', () => expect(pingPong(7.5, 5)).toBe(2.5));
   it('handles zero length', () => expect(pingPong(5, 0)).toBe(0));
   it('handles negative t', () => expect(pingPong(-3, 5)).toBe(3));
 });
@@ -118,28 +118,23 @@ describe('sign', () => {
 
 describe('angleDelta', () => {
   it('returns 0 for equal angles', () => expect(angleDelta(1, 1)).toBe(0));
-  it('small positive delta', () => expect(angleDelta(0.3, 0.1)).toBeCloseTo(0.2));
-  it('small negative delta', () => expect(angleDelta(0.1, 0.3)).toBeCloseTo(-0.2));
-  it('wraps diff just past +PI to small negative', () => {
-    // a - b slightly over PI → wraps down
-    const a = Math.PI + 0.001;
-    const b = 0;
-    const result = angleDelta(a, b);
-    expect(result).toBeCloseTo(-(Math.PI - 0.001));
-    expect(result).toBeLessThan(0);
+  it('small positive delta', () => expect(angleDelta(0.3, 0.1)).toBeCloseTo(0.2, 12));
+  it('small negative delta', () => expect(angleDelta(0.1, 0.3)).toBeCloseTo(-0.2, 12));
+  it('wraps a diff just past +PI down by a full turn, to just above -PI', () => {
+    // (PI + 0.001) - 2PI = -(PI - 0.001)
+    const result = angleDelta(Math.PI + 0.001, 0);
+    expect(result).toBeCloseTo(-(Math.PI - 0.001), 12);
     expect(result).toBeGreaterThan(-Math.PI);
   });
-  it('wraps diff just past -PI to small positive', () => {
-    const a = -(Math.PI + 0.001);
-    const b = 0;
-    const result = angleDelta(a, b);
-    expect(result).toBeGreaterThan(0);
-    expect(result).toBeLessThanOrEqual(Math.PI);
+  it('wraps a diff just past -PI up by a full turn, to just below +PI', () => {
+    // -(PI + 0.001) + 2PI = PI - 0.001
+    const result = angleDelta(-(Math.PI + 0.001), 0);
+    expect(result).toBeCloseTo(Math.PI - 0.001, 12);
+    expect(result).toBeLessThan(Math.PI);
   });
-  it('exact boundary: angleDelta(PI, -PI) stays in (-PI, PI]', () => {
-    const result = angleDelta(Math.PI, -Math.PI);
-    expect(result).toBeGreaterThan(-Math.PI);
-    expect(result).toBeLessThanOrEqual(Math.PI);
+  it('angleDelta(PI, -PI) is a full turn apart and returns 0 exactly', () => {
+    // diff = 2PI > PI, and 2PI - 2PI is exact.
+    expect(angleDelta(Math.PI, -Math.PI)).toBe(0);
   });
   it('angleDelta(PI, 0) returns PI exactly (not wrapped)', () => {
     expect(angleDelta(Math.PI, 0)).toBe(Math.PI);
@@ -152,15 +147,15 @@ describe('angleDelta', () => {
 describe('rotateTowards', () => {
   it('undershoot: moves exactly maxStep toward target', () => {
     const result = rotateTowards(0, 1, 0.3);
-    expect(result).toBeCloseTo(0.3);
+    expect(result).toBe(0.3);
   });
   it('overshoot: lands on target', () => {
     const result = rotateTowards(0, 0.5, 2);
-    expect(result).toBeCloseTo(0.5);
+    expect(result).toBe(0.5);
   });
   it('negative direction: moves toward negative target', () => {
     const result = rotateTowards(0, -1, 0.4);
-    expect(result).toBeCloseTo(-0.4);
+    expect(result).toBe(-0.4);
   });
   it('maxStep === 0 returns cur unchanged', () => {
     expect(rotateTowards(1.2, 3.0, 0)).toBe(1.2);

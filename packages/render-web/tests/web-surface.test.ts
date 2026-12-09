@@ -2,6 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createWebSurface } from '../src/web-surface.js';
 
+interface Call {
+  method: string;
+  args: unknown[];
+}
+
 interface MockCanvas {
   save(): number;
   restore(): void;
@@ -11,46 +16,49 @@ interface MockCanvas {
   clear(color: Float32Array): void;
 }
 
-function makeCanvas(calls: string[]): MockCanvas {
+function makeCanvas(calls: Call[]): MockCanvas {
   return {
     save() {
-      calls.push('save');
+      calls.push({ method: 'save', args: [] });
       return 0;
     },
     restore() {
-      calls.push('restore');
+      calls.push({ method: 'restore', args: [] });
     },
     translate(x, y) {
-      calls.push(`translate(${x},${y})`);
+      calls.push({ method: 'translate', args: [x, y] });
     },
     scale(sx, sy) {
-      calls.push(`scale(${sx},${sy})`);
+      calls.push({ method: 'scale', args: [sx, sy] });
     },
     rotate(deg, cx, cy) {
-      calls.push(`rotate(${deg},${cx},${cy})`);
+      calls.push({ method: 'rotate', args: [deg, cx, cy] });
     },
     clear(color) {
-      calls.push(`clear(${Array.from(color).join(',')})`);
+      // Copied at call time: the source reuses one scratch buffer.
+      calls.push({ method: 'clear', args: [Array.from(color)] });
     },
   };
 }
 
 /** A kit whose one WebGL surface records `flush`/`delete` in the same call log as its canvas. */
-function makeMockKit(calls: string[]): { kit: CanvasKit; canvas: MockCanvas } {
+function makeSurfaceKit(calls: Call[]): { kit: CanvasKit; canvas: MockCanvas } {
   const canvas = makeCanvas(calls);
   const kit = {
     MakeWebGLCanvasSurface: (_canvas: unknown) => ({
       getCanvas: () => canvas,
       flush: () => {
-        calls.push('flush');
+        calls.push({ method: 'flush', args: [] });
       },
       delete: () => {
-        calls.push('delete');
+        calls.push({ method: 'delete', args: [] });
       },
     }),
   } as unknown as CanvasKit;
   return { kit, canvas };
 }
+
+const methods = (calls: Call[]): string[] => calls.map((c) => c.method);
 
 describe('createWebSurface', () => {
   it('returns null when MakeWebGLCanvasSurface returns null', () => {
@@ -60,65 +68,70 @@ describe('createWebSurface', () => {
   });
 
   it('forwards save/restore/translate/scale to the CK canvas', () => {
-    const calls: string[] = [];
-    const { kit } = makeMockKit(calls);
+    const calls: Call[] = [];
+    const { kit } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement);
     expect(surface).not.toBeNull();
     surface!.canvas.save();
     surface!.canvas.restore();
     surface!.canvas.translate(10, 20);
     surface!.canvas.scale(2, 3);
-    expect(calls).toEqual(['save', 'restore', 'translate(10,20)', 'scale(2,3)']);
+    expect(calls).toEqual([
+      { method: 'save', args: [] },
+      { method: 'restore', args: [] },
+      { method: 'translate', args: [10, 20] },
+      { method: 'scale', args: [2, 3] },
+    ]);
   });
 
   it('forwards rotate value verbatim (pass-through, no radians→degrees conversion)', () => {
-    const calls: string[] = [];
-    const { kit } = makeMockKit(calls);
+    const calls: Call[] = [];
+    const { kit } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement);
     surface!.canvas.rotate(Math.PI / 2, 5, 10);
-    expect(calls).toHaveLength(1);
-    const match = calls[0]!.match(/rotate\(([^,]+),5,10\)/);
-    expect(match).not.toBeNull();
-    const forwarded = Number.parseFloat(match![1]!);
-    expect(Math.abs(forwarded - Math.PI / 2)).toBeLessThan(0.000001);
+    expect(calls).toEqual([{ method: 'rotate', args: [Math.PI / 2, 5, 10] }]);
   });
 
-  it('unpacks packed ARGB integer and forwards Float32Array to CK clear', () => {
-    const calls: string[] = [];
-    const { kit } = makeMockKit(calls);
+  it('unpacks a packed ARGB integer into [r, g, b, a] floats for CK clear', () => {
+    const calls: Call[] = [];
+    const { kit } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement);
-    // 0xFF0000FF = opaque blue (A=255, R=0, G=0, B=255)
-    surface!.canvas.clear(0xff0000ff);
-    expect(calls).toHaveLength(1);
-    // Expect [r=0, g=0, b=1, a=1]
-    expect(calls[0]).toBe('clear(0,0,1,1)');
+    // Four different channel values, so a swap of any two shows: A=0xCC, R=0x33, G=0x66, B=0x99.
+    surface!.canvas.clear(0xcc336699);
+    expect(methods(calls)).toEqual(['clear']);
+    const [r, g, b, a] = calls[0]!.args[0] as number[];
+    // The colour is handed over as a Float32Array, hence toBeCloseTo.
+    expect(r).toBeCloseTo(0x33 / 255, 6);
+    expect(g).toBeCloseTo(0x66 / 255, 6);
+    expect(b).toBeCloseTo(0x99 / 255, 6);
+    expect(a).toBeCloseTo(0xcc / 255, 6);
   });
 
   it('exposes the CK canvas the CanvasLike wraps, so a frame picture can be presented', () => {
-    const calls: string[] = [];
-    const { kit, canvas } = makeMockKit(calls);
+    const calls: Call[] = [];
+    const { kit, canvas } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement);
     expect(surface!.ckCanvas as unknown).toBe(canvas);
   });
 
   it('flush() presents the surface — draws are invisible until it runs', () => {
-    const calls: string[] = [];
-    const { kit } = makeMockKit(calls);
+    const calls: Call[] = [];
+    const { kit } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement)!;
     surface.canvas.clear(0xff000000);
-    expect(calls).not.toContain('flush');
+    expect(methods(calls)).not.toContain('flush');
     surface.flush();
-    expect(calls[calls.length - 1]).toBe('flush');
+    expect(methods(calls).at(-1)).toBe('flush');
   });
 
   it('dispose() deletes the CK surface exactly once and makes flush() a no-op', () => {
-    const calls: string[] = [];
-    const { kit } = makeMockKit(calls);
+    const calls: Call[] = [];
+    const { kit } = makeSurfaceKit(calls);
     const surface = createWebSurface(kit, {} as HTMLCanvasElement)!;
     surface.dispose();
     surface.dispose();
-    expect(calls.filter((c) => c === 'delete')).toHaveLength(1);
+    expect(methods(calls).filter((m) => m === 'delete')).toHaveLength(1);
     surface.flush();
-    expect(calls).not.toContain('flush');
+    expect(methods(calls)).not.toContain('flush');
   });
 });

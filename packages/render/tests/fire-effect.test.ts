@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
+import { FIRE_SKSL } from '../src/shaders.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { type FireEffect, fire, updateEffect } from '../src/sprite-effects.js';
+import { makeCommand, makeRecordingSkia } from './support/recording-skia.js';
 
 describe('fire effect', () => {
   it('fire() with required args applies defaults for speed and intensity', () => {
@@ -41,143 +42,47 @@ describe('fire effect', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Resolution plumbing — applyFire must pass real sprite dstW/H as resolution
-// uniforms slots 0 and 1. Old code hardcoded 0.
+// What the frame renderer hands Skia for a fire sprite: the SkSL it compiles
+// and the eleven uniform floats, whose order must match the uniform
+// declarations in FIRE_SKSL (resolution, color, tipColor, speed, intensity,
+// time). The resolution is the sprite's own dstW/dstH — old code hardcoded 0.
 // ---------------------------------------------------------------------------
 
-function makeRendererModule(capturedUniforms: number[][]): FrameRendererModule {
-  const fakePaint: PaintLike = {
-    setAlphaf() {},
-    setColorFilter() {},
-    setShader() {},
-    setImageFilter() {},
-  };
-  const fakeCanvas = {
-    save() {
-      return 0;
-    },
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawAtlas() {},
-    drawImageRect() {},
-    drawRect() {},
-  };
-  return {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(_scos, _ssin, _tx, _ty) {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint() {
-      return fakePaint;
-    },
-    PictureRecorder() {
-      return {
-        beginRecording(_bounds: unknown) {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend(_color: Float32Array, _mode: number) {
-        return {};
-      },
-      MakeMatrix(_m: number[]) {
-        return {};
-      },
-    },
-    RuntimeEffect: {
-      Make(_sksl: string) {
-        return {
-          makeShader(uniforms: number[]) {
-            capturedUniforms.push([...uniforms]);
-            return {};
-          },
-          getUniformCount() {
-            return 0;
-          },
-          getUniformFloatCount() {
-            return 11;
-          },
-          getUniformName(_i: number) {
-            return '';
-          },
-          getUniform(_i: number) {
-            return { columns: 1, rows: 1, slot: _i };
-          },
-        };
-      },
-    },
-  };
-}
-
 function makeFireCmd(dstW: number, dstH: number): SpriteDrawCommand {
-  return {
-    image: {} as SkImageLike,
-    srcX: 0,
-    srcY: 0,
-    srcW: 32,
-    srcH: 32,
-    dstX: 0,
-    dstY: 0,
+  return makeCommand({
     dstW,
     dstH,
     effect: fire({ color: { r: 1, g: 0.3, b: 0, a: 1 }, tipColor: { r: 1, g: 1, b: 0, a: 1 } }),
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-  };
+  });
 }
 
-describe('applyFire — resolution plumbing', () => {
-  it('resolution uniforms [0] and [1] equal command dstW and dstH (not hardcoded 0)', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
-    renderer.beginFrame(128, 64, 0, 1);
-    renderer.drawAtlas({} as SkImageLike, [makeFireCmd(72, 40)]);
-    expect(captured).toHaveLength(1);
-    expect(captured[0]![0]).toBe(72);
-    expect(captured[0]![1]).toBe(40);
-  });
+describe('applyFire — SkSL and uniform slots', () => {
+  it('compiles FIRE_SKSL and writes resolution, color, tipColor, speed, intensity, time in order', () => {
+    const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+    const renderer = createFrameRenderer(module);
+    // Every field carries a value no other field shares; alpha is not a uniform.
+    const effect = fire({
+      color: { r: 0.11, g: 0.12, b: 0.13, a: 0.99 },
+      tipColor: { r: 0.21, g: 0.22, b: 0.23, a: 0.99 },
+      speed: 2.5,
+      intensity: 0.6,
+    });
+    renderer.beginFrame(128, 64, 3.5, 1);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ dstW: 72, dstH: 40, effect })]);
 
-  it('resolution uniforms are non-zero when dstW/H are positive', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
-    renderer.beginFrame(256, 256, 0, 1);
-    renderer.drawAtlas({} as SkImageLike, [makeFireCmd(48, 48)]);
-    expect(captured[0]![0]).toBeGreaterThan(0);
-    expect(captured[0]![1]).toBeGreaterThan(0);
+    expect(rec.makeCalls).toEqual([FIRE_SKSL]);
+    expect(rec.shaderCalls).toHaveLength(1);
+    expect(rec.shaderCalls[0]?.sksl).toBe(FIRE_SKSL);
+    expect(rec.shaderCalls[0]?.values).toEqual([
+      72, 40, 0.11, 0.12, 0.13, 0.21, 0.22, 0.23, 2.5, 0.6, 3.5,
+    ]);
   });
 });
 
 describe('applyFire — time forwarding (slot 10)', () => {
   it('fire time uniform advances across consecutive beginFrame calls', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
+    const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+    const renderer = createFrameRenderer(module);
 
     renderer.beginFrame(128, 64, 2.0, 1);
     renderer.drawAtlas({} as SkImageLike, [makeFireCmd(32, 32)]);
@@ -185,9 +90,8 @@ describe('applyFire — time forwarding (slot 10)', () => {
     renderer.beginFrame(128, 64, 5.5, 1);
     renderer.drawAtlas({} as SkImageLike, [makeFireCmd(32, 32)]);
 
-    expect(captured).toHaveLength(2);
-    expect(captured[0]![10]).toBeCloseTo(2.0);
-    expect(captured[1]![10]).toBeCloseTo(5.5);
-    expect(captured[0]![10]).not.toBe(captured[1]![10]);
+    expect(rec.shaderCalls).toHaveLength(2);
+    expect(rec.shaderCalls[0]?.values[10]).toBe(2.0);
+    expect(rec.shaderCalls[1]?.values[10]).toBe(5.5);
   });
 });

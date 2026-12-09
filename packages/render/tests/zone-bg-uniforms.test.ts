@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, RuntimeEffectLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import {
   type AnySpriteEffect,
@@ -18,26 +17,20 @@ import {
   roofsCity,
 } from '../src/index.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
+import {
+  callsOf,
+  captureWarnings,
+  makeCommand,
+  makeRecordingSkia,
+  type ShaderCall,
+} from './support/recording-skia.js';
 
 // ---------------------------------------------------------------------------
 // Pins what the frame renderer hands Skia for each zone-bg effect: the SkSL
 // constant it compiles and the ten uniform slots it writes. Every effect field
 // carries a value no other field of that effect shares, so a swapped or
 // dropped slot changes the expected array.
-//
-// Recording FrameRendererModule stub — same shape as the one in
-// zone-bg-effects.test.ts, extended to capture `RuntimeEffect.Make` and
-// `makeShader` arguments.
 // ---------------------------------------------------------------------------
-
-interface ShaderCall {
-  /** SkSL the effect that built this shader was compiled from. */
-  sksl: string;
-  /** The array instance handed to `makeShader` — the renderer's own buffer. */
-  buffer: number[];
-  /** Its contents at call time; the buffer itself is rewritten every frame. */
-  values: number[];
-}
 
 interface UniformLog {
   /** SkSL handed to each `RuntimeEffect.Make`, in call order. */
@@ -48,118 +41,8 @@ interface UniformLog {
   warnings: string[];
 }
 
-function makeModule(log: UniformLog, compiles: boolean): FrameRendererModule {
-  const fakeCanvas = {
-    save() {
-      return 0;
-    },
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawAtlas() {},
-    drawImageRect() {},
-    drawRect() {
-      log.rectCalls++;
-    },
-  };
-  function compile(sksl: string): RuntimeEffectLike {
-    return {
-      makeShader(uniforms) {
-        log.shaderCalls.push({ sksl, buffer: uniforms, values: uniforms.slice() });
-        return {};
-      },
-      getUniformCount() {
-        return 0;
-      },
-      getUniformFloatCount() {
-        return 0;
-      },
-      getUniformName() {
-        return '';
-      },
-      getUniform() {
-        return { columns: 1, rows: 1, slot: 0 };
-      },
-    };
-  }
-  return {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(_scos, _ssin, _tx, _ty) {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint() {
-      log.paintCount++;
-      return {
-        setAlphaf() {},
-        setColorFilter() {},
-        setShader() {},
-        setImageFilter() {},
-      };
-    },
-    PictureRecorder() {
-      return {
-        beginRecording(_bounds: unknown) {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend(_color: Float32Array, _mode: number) {
-        return {};
-      },
-      MakeMatrix(_m: number[]) {
-        return {};
-      },
-    },
-    RuntimeEffect: {
-      Make(sksl) {
-        log.makeCalls.push(sksl);
-        return compiles ? compile(sksl) : null;
-      },
-    },
-  };
-}
-
 function makeCmd(effect: AnySpriteEffect): SpriteDrawCommand {
-  return {
-    image: {} as SkImageLike,
-    srcX: 0,
-    srcY: 0,
-    srcW: 32,
-    srcH: 32,
-    dstX: 0,
-    dstY: 0,
-    dstW: 320,
-    dstH: 240,
-    effect,
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-  };
+  return makeCommand({ dstW: 320, dstH: 240, effect });
 }
 
 /** Runs `draw` against a fresh renderer, capturing `console.warn` into the returned log. */
@@ -167,23 +50,15 @@ function record(
   compiles: boolean,
   draw: (renderer: ReturnType<typeof createFrameRenderer>) => void,
 ): UniformLog {
-  const log: UniformLog = {
-    makeCalls: [],
-    shaderCalls: [],
-    paintCount: 0,
-    rectCalls: 0,
-    warnings: [],
+  const { module, rec } = makeRecordingSkia({ runtimeEffect: compiles ? 'compiled' : 'make-null' });
+  const warnings = captureWarnings(() => draw(createFrameRenderer(module)));
+  return {
+    makeCalls: rec.makeCalls,
+    shaderCalls: rec.shaderCalls,
+    paintCount: rec.paints.length,
+    rectCalls: callsOf(rec, 'drawRect').length,
+    warnings,
   };
-  const originalWarn = console.warn;
-  console.warn = (...args: unknown[]) => {
-    log.warnings.push(args.map(String).join(' '));
-  };
-  try {
-    draw(createFrameRenderer(makeModule(log, compiles)));
-  } finally {
-    console.warn = originalWarn;
-  }
-  return log;
 }
 
 interface Case {

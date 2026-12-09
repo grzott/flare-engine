@@ -8,23 +8,15 @@
  * covers the transform, alpha and blend cases, and the built-in effects.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { resolve } from 'node:path';
-import type { SkImageLike } from '@flare-engine/assets';
 import { createFrameRenderer, custom, Renderer, SpriteBatch } from '@flare-engine/render';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createWebSkiaModule } from '../src/web-skia-module.js';
-
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
+import { loadCK, rasterize, solidImage } from './support/real-kit.js';
 
 let kit: CanvasKit;
 
 beforeAll(async () => {
-  const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
-  const wasmBinary = new Uint8Array(await Bun.file(WASM_PATH).arrayBuffer());
-  kit = await initCK({ locateFile: () => WASM_PATH, wasmBinary });
+  kit = await loadCK();
 }, 30_000);
 
 const W = 32;
@@ -42,12 +34,7 @@ half4 main(float2 xy) {
 describe('custom() shader sprite effect pixels (CanvasKit CPU surface)', () => {
   it("draws the shader's output over the destination rect, in sprite-local coordinates", () => {
     // The atlas frame the sprite carries is an opaque (255, 0, 255), which the shader never produces.
-    const atlasSurface = kit.MakeSurface(SIZE, SIZE);
-    expect(atlasSurface).not.toBeNull();
-    if (!atlasSurface) return;
-    atlasSurface.getCanvas().clear(kit.Color4f(1, 0, 1, 1));
-    atlasSurface.flush();
-    const atlasImage = atlasSurface.makeImageSnapshot() as unknown as SkImageLike;
+    const atlasImage = solidImage(kit, SIZE, SIZE, [1, 0, 1, 1]);
 
     const skia = createWebSkiaModule(kit);
     const shader = skia.RuntimeEffect?.Make(GRADIENT_SKSL) ?? null;
@@ -79,25 +66,7 @@ describe('custom() shader sprite effect pixels (CanvasKit CPU surface)', () => {
     expect(pic).not.toBeNull();
     if (!pic) return;
 
-    const rasterSurface = kit.MakeSurface(W, H);
-    expect(rasterSurface).not.toBeNull();
-    if (!rasterSurface) return;
-    const rc = rasterSurface.getCanvas();
-    rc.clear(kit.Color4f(0, 0, 0, 0));
-    rc.drawPicture(pic as Parameters<typeof rc.drawPicture>[0]);
-    rasterSurface.flush();
-
-    const pixels = rasterSurface.makeImageSnapshot().readPixels(0, 0, {
-      width: W,
-      height: H,
-      colorType: kit.ColorType.RGBA_8888,
-      alphaType: kit.AlphaType.Unpremul,
-      colorSpace: kit.ColorSpace.SRGB,
-    }) as Uint8Array;
-
-    (pic as { delete?: () => void }).delete?.();
-    atlasSurface.delete();
-    rasterSurface.delete();
+    const { pixels } = rasterize(kit, pic, W, H, [0, 0, 0, 0]);
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {

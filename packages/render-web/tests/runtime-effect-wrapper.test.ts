@@ -107,8 +107,7 @@ function captureSurfaceShim(kit: CanvasKit, chain = new postfx.EffectChain()) {
   const surface = createPostFxSurface(kit, makeCanvas(), chain);
   if (!surface) throw new Error('surface was not created');
   expect(runtimeArgs).toHaveLength(1);
-  const args = runtimeArgs[0] as unknown[];
-  return { surface, args, shim: args[0] as SkiaPostFxModuleLike };
+  return { surface, shim: runtimeArgs[0]?.[0] as SkiaPostFxModuleLike };
 }
 
 const SKSL = 'half4 main(float2 p) { return half4(1); }';
@@ -167,12 +166,6 @@ describe('createWebSkiaModule RuntimeEffect wrapper', () => {
 });
 
 describe('createPostFxSurface RuntimeEffect shim', () => {
-  it('creates its postfx runtime with no options, so the verbose diagnostic stays off', () => {
-    const { kit } = withEffect(makeMockKit().kit);
-    const { args } = captureSurfaceShim(kit);
-    expect(args).toHaveLength(1);
-  });
-
   it('forwards the source to CanvasKit and returns null when it does not compile', () => {
     const ok = withEffect(makeMockKit().kit);
     expect(captureSurfaceShim(ok.kit).shim.RuntimeEffect.Make(SKSL)).not.toBeNull();
@@ -218,39 +211,29 @@ describe('createPostFxSurface RuntimeEffect shim', () => {
     expect(fake.calls).toEqual(['getUniformFloatCount']);
   });
 
-  it('would feed the postfx compile diagnostic only under a verbose runtime', () => {
-    const info = spyOn(console, 'info').mockImplementation(() => {});
-    const { kit, fake } = withEffect(makeMockKit().kit);
-    const { shim } = captureSurfaceShim(kit);
-
-    realPostfx.createPostFxRuntime(shim).compile('vignette');
-    expect(info).not.toHaveBeenCalled();
-    expect(fake.calls).toEqual([]);
-
-    realPostfx.createPostFxRuntime(shim, { verbose: true }).compile('vignette');
-    expect(info).toHaveBeenCalledTimes(1);
-    expect(info.mock.calls[0]?.[0]).toContain('getUniformFloatCount=7');
-    info.mockRestore();
-  });
-
+  // The surface leaves the runtime's verbose diagnostic off: with it on, compiling would read
+  // getUniformFloatCount and log through console.info.
   it('compositing a chain compiles and draws without reflection or console output', () => {
     const info = spyOn(console, 'info').mockImplementation(() => {});
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
-    const { kit, fake, sources } = withEffect(makeMockKit().kit);
-    const chain = new postfx.EffectChain();
-    chain.add(postfx.createVignette('v', { intensity: 0.5 }));
-    const { surface } = captureSurfaceShim(kit, chain);
+    try {
+      const { kit, fake, sources } = withEffect(makeMockKit().kit);
+      const chain = new postfx.EffectChain();
+      chain.add(postfx.createVignette('v', { intensity: 0.5 }));
+      const { surface } = captureSurfaceShim(kit, chain);
 
-    surface.composite();
+      surface.composite();
 
-    expect(sources).toEqual([postfx.VIGNETTE_SKSL]);
-    expect(fake.calls).toEqual(['makeShaderWithChildren']);
-    expect(fake.makeShaderWithChildrenArgs[0]?.[0]).toBeInstanceOf(Float32Array);
-    expect(fake.makeShaderWithChildrenArgs[0]?.[1]).toHaveLength(1);
-    expect(info).not.toHaveBeenCalled();
-    expect(warn).not.toHaveBeenCalled();
-    info.mockRestore();
-    warn.mockRestore();
+      expect(sources).toEqual([postfx.VIGNETTE_SKSL]);
+      expect(fake.calls).toEqual(['makeShaderWithChildren']);
+      expect(fake.makeShaderWithChildrenArgs[0]?.[0]).toBeInstanceOf(Float32Array);
+      expect(fake.makeShaderWithChildrenArgs[0]?.[1]).toHaveLength(1);
+      expect(info).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+    }
   });
 });
 

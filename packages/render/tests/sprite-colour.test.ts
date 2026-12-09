@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike, RuntimeEffectLike } from '../src/frame-renderer.js';
+import type { FrameRendererModule, PaintLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import { Renderer } from '../src/renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { SpriteBatch } from '../src/sprite-batch.js';
 import { outline, roofsCity, tint } from '../src/sprite-effects.js';
+import {
+  callsOf,
+  makeCommand,
+  makeRecordingSkia,
+  mockImage,
+  type SkiaRecording,
+} from './support/recording-skia.js';
 
 /** Skia `BlendMode.Modulate`. */
 const MODULATE = 13;
-
-function mockImage(): SkImageLike {
-  return { width: () => 64, height: () => 64, readPixels: () => null };
-}
 
 /** `drawRaw` with every argument between `alpha` and `color` left at its default. */
 function drawColoured(
@@ -424,148 +427,45 @@ interface RectCall {
   alpha: number;
 }
 
+/** Views over the recording module's log; `atlas` and `rects` are rebuilt on each read. */
 interface Harness {
   module: FrameRendererModule;
-  atlas: AtlasCall[];
-  rects: RectCall[];
-  factoryCalls: { rect: number; xform: number; paint: number; blend: number };
+  rec: SkiaRecording;
+  readonly atlas: AtlasCall[];
+  readonly rects: RectCall[];
+  factoryCalls: SkiaRecording['factoryCalls'];
 }
 
 function makeHarness(): Harness {
-  const atlas: AtlasCall[] = [];
-  const rects: RectCall[] = [];
-  const factoryCalls = { rect: 0, xform: 0, paint: 0, blend: 0 };
-  const alphaOf = new WeakMap<PaintLike, number>();
-
-  function makePaint(): PaintLike {
-    const paint: PaintLike = {
-      setAlphaf(a) {
-        alphaOf.set(paint, a);
-      },
-      setColorFilter() {},
-      setShader() {},
-      setImageFilter() {},
-    };
-    alphaOf.set(paint, 1);
-    return paint;
-  }
-
-  const canvas = {
-    save: () => 0,
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawAtlas(...args: unknown[]) {
-      const paint = args[3] as PaintLike;
-      const colors = args[5] as Float32Array[] | undefined;
-      atlas.push({
-        args,
-        paint,
-        alpha: alphaOf.get(paint) ?? Number.NaN,
-        blendMode: args[4],
-        colors,
-        colorData: colors?.map((c) => Array.from(c)),
-        sampling: args[6],
-      });
+  const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+  return {
+    module,
+    rec,
+    get atlas(): AtlasCall[] {
+      return callsOf(rec, 'drawAtlas').map((call) => ({
+        args: call.args,
+        paint: call.paint as PaintLike,
+        alpha: call.paintState?.alpha ?? Number.NaN,
+        blendMode: call.args[4],
+        colors: call.args[5] as Float32Array[] | undefined,
+        colorData: call.colors,
+        sampling: call.args[6],
+      }));
     },
-    drawImageRect(_image: unknown, _src: unknown, _dst: unknown, paint: PaintLike) {
-      rects.push({ kind: 'drawImageRect', alpha: alphaOf.get(paint) ?? Number.NaN });
+    get rects(): RectCall[] {
+      return callsOf(rec, 'drawImageRect', 'drawRect').map((call) => ({
+        kind: call.method === 'drawRect' ? 'drawRect' : 'drawImageRect',
+        alpha: call.paintState?.alpha ?? Number.NaN,
+      }));
     },
-    drawRect(_rect: unknown, paint: PaintLike) {
-      rects.push({ kind: 'drawRect', alpha: alphaOf.get(paint) ?? Number.NaN });
-    },
+    factoryCalls: rec.factoryCalls,
   };
-
-  const runtimeEffect: RuntimeEffectLike = {
-    makeShader: () => ({}),
-    getUniformCount: () => 0,
-    getUniformFloatCount: () => 0,
-    getUniformName: () => '',
-    getUniform: (index: number) => ({ columns: 1, rows: 1, slot: index }),
-  };
-
-  const module: FrameRendererModule = {
-    XYWHRect(x, y, w, h) {
-      factoryCalls.rect++;
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(scos, ssin, tx, ty) {
-      factoryCalls.xform++;
-      const xf = {
-        scos,
-        ssin,
-        tx,
-        ty,
-        set(a: number, b: number, c: number, d: number) {
-          xf.scos = a;
-          xf.ssin = b;
-          xf.tx = c;
-          xf.ty = d;
-        },
-      };
-      return xf;
-    },
-    Paint() {
-      factoryCalls.paint++;
-      return makePaint();
-    },
-    PictureRecorder() {
-      return {
-        beginRecording: () => canvas,
-        finishRecordingAsPicture: () => ({}),
-      };
-    },
-    ColorFilter: {
-      MakeBlend() {
-        factoryCalls.blend++;
-        return {};
-      },
-      MakeMatrix: () => ({}),
-    },
-    RuntimeEffect: { Make: () => runtimeEffect },
-  };
-
-  return { module, atlas, rects, factoryCalls };
 }
 
 function makeRun(n: number, overrides: Partial<SpriteDrawCommand> = {}): SpriteDrawCommand[] {
   const run: SpriteDrawCommand[] = [];
   for (let i = 0; i < n; i++) {
-    run.push({
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 8,
-      srcH: 8,
-      dstX: i * 8,
-      dstY: 0,
-      dstW: 8,
-      dstH: 8,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: false,
-      flipY: false,
-      ...overrides,
-    });
+    run.push(makeCommand({ srcW: 8, srcH: 8, dstX: i * 8, dstW: 8, dstH: 8, ...overrides }));
   }
   return run;
 }
@@ -694,7 +594,7 @@ describe('FrameRenderer.drawAtlas colours', () => {
     const warmElements = [...(warm?.colors ?? [])];
     const factories = { ...h.factoryCalls };
     const allocs = batch.allocCount;
-    h.atlas.length = 0;
+    h.rec.calls.length = 0;
 
     for (let t = 2; t < 12; t++) frame(t);
 
@@ -754,7 +654,7 @@ describe('FrameRenderer.drawAtlas colours', () => {
     expect(h.atlas[1]?.paint).not.toBe(h.atlas[0]?.paint as PaintLike);
     expect(h.atlas[1]?.blendMode).toBe(MODULATE);
     expect(h.atlas[1]?.colors).toHaveLength(2);
-    expect(h.factoryCalls.blend).toBe(1);
+    expect(h.factoryCalls.blendFilter).toBe(1);
   });
 
   it('an outlined coloured run passes the colours to the silhouette passes and the main pass', () => {

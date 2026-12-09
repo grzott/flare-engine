@@ -19,11 +19,26 @@ const DIST_ESM = join(RENDER_DIR, 'dist', 'index.mjs');
 // expression, so the folding risk is gone — but the *reason* the property form
 // exists is that the identifier form is expensive, and nothing else in the repo
 // would notice a well-meaning refactor putting it back. That is what these
-// assertions now pin.
+// assertions now pin. A build that folded the flag away after all would leave
+// no `.__DEV__` read behind, so the first assertion below covers that too.
 //
 // Both artifacts are checked: the ESM one is what Metro and every web bundler
 // actually load via the `import` condition, so a CJS-only grep would miss a
 // per-format regression.
+//
+// The suite reads whatever dist/ is on disk and does not compare its age with
+// src/: file times are not a freshness signal once dist can come out of a build
+// cache while src is stamped by the checkout.
+
+/**
+ * The artifact with its comments removed — they mention the flag by name. A
+ * `//` or `/*` inside a string literal is cut as well; that can only remove
+ * text, never add a match.
+ */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
 describe('frame-renderer dist: the dev-flag read stays a property access', () => {
   test('dist/index.js exists after build', () => {
     expect(existsSync(DIST_CJS)).toBe(true);
@@ -38,28 +53,19 @@ describe('frame-renderer dist: the dev-flag read stays a property access', () =>
     ['dist/index.mjs', DIST_ESM],
   ] as const) {
     test(`${label} reads the flag as a globalThis property`, () => {
-      const content = readFileSync(path, 'utf8');
-      expect(content).toMatch(/__DEV__/);
+      const code = stripComments(readFileSync(path, 'utf8'));
       // The minifier may alias `globalThis` to a local; what must survive is a
       // member read of `.__DEV__` rather than a bare identifier reference.
-      expect(content).toMatch(/\.__DEV__/);
+      expect(code).toMatch(/\.__DEV__/);
     });
 
-    test(`${label} never evaluates the bare __DEV__ identifier in the hot path`, () => {
-      const content = readFileSync(path, 'utf8');
-      // `typeof __DEV__` is the ~270 ns/eval form PERF-10 removed. Any
-      // reintroduction — by a refactor or by a bundler transform — fails here.
-      expect(content).not.toContain('typeof __DEV__');
-    });
-
-    test(`${label} was not constant-folded at build time`, () => {
-      const content = readFileSync(path, 'utf8');
-      // A `define` substitution would leave these artifacts behind and freeze
-      // the flag, defeating the runtime togglability the counters require.
-      expect(content).not.toContain('typeof true');
-      expect(content).not.toContain('typeof false');
-      expect(content).not.toContain('globalThis.true');
-      expect(content).not.toContain('globalThis.false');
+    test(`${label} never evaluates the bare __DEV__ identifier`, () => {
+      const code = stripComments(readFileSync(path, 'utf8'));
+      // The bare identifier — behind `typeof` or not — is the ~270 ns/eval form
+      // PERF-10 removed. Any reintroduction, by a refactor or by a bundler
+      // transform, fails here. A member read (`x.__DEV__`) and a longer
+      // identifier are not matches.
+      expect(code).not.toMatch(/(?<![.\w$])__DEV__(?![\w$])/);
     });
   }
 });

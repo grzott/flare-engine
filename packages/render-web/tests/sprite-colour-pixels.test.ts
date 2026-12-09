@@ -8,22 +8,10 @@
  * would show — SrcOver or DstOver paint the colour across the whole quad.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { resolve } from 'node:path';
-import type { SkImageLike } from '@flare-engine/assets';
 import { createFrameRenderer, Renderer, SpriteBatch } from '@flare-engine/render';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createWebSkiaModule } from '../src/web-skia-module.js';
-
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
-
-async function loadCK(): Promise<CanvasKit> {
-  const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
-  const wasmBinary = new Uint8Array(await Bun.file(WASM_PATH).arrayBuffer());
-  return initCK({ locateFile: () => WASM_PATH, wasmBinary });
-}
+import { loadCK, makeImage, type Raster, rasterize } from './support/real-kit.js';
 
 let kit: CanvasKit;
 
@@ -40,9 +28,8 @@ interface Sprite {
 }
 
 interface Rendered {
-  /** Unpremul RGBA, `sprites.length * CELL` wide and `CELL` tall. */
-  pixels: Uint8Array;
-  width: number;
+  /** `sprites.length * CELL` wide and `CELL` tall. */
+  raster: Raster;
   drawCalls: number;
 }
 
@@ -54,16 +41,13 @@ interface Rendered {
 function render(sprites: readonly Sprite[]): Rendered | null {
   const width = sprites.length * CELL;
 
-  const atlasSurface = kit.MakeSurface(CELL, CELL);
-  expect(atlasSurface).not.toBeNull();
-  if (!atlasSurface) return null;
-  const ac = atlasSurface.getCanvas();
-  ac.clear(kit.Color4f(0, 0, 0, 0));
-  const artPaint = new kit.Paint();
-  artPaint.setColor(kit.Color(255, 128, 64, 1));
-  ac.drawRect(kit.XYWHRect(2, 2, 4, 4), artPaint);
-  atlasSurface.flush();
-  const atlasImage = atlasSurface.makeImageSnapshot() as unknown as SkImageLike;
+  const atlasImage = makeImage(kit, CELL, CELL, (canvas) => {
+    canvas.clear(kit.Color4f(0, 0, 0, 0));
+    const artPaint = new kit.Paint();
+    artPaint.setColor(kit.Color(255, 128, 64, 1));
+    canvas.drawRect(kit.XYWHRect(2, 2, 4, 4), artPaint);
+    artPaint.delete();
+  });
 
   const frameRenderer = createFrameRenderer(createWebSkiaModule(kit));
   const stats = new Renderer();
@@ -98,33 +82,13 @@ function render(sprites: readonly Sprite[]): Rendered | null {
   expect(pic).not.toBeNull();
   if (!pic) return null;
 
-  const rasterSurface = kit.MakeSurface(width, CELL);
-  expect(rasterSurface).not.toBeNull();
-  if (!rasterSurface) return null;
-  const rc = rasterSurface.getCanvas();
-  rc.clear(kit.Color4f(0, 0, 0, 0));
-  rc.drawPicture(pic as Parameters<typeof rc.drawPicture>[0]);
-  rasterSurface.flush();
-
-  const pixels = rasterSurface.makeImageSnapshot().readPixels(0, 0, {
-    width,
-    height: CELL,
-    colorType: kit.ColorType.RGBA_8888,
-    alphaType: kit.AlphaType.Unpremul,
-    colorSpace: kit.ColorSpace.SRGB,
-  }) as Uint8Array;
-
-  (pic as { delete?: () => void }).delete?.();
-  artPaint.delete();
-  atlasSurface.delete();
-  rasterSurface.delete();
-  return { pixels, width, drawCalls: stats.stats.drawCalls };
+  const raster = rasterize(kit, pic, width, CELL, [0, 0, 0, 0]);
+  return { raster, drawCalls: stats.stats.drawCalls };
 }
 
 /** RGBA of the pixel at (`col`, `row`) of cell `cell`. */
 function at(r: Rendered, cell: number, col: number, row: number): number[] {
-  const i = (row * r.width + cell * CELL + col) * 4;
-  return [r.pixels[i]!, r.pixels[i + 1]!, r.pixels[i + 2]!, r.pixels[i + 3]!];
+  return r.raster.at(cell * CELL + col, row);
 }
 
 function expectNear(actual: number[], expected: number[], tolerance: number): void {

@@ -6,18 +6,19 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike, RuntimeEffectLike } from '../src/frame-renderer.js';
+import type { RuntimeEffectLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { type AnySpriteEffect, custom, fire, fog, water } from '../src/sprite-effects.js';
-
-type RuntimeEffectMode = 'absent' | 'make-null' | 'compiled';
-
-interface RecordingPaint extends PaintLike {
-  alpha: number;
-  blend: number | undefined;
-  shader: unknown;
-}
+import {
+  callsOf,
+  makeCommand,
+  makeRecordingSkia,
+  type RecordedCall,
+  type RecordingPaint,
+  type RuntimeEffectMode,
+  type SkiaRecording,
+} from './support/recording-skia.js';
 
 interface Log {
   /** One entry per canvas call, in order: `save`, `rotate 90 16 8`, `drawRect 0 0 8 8`, … */
@@ -25,152 +26,45 @@ interface Log {
   /** Alpha of the paint at each `drawRect`. */
   rectAlphas: number[];
   /** Blend mode of the paint at each `drawRect`. */
-  rectBlends: (number | undefined)[];
+  rectBlends: number[];
   /** Uniforms handed to each built-in `makeShader`. */
   uniforms: number[][];
   paints: RecordingPaint[];
+  rec: SkiaRecording;
 }
 
-function makeModule(mode: RuntimeEffectMode, log: Log): FrameRendererModule {
-  const fakeCanvas = {
-    save() {
-      log.ops.push('save');
-      return 0;
-    },
-    restore() {
-      log.ops.push('restore');
-    },
-    translate(x: number, y: number) {
-      log.ops.push(`translate ${x} ${y}`);
-    },
-    scale(sx: number, sy: number) {
-      log.ops.push(`scale ${sx} ${sy}`);
-    },
-    rotate(degrees: number, cx: number, cy: number) {
-      log.ops.push(`rotate ${Math.round(degrees)} ${cx} ${cy}`);
-    },
-    clear() {},
-    drawAtlas(_image: unknown, _srcs: unknown, _dsts: unknown, paint: PaintLike) {
-      log.ops.push(`drawAtlas shader=${(paint as RecordingPaint).shader !== undefined}`);
-    },
-    drawImageRect(_image: unknown, _src: unknown, _dst: unknown, paint: PaintLike) {
-      log.ops.push(`drawImageRect shader=${(paint as RecordingPaint).shader !== undefined}`);
-    },
-    drawRect(rect: { x: number; y: number; width: number; height: number }, paint: PaintLike) {
-      const p = paint as RecordingPaint;
-      log.ops.push(`drawRect ${rect.x} ${rect.y} ${rect.width} ${rect.height}`);
-      log.rectAlphas.push(p.alpha);
-      log.rectBlends.push(p.blend);
-    },
-  };
-  const builtIn: RuntimeEffectLike = {
-    makeShader(uniforms: number[]) {
-      log.uniforms.push([...uniforms]);
-      return {};
-    },
-    getUniformCount() {
-      return 0;
-    },
-    getUniformFloatCount() {
-      return 0;
-    },
-    getUniformName() {
-      return '';
-    },
-    getUniform() {
-      return { columns: 1, rows: 1, slot: 0 };
-    },
-  };
-  const module: FrameRendererModule = {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform() {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint() {
-      const p: RecordingPaint = {
-        alpha: 1,
-        blend: undefined,
-        shader: undefined,
-        setAlphaf(a) {
-          p.alpha = a;
-        },
-        setColorFilter() {},
-        setShader(s) {
-          p.shader = s;
-        },
-        setImageFilter() {},
-        setBlendMode(m) {
-          p.blend = m;
-        },
-      };
-      log.paints.push(p);
-      return p;
-    },
-    PictureRecorder() {
-      return {
-        beginRecording() {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend() {
-        return {};
-      },
-      MakeMatrix() {
-        return {};
-      },
-    },
-  };
-  if (mode !== 'absent') {
-    module.RuntimeEffect = { Make: () => (mode === 'compiled' ? builtIn : null) };
+function describeCall(call: RecordedCall): string {
+  const [a, b, c] = call.args as number[];
+  switch (call.method) {
+    case 'translate':
+    case 'scale':
+      return `${call.method} ${a} ${b}`;
+    case 'rotate':
+      return `rotate ${Math.round(a ?? Number.NaN)} ${b} ${c}`;
+    case 'drawAtlas':
+    case 'drawImageRect':
+      return `${call.method} shader=${call.paintState?.shader !== undefined}`;
+    case 'drawRect':
+      return `drawRect ${call.rect?.x} ${call.rect?.y} ${call.rect?.width} ${call.rect?.height}`;
+    default:
+      return call.method;
   }
-  return module;
 }
 
-function makeLog(): Log {
-  return { ops: [], rectAlphas: [], rectBlends: [], uniforms: [], paints: [] };
+function toLog(rec: SkiaRecording): Log {
+  const rects = callsOf(rec, 'drawRect');
+  return {
+    ops: callsOf(rec).map(describeCall),
+    rectAlphas: rects.map((call) => call.paintState?.alpha ?? Number.NaN),
+    rectBlends: rects.map((call) => call.paintState?.blend ?? Number.NaN),
+    uniforms: rec.shaderCalls.map((call) => call.values),
+    paints: rec.paints,
+    rec,
+  };
 }
 
 function cmd(effect: AnySpriteEffect, partial: Partial<SpriteDrawCommand> = {}): SpriteDrawCommand {
-  return {
-    image: {} as SkImageLike,
-    srcX: 0,
-    srcY: 0,
-    srcW: 8,
-    srcH: 8,
-    dstX: 12,
-    dstY: 4,
-    dstW: 8,
-    dstH: 8,
-    effect,
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-    ...partial,
-  };
+  return makeCommand({ srcW: 8, srcH: 8, dstX: 12, dstY: 4, dstW: 8, dstH: 8, effect, ...partial });
 }
 
 const RED = { r: 1, g: 0, b: 0, a: 1 };
@@ -204,11 +98,11 @@ const BUILT_INS: ReadonlyArray<readonly [string, () => AnySpriteEffect]> = [
 ];
 
 function run(mode: RuntimeEffectMode, commands: SpriteDrawCommand[], colors?: Uint32Array): Log {
-  const log = makeLog();
-  const renderer = createFrameRenderer(makeModule(mode, log));
+  const { module, rec } = makeRecordingSkia({ runtimeEffect: mode });
+  const renderer = createFrameRenderer(module);
   renderer.beginFrame(64, 64, 0, 1);
   renderer.drawAtlas({} as SkImageLike, commands, colors);
-  return log;
+  return toLog(rec);
 }
 
 describe('shader sprite effects — drawn as a rect at the sprite-local origin', () => {
@@ -249,9 +143,11 @@ describe('shader sprite effects — drawn as a rect at the sprite-local origin',
     const log = run('compiled', [cmd(customEffect(), { alpha: 0.25, blend: 'additive' })]);
     expect(log.rectAlphas).toEqual([0.25]);
     expect(log.rectBlends).toEqual([12]);
+    expect(log.paints.length).toBeGreaterThan(0);
     for (const p of log.paints) {
-      expect(p.alpha).toBe(1);
-      expect(p.blend === undefined || p.blend === 3).toBe(true);
+      expect(p.state.alpha).toBe(1);
+      // SrcOver: what a new paint starts on and what the renderer resets to.
+      expect(p.state.blend).toBe(3);
     }
   });
 
@@ -262,8 +158,12 @@ describe('shader sprite effects — drawn as a rect at the sprite-local origin',
       [cmd(effect), cmd(effect, { dstX: 30 })],
       new Uint32Array([0xffff0000, 0x8000ff00]),
     );
+    expect(log.rectAlphas).toHaveLength(2);
     expect(log.rectAlphas[0]).toBe(1);
     expect(log.rectAlphas[1]).toBeCloseTo(0x80 / 255, 5);
+    // The rgb has only three ways onto the surface: a paint colour, a colour
+    // filter, or drawAtlas's per-sprite colours. None is used.
+    expect(callsOf(log.rec, 'setColor', 'setColorFilter', 'drawAtlas')).toEqual([]);
   });
 });
 

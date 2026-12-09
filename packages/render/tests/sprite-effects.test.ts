@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { AnySpriteEffect, FlashEffect, SpriteColor } from '../src/sprite-effects.js';
+import type { FlashEffect, SpriteColor } from '../src/sprite-effects.js';
 import {
   custom,
   dropShadow,
@@ -104,17 +104,11 @@ describe('SpriteEffects', () => {
   });
 
   describe('custom', () => {
-    it('creates a custom shader effect', () => {
+    it('creates a custom effect that keeps shader and uniforms by reference (batching identity)', () => {
       const shader = {};
       const uniforms = { u_time: 0.5, u_res: [390, 844] as const };
       const e = custom(shader, uniforms);
       expect(e.type).toBe('custom');
-    });
-
-    it('preserves shader and uniforms by reference (batching identity)', () => {
-      const shader = {};
-      const uniforms = { u_time: 0 };
-      const e = custom(shader, uniforms);
       expect(e.shader).toBe(shader);
       expect(e.uniforms).toBe(uniforms);
     });
@@ -123,37 +117,6 @@ describe('SpriteEffects', () => {
       const e = custom({}, { u_intensity: 1 });
       expect(updateEffect(e, 0.016)).toBe(e);
       expect(updateEffect(e, 100)).toBe(e);
-    });
-
-    it('type discriminates in a switch over AnySpriteEffect', () => {
-      const effects: AnySpriteEffect[] = [
-        tint(red, 0.5),
-        flash(white, 0.3),
-        grayscale(0.5),
-        outline(red, 2),
-        custom({}, { u_scale: 2 }),
-      ];
-      const matched: string[] = [];
-      for (const e of effects) {
-        switch (e.type) {
-          case 'tint':
-            matched.push(`tint:${e.amount}`);
-            break;
-          case 'flash':
-            matched.push(`flash:${e.duration}`);
-            break;
-          case 'grayscale':
-            matched.push(`grayscale:${e.amount}`);
-            break;
-          case 'outline':
-            matched.push(`outline:${e.width}`);
-            break;
-          case 'custom':
-            matched.push(`custom:${e.uniforms.u_scale}`);
-            break;
-        }
-      }
-      expect(matched).toEqual(['tint:0.5', 'flash:0.3', 'grayscale:0.5', 'outline:2', 'custom:2']);
     });
   });
 
@@ -179,18 +142,6 @@ describe('SpriteEffects', () => {
     it('updateEffect returns the same reference (time-invariant)', () => {
       const e = dropShadow({ color: shadow });
       expect(updateEffect(e, 1)).toBe(e);
-    });
-
-    it('discriminates as drop-shadow in a switch over AnySpriteEffect', () => {
-      const effects: AnySpriteEffect[] = [
-        tint(red, 0.5),
-        dropShadow({ color: shadow, offsetY: 8 }),
-      ];
-      let groundedAt = -1;
-      for (const e of effects) {
-        if (e.type === 'drop-shadow') groundedAt = e.offsetY;
-      }
-      expect(groundedAt).toBe(8);
     });
   });
 });

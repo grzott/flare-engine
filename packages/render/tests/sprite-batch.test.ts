@@ -22,7 +22,7 @@ describe('SpriteBatch', () => {
     expect(batch.count).toBe(1);
   });
 
-  it('flush calls drawAtlas once per texture', () => {
+  it('consecutive same-texture draws flush as one run', () => {
     const batch = new SpriteBatch();
     const imgA = mockImage('a');
     const imgB = mockImage('b');
@@ -86,10 +86,22 @@ describe('SpriteBatch', () => {
 
     const commands: SpriteDrawCommand[] = [];
     batch.flush((_, cmds) => commands.push(...cmds));
-    expect(commands[0]?.srcX).toBe(10);
-    expect(commands[0]?.srcY).toBe(20);
-    expect(commands[0]?.dstX).toBe(50);
-    expect(commands[0]?.dstW).toBe(70);
+    const c = commands[0]!;
+    expect([c.srcX, c.srcY, c.srcW, c.srcH, c.dstX, c.dstY, c.dstW, c.dstH]).toEqual([
+      10, 20, 30, 40, 50, 60, 70, 80,
+    ]);
+  });
+
+  it('draw maps the frame rect to the source rect and the position to the dst origin', () => {
+    const batch = new SpriteBatch();
+    batch.draw(mockImage('a'), frame(5, 7, 48, 24), 10, 20);
+
+    const commands: SpriteDrawCommand[] = [];
+    batch.flush((_, cmds) => commands.push(...cmds));
+    const c = commands[0]!;
+    expect([c.srcX, c.srcY, c.srcW, c.srcH, c.dstX, c.dstY, c.dstW, c.dstH]).toEqual([
+      5, 7, 48, 24, 10, 20, 48, 24,
+    ]);
   });
 
   it('clear discards queued commands', () => {
@@ -150,18 +162,47 @@ describe('SpriteBatch', () => {
     });
   });
 
-  it('pools command objects for reuse', () => {
-    const batch = new SpriteBatch();
+  it("a recycled command carries only the new draw's values", () => {
     const img = mockImage('a');
-    batch.draw(img, frame(0, 0, 16, 16), 0, 0);
-    batch.flush(() => {}); // Returns 1 to pool
+    const fx = tint({ r: 1, g: 0, b: 0, a: 1 }, 0.5);
+    const snapshot = (batch: SpriteBatch): SpriteDrawCommand[] => {
+      const out: SpriteDrawCommand[] = [];
+      batch.flush((_, cmds) => {
+        for (const cmd of cmds) out.push({ ...cmd });
+      });
+      return out;
+    };
 
-    batch.draw(img, frame(0, 0, 32, 32), 5, 5);
-    const commands: SpriteDrawCommand[] = [];
-    batch.flush((_, cmds) => commands.push(...cmds));
-    // Reuses pooled object — should have new values
-    expect(commands[0]?.srcW).toBe(32);
-    expect(commands[0]?.dstX).toBe(5);
+    const recycled = new SpriteBatch();
+    // Every field differs from the second draw's value, defaults included.
+    recycled.draw(
+      mockImage('stale'),
+      frame(1, 2, 16, 8),
+      3,
+      4,
+      20,
+      10,
+      fx,
+      0.5,
+      0.25,
+      0.5,
+      1,
+      true,
+      'additive',
+      true,
+      true,
+    );
+    recycled.flush(() => {});
+    recycled.draw(img, frame(5, 7, 32, 24), 9, 11);
+
+    const fresh = new SpriteBatch();
+    fresh.draw(img, frame(5, 7, 32, 24), 9, 11);
+
+    const got = snapshot(recycled);
+    expect(recycled.allocCount).toBe(1);
+    expect(got).toEqual(snapshot(fresh));
+    expect(got[0]?.srcW).toBe(32);
+    expect(got[0]?.dstX).toBe(9);
   });
 
   describe('effect passthrough', () => {
@@ -450,12 +491,11 @@ describe('SpriteBatch — allocCount', () => {
     batch.flush(() => {}, renderer);
     expect(renderer.stats.drawCalls).toBe(3);
     expect(renderer.stats.batchCount).toBe(3);
-    expect(renderer.stats.drawCalls).toBe(renderer.stats.batchCount);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Dead-zone follow
+// Insertion order regression
 // ---------------------------------------------------------------------------
 
 describe('SpriteBatch — draw order follows insertion order (regression)', () => {
@@ -479,22 +519,27 @@ describe('SpriteBatch — draw order follows insertion order (regression)', () =
 });
 
 // ---------------------------------------------------------------------------
-// Bucket pooling — zero-alloc guard (OSS-B29)
+// Run-array reuse (OSS-B29)
 //
 // The B24 streaming refactor replaced the old multi-bucket-per-key allocator
-// with a single reused run-bucket. This locks that invariant: an effect /
-// alpha / texture-interleaved frame (many distinct runs — the worst case for
-// the old per-key allocator) must never grow the internal bucket pool or
-// re-allocate the bucket or its `commands` array after warm-up. Pre-B24 code
-// grew `_batches` to one entry per run and discarded it each flush, so these
-// assertions would fail against it.
+// with a single reused run-bucket. This locks that invariant through the public
+// surface: an effect / alpha / texture-interleaved frame (many distinct runs —
+// the worst case for the old per-key allocator) must hand every run the same
+// `commands` array, in every frame, and allocate no command after warm-up.
+// Pre-B24 code built one bucket (and one array) per run and discarded them each
+// flush, so the identity assertions would fail against it.
 // ---------------------------------------------------------------------------
 
-describe('SpriteBatch — bucket pooling (zero-alloc)', () => {
+describe('SpriteBatch — run-array reuse across runs and frames', () => {
   const red: SpriteColor = { r: 1, g: 0, b: 0, a: 1 };
 
-  function internals(batch: SpriteBatch): { _batches: { commands: SpriteDrawCommand[] }[] } {
-    return batch as unknown as { _batches: { commands: SpriteDrawCommand[] }[] };
+  /** Flushes and returns the `commands` array each run's callback received. */
+  function flushRunArrays(batch: SpriteBatch): SpriteDrawCommand[][] {
+    const arrays: SpriteDrawCommand[][] = [];
+    batch.flush((_, commands) => {
+      arrays.push(commands);
+    });
+    return arrays;
   }
 
   // Eight sprites where no two consecutive share (image, effect, alpha) → the
@@ -515,35 +560,27 @@ describe('SpriteBatch — bucket pooling (zero-alloc)', () => {
     batch.draw(imgB, f, 0, 0, undefined, undefined, fxB, 0, 0, 1);
   }
 
-  it('an effect/alpha-heavy frame really forms 8 runs from 1 bucket', () => {
+  it('an effect/alpha-heavy frame forms 8 runs that all receive the same commands array', () => {
     const batch = new SpriteBatch();
-    let runs = 0;
     queueHeavyFrame(batch);
-    batch.flush(() => {
-      runs++;
-    });
-    expect(runs).toBe(8); // sanity — the worst case genuinely fans into 8 runs
-    expect(internals(batch)._batches).toHaveLength(1);
+    const arrays = flushRunArrays(batch);
+    expect(arrays).toHaveLength(8);
+    for (const array of arrays) expect(array).toBe(arrays[0]!);
   });
 
-  it('allocates zero new buckets after warm-up across many frames', () => {
+  it('later frames reuse the warm-up commands array and allocate no command', () => {
     const batch = new SpriteBatch();
     queueHeavyFrame(batch);
-    batch.flush(() => {}); // warm-up allocates the single bucket
-
-    const bucket = internals(batch)._batches[0];
-    const commandsArray = bucket?.commands;
-    expect(bucket).toBeDefined();
-    expect(commandsArray).toBeDefined();
+    const warmUp = flushRunArrays(batch)[0]!;
+    const allocated = batch.allocCount;
+    expect(allocated).toBe(8);
 
     for (let i = 0; i < 100; i++) {
       queueHeavyFrame(batch);
-      batch.flush(() => {});
-      // Pool never grows; bucket + its commands array keep their identity —
-      // proof that no bucket or inner array is re-allocated per frame.
-      expect(internals(batch)._batches).toHaveLength(1);
-      expect(internals(batch)._batches[0]).toBe(bucket);
-      expect(internals(batch)._batches[0]?.commands).toBe(commandsArray);
+      const arrays = flushRunArrays(batch);
+      expect(arrays).toHaveLength(8);
+      for (const array of arrays) expect(array).toBe(warmUp);
     }
+    expect(batch.allocCount).toBe(allocated);
   });
 });

@@ -339,3 +339,269 @@ describe('EventEmitter.removeAll', () => {
     expect(updateCount).toBe(0);
   });
 });
+
+describe('EventEmitter re-add during emit', () => {
+  it('a handler removed and re-added in the same emit stays subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    let first = true;
+    em.on('ping', () => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      em.off('ping', h2);
+      em.on('ping', h2);
+    });
+    em.on('ping', h2);
+    em.emit('ping');
+    expect(seen).toEqual([1, 2]);
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('a re-add cancels every removal of that handler queued so far', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    let first = true;
+    const h2 = () => {
+      count++;
+    };
+    em.on('ping', () => {
+      if (!first) return;
+      first = false;
+      em.off('ping', h2);
+      em.off('ping', h2);
+      em.on('ping', h2);
+    });
+    em.on('ping', h2);
+    em.emit('ping');
+    em.emit('ping');
+    expect(count).toBe(2);
+  });
+
+  it('a re-add cancels the removal for its own event only', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: string[] = [];
+    const shared = () => {
+      seen.push('shared');
+    };
+    let first = true;
+    em.on('ping', () => {
+      if (!first) return;
+      first = false;
+      em.off('ping', shared);
+      em.off('update', shared);
+      em.on('ping', shared);
+    });
+    em.on('ping', shared);
+    em.on('update', shared);
+    em.emit('ping');
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual(['shared']);
+    seen.length = 0;
+    em.emit('update', 0);
+    expect(seen).toEqual([]);
+  });
+
+  it('a handler removed, re-added and removed again in one emit ends up removed', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    let first = true;
+    em.on('ping', () => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      em.off('ping', h2);
+      em.on('ping', h2);
+      em.off('ping', h2);
+    });
+    em.on('ping', h2);
+    em.emit('ping');
+    expect(seen).toEqual([1, 2]);
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual([1]);
+  });
+
+  it('a re-add in a nested emit cancels a removal queued by the outer emit', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    let depth = 0;
+    const h2 = () => {
+      count++;
+    };
+    em.on('ping', () => {
+      depth++;
+      if (depth === 1) {
+        em.off('ping', h2);
+        em.emit('ping');
+      } else if (depth === 2) {
+        em.on('ping', h2);
+      }
+    });
+    em.on('ping', h2);
+    em.emit('ping');
+    count = 0;
+    em.emit('ping');
+    expect(count).toBe(1);
+  });
+});
+
+describe('EventEmitter.removeAll during emit', () => {
+  it('with no argument lets the emit finish; a handler added after it stays subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: number[] = [];
+    let first = true;
+    em.on('ping', () => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      em.removeAll();
+      em.on('ping', () => {
+        seen.push(3);
+      });
+    });
+    em.on('ping', () => {
+      seen.push(2);
+    });
+    em.emit('ping');
+    expect(seen).toEqual([1, 2, 3]);
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual([3]);
+  });
+
+  it('with an event lets the emit finish; a handler added after it stays subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: number[] = [];
+    let first = true;
+    em.on('ping', () => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      em.removeAll('ping');
+      em.on('ping', () => {
+        seen.push(3);
+      });
+    });
+    em.on('ping', () => {
+      seen.push(2);
+    });
+    em.emit('ping');
+    expect(seen).toEqual([1, 2, 3]);
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual([3]);
+  });
+
+  it('a handler subscribed before removeAll() and re-added after it stays subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    const h3 = () => {
+      seen.push(3);
+    };
+    em.on('ping', () => {
+      seen.push(1);
+      em.removeAll();
+      em.on('ping', h3);
+    });
+    em.on('ping', h2);
+    em.on('ping', h3);
+    em.emit('ping');
+    expect(seen).toEqual([1, 2, 3]);
+    seen.length = 0;
+    em.emit('ping');
+    expect(seen).toEqual([3]);
+  });
+
+  it('a handler removed, then cleared by removeAll(event), then re-added stays subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    let first = true;
+    const h2 = () => {
+      count++;
+    };
+    em.on('ping', () => {
+      if (!first) return;
+      first = false;
+      em.off('ping', h2);
+      em.removeAll('ping');
+      em.on('ping', h2);
+    });
+    em.on('ping', h2);
+    em.emit('ping');
+    count = 0;
+    em.emit('ping');
+    expect(count).toBe(1);
+  });
+
+  it('cleared handlers still run in a nested emit, like removed ones', () => {
+    const em = new EventEmitter<TestEvents>();
+    const seen: string[] = [];
+    let nested = false;
+    em.on('ping', () => {
+      seen.push('ping1');
+      if (!nested) {
+        nested = true;
+        em.removeAll();
+        em.emit('ping');
+        em.emit('update', 0);
+      }
+    });
+    em.on('ping', () => {
+      seen.push('ping2');
+    });
+    em.on('update', () => {
+      seen.push('update');
+    });
+    em.emit('ping');
+    expect(seen).toEqual(['ping1', 'ping1', 'ping2', 'update', 'ping2']);
+    seen.length = 0;
+    em.emit('ping');
+    em.emit('update', 0);
+    expect(seen).toEqual([]);
+  });
+
+  it('removeAll(event) leaves the other events subscribed', () => {
+    const em = new EventEmitter<TestEvents>();
+    let updateCount = 0;
+    let pingCount = 0;
+    em.on('update', () => {
+      updateCount++;
+    });
+    em.on('ping', () => {
+      pingCount++;
+      em.removeAll('ping');
+    });
+    em.emit('ping');
+    em.emit('ping');
+    em.emit('update', 0);
+    expect(pingCount).toBe(1);
+    expect(updateCount).toBe(1);
+  });
+
+  it('a pending once() still fires in the emit that cleared it, and never again', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    em.on('ping', () => {
+      em.removeAll();
+    });
+    em.once('ping', () => {
+      count++;
+    });
+    em.emit('ping');
+    em.emit('ping');
+    expect(count).toBe(1);
+  });
+});

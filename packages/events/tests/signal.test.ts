@@ -274,6 +274,227 @@ describe('Signal.clear', () => {
   });
 });
 
+describe('Signal re-add during emit', () => {
+  it('a handler removed and re-added in the same emit stays subscribed', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    let first = true;
+    signal.add(() => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      signal.remove(h2);
+      signal.add(h2);
+    });
+    signal.add(h2);
+    signal.emit();
+    expect(seen).toEqual([1, 2]);
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('a re-add cancels every removal of that handler queued so far', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    let first = true;
+    const h2 = () => {
+      count++;
+    };
+    signal.add(() => {
+      if (!first) return;
+      first = false;
+      signal.remove(h2);
+      signal.remove(h2);
+      signal.add(h2);
+    });
+    signal.add(h2);
+    signal.emit();
+    signal.emit();
+    expect(count).toBe(2);
+  });
+
+  it('a re-add leaves the pending removals of other handlers in place', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    const h3 = () => {
+      seen.push(3);
+    };
+    const h4 = () => {
+      seen.push(4);
+    };
+    let first = true;
+    signal.add(() => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      signal.remove(h2);
+      signal.remove(h3);
+      signal.remove(h4);
+      signal.add(h2);
+    });
+    signal.add(h2);
+    signal.add(h3);
+    signal.add(h4);
+    signal.emit();
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('a handler removed, re-added and removed again in one emit ends up removed', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    let first = true;
+    signal.add(() => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      signal.remove(h2);
+      signal.add(h2);
+      signal.remove(h2);
+    });
+    signal.add(h2);
+    signal.emit();
+    expect(seen).toEqual([1, 2]);
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([1]);
+  });
+
+  it('a re-add in a nested emit cancels a removal queued by the outer emit', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    let depth = 0;
+    const h2 = () => {
+      count++;
+    };
+    signal.add(() => {
+      depth++;
+      if (depth === 1) {
+        signal.remove(h2);
+        signal.emit();
+      } else if (depth === 2) {
+        signal.add(h2);
+      }
+    });
+    signal.add(h2);
+    signal.emit();
+    count = 0;
+    signal.emit();
+    expect(count).toBe(1);
+  });
+});
+
+describe('Signal.clear during emit', () => {
+  it('lets the emit finish; a handler added after the clear stays subscribed', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    let first = true;
+    signal.add(() => {
+      seen.push(1);
+      if (!first) return;
+      first = false;
+      signal.clear();
+      signal.add(() => {
+        seen.push(3);
+      });
+    });
+    signal.add(() => {
+      seen.push(2);
+    });
+    signal.emit();
+    expect(seen).toEqual([1, 2, 3]);
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([3]);
+  });
+
+  it('a handler subscribed before the clear and re-added after it stays subscribed', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    const h2 = () => {
+      seen.push(2);
+    };
+    const h3 = () => {
+      seen.push(3);
+    };
+    signal.add(() => {
+      seen.push(1);
+      signal.clear();
+      signal.add(h3);
+    });
+    signal.add(h2);
+    signal.add(h3);
+    signal.emit();
+    expect(seen).toEqual([1, 2, 3]);
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([3]);
+  });
+
+  it('cleared handlers still run in a nested emit, like removed ones', () => {
+    const signal = new Signal<void>();
+    const seen: number[] = [];
+    let nested = false;
+    signal.add(() => {
+      seen.push(1);
+      if (!nested) {
+        nested = true;
+        signal.clear();
+        signal.emit();
+      }
+    });
+    signal.add(() => {
+      seen.push(2);
+    });
+    signal.emit();
+    expect(seen).toEqual([1, 1, 2, 2]);
+    seen.length = 0;
+    signal.emit();
+    expect(seen).toEqual([]);
+  });
+
+  it('a pending once() still fires in the emit that cleared it, and never again', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    signal.add(() => {
+      signal.clear();
+    });
+    signal.once(() => {
+      count++;
+    });
+    signal.emit();
+    signal.emit();
+    expect(count).toBe(1);
+  });
+
+  it('a throwing handler after the clear does not keep the cleared handlers', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    signal.add(() => {
+      count++;
+      signal.clear();
+    });
+    signal.add(() => {
+      throw new Error('boom');
+    });
+    expect(() => signal.emit()).toThrow('boom');
+    count = 0;
+    expect(() => signal.emit()).not.toThrow();
+    expect(count).toBe(0);
+  });
+});
+
 describe('Signal<void>', () => {
   it('works with void type', () => {
     const signal = new Signal<void>();

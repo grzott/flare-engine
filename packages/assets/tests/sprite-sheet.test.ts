@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
   addAnimation,
   getFrame,
@@ -11,6 +11,7 @@ const g = globalThis as Record<string, unknown>;
 
 afterEach(() => {
   g.__DEV__ = undefined;
+  mock.restore();
 });
 
 describe('SpriteSheet', () => {
@@ -322,7 +323,6 @@ describe('SpriteSheet', () => {
       expect(msg).toContain('rotation');
       // Frame still parses (renders sideways, but is not dropped).
       expect(sheet.frames).toHaveLength(1);
-      warn.mockRestore();
     });
 
     it('warns naming a rotated array frame when __DEV__ is on', () => {
@@ -335,7 +335,6 @@ describe('SpriteSheet', () => {
 
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]?.[0])).toContain('a.png');
-      warn.mockRestore();
     });
 
     it('is silent when __DEV__ is unset', () => {
@@ -347,7 +346,6 @@ describe('SpriteSheet', () => {
       });
 
       expect(warn).not.toHaveBeenCalled();
-      warn.mockRestore();
     });
 
     it('does not warn for non-rotated frames even when __DEV__ is on', () => {
@@ -359,7 +357,6 @@ describe('SpriteSheet', () => {
       });
 
       expect(warn).not.toHaveBeenCalled();
-      warn.mockRestore();
     });
   });
 });

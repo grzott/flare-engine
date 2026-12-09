@@ -136,7 +136,7 @@ describe('createProceduralAtlas', () => {
     expect(atlas.height).toBe(96);
   });
 
-  it('applies padding between frames and between rows', () => {
+  it('applies padding between frames in a row', () => {
     const { skia } = createMockSkia();
     const frames: ProceduralFrameSpec[] = [
       { name: 'a', w: 10, h: 10, color: 0xff000000 },
@@ -173,7 +173,9 @@ describe('createProceduralAtlas', () => {
       Paint: () => ({ setColor: () => {} }),
       XYWHRect: (x, y, w, h) => ({ x, y, width: w, height: h }),
     };
-    expect(() => createProceduralAtlas(skia, frames)).toThrow();
+    expect(() => createProceduralAtlas(skia, frames)).toThrow(
+      /Surface\.Make returned null for 4x4/,
+    );
   });
 });
 

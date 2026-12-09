@@ -1,30 +1,46 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { ParticlePool } from '../src/particle-pool.js';
 
 describe('ParticlePool', () => {
-  it('starts with zero active particles', () => {
+  test('starts with zero active particles', () => {
     const pool = new ParticlePool(64);
     expect(pool.activeCount).toBe(0);
     expect(pool.particles.length).toBe(0);
   });
 
-  it('acquires a particle and makes it active', () => {
+  test('acquires a particle and makes it active', () => {
     const pool = new ParticlePool(64);
     const p = pool.acquire();
     expect(p.active).toBe(true);
     expect(pool.activeCount).toBe(1);
   });
 
-  it('sets initial particle state on acquire', () => {
+  test('sets initial particle state on acquire', () => {
     const pool = new ParticlePool(64);
-    const p = pool.acquire();
-    expect(p.x).toBe(0);
-    expect(p.y).toBe(0);
-    expect(p.vx).toBe(0);
-    expect(p.vy).toBe(0);
+    expect(pool.acquire()).toEqual({
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      maxLife: 0,
+      startSize: 1,
+      endSize: 1,
+      startAlpha: 1,
+      endAlpha: 0,
+      startR: 1,
+      startG: 1,
+      startB: 1,
+      endR: 1,
+      endG: 1,
+      endB: 1,
+      rotation: 0,
+      angularVelocity: 0,
+      active: true,
+    });
   });
 
-  it('updates active particles with gravity and position', () => {
+  test('updates active particles with gravity and position', () => {
     const pool = new ParticlePool(64);
     const p = pool.acquire();
     p.life = 2;
@@ -38,7 +54,7 @@ describe('ParticlePool', () => {
     expect(p.y).toBeCloseTo(1, 5); // 10 * 0.1
   });
 
-  it('removes dead particles on update', () => {
+  test('removes dead particles on update', () => {
     const pool = new ParticlePool(64);
     const p = pool.acquire();
     p.life = 0.05;
@@ -49,7 +65,7 @@ describe('ParticlePool', () => {
     expect(p.active).toBe(false);
   });
 
-  it('getSize interpolates between start and end', () => {
+  test('getSize interpolates between start and end', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();
     p.life = 0.5;
@@ -61,7 +77,7 @@ describe('ParticlePool', () => {
     expect(pool.getSize(p)).toBeCloseTo(5, 5);
   });
 
-  it('getAlpha interpolates between start and end', () => {
+  test('getAlpha interpolates between start and end', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();
     p.life = 0.25;
@@ -73,7 +89,7 @@ describe('ParticlePool', () => {
     expect(pool.getAlpha(p)).toBeCloseTo(0.25, 5);
   });
 
-  it('getColor interpolates between start and end', () => {
+  test('getColor interpolates between start and end', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();
     p.life = 0.5;
@@ -94,7 +110,7 @@ describe('ParticlePool', () => {
     expect(c.a).toBeCloseTo(0.5, 5);
   });
 
-  it('getColor reuses its shared buffer across calls (zero-alloc)', () => {
+  test('getColor reuses its shared buffer across calls (zero-alloc)', () => {
     const pool = new ParticlePool(8);
     const p1 = pool.acquire();
     p1.life = 1;
@@ -107,7 +123,7 @@ describe('ParticlePool', () => {
     expect(c1).toBe(c2);
   });
 
-  it('getColorInto writes into the caller-supplied out param', () => {
+  test('getColorInto writes into the caller-supplied out param', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();
     p.life = 1;
@@ -129,7 +145,7 @@ describe('ParticlePool', () => {
     expect(out.a).toBe(1);
   });
 
-  it('clears all active particles', () => {
+  test('clears all active particles', () => {
     const pool = new ParticlePool(64);
     for (let i = 0; i < 10; i++) {
       const p = pool.acquire();
@@ -141,7 +157,7 @@ describe('ParticlePool', () => {
     expect(pool.activeCount).toBe(0);
   });
 
-  it('recycles particles after release', () => {
+  test('recycles particles after release', () => {
     const pool = new ParticlePool(2);
     const p1 = pool.acquire();
     p1.life = 0.01;
@@ -154,7 +170,7 @@ describe('ParticlePool', () => {
     expect(p2.active).toBe(true);
   });
 
-  it('hands a recycled particle back with every field at its default', () => {
+  test('hands a recycled particle back with every field at its default', () => {
     const pool = new ParticlePool(1);
     const p1 = pool.acquire();
     p1.x = 11;
@@ -206,7 +222,7 @@ describe('ParticlePool', () => {
     });
   });
 
-  it('hands back default fields after clear() as well', () => {
+  test('hands back default fields after clear() as well', () => {
     const pool = new ParticlePool(1);
     const p1 = pool.acquire();
     p1.life = 5;
@@ -227,7 +243,7 @@ describe('ParticlePool', () => {
     expect(p2.active).toBe(true);
   });
 
-  it('applies rotation over time', () => {
+  test('applies rotation over time', () => {
     const pool = new ParticlePool(8);
     const p = pool.acquire();
     p.life = 2;
@@ -239,14 +255,14 @@ describe('ParticlePool', () => {
   });
 
   describe('created counter', () => {
-    it('is 0 after construction even though the constructor prewarms', () => {
+    test('is 0 after construction even though the constructor prewarms', () => {
       // prewarm fills the free list via factory but Pool does not count those
       // calls in _created; the counter tracks only acquire/tryAcquire factory hits.
       const pool = new ParticlePool(8);
       expect(pool.created).toBe(0);
     });
 
-    it('increments by the overflow count when capacity is exceeded', () => {
+    test('increments by the overflow count when capacity is exceeded', () => {
       const cap = 4;
       const pool = new ParticlePool(cap);
       // First `cap` acquires pull from the prewarmed free list — no factory calls.
@@ -260,7 +276,7 @@ describe('ParticlePool', () => {
       expect(pool.created).toBe(2);
     });
 
-    it('does not increment when releasing and re-acquiring within prewarmed capacity', () => {
+    test('does not increment when releasing and re-acquiring within prewarmed capacity', () => {
       const cap = 4;
       const pool = new ParticlePool(cap);
       // Drain the entire prewarmed free list so the only way to satisfy the

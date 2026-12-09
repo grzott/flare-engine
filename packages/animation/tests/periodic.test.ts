@@ -52,20 +52,18 @@ describe('periodicTween', () => {
     expect(updatePeriodicTween(tw, 0.5)).toBe(2.5);
   });
 
-  it('explicit linear easing produces linear ramp at quarter-period', () => {
-    const twLinear = periodicTween(0, 10, 2.0, linear);
-    const twSine = periodicTween(0, 10, 2.0); // sineInOut default
-    updatePeriodicTween(twLinear, 0.5); // quarter period → t=0.5 linear → value=5
-    updatePeriodicTween(twSine, 0.5); // quarter period → t=0.5 sineInOut → value≠5
-    expect(twLinear.value).toBeCloseTo(5, 5);
-    // sineInOut at t=0.5 is 0.5 too (it's symmetric), but at t=0.25 they differ.
-    // Re-test at t=0.25 to show they differ.
-    const twL2 = periodicTween(0, 10, 2.0, linear);
-    const twS2 = periodicTween(0, 10, 2.0);
-    updatePeriodicTween(twL2, 0.25); // t=0.25 → linear value=2.5
-    updatePeriodicTween(twS2, 0.25); // t=0.25 → sineInOut(0.25) ≠ 0.25
-    expect(twL2.value).toBeCloseTo(2.5, 5);
-    expect(twS2.value).not.toBeCloseTo(2.5, 1);
+  // An eighth of the period is t=0.25 on the outward leg; the easings agree at t=0.5, not here.
+  it('explicit linear easing ramps linearly at an eighth of the period', () => {
+    const tw = periodicTween(0, 10, 2.0, linear);
+    updatePeriodicTween(tw, 0.25);
+    expect(tw.value).toBe(2.5);
+  });
+
+  it('default easing follows the sine curve at an eighth of the period', () => {
+    const tw = periodicTween(0, 10, 2.0);
+    updatePeriodicTween(tw, 0.25);
+    // 10 * (1 - cos(π/4)) / 2
+    expect(tw.value).toBeCloseTo(1.4644660940672622, 12);
   });
 
   it('resetPeriodicTween zeroes elapsed and restores value to from', () => {

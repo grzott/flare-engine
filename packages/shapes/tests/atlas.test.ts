@@ -103,17 +103,33 @@ describe('bakeShapeAtlas — cells', () => {
     const { Skia } = createStubSkia();
     const atlas = bakeShapeAtlas(Skia, [CIRCLE, RECT, RING], 2);
     expect(atlas.cells).toHaveLength(3);
-    [CIRCLE, RECT, RING].forEach((spec, i) => {
-      const box = shapeBoundsBox([spec]);
-      const cell = atlas.cells[i]!;
-      expect(cell.frame.w).toBe(Math.ceil((box.maxX - box.minX) * 2));
-      expect(cell.frame.h).toBe(Math.ceil((box.maxY - box.minY) * 2));
-      expect(cell.scale).toBe(2);
-      expect(cell.width).toBe(cell.frame.w / 2);
-      expect(cell.height).toBe(cell.frame.h / 2);
-      // The anchor is the spec's origin inside the cell.
-      expect(cell.anchorX * cell.width).toBeCloseTo(-box.minX);
-      expect(cell.anchorY * cell.height).toBeCloseTo(-box.minY);
+    // The anchor is the spec's origin inside the cell.
+    // CIRCLE: r 10 plus the 2-unit margin is 24 units a side, origin centred.
+    expect(atlas.cells[0]).toMatchObject({
+      frame: { w: 48, h: 48 },
+      scale: 2,
+      width: 24,
+      height: 24,
+      anchorX: 0.5,
+      anchorY: 0.5,
+    });
+    // RECT: 40x12 plus the margin is 44x16; ox 6 leaves the origin 16 units from the left edge.
+    expect(atlas.cells[1]).toMatchObject({
+      frame: { w: 88, h: 32 },
+      scale: 2,
+      width: 44,
+      height: 16,
+      anchorX: 16 / 44,
+      anchorY: 0.5,
+    });
+    // RING: r 8 + 2 margin + 2 stroke + 5.5 glow reaches 17.5 units each way.
+    expect(atlas.cells[2]).toMatchObject({
+      frame: { w: 70, h: 70 },
+      scale: 2,
+      width: 35,
+      height: 35,
+      anchorX: 0.5,
+      anchorY: 0.5,
     });
   });
 

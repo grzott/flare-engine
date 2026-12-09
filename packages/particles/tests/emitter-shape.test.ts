@@ -14,6 +14,14 @@ function lcg(seed = 1): () => number {
 
 const hypot = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 
+/** Signed angular distance from `from` to `to`, wrapped into [-π, π]. */
+function angleDelta(to: number, from: number): number {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return delta;
+}
+
 describe('sampleEmitterShape — distribution bounds', () => {
   test('point always lands on the origin with no normal', () => {
     const rand = lcg();
@@ -75,20 +83,33 @@ describe('sampleEmitterShape — distribution bounds', () => {
     }
   });
 
-  test('rect stays within half-extents and spans both signs', () => {
+  test('a negative ring thickness is clamped to a bare ring on the radius', () => {
+    const rand = lcg();
+    const out = createShapeSample();
+    for (let i = 0; i < 100; i++) {
+      sampleEmitterShape({ kind: 'ring', radius: 5, thickness: -3 }, rand, out);
+      expect(hypot(out.x, out.y)).toBeCloseTo(5, 10);
+    }
+  });
+
+  test('rect stays within half-extents and spans both signs on both axes', () => {
     const rand = lcg();
     const out = createShapeSample();
     let sawNegX = false;
     let sawPosX = false;
+    let sawNegY = false;
+    let sawPosY = false;
     for (let i = 0; i < 500; i++) {
       sampleEmitterShape({ kind: 'rect', width: 30, height: 10 }, rand, out);
       expect(Math.abs(out.x)).toBeLessThanOrEqual(15 + 1e-9);
       expect(Math.abs(out.y)).toBeLessThanOrEqual(5 + 1e-9);
       if (out.x < 0) sawNegX = true;
       if (out.x > 0) sawPosX = true;
+      if (out.y < 0) sawNegY = true;
+      if (out.y > 0) sawPosY = true;
     }
-    // Centred on the emitter, not anchored at a corner.
-    expect(sawNegX && sawPosX).toBe(true);
+    // Centred on the emitter, not anchored at a corner or an edge.
+    expect([sawNegX, sawPosX, sawNegY, sawPosY]).toEqual([true, true, true, true]);
   });
 
   test('cone stays inside its wedge, oriented by direction', () => {
@@ -191,11 +212,10 @@ describe('sampleEmitterShape — determinism and allocation', () => {
   test('sampling writes into the caller buffer and allocates nothing', () => {
     const rand = lcg();
     const out = createShapeSample();
-    const before = out;
     for (let i = 0; i < 100; i++) {
       const returned = sampleEmitterShape({ kind: 'circle', radius: 3 }, rand, out);
       // Same object every time — no per-sample allocation.
-      expect(returned).toBe(before);
+      expect(returned).toBe(out);
     }
   });
 });
@@ -256,27 +276,51 @@ describe('ParticleEmitter — shape integration', () => {
     }
   });
 
-  test('radial: true sends particles outward; without it they follow direction', () => {
+  test('a ring with radial: true sends particles outward', () => {
     const radial = new ParticleEmitter(
       { ...baseConfig, shape: { kind: 'ring', radius: 10, radial: true } },
       { seed: 5 },
     );
     radial.burst(40);
+    expect(radial.pool.activeCount).toBe(40);
+    for (const p of radial.pool.particles) {
+      // spread is 0, so velocity is exactly the outward normal.
+      const delta = angleDelta(Math.atan2(p.vy, p.vx), Math.atan2(p.y, p.x));
+      expect(Math.abs(delta)).toBeLessThan(1e-6);
+    }
+  });
+
+  test('a cone with radial: true sends each particle along its own offset angle', () => {
+    const radial = new ParticleEmitter(
+      {
+        ...baseConfig,
+        direction: Math.PI / 2,
+        shape: { kind: 'cone', radius: 10, angle: 0.5, radial: true },
+      },
+      { seed: 5 },
+    );
+    radial.burst(40);
+    expect(radial.pool.activeCount).toBe(40);
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
     for (const p of radial.pool.particles) {
       const offset = Math.atan2(p.y, p.x);
       const velocity = Math.atan2(p.vy, p.vx);
-      let delta = velocity - offset;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      // spread is 0, so velocity is exactly the outward normal.
-      expect(Math.abs(delta)).toBeLessThan(1e-6);
+      expect(Math.abs(angleDelta(velocity, offset))).toBeLessThan(1e-6);
+      if (velocity < min) min = velocity;
+      if (velocity > max) max = velocity;
     }
+    // The velocities fan across the 1 rad wedge; one shared heading would not.
+    expect(max - min).toBeGreaterThan(0.5);
+  });
 
+  test('a ring without radial sends particles along direction', () => {
     const directional = new ParticleEmitter(
       { ...baseConfig, shape: { kind: 'ring', radius: 10 } },
       { seed: 5 },
     );
     directional.burst(40);
+    expect(directional.pool.activeCount).toBe(40);
     for (const p of directional.pool.particles) {
       // direction 0, spread 0 ⇒ every particle moves along +x.
       expect(p.vx).toBeCloseTo(100, 6);

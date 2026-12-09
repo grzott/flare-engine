@@ -44,9 +44,7 @@ describe('AssetManager', () => {
       { key: 'b', type: 'texture', path: 'b.png' },
     ]);
 
-    // Both resolve near-simultaneously in mock, but we should have 2 progress emits
-    expect(progressValues).toHaveLength(2);
-    expect(progressValues[progressValues.length - 1]).toBe(1);
+    expect(progressValues).toEqual([0.5, 1]);
   });
 
   it('handles empty manifest', async () => {
@@ -124,6 +122,23 @@ describe('AssetManager', () => {
       expect(manager.has('good2')).toBe(true);
       expect(manager.has('bad')).toBe(false);
       expect(manager.progress).toBe(1);
+    });
+
+    it('emits the settled fraction for failures as well as successes', async () => {
+      const loader: AssetLoader = async (entry: ManifestEntry) => {
+        if (entry.key === 'bad') throw new Error('boom');
+        return { path: entry.path };
+      };
+      const manager = new AssetManager(loader);
+      const progressValues: number[] = [];
+      manager.onProgress.add((p) => progressValues.push(p));
+
+      await manager.loadManifestSettled([
+        { key: 'bad', type: 'texture', path: 'b.png' },
+        { key: 'good', type: 'json', path: 'a.json' },
+      ]);
+
+      expect(progressValues).toEqual([0.5, 1]);
     });
 
     it('handles an all-fail manifest and still reaches progress 1', async () => {

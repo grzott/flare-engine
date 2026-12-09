@@ -87,7 +87,9 @@ describe('createFetchAssetLoader', () => {
   it('throws when image decode returns null', async () => {
     const fetchFn: FetchLike = async () => new Response(new Uint8Array([0]));
     const loader = createFetchAssetLoader({ decodeImage: () => null, fetch: fetchFn });
-    await expect(loader({ key: 'bad', type: 'texture', path: 'bad.png' })).rejects.toThrow();
+    await expect(loader({ key: 'bad', type: 'texture', path: 'img/bad.png' })).rejects.toThrow(
+      /image decode failed for "bad" \(img\/bad\.png\)/,
+    );
   });
 });
 
@@ -119,7 +121,9 @@ describe('createFileAssetLoader', () => {
   it('throws when decode returns null (fail-fast)', async () => {
     const readFile = async (): Promise<Uint8Array> => new Uint8Array([0]);
     const loader = createFileAssetLoader({ readFile, decodeImage: () => null });
-    await expect(loader({ key: 'bad', type: 'texture', path: 'bad.png' })).rejects.toThrow();
+    await expect(loader({ key: 'bad', type: 'texture', path: 'img/bad.png' })).rejects.toThrow(
+      /image decode failed for "bad" \(img\/bad\.png\)/,
+    );
   });
 
   it('propagates a rejecting readFile (fail-fast)', async () => {

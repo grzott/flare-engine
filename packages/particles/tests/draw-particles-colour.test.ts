@@ -1,57 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { ParticleBatchLike, ParticleFrameLike } from '../src/draw-particles.js';
+import type { ParticleFrameLike } from '../src/draw-particles.js';
 import { drawParticles } from '../src/draw-particles.js';
 import { ParticleEmitter } from '../src/particle-emitter.js';
-import type { Particle } from '../src/particle-pool.js';
 import { ParticlePool } from '../src/particle-pool.js';
-
-interface RecordedDraw {
-  argCount: number;
-  effect: unknown;
-  alpha: number | undefined;
-  stretch: boolean | undefined;
-  blend: string | undefined;
-  flipX: boolean | undefined;
-  flipY: boolean | undefined;
-  color: number | undefined;
-}
-
-/** A batch double that takes the full `SpriteBatch.drawRaw` parameter list. */
-function fakeBatch(): ParticleBatchLike & { readonly calls: RecordedDraw[] } {
-  const calls: RecordedDraw[] = [];
-  return {
-    calls,
-    drawRaw(...args) {
-      calls.push({
-        argCount: args.length,
-        effect: args[9],
-        alpha: args[12],
-        stretch: args[14],
-        blend: args[15],
-        flipX: args[16],
-        flipY: args[17],
-        color: args[18],
-      });
-    },
-  };
-}
+import { fakeBatch, midLifeParticle } from './support/fixtures.js';
 
 const FRAME: ParticleFrameLike = { x: 0, y: 0, w: 8, h: 8 };
 const IMAGE = { id: 'atlas' };
 const UNCOLORED = { color: false } as const;
-
-/** One live particle halfway through its life, visible and opaque unless overridden. */
-function midLifeParticle(pool: ParticlePool, overrides: Partial<Particle> = {}): Particle {
-  const p = pool.acquire();
-  p.maxLife = 1;
-  p.life = 0.5;
-  p.startSize = 4;
-  p.endSize = 4;
-  p.startAlpha = 1;
-  p.endAlpha = 1;
-  Object.assign(p, overrides);
-  return p;
-}
 
 describe('drawParticles per-particle colour', () => {
   test('passes the interpolated colour as an opaque packed ARGB', () => {

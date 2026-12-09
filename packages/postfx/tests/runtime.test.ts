@@ -28,22 +28,7 @@ import {
   WEATHER_RAIN_SKSL,
   WEATHER_SUN_SHAFT_SKSL,
 } from '../src/shaders.js';
-
-function createMockSkia(): { skia: SkiaPostFxModuleLike; compiled: string[] } {
-  const compiled: string[] = [];
-  const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
-  return {
-    compiled,
-    skia: {
-      RuntimeEffect: {
-        Make: (sksl: string) => {
-          compiled.push(sksl);
-          return fake;
-        },
-      },
-    },
-  };
-}
+import { createMockSkia } from './support/mock-skia.js';
 
 describe('createPostFxRuntime', () => {
   test('reports unsupported when Skia is missing', () => {
@@ -107,27 +92,26 @@ describe('createPostFxRuntime', () => {
     expect(new Set(SOURCE_BY_KIND.map(([, source]) => source)).size).toBe(12);
   });
 
-  test('packUniforms emits the right layout per kind', () => {
-    const { skia } = createMockSkia();
-    const rt = createPostFxRuntime(skia);
+  test('packUniforms lays a vignette out as resolution, intensity, radius, color', () => {
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const vig = createVignette('v', { intensity: 0.5, radius: 0.7 });
-    const uV = rt.packUniforms(vig, 800, 600);
-    expect(uV.length).toBe(7);
-    expect(uV[0]).toBe(800);
-    expect(uV[1]).toBe(600);
-    expect(uV[2]).toBeCloseTo(0.5, 5);
-    expect(uV[3]).toBeCloseTo(0.7, 5);
+    expect(Array.from(rt.packUniforms(vig, 800, 600))).toEqual(
+      [800, 600, 0.5, 0.7, 0, 0, 0].map(Math.fround),
+    );
+  });
 
+  test('packUniforms lays a grayscale-flash out as its intensity alone', () => {
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const gf = createGrayscaleFlash('g', { intensity: 0.3 });
-    const packed = rt.packUniforms(gf, 800, 600);
-    expect(packed.length).toBe(1);
-    expect(packed[0]).toBeCloseTo(0.3, 5);
+    expect(Array.from(rt.packUniforms(gf, 800, 600))).toEqual([Math.fround(0.3)]);
+  });
 
+  test('packUniforms lays a crt out as resolution, scanlineIntensity, curvature', () => {
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const crt = createCrt('c', { scanlineIntensity: 0.2, curvature: 0.1 });
-    const uC = rt.packUniforms(crt, 320, 240);
-    expect(uC.length).toBe(4);
-    expect(uC[0]).toBe(320);
-    expect(uC[1]).toBe(240);
+    expect(Array.from(rt.packUniforms(crt, 320, 240))).toEqual(
+      [320, 240, 0.2, 0.1].map(Math.fround),
+    );
   });
 
   test('buildPass emits enabled entries only', () => {
@@ -150,8 +134,9 @@ describe('createPostFxRuntime', () => {
       const chain = new EffectChain();
       chain.add(createVignette('v', { intensity: 0.5, radius: 0.8 }));
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[2]).toBeCloseTo(0.5, 5);
-      expect(pass[0]?.uniforms[3]).toBeCloseTo(0.8, 5);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual(
+        [800, 600, 0.5, 0.8, 0, 0, 0].map(Math.fround),
+      );
     });
 
     test('vignette — intensity scales, radius does not', () => {
@@ -161,8 +146,9 @@ describe('createPostFxRuntime', () => {
       chain.add(createVignette('v', { intensity: 0.8, radius: 0.7 }));
       chain.globalIntensity = 0.5;
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[2]).toBeCloseTo(0.4, 5);
-      expect(pass[0]?.uniforms[3]).toBeCloseTo(0.7, 5);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual(
+        [800, 600, 0.4, 0.7, 0, 0, 0].map(Math.fround),
+      );
     });
 
     test('grayscale-flash — intensity scales', () => {
@@ -172,7 +158,7 @@ describe('createPostFxRuntime', () => {
       chain.add(createGrayscaleFlash('g', { intensity: 0.6 }));
       chain.globalIntensity = 0.25;
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[0]).toBeCloseTo(0.15, 5);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual([Math.fround(0.15)]);
     });
 
     test('chromatic-aberration — amount scales', () => {
@@ -182,18 +168,17 @@ describe('createPostFxRuntime', () => {
       chain.add(createChromaticAberration('ca', { amount: 0.02 }));
       chain.globalIntensity = 0.5;
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[2]).toBeCloseTo(0.01, 6);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual([800, 600, Math.fround(0.01)]);
     });
 
     test('crt — scanlineIntensity scales, curvature does not', () => {
       const { skia } = createMockSkia();
       const rt = createPostFxRuntime(skia);
       const chain = new EffectChain();
-      chain.add(createCrt('c', { scanlineIntensity: 0.4, curvature: 0.2 }));
+      chain.add(createCrt('c', { scanlineIntensity: 0.4, curvature: 0.3 }));
       chain.globalIntensity = 0.5;
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[2]).toBeCloseTo(0.2, 5);
-      expect(pass[0]?.uniforms[3]).toBeCloseTo(0.2, 5);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual([800, 600, 0.2, 0.3].map(Math.fround));
     });
 
     test('bloom — intensity scales, threshold does not', () => {
@@ -203,8 +188,7 @@ describe('createPostFxRuntime', () => {
       chain.add(createBloom('b', { threshold: 0.7, intensity: 0.8 }));
       chain.globalIntensity = 0.5;
       const pass = rt.buildPass(chain, 800, 600);
-      expect(pass[0]?.uniforms[2]).toBeCloseTo(0.7, 5);
-      expect(pass[0]?.uniforms[3]).toBeCloseTo(0.4, 5);
+      expect(Array.from(pass[0]?.uniforms ?? [])).toEqual([800, 600, 0.7, 0.4].map(Math.fround));
     });
 
     test('setting globalIntensity=0 zeroes strength uniforms across kinds', () => {
@@ -219,7 +203,7 @@ describe('createPostFxRuntime', () => {
       // vignette intensity
       expect(pass[0]?.uniforms[2]).toBe(0);
       // bloom intensity (threshold unchanged)
-      expect(pass[1]?.uniforms[2]).toBeCloseTo(0.7, 5);
+      expect(pass[1]?.uniforms[2]).toBe(Math.fround(0.7));
       expect(pass[1]?.uniforms[3]).toBe(0);
       // grayscale-flash intensity
       expect(pass[2]?.uniforms[0]).toBe(0);
@@ -232,10 +216,12 @@ describe('createPostFxRuntime', () => {
       chain.add(createVignette('v', { intensity: 0.8, radius: 0.7 }));
       chain.globalIntensity = 0.25;
       rt.buildPass(chain, 800, 600);
-      const e = chain.get('v');
-      if (e && e.uniforms.kind === 'vignette') {
-        expect(e.uniforms.intensity).toBe(0.8);
-      }
+      expect(chain.get('v')?.uniforms).toEqual({
+        kind: 'vignette',
+        intensity: 0.8,
+        radius: 0.7,
+        color: [0, 0, 0],
+      });
     });
   });
 
@@ -314,37 +300,14 @@ describe('createPostFxRuntime', () => {
   });
 
   describe('array-uniform truncation regression', () => {
-    test('god-rays: buildPass.uniforms is Float32Array of length 12 (what the renderer passes to makeShaderWithChildren)', () => {
-      let capturedUniforms: unknown;
-      const capturingEffect: SkiaRuntimeEffectLike = {
-        makeShaderWithChildren: (u) => {
-          capturedUniforms = u;
-          return {};
-        },
-      };
-      const capturingSkia: SkiaPostFxModuleLike = {
-        RuntimeEffect: { Make: () => capturingEffect },
-      };
-      const rt = createPostFxRuntime(capturingSkia);
+    test('god-rays: the pass buildPass emits carries a Float32Array of 12 uniforms', () => {
+      const rt = createPostFxRuntime(createMockSkia().skia);
       const chain = new EffectChain();
       chain.add(createGodRays('gr'));
       const passes = rt.buildPass(chain, 800, 600);
       expect(passes.length).toBe(1);
-      const pass = passes[0];
-      if (!pass) throw new Error('no pass');
-      // Simulate the renderer: pass.shader.makeShaderWithChildren(pass.uniforms)
-      pass.shader.makeShaderWithChildren(pass.uniforms);
-      expect(capturedUniforms).toBeInstanceOf(Float32Array);
-      expect((capturedUniforms as Float32Array).length).toBe(12);
-    });
-
-    test('packUniforms for god-rays returns Float32Array of length 12', () => {
-      const { skia } = createMockSkia();
-      const rt = createPostFxRuntime(skia);
-      const gr = createGodRays('gr');
-      const packed = rt.packUniforms(gr, 800, 600);
-      expect(packed).toBeInstanceOf(Float32Array);
-      expect(packed.length).toBe(12);
+      expect(passes[0]?.uniforms).toBeInstanceOf(Float32Array);
+      expect(passes[0]?.uniforms.length).toBe(12);
     });
   });
 });

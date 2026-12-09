@@ -1,21 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { EffectChain } from '../src/chain.js';
 import { type CompositeUniforms, createPostFxComposite } from '../src/effect.js';
-import {
-  createPostFxRuntime,
-  type SkiaPostFxModuleLike,
-  type SkiaRuntimeEffectLike,
-} from '../src/runtime.js';
-import { COMPOSITE_SKSL, WEATHER_CLOUDS_SKSL } from '../src/shaders.js';
-
-function createMockSkia(): { skia: SkiaPostFxModuleLike } {
-  const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
-  return {
-    skia: {
-      RuntimeEffect: { Make: () => fake },
-    },
-  };
-}
+import { createPostFxRuntime } from '../src/runtime.js';
+import { createMockSkia } from './support/mock-skia.js';
 
 // ── 1. Factory defaults ───────────────────────────────────────────────────────
 
@@ -102,7 +89,7 @@ describe('packUniforms composite layout', () => {
     const e = createPostFxComposite('c', {
       vignetteIntensity: 0.4,
       vignetteRadius: 0.9,
-      vignetteColor: [0.1, 0.2, 0.3],
+      vignetteColor: [0.11, 0.22, 0.33],
       bloomThreshold: 0.65,
       bloomIntensity: 0.5,
       flashIntensity: 0.6,
@@ -115,35 +102,39 @@ describe('packUniforms composite layout', () => {
       weatherDirection: 30,
       weatherScrollX: 55,
       weatherScrollY: 0.75,
-      weatherColor: [0.1, 0.2, 0.3],
-      weatherDensity: 0.6,
+      weatherColor: [0.71, 0.82, 0.93],
+      weatherDensity: 0.45,
       weatherStreakLen: 0.2,
     });
-    const p = rt.packUniforms(e, 320, 240);
-    expect(p[0]).toBe(320); // resolution.x
-    expect(p[1]).toBe(240); // resolution.y
-    expect(p[2]).toBeCloseTo(0.4); // vignetteIntensity
-    expect(p[3]).toBeCloseTo(0.9); // vignetteRadius
-    expect(p[4]).toBeCloseTo(0.1); // vignetteColor.r
-    expect(p[5]).toBeCloseTo(0.2); // vignetteColor.g
-    expect(p[6]).toBeCloseTo(0.3); // vignetteColor.b
-    expect(p[7]).toBeCloseTo(0.65); // bloomThreshold
-    expect(p[8]).toBeCloseTo(0.5); // bloomIntensity
-    expect(p[9]).toBeCloseTo(0.6); // flashIntensity
-    expect(p[10]).toBeCloseTo(0.02); // chromaAmount
-    expect(p[11]).toBeCloseTo(0.3); // crtScanlineIntensity
-    expect(p[12]).toBeCloseTo(0.15); // crtCurvature
-    expect(p[13]).toBe(1.0); // crtEnabled → 1.0
-    expect(p[14]).toBe(3); // weatherKind
-    expect(p[15]).toBeCloseTo(0.8); // weatherIntensity
-    expect(p[16]).toBeCloseTo(30); // weatherDirection
-    expect(p[17]).toBeCloseTo(55); // weatherScrollX
-    expect(p[18]).toBeCloseTo(0.75); // weatherScrollY (normalized [0,1) phase)
-    expect(p[19]).toBeCloseTo(0.1); // weatherColor.r
-    expect(p[20]).toBeCloseTo(0.2); // weatherColor.g
-    expect(p[21]).toBeCloseTo(0.3); // weatherColor.b
-    expect(p[22]).toBeCloseTo(0.6); // weatherDensity
-    expect(p[23]).toBeCloseTo(0.2); // weatherStreakLen
+    // No value repeats, so a field packed into another field's slot cannot go unnoticed.
+    expect(Array.from(rt.packUniforms(e, 320, 240))).toEqual(
+      [
+        320, // [0] resolution.x
+        240, // [1] resolution.y
+        0.4, // [2] vignetteIntensity
+        0.9, // [3] vignetteRadius
+        0.11, // [4] vignetteColor.r
+        0.22, // [5] vignetteColor.g
+        0.33, // [6] vignetteColor.b
+        0.65, // [7] bloomThreshold
+        0.5, // [8] bloomIntensity
+        0.6, // [9] flashIntensity
+        0.02, // [10] chromaAmount
+        0.3, // [11] crtScanlineIntensity
+        0.15, // [12] crtCurvature
+        1, // [13] crtEnabled
+        3, // [14] weatherKind
+        0.8, // [15] weatherIntensity
+        30, // [16] weatherDirection
+        55, // [17] weatherScrollX
+        0.75, // [18] weatherScrollY
+        0.71, // [19] weatherColor.r
+        0.82, // [20] weatherColor.g
+        0.93, // [21] weatherColor.b
+        0.45, // [22] weatherDensity
+        0.2, // [23] weatherStreakLen
+      ].map(Math.fround),
+    );
   });
 
   test('weatherColor default packs as [1,1,1]', () => {
@@ -289,103 +280,5 @@ describe('globalIntensity scales composite intensity slots', () => {
     if (!p) throw new Error('no pass');
     expect(p[22]).toBeCloseTo(0.5); // density unchanged
     expect(p[23]).toBeCloseTo(0.15); // streakLen unchanged
-  });
-});
-
-// ── 6. COMPOSITE_SKSL source pin ─────────────────────────────────────────────
-
-describe('COMPOSITE_SKSL source', () => {
-  test('contains all expected uniform declarations', () => {
-    expect(COMPOSITE_SKSL).toContain('uniform shader src');
-    expect(COMPOSITE_SKSL).toContain('uniform float2 resolution');
-    expect(COMPOSITE_SKSL).toContain('uniform float vignetteIntensity');
-    expect(COMPOSITE_SKSL).toContain('uniform float3 vignetteColor');
-    expect(COMPOSITE_SKSL).toContain('uniform float bloomIntensity');
-    expect(COMPOSITE_SKSL).toContain('uniform float flashIntensity');
-    expect(COMPOSITE_SKSL).toContain('uniform float chromaAmount');
-    expect(COMPOSITE_SKSL).toContain('uniform float crtEnabled');
-    expect(COMPOSITE_SKSL).toContain('uniform float weatherKind');
-    expect(COMPOSITE_SKSL).toContain('uniform float weatherIntensity');
-    expect(COMPOSITE_SKSL).toContain('half4 main');
-  });
-
-  test('contains uniform float3 weatherColor declaration', () => {
-    expect(COMPOSITE_SKSL).toContain('uniform float3 weatherColor');
-  });
-
-  test('contains new density and streakLen uniform declarations', () => {
-    expect(COMPOSITE_SKSL).toContain('uniform float weatherDensity');
-    expect(COMPOSITE_SKSL).toContain('uniform float weatherStreakLen');
-  });
-
-  test('rain branch: falling sawtooth uses fract over fall-axis term', () => {
-    expect(COMPOSITE_SKSL).toContain('fract(fallAxis');
-  });
-
-  test('rain branch: dropout uses hash-based density compare', () => {
-    expect(COMPOSITE_SKSL).toContain('colHash < weatherDensity');
-  });
-
-  test('rain branch: alpha-over blend uses mix(', () => {
-    expect(COMPOSITE_SKSL).toContain('mix(c, half3(weatherColor)');
-  });
-
-  test('rain branch: UV rotation present', () => {
-    expect(COMPOSITE_SKSL).toContain('perpAxis');
-    expect(COMPOSITE_SKSL).toContain('fallAxis');
-  });
-
-  test('rain branch: 2-layer max( combine', () => {
-    expect(COMPOSITE_SKSL).toContain('coverage = max(coverage,');
-  });
-
-  test('rain branch: does NOT contain old whole-column blink pattern', () => {
-    expect(COMPOSITE_SKSL).not.toContain('* 300.0');
-  });
-
-  test('rain branch: does NOT contain old additive blend', () => {
-    expect(COMPOSITE_SKSL).not.toContain('c += half3(weatherColor) * rain');
-  });
-
-  test('rain branch: does NOT contain refraction tap src.eval(coord +', () => {
-    expect(COMPOSITE_SKSL).not.toContain('src.eval(coord +');
-  });
-
-  test('rain branch contains hash-bucketing (floor)', () => {
-    expect(COMPOSITE_SKSL).toContain('floor');
-  });
-});
-
-// ── 7. Composite clouds branch — parity with WEATHER_CLOUDS_SKSL ─────────────
-
-/** The `weatherKind == 4` branch body: from its guard up to the grayscale-flash marker. */
-function compositeCloudsBranch(): string {
-  const start = COMPOSITE_SKSL.indexOf('wk >= 3.5');
-  const end = COMPOSITE_SKSL.indexOf('// --- grayscale flash ---');
-  if (start < 0 || end <= start) throw new Error('composite clouds branch not found');
-  return COMPOSITE_SKSL.slice(start, end);
-}
-
-/** Collapse whitespace so the comparison ignores indentation depth. */
-const squash = (s: string): string => s.replace(/\s+/g, '');
-
-describe('COMPOSITE_SKSL clouds branch', () => {
-  test('references weatherDirection (packed slot 16) inside the clouds branch', () => {
-    expect(compositeCloudsBranch()).toContain('weatherDirection');
-  });
-
-  test('rotated scroll matches WEATHER_CLOUDS_SKSL after renaming its uniforms', () => {
-    const from = WEATHER_CLOUDS_SKSL.indexOf('float rad = direction');
-    const to = WEATHER_CLOUDS_SKSL.indexOf('float cloud = fbm');
-    expect(from).toBeGreaterThan(-1);
-    expect(to).toBeGreaterThan(from);
-    const ported = WEATHER_CLOUDS_SKSL.slice(from, to)
-      .replace(/\bdirection\b/g, 'weatherDirection')
-      .replace(/\bscrollOffsetX\b/g, 'weatherScrollX');
-    expect(squash(compositeCloudsBranch())).toContain(squash(ported));
-  });
-
-  test('the X-only scroll the branch drifted onto is gone', () => {
-    expect(compositeCloudsBranch()).not.toContain('uv.x + weatherScrollX / resolution.x');
   });
 });

@@ -1,41 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  type ContextLossEvent,
-  type ContextLossTarget,
-  createContextLossWatch,
-  findContextLossTarget,
-} from '../src/context-loss.js';
-
-interface FakeCanvas extends ContextLossTarget {
-  fire(type: string): { defaultPrevented: boolean };
-  listenerCount(): number;
-}
-
-// The same shape as packages/render-web/tests/postfx-surface.test.ts's fake canvas.
-function makeFakeCanvas(): FakeCanvas {
-  const listeners = new Map<string, Set<(event: ContextLossEvent) => void>>();
-  return {
-    addEventListener(type, fn) {
-      const set = listeners.get(type) ?? new Set();
-      set.add(fn);
-      listeners.set(type, set);
-    },
-    removeEventListener(type, fn) {
-      listeners.get(type)?.delete(fn);
-    },
-    fire(type) {
-      const ev = {
-        defaultPrevented: false,
-        preventDefault() {
-          ev.defaultPrevented = true;
-        },
-      };
-      for (const fn of [...(listeners.get(type) ?? [])]) fn(ev);
-      return ev;
-    },
-    listenerCount: () => [...listeners.values()].reduce((n, s) => n + s.size, 0),
-  };
-}
+import { createContextLossWatch, findContextLossTarget } from '../src/context-loss.js';
+import { type FakeCanvas, makeFakeCanvas } from './support/fake-canvas.js';
 
 function setup(): {
   canvas: FakeCanvas;
@@ -152,10 +117,13 @@ describe('createContextLossWatch', () => {
     expect(recovered()).toBe(0);
   });
 
-  it('attaching the same canvas again adds no second pair of listeners', () => {
-    const { canvas, watch } = setup();
+  it('attaching the same canvas again keeps its listeners and its pending loss', () => {
+    const { canvas, recovered, watch } = setup();
+    canvas.fire('webglcontextlost');
     watch.attach(canvas);
     expect(canvas.listenerCount()).toBe(2);
+    watch.flush();
+    expect(recovered()).toBe(1);
   });
 
   it('attach(null) is a detach', () => {

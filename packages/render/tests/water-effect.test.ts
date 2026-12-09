@@ -56,3 +56,19 @@ describe('applyWater — SkSL and uniform slots', () => {
     ]);
   });
 });
+
+describe('applyWater — time forwarding (slot 10)', () => {
+  it('a beginFrame without a time writes 0, not the previous frame time', () => {
+    const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+    const renderer = createFrameRenderer(module);
+    const effect = water(blue, white, 1.0, 0.01);
+
+    renderer.beginFrame(128, 64, 1.5);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect })]);
+
+    renderer.beginFrame(128, 64);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect })]);
+
+    expect(rec.shaderCalls.map((call) => call.values[10])).toEqual([1.5, 0]);
+  });
+});

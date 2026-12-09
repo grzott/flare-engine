@@ -139,7 +139,10 @@ function makeStub(): Stub {
         shader: {
           makeShaderWithChildren(u, c) {
             calls.push({ uniforms: u, children: c.slice() });
-            log.push(`makeShaderWithChildren:${id}:[${c.map((x) => (x as Tagged).tag).join(',')}]`);
+            const tags = c.map((x) =>
+              x === null || x === undefined ? 'empty' : (x as Tagged).tag,
+            );
+            log.push(`makeShaderWithChildren:${id}:[${tags.join(',')}]`);
             return returnNull ? null : disposable({ tag: `pass(${id})` });
           },
         },
@@ -153,11 +156,17 @@ function makeStub(): Stub {
 }
 
 describe('createWebPostFxCompositor', () => {
-  it('construction creates one paint set to BlendMode.Src (1); empty passes call nothing', () => {
+  it('construction creates one paint set to BlendMode.Src (1)', () => {
     const stub = makeStub();
-    const fx = createWebPostFxCompositor(stub.Skia);
+    createWebPostFxCompositor(stub.Skia);
+
     expect(stub.paintCount).toBe(1);
     expect(stub.log).toEqual(['setBlendMode:1']);
+  });
+
+  it('empty passes call nothing', () => {
+    const stub = makeStub();
+    const fx = createWebPostFxCompositor(stub.Skia);
     stub.log.length = 0;
 
     fx.composite(stub.surface, [], 800, 600);
@@ -259,6 +268,48 @@ describe('createWebPostFxCompositor', () => {
     expect(stub.created).toHaveLength(100 * 7);
     expect(stub.disposed).toHaveLength(100 * 7);
     expect(lut.disposed).toBe(false);
+    // From the second frame on, childless `a` runs right after `b` bound the LUT.
+    expect(a.calls).toHaveLength(100);
+    expect(a.calls.every((call) => call.children.length === 1)).toBe(true);
+    expect(b.calls.every((call) => call.children.length === 2)).toBe(true);
+  });
+
+  it('a null child is not wrapped: its slot is empty and nothing leaks', () => {
+    const stub = makeStub();
+    const fx = createWebPostFxCompositor(stub.Skia);
+    stub.log.length = 0;
+    const { pass, calls } = stub.pass('grade', new Float32Array([0.5]), [null]);
+
+    fx.composite(stub.surface, [pass], 800, 600);
+
+    expect(stub.log.filter((l) => l.startsWith('makeShaderOptions'))).toEqual([
+      'makeShaderOptions:snapshot#1:0,0,1,0',
+    ]);
+    expect(calls[0]?.children).toHaveLength(2);
+    expect((calls[0]!.children[0] as Tagged).from).toBe(stub.snapshots[0]);
+    expect(calls[0]!.children[1] ?? null).toBeNull();
+    // Snapshot, src shader and pass shader.
+    expect(stub.created).toHaveLength(3);
+    expect(stub.disposed).toHaveLength(3);
+  });
+
+  it("a LUT child does not leak into a later pass's null slot", () => {
+    const stub = makeStub();
+    const fx = createWebPostFxCompositor(stub.Skia);
+    const lut = stub.childImage('lut');
+    const graded = stub.pass('graded', new Float32Array([1]), [lut]);
+    const bare = stub.pass('bare', new Float32Array([2]), [null]);
+
+    fx.composite(stub.surface, [graded.pass, bare.pass], 800, 600);
+
+    expect((graded.calls[0]!.children[1] as Tagged).from).toBe(lut);
+    expect(bare.calls[0]?.children).toHaveLength(2);
+    expect((bare.calls[0]!.children[0] as Tagged).from).toBe(stub.snapshots[1]);
+    expect(bare.calls[0]!.children[1] ?? null).toBeNull();
+    // 2 passes × (snapshot + src shader + pass shader) + 1 lut shader, each released once.
+    expect(stub.created).toHaveLength(7);
+    expect(stub.disposed).toHaveLength(7);
+    expect(new Set(stub.disposed).size).toBe(7);
   });
 
   it('a null pass shader skips the draw but still releases the src shader and snapshot', () => {

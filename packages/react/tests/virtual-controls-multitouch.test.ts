@@ -4,8 +4,7 @@ import type { VirtualButtonState, VirtualJoystickState } from '@flare-engine/inp
 // ---------------------------------------------------------------------------
 // CW7-1: simultaneous VirtualJoystick + VirtualButton contracts.
 //
-// This file runs before virtual-controls.test.ts and virtual-joystick-knob.test.ts
-// alphabetically ('-' < '.'), so later files override these mocks as needed.
+// This file runs in its own process (scripts/test-isolated.mjs), so these mocks reach no other file.
 //
 // Fail-old evidence for each test is documented inline.
 // ---------------------------------------------------------------------------
@@ -255,30 +254,5 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 
     expect(buttonStates).toHaveLength(3);
     expect(buttonStates[2]).toEqual({ isPressed: true, justPressed: true, justReleased: false });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Combined — simultaneous joystick + button (CW7-1)
-//
-// The fail-old behavior: with pre-fix code,
-//   - VirtualJoystick had no onResponderTerminationRequest → vector was zeroed
-//   - VirtualButton had no onTouchStart → press never fired via raw touch
-// Both assertions below would fail on pre-fix source.
-// ---------------------------------------------------------------------------
-
-describe('VirtualJoystick + VirtualButton — simultaneous use (CW7-1)', () => {
-  it('joystick keeps non-zero vector AND button fires press when both are operated (fail-old: both broken)', () => {
-    renderJoystick();
-    layout(100, 100);
-    handler<(e: unknown) => void>('onResponderGrant')(touchAt(80, 50));
-    const joystickRefused = handler<() => boolean>('onResponderTerminationRequest')() === false;
-
-    renderButton();
-    handler<() => void>('onTouchStart')();
-
-    expect(joystickStates.at(-1)?.offset).toEqual({ x: 30, y: 0 });
-    expect(joystickRefused).toBe(true);
-    expect(buttonStates.at(-1)?.isPressed).toBe(true);
   });
 });

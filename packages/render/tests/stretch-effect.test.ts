@@ -7,6 +7,9 @@
  *   incompatible with the single drawImageRect stretch path; falls back to the
  *   plain stretchPaint (no shader) — regression guard for fix #1.
  * - stretch + undefined effect: plain stretchPaint, no shader.
+ *
+ * The last block covers the stretch draw itself: one drawImageRect per sprite,
+ * to the command's dst rect, at the command's alpha.
  */
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
@@ -79,5 +82,55 @@ describe('frame-renderer — stretch branch effect routing', () => {
     expect(draws).toHaveLength(1);
     expect(draws[0]!.paintState!.shader).toBeUndefined();
     expect(draws[0]!.paint!.state.shader).toBeUndefined();
+  });
+});
+
+describe('frame-renderer — stretch (drawImageRect) path', () => {
+  it('a stretch command is one drawImageRect whose dst width and height are independent', () => {
+    const { renderer, rec } = makeStretchRenderer();
+    renderer.beginFrame(800, 600);
+    // A 2×2 source drawn 4×8: an atlas transform has one scale and could not do this.
+    renderer.drawAtlas({} as SkImageLike, [
+      makeCommand({ srcW: 2, srcH: 2, dstW: 4, dstH: 8, stretch: true }),
+    ]);
+
+    expect(callsOf(rec, 'drawAtlas')).toHaveLength(0);
+    const draws = callsOf(rec, 'drawImageRect');
+    expect(draws).toHaveLength(1);
+    expect(draws[0]?.dst?.width).toBe(4);
+    expect(draws[0]?.dst?.height).toBe(8);
+  });
+
+  it('stretch draws the dst rect as given', () => {
+    const { renderer, rec } = makeStretchRenderer();
+    renderer.beginFrame(800, 600);
+    // dstX/dstY arrive anchor-baked; a non-zero anchor must not shift them again.
+    renderer.drawAtlas({} as SkImageLike, [
+      makeCommand({
+        srcW: 10,
+        srcH: 10,
+        dstX: 150,
+        dstY: 200,
+        dstW: 100,
+        dstH: 200,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        stretch: true,
+      }),
+    ]);
+
+    expect(callsOf(rec, 'drawImageRect').map((call) => call.dst)).toEqual([
+      { x: 150, y: 200, width: 100, height: 200 },
+    ]);
+  });
+
+  it('stretch draws at the command alpha', () => {
+    const { renderer, rec } = makeStretchRenderer();
+    renderer.beginFrame(800, 600);
+    renderer.drawAtlas({} as SkImageLike, [stretchCmd({ alpha: 0.75 })]);
+
+    const draws = callsOf(rec, 'drawImageRect');
+    expect(draws).toHaveLength(1);
+    expect(draws[0]?.paintState?.alpha).toBe(0.75);
   });
 });

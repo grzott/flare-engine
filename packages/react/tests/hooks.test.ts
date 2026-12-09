@@ -107,6 +107,7 @@ mock.module('react', () => ({
 }));
 
 beforeEach(() => {
+  mockContextValue = null;
   pendingEffects.length = 0;
   setStateCalls.length = 0;
   hookSlots.length = 0;

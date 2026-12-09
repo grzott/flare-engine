@@ -11,34 +11,16 @@
  * the Modulate result for RN Skia's API, not the JSI C++ implementation behind it.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { createRequire } from 'node:module';
 import type { SkImageLike } from '@flare-engine/assets';
 import { Renderer, SpriteBatch } from '@flare-engine/render';
-import { ColorType } from '@shopify/react-native-skia/lib/commonjs/skia/types/Image/ColorType';
-import { AlphaType } from '@shopify/react-native-skia/lib/commonjs/skia/types/Image/ImageFactory';
 import type { Skia as SkiaApi } from '@shopify/react-native-skia/lib/commonjs/skia/types/Skia';
-import { JsiSkApi } from '@shopify/react-native-skia/lib/commonjs/skia/web/JsiSkia';
 import { createSkiaFrameRenderer } from '../src/skia-bridge.js';
-
-/** The CanvasKit build RN Skia's web backend is written against: its own dependency. */
-type SkiaCanvasKit = Parameters<typeof JsiSkApi>[0];
-
-// Resolved from RN Skia's location, so this loads the CanvasKit that package
-// depends on rather than the newer one `@flare-engine/render-web` is tested with.
-const requireFromSkia = createRequire(
-  import.meta.resolve('@shopify/react-native-skia/package.json'),
-);
+import { expectNear, loadRnSkiaCanvasKit, rasterise } from './support/rn-skia-pixels.js';
 
 let Skia: SkiaApi;
 
 beforeAll(async () => {
-  const initCK = requireFromSkia('canvaskit-wasm/bin/full/canvaskit.js') as (opts: {
-    locateFile: (file: string) => string;
-    wasmBinary: Uint8Array;
-  }) => Promise<SkiaCanvasKit>;
-  const wasmPath = requireFromSkia.resolve('canvaskit-wasm/bin/full/canvaskit.wasm');
-  const wasmBinary = new Uint8Array(await Bun.file(wasmPath).arrayBuffer());
-  Skia = JsiSkApi(await initCK({ locateFile: () => wasmPath, wasmBinary }));
+  Skia = await loadRnSkiaCanvasKit();
 }, 30_000);
 
 const CELL = 8;
@@ -108,22 +90,8 @@ function render(sprites: readonly Sprite[]): Rendered | null {
   expect(pic).not.toBeNull();
   if (!pic) return null;
 
-  const rasterSurface = Skia.Surface.Make(width, CELL);
-  expect(rasterSurface).not.toBeNull();
-  if (!rasterSurface) return null;
-  const rc = rasterSurface.getCanvas();
-  rc.clear(Skia.Color('transparent'));
-  rc.drawPicture(pic as Parameters<typeof rc.drawPicture>[0]);
-  rasterSurface.flush();
-
-  const pixels = rasterSurface.makeImageSnapshot().readPixels(0, 0, {
-    width,
-    height: CELL,
-    colorType: ColorType.RGBA_8888,
-    alphaType: AlphaType.Unpremul,
-  });
-  expect(pixels).toBeInstanceOf(Uint8Array);
-  if (!(pixels instanceof Uint8Array)) return null;
+  const pixels = rasterise(Skia, pic, width, CELL);
+  if (pixels === null) return null;
   return { pixels, width, drawCalls: stats.stats.drawCalls };
 }
 
@@ -131,12 +99,6 @@ function render(sprites: readonly Sprite[]): Rendered | null {
 function at(r: Rendered, cell: number, col: number, row: number): number[] {
   const i = (row * r.width + cell * CELL + col) * 4;
   return [r.pixels[i]!, r.pixels[i + 1]!, r.pixels[i + 2]!, r.pixels[i + 3]!];
-}
-
-function expectNear(actual: number[], expected: number[], tolerance: number): void {
-  for (let ch = 0; ch < 4; ch++) {
-    expect(Math.abs(actual[ch]! - expected[ch]!)).toBeLessThanOrEqual(tolerance);
-  }
 }
 
 describe('per-sprite colour pixels (react-native-skia API over a CanvasKit CPU surface)', () => {

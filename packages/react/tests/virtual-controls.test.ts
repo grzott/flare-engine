@@ -25,7 +25,6 @@ mock.module('react/jsx-dev-runtime', () => ({
 }));
 
 mock.module('react', () => ({
-  createElement: capturingJsx,
   useCallback: (fn: unknown) => fn,
   useRef: (init: unknown) => ({ current: init }),
   useMemo: (fn: () => unknown) => fn(),
@@ -44,26 +43,9 @@ mock.module('react-native', () => ({
   },
 }));
 
-mock.module('@shopify/react-native-skia', () => ({
-  Canvas: 'Canvas',
-  useCanvasRef: () => ({ current: null }),
-}));
-
-// VirtualJoystick and VirtualButton import only from @flare-engine/input,
-// react, and react-native — no first-party render/core/ecs/audio/assets/scene
-// deps.  Those stubs were installing a stub Camera2D that leaked process-wide
-// and broke packages/tilemap and packages/render-web tests which run later in
-// the same Bun process.
-
+// This file runs in its own process (scripts/test-isolated.mjs), so these mocks reach no other file.
 const { VirtualJoystick } = await import('../src/virtual-joystick.js');
 const { VirtualButton } = await import('../src/virtual-button.js');
-
-// Restore the full real @flare-engine/render so later packages in the same Bun
-// process (tilemap, render-web) see real Camera2D.getBoundsInto and real
-// SpriteBatch.  Source-path import bypasses the mock cache and always returns
-// the real compiled module.
-const _realRenderForRestore = await import('../../render/src/index.js');
-mock.module('@flare-engine/render', () => ({ ..._realRenderForRestore }));
 
 // Helper — reset spy state and invoke the component function.
 function render(props: Parameters<typeof VirtualJoystick>[0]): void {
@@ -197,7 +179,7 @@ describe('VirtualJoystick', () => {
     });
   }
 
-  it('with base skin — outer container still has alignItems:center and justifyContent:center', () => {
+  it('with base skin — outer container keeps alignItems:center and justifyContent:center, and drops the default background', () => {
     const customBase = { type: 'Image', props: {}, key: null };
     render({ base: customBase });
     const container = findOuterContainer();
@@ -205,6 +187,7 @@ describe('VirtualJoystick', () => {
     const flat = flattenStyle(container!.props.style);
     expect(flat.some((s) => s.alignItems === 'center')).toBe(true);
     expect(flat.some((s) => s.justifyContent === 'center')).toBe(true);
+    expect(flat.some((s) => 'backgroundColor' in s)).toBe(false);
   });
 
   it('without base skin — outer container has alignItems:center, justifyContent:center, and default background', () => {
@@ -219,33 +202,32 @@ describe('VirtualJoystick', () => {
 
   // --- knob transform at rest ---
 
-  it('knob transform contains translateX/translateY at rest, with and without thumb', () => {
-    function hasTranslateX(style: unknown): boolean {
-      if (Array.isArray(style)) {
-        return style.some((s) => hasTranslateX(s));
-      }
-      if (style !== null && typeof style === 'object') {
-        const transform = (style as Record<string, unknown>).transform;
-        return (
-          Array.isArray(transform) &&
-          transform.some(
-            (t) => t !== null && typeof t === 'object' && 'translateX' in (t as object),
-          )
-        );
-      }
-      return false;
-    }
+  const AT_REST = [{ translateX: 0 }, { translateY: 0 }];
 
-    // Without thumb
+  // Every `transform` among the styles of `calls`.
+  function transformsOf(calls: readonly JsxCall[]): unknown[] {
+    return calls
+      .flatMap((c) => flattenStyle(c.props.style))
+      .filter((s) => 'transform' in s)
+      .map((s) => s.transform);
+  }
+
+  it('default knob — its transform is translateX 0, translateY 0 at rest', () => {
     render({});
-    const withoutThumb = jsxCalls.filter((c) => hasTranslateX(c.props.style));
-    expect(withoutThumb.length).toBeGreaterThan(0);
+    const knobCalls = jsxCalls.filter((c) =>
+      flattenStyle(c.props.style).some((s) => s.width === 40),
+    );
+    expect(knobCalls).toHaveLength(1);
+    expect(transformsOf(knobCalls)).toEqual([AT_REST]);
+    // The knob is the only view that moves.
+    expect(transformsOf(jsxCalls)).toEqual([AT_REST]);
+  });
 
-    // With thumb
+  it('custom thumb — its wrapper transform is translateX 0, translateY 0 at rest', () => {
     const customThumb = { type: 'Knob', props: {}, key: null };
     render({ thumb: customThumb });
-    const withThumb = jsxCalls.filter((c) => hasTranslateX(c.props.style));
-    expect(withThumb.length).toBeGreaterThan(0);
+    expect(transformsOf(callsContainingChild(customThumb))).toEqual([AT_REST]);
+    expect(transformsOf(jsxCalls)).toEqual([AT_REST]);
   });
 });
 

@@ -412,6 +412,74 @@ describe('World growing past 32 component types', () => {
     );
   });
 
+  it('a query a handler builds on the 33rd type leaves out an entity that lacks it', () => {
+    const types = defs(33, 'LateQuery');
+    const world = new World();
+    registerAll(world, types.slice(0, 32));
+    const first = world.query(at(types, 0));
+    let late: Query | undefined;
+    let lateAdded = 0;
+    first.onEntityAdded.add(() => {
+      if (late !== undefined) return;
+      // Builds a query, and with it registers the 33rd type, while the add below is
+      // still notifying: the walk goes on to reach this query too.
+      late = world.query(at(types, 32));
+      late.onEntityAdded.add(() => {
+        lateAdded++;
+      });
+    });
+    const e = world.spawn();
+
+    world.add(e, at(types, 0));
+
+    expect(world.has(e, at(types, 32))).toBe(false);
+    expect(late?.has(e)).toBe(false);
+    expect(late?.count).toBe(0);
+    expect(lateAdded).toBe(0);
+
+    world.add(e, at(types, 32));
+    expect(late?.has(e)).toBe(true);
+    expect(lateAdded).toBe(1);
+  });
+
+  it('a query a handler builds on the 65th type leaves out an entity that lacks it', () => {
+    const types = defs(65, 'LateWideQuery');
+    const world = new World();
+    registerAll(world, types.slice(0, 64));
+    // `e` takes the row registerAll released (row 0) and `neighbour` row 1. In the
+    // two-word layout the word after `e`'s word 1 is `neighbour`'s word 1, where the
+    // 33rd type holds the bit the 65th type holds in word 2.
+    const e = world.spawn();
+    const neighbour = world.spawn();
+    world.add(neighbour, at(types, 32));
+    const first = world.query(at(types, 0));
+    let late: Query | undefined;
+    let lateNot: Query | undefined;
+    let lateAdded = 0;
+    first.onEntityAdded.add(() => {
+      if (late !== undefined) return;
+      late = world.query(at(types, 64));
+      late.onEntityAdded.add(() => {
+        lateAdded++;
+      });
+      lateNot = world.queryBuilder().with(at(types, 0)).without(at(types, 64)).build();
+    });
+
+    world.add(e, at(types, 0));
+
+    expect(world.has(e, at(types, 64))).toBe(false);
+    expect(late?.has(e)).toBe(false);
+    expect(late?.count).toBe(0);
+    expect(lateAdded).toBe(0);
+    expect(lateNot?.has(e)).toBe(true);
+
+    world.add(e, at(types, 64));
+    expect(late?.has(e)).toBe(true);
+    expect(late?.has(neighbour)).toBe(false);
+    expect(lateNot?.has(e)).toBe(false);
+    expect(lateAdded).toBe(1);
+  });
+
   it('remove on a destroyed entity is a no-op in a World with more than 32 types', () => {
     const types = defs(40, 'RmDead');
     const world = new World();

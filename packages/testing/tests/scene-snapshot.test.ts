@@ -169,6 +169,17 @@ describe('snapshotsEqual', () => {
     );
   });
 
+  test('rejects an index-keyed object on the left against an array', () => {
+    expect(snapshotsEqual(one({ Path: { 0: 1, 1: 2 } }), one({ Path: [1, 2] }))).toBe(false);
+  });
+
+  test('compares primitives with Object.is: NaN equals NaN, 0 does not equal -0', () => {
+    expect(snapshotsEqual(one({ Pos: { x: Number.NaN } }), one({ Pos: { x: Number.NaN } }))).toBe(
+      true,
+    );
+    expect(snapshotsEqual(one({ Pos: { x: 0 } }), one({ Pos: { x: -0 } }))).toBe(false);
+  });
+
   test('accepts hand-built snapshots that match, null and nested arrays included', () => {
     const build = () => one({ Pos: null, Path: { pts: [1, [2, 3]] }, Tag: undefined });
     expect(snapshotsEqual(build(), build())).toBe(true);

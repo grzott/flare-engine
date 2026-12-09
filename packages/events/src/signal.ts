@@ -50,8 +50,10 @@ export class Signal<T = void> {
   }
 
   /**
-   * Emit a value to all subscribers. Zero-alloc on the hot path; re-entrant and
-   * throw-safe (see the class docstring for the add/remove-during-emit semantics).
+   * Emit a value to all subscribers. Iterates the handler set live, with no
+   * per-emit copy; whether a call allocates is not measured, so this is not a
+   * zero-alloc guarantee. Re-entrant and throw-safe (see the class docstring for
+   * the add/remove-during-emit semantics).
    */
   emit(...args: T extends void ? [] : [value: T]): void {
     const value = args[0] as T;

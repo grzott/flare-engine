@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CollisionWorld } from '../src/collision-world.js';
 import { AABB, CircleShape } from '../src/shape.js';
+import { CELL_LOOKUP_BUDGET, cellMapOf, withCellLookupBudget } from './support.js';
 
 /**
  * OSS-M11 — the standalone `raycast()` takes a caller-supplied target array, so
@@ -185,34 +186,11 @@ describe('CollisionWorld.raycast — unbounded maxDist (F036)', () => {
   // counter below catches safely. The fix (an unconditional `Number.isFinite`
   // guard before dx/dy are ever used) covers the axis-aligned case identically
   // — it never reaches either loop — so this test still exercises the fix.
-  const BUDGET = 200_000;
-
-  function withCellLookupBudget<TReturn>(
-    world: CollisionWorld,
-    fn: () => TReturn,
-  ): { result: TReturn; calls: number } {
-    const spatial = (world as unknown as { spatial: { _cells: Map<number, unknown[]> } }).spatial;
-    const cells = spatial._cells;
-    const realGet = cells.get.bind(cells);
-    let calls = 0;
-    cells.get = ((key: number) => {
-      if (++calls > BUDGET) {
-        throw new Error(`cell walk exceeded ${BUDGET} lookups without terminating`);
-      }
-      return realGet(key);
-    }) as typeof cells.get;
-    try {
-      return { result: fn(), calls };
-    } finally {
-      cells.get = realGet;
-    }
-  }
-
   test('an infinite maxDist returns null instead of hanging the broadphase walk', () => {
     const world = new CollisionWorld();
     world.add(1, AABB(10, 10), 20, 0);
 
-    const { result, calls } = withCellLookupBudget(world, () =>
+    const { result, calls } = withCellLookupBudget(cellMapOf(world), () =>
       world.raycast(0, 0, 1, 1, Number.POSITIVE_INFINITY),
     );
 
@@ -224,7 +202,7 @@ describe('CollisionWorld.raycast — unbounded maxDist (F036)', () => {
     const world = new CollisionWorld();
     world.add(1, AABB(10, 10), 20, 0);
 
-    const { result, calls } = withCellLookupBudget(world, () =>
+    const { result, calls } = withCellLookupBudget(cellMapOf(world), () =>
       world.raycast(0, 0, 1, 0, Number.NaN),
     );
 
@@ -243,18 +221,21 @@ describe('CollisionWorld.raycast — unbounded maxDist (F036)', () => {
     expect(world.raycast(0, 0, 1, 0, Number.POSITIVE_INFINITY)).toBeNull();
   });
 
-  test("a large-but-finite maxDist (Number.isFinite alone is not enough) still finds the correct hit, bounded by SpatialIndex's clamp", () => {
+  test("a large-but-finite maxDist (Number.isFinite alone is not enough) still finds the correct hit, bounded by the collision grid's clamp", () => {
     // Number.isFinite(1e20) is true, so raycast's own guard does not fire —
-    // this pins the *other* half of the fix: SpatialIndex clamps the derived
-    // cell range to its packed-key extent (±32768 cells), so the walk here is
-    // bounded even though maxDist is not. Without that clamp, `_cMax(1e20)`
-    // alone would ask for on the order of 1.5e18 cell lookups on this axis.
+    // this pins the *other* half of the fix: collision-grid.ts clamps the
+    // derived cell range to its packed-key extent (±32768 cells), so the walk
+    // here is bounded even though maxDist is not. Without that clamp,
+    // `cellMax(0, 1e20)` alone would ask for on the order of 1.5e18 cell
+    // lookups on this axis.
     const world = new CollisionWorld();
     world.add(1, AABB(10, 10), 20, 0);
 
-    const { result, calls } = withCellLookupBudget(world, () => world.raycast(0, 0, 1, 0, 1e20));
+    const { result, calls } = withCellLookupBudget(cellMapOf(world), () =>
+      world.raycast(0, 0, 1, 0, 1e20),
+    );
 
-    expect(calls).toBeLessThan(BUDGET);
+    expect(calls).toBeLessThan(CELL_LOOKUP_BUDGET);
     expect(result).not.toBeNull();
     expect(result!.entity).toBe(1);
     expect(result!.distance).toBeCloseTo(15, 6); // 20 - half-width 5

@@ -64,6 +64,7 @@ export const twoTilesetIntGridLdtk: unknown = {
           visible: true,
           __opacity: 1,
           gridTiles: [{ px: [0, 0], src: [48, 0], f: 0, t: 3 }],
+          autoLayerTiles: [],
         },
         // Middle layer (processed second → map.layers[1])
         {
@@ -76,7 +77,9 @@ export const twoTilesetIntGridLdtk: unknown = {
           __tilesetRelPath: 'tile-a.png',
           visible: true,
           __opacity: 1,
-          gridTiles: [{ px: [0, 0], src: [80, 0], f: 0, t: 5 }],
+          // t=5 in a 4-column tileset is column 1, row 1.
+          gridTiles: [{ px: [0, 0], src: [16, 16], f: 0, t: 5 }],
+          autoLayerTiles: [],
         },
         // Bottom layer (processed first → map.layers[0])
         {
@@ -88,6 +91,8 @@ export const twoTilesetIntGridLdtk: unknown = {
           visible: true,
           __opacity: 1,
           intGridCsv: [1, 2, 0, 1, 0, 2],
+          gridTiles: [],
+          autoLayerTiles: [],
         },
       ],
     },

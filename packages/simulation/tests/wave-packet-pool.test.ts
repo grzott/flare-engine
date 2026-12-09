@@ -2,14 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { createRipplePool } from '../src/wave/wave-packet-pool.js';
 
 describe('RipplePool', () => {
-  test('emit then sample is nonzero near the ring, ~zero far ahead of it', () => {
+  test('emit then sample reads the crest height on the ring and nothing far ahead of it', () => {
     const rp = createRipplePool(8);
     rp.emit(0, 0, 0, 20, 100, 30, 2); // speed 100 px/s, wavelength 30
-    // At t=1s the ring radius ≈ 100. Sample on the ring vs far beyond it.
-    const onRing = Math.abs(rp.heightAt(100, 0, 1));
-    const farAhead = Math.abs(rp.heightAt(400, 0, 1));
-    expect(onRing).toBeGreaterThan(farAhead);
-    expect(onRing).toBeGreaterThan(0.01);
+    // At t=1s the ring radius is 100. On it the height is the crest,
+    // amp · e^(−age/life) / √(1 + R/320) = 20 · e^(−1/2) / √1.3125.
+    expect(rp.heightAt(100, 0, 1)).toBeCloseTo(10.58847, 4);
+    // 300 px ahead of the ring is over seven packet widths out, below the envelope cutoff.
+    expect(rp.heightAt(400, 0, 1)).toBe(0);
   });
 
   test('the wavefront travels outward over time', () => {

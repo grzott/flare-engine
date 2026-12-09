@@ -101,15 +101,22 @@ describe('resolveTierIndex', () => {
     expect(resolveTierIndex(dup, 5)).toBe(2);
   });
 
-  it('index matches resolveTier semantically', () => {
-    for (const tally of [0, 1, 9, 10, 49, 50, 200]) {
-      const idx = resolveTierIndex(TIERS, tally);
-      const tier = resolveTier(TIERS, tally);
-      if (idx === -1) {
-        expect(tier).toBeNull();
-      } else {
-        expect(String(TIERS[idx]?.tier)).toBe(String(tier));
-      }
+  it('returns the index of the highest satisfied tier (known-answer table)', () => {
+    const cases: readonly (readonly [number, number, Rank | null])[] = [
+      [0, -1, null],
+      [1, 0, 'bronze'],
+      [9, 0, 'bronze'],
+      [10, 1, 'silver'],
+      [49, 1, 'silver'],
+      [50, 2, 'gold'],
+      [200, 2, 'gold'],
+    ];
+    for (const [tally, wantIdx, wantTier] of cases) {
+      expect([tally, resolveTierIndex(TIERS, tally), resolveTier(TIERS, tally)]).toEqual([
+        tally,
+        wantIdx,
+        wantTier,
+      ]);
     }
   });
 

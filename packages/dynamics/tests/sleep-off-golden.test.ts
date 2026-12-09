@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { createBody } from '../src/body.js';
-import { addBody, createWorld, step } from '../src/world.js';
+import { createWorld } from '../src/world.js';
+import { addDroppedBox, addFloor, addStack, recordStates } from './support.js';
 
 const DT = 1 / 60;
 const STEPS = 600;
-const LANES = 6;
 
 /** Golden captured on the unmodified sleep-off solver before sleeping was
  *  added. The default `createWorld()` has sleeping off, so this scenario
@@ -27,38 +26,31 @@ function fnv1a64Hex(bytes: Uint8Array): string {
  *  stack from above, off-centre so the impact spins it. */
 function scenario() {
   const world = createWorld();
-  addBody(world, createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }));
-  for (let i = 0; i < 3; i++) {
-    addBody(world, createBody({ position: { x: 0, y: 85 - i * 11 }, half: { x: 5, y: 5 } }));
-  }
-  addBody(world, createBody({ position: { x: 3, y: -40 }, half: { x: 5, y: 5 } }));
+  addFloor(world);
+  addStack(world);
+  addDroppedBox(world);
   return world;
 }
 
 describe('sleep-off golden', () => {
   it('keeps every step of the default (no sleep) path bit-identical', () => {
     const world = scenario();
-    const n = world.bodies.length;
-    const state = new Float64Array(STEPS * n * LANES);
-    for (let s = 0; s < STEPS; s++) {
-      step(world, DT);
-      for (let i = 0; i < n; i++) {
-        const b = world.bodies[i]!;
-        const o = (s * n + i) * LANES;
-        state[o] = b.position.x;
-        state[o + 1] = b.position.y;
-        state[o + 2] = b.angle;
-        state[o + 3] = b.velocity.x;
-        state[o + 4] = b.velocity.y;
-        state[o + 5] = b.angularVelocity;
-      }
-    }
+    const state = recordStates(world, STEPS, DT);
+
+    // Readable end state, checked before the hash so a divergence names a
+    // body and a quantity. Observed on the run the golden hash was taken
+    // from: the dropped box tumbled off the stack to the right, came to lie
+    // on the floor (centre near y = 85) and ended half a turn round.
+    const dropped = world.bodies[4]!;
+    expect(dropped.position.x).toBeCloseTo(30.074535465, 8);
+    expect(dropped.position.y).toBeCloseTo(85.048194934, 8);
+    expect(dropped.angle).toBeCloseTo(3.13256289, 8);
+    // The bottom of the stack was pushed about 3 px sideways and still rests on the floor.
+    const bottom = world.bodies[1]!;
+    expect(bottom.position.x).toBeCloseTo(3.084210489, 8);
+    expect(bottom.position.y).toBeCloseTo(85.04555644, 8);
+
     const hash = fnv1a64Hex(new Uint8Array(state.buffer, state.byteOffset, state.byteLength));
     expect(hash).toBe(GOLDEN_FNV1A64);
-
-    // The scenario did something: the dropped box landed and rotated.
-    const dropped = world.bodies[4]!;
-    expect(dropped.position.y).toBeGreaterThan(0);
-    expect(dropped.angle).not.toBe(0);
   });
 });

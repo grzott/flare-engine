@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { type Body, createBody, writeBoxNormals, writeBoxVertices } from '../src/body.js';
 import { collideInto } from '../src/manifold.js';
-import { createPool, ensureBodyCapacity, ensureManifoldCapacity } from '../src/pool.js';
+import {
+  createPool,
+  ensureBodyCapacity,
+  ensureManifoldCapacity,
+  type Manifold,
+} from '../src/pool.js';
 
 function setup(a: Body, b: Body) {
   const pool = createPool();
@@ -17,6 +22,10 @@ function setup(a: Body, b: Body) {
 }
 
 const unit = (x: number, y: number) => createBody({ position: { x, y }, half: { x: 1, y: 1 } });
+
+function contactPoints(m: Manifold): number[][] {
+  return m.points.slice(0, m.pointCount).map((p) => [p.x, p.y]);
+}
 
 describe('collideInto', () => {
   it('reports no contact for separated boxes', () => {
@@ -39,6 +48,13 @@ describe('collideInto', () => {
     for (let i = 0; i < m.pointCount; i++) {
       expect(m.points[i]!.penetration).toBeCloseTo(0.5, 12);
     }
+    // Both faces overlap by the same 0.5, and that tie makes the second
+    // argument the reference box. The contacts are the ends of the incident
+    // face, a's lower face (y = 1), which spans the same x range as b.
+    expect(contactPoints(m)).toEqual([
+      [1, 1],
+      [-1, 1],
+    ]);
   });
 
   it('orients the normal from a toward b regardless of argument order', () => {
@@ -48,6 +64,34 @@ describe('collideInto', () => {
     const m = pool.manifolds[0]!;
     expect(collideInto(b, a, pool.verts, pool.normals, 0, 1, m)).toBe(true);
     expect(m.normalY).toBeCloseTo(-1, 12);
+    // Swapped, the incident face is the upper face (y = 0.5) of the box at y = 1.5.
+    expect(m.pointCount).toBe(2);
+    expect(contactPoints(m)).toEqual([
+      [-1, 0.5],
+      [1, 0.5],
+    ]);
+  });
+
+  it('builds a one-point manifold for a corner pressed into a face', () => {
+    // b is turned 45°, so its corners sit sqrt(2) from its centre; the one
+    // pointing at a reaches y = 0.8, which is 0.2 inside a's lower face
+    // (y = 1). b's incident edge runs from that corner up and away to
+    // y = 0.8 + sqrt(2), so its other end is clipped off outside the face.
+    const a = unit(0, 0);
+    const b = createBody({
+      position: { x: 0.25, y: 0.8 + Math.SQRT2 },
+      half: { x: 1, y: 1 },
+      angle: Math.PI / 4,
+    });
+    const pool = setup(a, b);
+    const m = pool.manifolds[0]!;
+    expect(collideInto(a, b, pool.verts, pool.normals, 0, 1, m)).toBe(true);
+    expect(m.pointCount).toBe(1);
+    expect(m.normalX).toBeCloseTo(0, 12);
+    expect(m.normalY).toBeCloseTo(1, 12);
+    expect(m.points[0]!.x).toBeCloseTo(0.25, 12);
+    expect(m.points[0]!.y).toBeCloseTo(0.8, 12);
+    expect(m.points[0]!.penetration).toBeCloseTo(0.2, 12);
   });
 
   it('reuses the same point objects across calls', () => {

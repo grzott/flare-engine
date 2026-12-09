@@ -69,15 +69,26 @@ describe('createGameClock — update', () => {
 });
 
 describe('createGameClock — pause', () => {
-  it('blocks update but not advanceMinutes', () => {
+  it('pause is idempotent and blocks update', () => {
     const clock = at(100);
     clock.pause();
     clock.pause();
     expect(clock.paused).toBe(true);
     clock.update(100);
     expect(clock.absoluteMinutes).toBe(100);
+  });
+
+  it('advanceMinutes still moves a paused clock', () => {
+    const clock = at(100);
+    clock.pause();
     clock.advanceMinutes(5);
     expect(clock.absoluteMinutes).toBe(105);
+    expect(clock.paused).toBe(true);
+  });
+
+  it('resume is idempotent and lets update run again', () => {
+    const clock = at(105);
+    clock.pause();
     clock.resume();
     clock.resume();
     expect(clock.paused).toBe(false);
@@ -121,7 +132,7 @@ describe('createGameClock — skipTo', () => {
 
   it('throws on an unknown name', () => {
     const clock = at(0);
-    expect(() => clock.skipTo('noon')).toThrow();
+    expect(() => clock.skipTo('noon')).toThrow('GameClock.skipTo: unknown segment "noon"');
     expect(clock.absoluteMinutes).toBe(0);
   });
 
@@ -351,37 +362,59 @@ describe('createGameClock — validation', () => {
   });
 
   it('rejects an empty table', () => {
-    expect(() => createGameClock({ segments: [] })).toThrow();
+    expect(() => createGameClock({ segments: [] })).toThrow(/segments must not be empty/);
   });
 
   it('rejects a first start other than 0', () => {
-    expect(() => createGameClock({ segments: [seg(10)] })).toThrow();
+    expect(() => createGameClock({ segments: [seg(10)] })).toThrow(
+      /first segment must start at minute 0, got 10$/,
+    );
   });
 
   it('rejects out-of-order and duplicate starts', () => {
-    expect(() => createGameClock({ segments: [seg(0), seg(600), seg(300)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0), seg(300), seg(300)] })).toThrow();
+    expect(() => createGameClock({ segments: [seg(0), seg(600), seg(300)] })).toThrow(
+      /segment 2 \("s300"\) startMinute 300 must be greater than the previous start 600$/,
+    );
+    expect(() => createGameClock({ segments: [seg(0), seg(300), seg(300)] })).toThrow(
+      /segment 2 \("s300"\) startMinute 300 must be greater than the previous start 300$/,
+    );
   });
 
   it('rejects starts >= 1440 and non-integer starts', () => {
-    expect(() => createGameClock({ segments: [seg(0), seg(1440)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0), seg(300.5)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0), seg(Number.NaN)] })).toThrow();
+    const outOfRange = (got: string): RegExp =>
+      new RegExp(`segment 1 .* startMinute must be an integer in 0\\.\\.1439, got ${got}$`);
+    expect(() => createGameClock({ segments: [seg(0), seg(1440)] })).toThrow(outOfRange('1440'));
+    expect(() => createGameClock({ segments: [seg(0), seg(300.5)] })).toThrow(
+      outOfRange('300\\.5'),
+    );
+    expect(() => createGameClock({ segments: [seg(0), seg(Number.NaN)] })).toThrow(
+      outOfRange('NaN'),
+    );
   });
 
   it('rejects rates that are 0, negative, NaN or Infinity', () => {
-    expect(() => createGameClock({ segments: [seg(0, 0)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0, -1)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0, Number.NaN)] })).toThrow();
-    expect(() => createGameClock({ segments: [seg(0, Number.POSITIVE_INFINITY)] })).toThrow();
+    const badRate = (got: string): RegExp =>
+      new RegExp(`segment 0 \\("s0"\\) secondsPerGameHour must be finite and > 0, got ${got}$`);
+    expect(() => createGameClock({ segments: [seg(0, 0)] })).toThrow(badRate('0'));
+    expect(() => createGameClock({ segments: [seg(0, -1)] })).toThrow(badRate('-1'));
+    expect(() => createGameClock({ segments: [seg(0, Number.NaN)] })).toThrow(badRate('NaN'));
+    expect(() => createGameClock({ segments: [seg(0, Number.POSITIVE_INFINITY)] })).toThrow(
+      badRate('Infinity'),
+    );
   });
 
   it('rejects a negative, NaN or beyond-safe-integer restored absoluteMinutes', () => {
-    expect(() => createGameClock(config, { absoluteMinutes: -1, paused: false })).toThrow();
-    expect(() => createGameClock(config, { absoluteMinutes: Number.NaN, paused: false })).toThrow();
+    const badMinutes =
+      /state\.absoluteMinutes must be finite, >= 0 and <= Number\.MAX_SAFE_INTEGER/;
+    expect(() => createGameClock(config, { absoluteMinutes: -1, paused: false })).toThrow(
+      badMinutes,
+    );
+    expect(() => createGameClock(config, { absoluteMinutes: Number.NaN, paused: false })).toThrow(
+      badMinutes,
+    );
     expect(() =>
       createGameClock(config, { absoluteMinutes: Number.MAX_SAFE_INTEGER + 2, paused: false }),
-    ).toThrow();
+    ).toThrow(badMinutes);
   });
 
   it('advanceMinutes throws RangeError on negative or NaN', () => {
@@ -408,7 +441,9 @@ describe('createGameClock — validation', () => {
 
   it('rejects a restored paused that is not a boolean', () => {
     const malformed = { absoluteMinutes: 0, paused: 'false' } as unknown as GameClockState;
-    expect(() => createGameClock(config, malformed)).toThrow();
+    expect(() => createGameClock(config, malformed)).toThrow(
+      /state\.paused must be a boolean, got false$/,
+    );
   });
 });
 

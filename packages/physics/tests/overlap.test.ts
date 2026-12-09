@@ -91,11 +91,11 @@ describe('overlapInto — circle vs circle', () => {
   test('concentric circles get a usable axis instead of NaN', () => {
     // Normalising a zero vector would produce NaN and silently corrupt whatever
     // the caller does next.
+    // The documented choice is (1, 0).
     const out = createOverlap();
-    overlapInto(CircleShape(3), 7, 7, CircleShape(4), 7, 7, out);
-    expect(Number.isFinite(out.x)).toBe(true);
-    expect(Number.isFinite(out.y)).toBe(true);
-    expect(Math.hypot(out.x, out.y)).toBeCloseTo(1, 12);
+    expect(overlapInto(CircleShape(3), 7, 7, CircleShape(4), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(1);
+    expect(out.y).toBe(0);
     expect(out.depth).toBeCloseTo(7, 12);
   });
 
@@ -194,21 +194,53 @@ describe('overlapInto — mixed AABB and circle', () => {
   });
 });
 
+// Identical centres leave every axis equally good, so each pair's tie-break
+// decides. These pin the axis each pair returns today; only the circle pair's
+// (1, 0), tested above, is documented.
+describe('overlapInto — identical centres, box pairs', () => {
+  test('two equal boxes separate along +y by a full side', () => {
+    const out = createOverlap();
+    expect(overlapInto(AABB(10, 10), 7, 7, AABB(10, 10), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(0);
+    expect(out.y).toBe(1);
+    expect(out.depth).toBeCloseTo(10, 12); // 5 + 5 - 0
+  });
+
+  test('a box and a circle separate along -x, out through the left face', () => {
+    const out = createOverlap();
+    expect(overlapInto(AABB(10, 10), 7, 7, CircleShape(2), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(-1);
+    expect(out.y).toBe(0);
+    expect(out.depth).toBeCloseTo(7, 12); // 5 to the face + radius 2
+  });
+
+  test('circle first: the box-and-circle axis is negated', () => {
+    const out = createOverlap();
+    expect(overlapInto(CircleShape(2), 7, 7, AABB(10, 10), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(1);
+    // Negating a zero gives -0, which toBe(0) tells apart from 0.
+    expect(out.y).toBeCloseTo(0, 12);
+    expect(out.depth).toBeCloseTo(7, 12);
+  });
+});
+
 describe('overlap agrees with shapeOverlap', () => {
-  test('a non-null MTV implies shapeOverlap is true', () => {
-    const cases = [
-      [AABB(10, 10), 0, 0, AABB(10, 10), 8, 2],
-      [CircleShape(5), 0, 0, CircleShape(5), 6, 0],
-      [AABB(10, 10), 0, 0, CircleShape(3), 7, 0],
-      [CircleShape(3), 7, 0, AABB(10, 10), 0, 0],
-      [AABB(10, 10), 0, 0, AABB(10, 10), 50, 0],
-      [CircleShape(5), 0, 0, CircleShape(5), 40, 0],
-    ] as const;
-    for (const [a, ax, ay, b, bx, by] of cases) {
-      const mtv = overlap(a, ax, ay, b, bx, by);
-      if (mtv !== null) {
-        expect(shapeOverlap(a, ax, ay, b, bx, by)).toBe(true);
-      }
+  // [a, ax, ay, b, bx, by, overlapping]
+  const cases = [
+    [AABB(10, 10), 0, 0, AABB(10, 10), 8, 2, true],
+    [CircleShape(5), 0, 0, CircleShape(5), 6, 0, true],
+    [AABB(10, 10), 0, 0, CircleShape(3), 7, 0, true],
+    [CircleShape(3), 7, 0, AABB(10, 10), 0, 0, true],
+    [AABB(10, 10), 0, 0, AABB(10, 10), 50, 0, false],
+    [CircleShape(5), 0, 0, CircleShape(5), 40, 0, false],
+    [AABB(10, 10), 0, 0, CircleShape(3), 30, 0, false],
+    [CircleShape(3), 30, 0, AABB(10, 10), 0, 0, false],
+  ] as const;
+
+  test('overlap is non-null exactly when shapeOverlap is true', () => {
+    for (const [a, ax, ay, b, bx, by, overlapping] of cases) {
+      expect(shapeOverlap(a, ax, ay, b, bx, by)).toBe(overlapping);
+      expect(overlap(a, ax, ay, b, bx, by) !== null).toBe(overlapping);
     }
   });
 
@@ -220,11 +252,13 @@ describe('overlap agrees with shapeOverlap', () => {
     expect(alloc).not.toBe(into);
   });
 
-  test('one buffer serves many pairs without allocating', () => {
+  test('one buffer serves many pairs, each call overwriting the last', () => {
     const out = createOverlap();
+    // Radii 5 + 5, centres 0 to 4.9 apart: every pair overlaps.
     for (let i = 0; i < 50; i++) {
       const r = overlapInto(CircleShape(5), 0, 0, CircleShape(5), i * 0.1, 0, out);
-      if (r !== null) expect(r).toBe(out);
+      expect(r).toBe(out);
+      expect(out.depth).toBeCloseTo(10 - i * 0.1, 12);
     }
   });
 });

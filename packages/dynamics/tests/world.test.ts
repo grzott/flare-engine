@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { createBody } from '../src/body.js';
-import { addBody, createWorld, step, type World } from '../src/world.js';
-
-const DT = 1 / 120;
-
-function floorWorld(): World {
-  const world = createWorld({ gravity: { x: 0, y: 1800 } });
-  addBody(world, createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }));
-  return world;
-}
-
-function settle(world: World, steps: number): void {
-  for (let i = 0; i < steps; i++) step(world, DT);
-}
+import { addBody, createWorld, step } from '../src/world.js';
+import { addFloor, box, DT, floorWorld, settle } from './support.js';
 
 describe('step', () => {
   it('is inert for a non-positive dt', () => {
     const world = floorWorld();
-    const b = addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    const b = addBody(world, box(0, 0));
     step(world, 0);
     step(world, -1);
     expect(b.position.y).toBe(0);
@@ -26,7 +15,7 @@ describe('step', () => {
 
   it('accelerates a free body under gravity', () => {
     const world = createWorld({ gravity: { x: 0, y: 1800 } });
-    const b = addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    const b = addBody(world, box(0, 0));
     step(world, DT);
     expect(b.velocity.y).toBeCloseTo(1800 * DT, 12);
     expect(b.position.y).toBeCloseTo(1800 * DT * DT, 12);
@@ -35,7 +24,7 @@ describe('step', () => {
   it('never moves a static body', () => {
     const world = floorWorld();
     const floor = world.bodies[0]!;
-    addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    addBody(world, box(0, 0));
     settle(world, 600);
     expect(floor.position.y).toBe(100);
     expect(floor.angle).toBe(0);
@@ -43,7 +32,7 @@ describe('step', () => {
 
   it('stops a falling box on the floor and holds it there', () => {
     const world = floorWorld();
-    const b = addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    const b = addBody(world, box(0, 0));
     settle(world, 600);
     const settled = b.position.y;
 
@@ -68,9 +57,7 @@ describe('step', () => {
     const world = floorWorld();
     const boxes = [];
     for (let i = 0; i < 5; i++) {
-      boxes.push(
-        addBody(world, createBody({ position: { x: 0, y: -i * 12 }, half: { x: 5, y: 5 } })),
-      );
+      boxes.push(addBody(world, box(0, -i * 12)));
     }
     settle(world, 1200);
     for (const b of boxes) expect(b.position.y).toBeLessThan(96);
@@ -87,16 +74,42 @@ describe('step', () => {
         angularVelocity: 3,
       }),
     );
-    settle(world, 60);
-    const peak = b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y;
-    settle(world, 2400);
-    const final = b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y;
-    expect(final).toBeLessThan(peak);
+    // density 1 on a 10 x 10 box: m = 100, I = m * (10² + 10²) / 12.
+    const mass = 100;
+    const inertia = (100 * 200) / 12;
+    const kinetic = (): number =>
+      0.5 * mass * (b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y) +
+      0.5 * inertia * b.angularVelocity * b.angularVelocity;
+    // y grows downward, so height above the floor top (y = 90) is 90 - y.
+    const total = (): number => kinetic() + mass * 1800 * (90 - b.position.y);
+
+    // 80 000 linear + 7 500 angular + 16 200 000 potential.
+    const initial = total();
+    expect(initial).toBeCloseTo(16_287_500, 6);
+
+    let highest = Number.NEGATIVE_INFINITY;
+    let restingKineticPeak = 0;
+    for (let s = 1; s <= 2460; s++) {
+      step(world, DT);
+      highest = Math.max(highest, total());
+      // Measured: on the floor from step 37, kinetic energy under 0.01 by step 120.
+      if (s > 600) restingKineticPeak = Math.max(restingKineticPeak, kinetic());
+    }
+
+    // Semi-implicit Euler loses 0.5 * m * (g * DT)² = 11 250 per free-fall
+    // step, so the highest sample is the first one and nothing later tops it.
+    expect(highest).toBeLessThan(initial);
+    expect(highest).toBeCloseTo(initial - 11_250, 6);
+
+    // At rest the solver's limit cycle (see the note in world.ts) keeps
+    // re-exciting the box; measured peak 5 409. The bound is what the box
+    // would carry at about 14 px/s, against 14.7 million just before impact.
+    expect(restingKineticPeak).toBeLessThan(10_000);
   });
 
   it('steps a structurally copied world without crashing', () => {
     const world = createWorld({ gravity: { x: 0, y: 1800 } });
-    addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    addBody(world, box(0, 0));
     const copy = { ...world };
     expect(() => step(copy, 1 / 60)).not.toThrow();
   });
@@ -229,11 +242,8 @@ describe('iterations', () => {
 
   it('solves no contacts with 0 iterations: a box falls through the floor', () => {
     const world = createWorld({ gravity: { x: 0, y: 1800 }, iterations: 0 });
-    addBody(
-      world,
-      createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
-    );
-    const b = addBody(world, createBody({ position: { x: 0, y: 0 }, half: { x: 5, y: 5 } }));
+    addFloor(world);
+    const b = addBody(world, box(0, 0));
     settle(world, 240);
     // Free fall on the step grid: v = 1800 * DT * n, y = 1800 * DT² * n(n+1)/2.
     expect(b.velocity.y).toBeCloseTo(3600, 6);
@@ -244,17 +254,8 @@ describe('iterations', () => {
     /** Settled y of the top box of five stacked face to face (ideal: 45). */
     const topOfStack = (iterations: number): number => {
       const world = createWorld({ gravity: { x: 0, y: 1800 }, iterations });
-      addBody(
-        world,
-        createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
-      );
-      let top = world.bodies[0]!;
-      for (let i = 0; i < 5; i++) {
-        top = addBody(
-          world,
-          createBody({ position: { x: 0, y: 85 - i * 10 }, half: { x: 5, y: 5 } }),
-        );
-      }
+      let top = addFloor(world);
+      for (let i = 0; i < 5; i++) top = addBody(world, box(0, 85 - i * 10));
       settle(world, 600);
       return top.position.y;
     };

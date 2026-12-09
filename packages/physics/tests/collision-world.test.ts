@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { createCollider } from '../src/collider.js';
 import { type CollisionPair, CollisionWorld } from '../src/collision-world.js';
 import { AABB, CircleShape } from '../src/shape.js';
+import { pairLog } from './support.js';
 
 describe('CollisionWorld', () => {
   it('starts empty', () => {
@@ -33,109 +34,127 @@ describe('CollisionWorld', () => {
 
   it('does not re-emit collision start for ongoing collision', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, AABB(20, 20), 15, 0);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
-
     world.step();
     world.step(); // Second step — same overlap, no new event
-    expect(pairs.length).toBe(1);
+    expect(log).toEqual(['collision:start 1-2']);
   });
 
   it('emits collision end when entities separate', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, AABB(20, 20), 15, 0);
 
     world.step(); // Start collision
-
-    const ends: CollisionPair[] = [];
-    world.onCollisionEnd.add((p) => ends.push(p));
+    log.length = 0;
 
     world.setPosition(2, 100, 0); // Move far away
     world.step();
-    expect(ends.length).toBe(1);
+    expect(log).toEqual(['collision:end 1-2']);
   });
 
   it('emits trigger enter/exit for trigger shapes', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0, true); // isTrigger
     world.add(2, AABB(20, 20), 15, 0);
 
-    const enters: CollisionPair[] = [];
-    const exits: CollisionPair[] = [];
-    world.onTriggerEnter.add((p) => enters.push(p));
-    world.onTriggerExit.add((p) => exits.push(p));
-
     world.step();
-    expect(enters.length).toBe(1);
+    expect(log).toEqual(['trigger:start 1-2']);
 
     world.setPosition(2, 100, 0);
     world.step();
-    expect(exits.length).toBe(1);
+    expect(log).toEqual(['trigger:start 1-2', 'trigger:end 1-2']);
   });
 
   it('respects layer/mask filtering', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     // Layer 1 can only collide with mask 2, and vice versa
     world.add(1, AABB(20, 20), 0, 0, false, 1, 2);
     world.add(2, AABB(20, 20), 5, 0, false, 2, 1);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
     world.step();
-    expect(pairs.length).toBe(1); // They match each other's masks
+    expect(log).toEqual(['collision:start 1-2']); // They match each other's masks
   });
 
   it('filters out non-matching layers', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     // Layer 1 only collides with layer 1 mask, but entity 2 is layer 4
     world.add(1, AABB(20, 20), 0, 0, false, 1, 1);
     world.add(2, AABB(20, 20), 5, 0, false, 4, 4);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
     world.step();
-    expect(pairs.length).toBe(0);
+    expect(log).toEqual([]);
   });
 
   it('handles non-overlapping entities', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(10, 10), 0, 0);
     world.add(2, AABB(10, 10), 100, 100);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
     world.step();
-    expect(pairs.length).toBe(0);
+    expect(log).toEqual([]);
   });
 
   it('detects circle vs AABB collisions', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, CircleShape(10), 14, 0);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
     world.step();
-    expect(pairs.length).toBe(1);
+    expect(log).toEqual(['collision:start 1-2']);
   });
 
   it('setPosition updates broadphase', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(10, 10), 0, 0);
     world.add(2, AABB(10, 10), 100, 100);
 
-    const pairs: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => pairs.push(p));
     world.step();
-    expect(pairs.length).toBe(0);
+    expect(log).toEqual([]);
 
     world.setPosition(2, 5, 0); // Overlap
     world.step();
-    expect(pairs.length).toBe(1);
+    expect(log).toEqual(['collision:start 1-2']);
+  });
+
+  // Pair keys pack two entity ids into 26 bits each.
+  it('reports pairs between the largest entity ids intact', () => {
+    const MAX_ID = 2 ** 26 - 1;
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(20, 20), 0, 0);
+    world.add(MAX_ID - 1, AABB(20, 20), 5, 0);
+    world.add(MAX_ID, AABB(20, 20), 10, 0);
+
+    world.step();
+    expect(log.splice(0).sort()).toEqual([
+      'collision:start 1-67108862',
+      'collision:start 1-67108863',
+      'collision:start 67108862-67108863',
+    ]);
+
+    world.step();
+    expect(log).toEqual([]);
+
+    world.setPosition(MAX_ID, 500, 0);
+    world.step();
+    expect(log.splice(0).sort()).toEqual([
+      'collision:end 1-67108863',
+      'collision:end 67108862-67108863',
+    ]);
+
+    world.remove(MAX_ID - 1);
+    expect(log).toEqual(['collision:end 1-67108862']);
   });
 
   // The active pairs live in one of two buffers that swap each step, so the
@@ -185,29 +204,28 @@ describe('CollisionWorld', () => {
 
   it('emits trigger exit when trigger entity is removed during active overlap', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0, true); // isTrigger
     world.add(2, AABB(20, 20), 5, 0);
     world.step(); // Trigger enter
-
-    const exits: CollisionPair[] = [];
-    world.onTriggerExit.add((p) => exits.push(p));
+    log.length = 0;
 
     world.remove(1); // Should fire trigger exit immediately
-    expect(exits.length).toBe(1);
+    expect(log).toEqual(['trigger:end 1-2']);
   });
 
   it('no duplicate exit signals after entity removal', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, AABB(20, 20), 5, 0);
     world.step();
 
     world.remove(2);
+    log.length = 0;
 
-    const ends: CollisionPair[] = [];
-    world.onCollisionEnd.add((p) => ends.push(p));
     world.step(); // Next step — pair already gone, no extra signals
-    expect(ends.length).toBe(0);
+    expect(log).toEqual([]);
   });
 
   it('re-add keeps exactly one broadphase record', () => {
@@ -220,29 +238,23 @@ describe('CollisionWorld', () => {
 
   it('collisions stay correct after a re-add that moves the entity away', () => {
     const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, AABB(20, 20), 5, 0); // Overlapping
 
-    const starts: CollisionPair[] = [];
-    const ends: CollisionPair[] = [];
-    world.onCollisionStart.add((p) => starts.push(p));
-    world.onCollisionEnd.add((p) => ends.push(p));
-
     world.step();
-    expect(starts.length).toBe(1);
-    expect(ends.length).toBe(0);
+    expect(log).toEqual(['collision:start 1-2']);
 
     // Re-add entity 1 at a non-overlapping position
     world.add(1, AABB(20, 20), 100, 0);
 
     world.step();
-    expect(starts.length).toBe(1); // No new starts
-    expect(ends.length).toBe(1); // Old pair ends
+    // No new starts; the old pair ends
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2']);
 
     // Confirm no stale phantom on the next step
     world.step();
-    expect(starts.length).toBe(1);
-    expect(ends.length).toBe(1);
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2']);
   });
 
   describe('getColliderBoundsInto / getColliderBounds', () => {
@@ -278,14 +290,6 @@ describe('CollisionWorld', () => {
       expect(result!.y).toBe(5);
       expect(result!.width).toBe(30);
       expect(result!.height).toBe(30);
-    });
-
-    it('Into form returns the same out object (not a new allocation)', () => {
-      const world = new CollisionWorld();
-      world.add(3, AABB(4, 4), 0, 0);
-      const out = { x: 0, y: 0, width: 0, height: 0 };
-      const result = world.getColliderBoundsInto(3, out);
-      expect(result).toBe(out);
     });
 
     it('reflects position after setPosition', () => {
@@ -355,13 +359,7 @@ describe('CollisionWorld.addCollider (F049)', () => {
 describe('CollisionWorld trigger-vs-collision dispatch (#105)', () => {
   function recordingWorld(): { world: CollisionWorld; log: string[] } {
     const world = new CollisionWorld();
-    const log: string[] = [];
-    const rec = (name: string) => (p: CollisionPair) =>
-      log.push(`${name} ${p.entityA}-${p.entityB}`);
-    world.onTriggerEnter.add(rec('triggerEnter'));
-    world.onTriggerExit.add(rec('triggerExit'));
-    world.onCollisionStart.add(rec('collisionStart'));
-    world.onCollisionEnd.add(rec('collisionEnd'));
+    const log = pairLog(world);
     // 1 (trigger) + 2: trigger on the low id. 3 + 4: both solid. 5 + 6 (trigger): trigger on the high id.
     world.add(1, AABB(20, 20), 0, 0, true);
     world.add(2, AABB(20, 20), 5, 0);
@@ -372,7 +370,7 @@ describe('CollisionWorld trigger-vs-collision dispatch (#105)', () => {
     return { world, log };
   }
 
-  const ENTER = ['triggerEnter 1-2', 'collisionStart 3-4', 'triggerEnter 5-6'];
+  const ENTER = ['trigger:start 1-2', 'collision:start 3-4', 'trigger:start 5-6'];
 
   it('emits the exact enter and exit sequence across step, separation and re-entry', () => {
     const { world, log } = recordingWorld();
@@ -387,7 +385,7 @@ describe('CollisionWorld trigger-vs-collision dispatch (#105)', () => {
     world.setPosition(4, 1005, 500);
     world.setPosition(6, 2005, 500);
     world.step();
-    expect(log.splice(0)).toEqual(['triggerExit 1-2', 'collisionEnd 3-4', 'triggerExit 5-6']);
+    expect(log.splice(0)).toEqual(['trigger:end 1-2', 'collision:end 3-4', 'trigger:end 5-6']);
 
     world.setPosition(2, 5, 0);
     world.setPosition(4, 1005, 0);
@@ -403,12 +401,12 @@ describe('CollisionWorld trigger-vs-collision dispatch (#105)', () => {
 
     // The removed entity is the trigger: only its own entry knows that.
     world.remove(1);
-    expect(log.splice(0)).toEqual(['triggerExit 1-2']);
+    expect(log.splice(0)).toEqual(['trigger:end 1-2']);
     world.remove(4);
-    expect(log.splice(0)).toEqual(['collisionEnd 3-4']);
+    expect(log.splice(0)).toEqual(['collision:end 3-4']);
     // The removed entity is solid; the remaining one is the trigger.
     world.remove(5);
-    expect(log.splice(0)).toEqual(['triggerExit 5-6']);
+    expect(log.splice(0)).toEqual(['trigger:end 5-6']);
 
     world.step();
     expect(log).toEqual([]);
@@ -417,17 +415,6 @@ describe('CollisionWorld trigger-vs-collision dispatch (#105)', () => {
 
 describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
   type Family = 'trigger' | 'collision';
-
-  function familyLog(world: CollisionWorld): string[] {
-    const log: string[] = [];
-    const rec = (event: string) => (p: CollisionPair) =>
-      log.push(`${event} ${p.entityA}-${p.entityB}`);
-    world.onTriggerEnter.add(rec('trigger:start'));
-    world.onTriggerExit.add(rec('trigger:end'));
-    world.onCollisionStart.add(rec('collision:start'));
-    world.onCollisionEnd.add(rec('collision:end'));
-    return log;
-  }
 
   // Every end must close a pair that is open, in the family it opened in.
   function mismatches(log: readonly string[]): string[] {
@@ -448,7 +435,7 @@ describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
 
   it('a trigger pair flipped to solid never ends in the other family when it separates', () => {
     const world = new CollisionWorld();
-    const log = familyLog(world);
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0, true);
     world.add(2, AABB(20, 20), 5, 0);
     world.step();
@@ -462,7 +449,7 @@ describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
 
   it('a solid pair flipped to a trigger never ends in the other family when the other side is removed', () => {
     const world = new CollisionWorld();
-    const log = familyLog(world);
+    const log = pairLog(world);
     world.add(3, AABB(20, 20), 0, 0);
     world.add(4, AABB(20, 20), 5, 0);
     world.step();
@@ -474,7 +461,7 @@ describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
 
   it('ends the pair in its old family during add, then restarts it in the new family on the next step', () => {
     const world = new CollisionWorld();
-    const log = familyLog(world);
+    const log = pairLog(world);
     world.add(1, AABB(20, 20), 0, 0, true);
     world.add(2, AABB(20, 20), 5, 0);
     world.step();
@@ -493,7 +480,7 @@ describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
 
   it('a flip that also moves the entity away ends the pair once and does not restart it', () => {
     const world = new CollisionWorld();
-    const log = familyLog(world);
+    const log = pairLog(world);
     world.add(3, AABB(20, 20), 0, 0);
     world.add(4, AABB(20, 20), 5, 0);
     world.step();
@@ -506,23 +493,35 @@ describe('CollisionWorld re-add with a flipped isTrigger (#304)', () => {
     expect(log).toEqual([]);
   });
 
-  it('leaves alone a pair whose other side is a trigger, and a re-add that keeps isTrigger', () => {
+  it('a flip leaves alone a pair whose other side is a trigger', () => {
     const world = new CollisionWorld();
-    const log = familyLog(world);
+    const log = pairLog(world);
     world.add(5, AABB(20, 20), 0, 0, true);
     world.add(6, AABB(20, 20), 5, 0, true);
+    world.step();
+    log.length = 0;
+
+    world.add(5, AABB(20, 20), 0, 0, false);
+    world.step();
+    expect(log).toEqual([]);
+
+    world.remove(6);
+    expect(log).toEqual(['trigger:end 5-6']);
+  });
+
+  it('a re-add that keeps isTrigger leaves its pair alone', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
     world.add(7, AABB(20, 20), 1000, 0);
     world.add(8, AABB(20, 20), 1005, 0);
     world.step();
     log.length = 0;
 
-    world.add(5, AABB(20, 20), 0, 0, false);
     world.add(7, AABB(20, 20), 1000, 0, false);
     world.step();
     expect(log).toEqual([]);
 
-    world.remove(6);
     world.remove(8);
-    expect(log).toEqual(['trigger:end 5-6', 'collision:end 7-8']);
+    expect(log).toEqual(['collision:end 7-8']);
   });
 });

@@ -10,182 +10,126 @@ const harmonicAccel: AccelFn = (count, px, _py, _vx, _vy, ax, ay) => {
   }
 };
 
+const zeroAccel: AccelFn = (_c, _px, _py, _vx, _vy, ax, ay) => {
+  ax.fill(0);
+  ay.fill(0);
+};
+
+/** SoA lanes for one particle, with the scratch lanes both integrators need. */
+function particle(x: number, y: number, vx0: number, vy0: number) {
+  return {
+    count: 1,
+    px: new Float32Array([x]),
+    py: new Float32Array([y]),
+    vx: new Float32Array([vx0]),
+    vy: new Float32Array([vy0]),
+    ax: new Float32Array(1),
+    ay: new Float32Array(1),
+    axPrev: new Float32Array(1),
+    ayPrev: new Float32Array(1),
+  };
+}
+
+type Particle = ReturnType<typeof particle>;
+
+/** The oscillator released from rest at x = 1, so x(t) = cos(omega·t). */
+const oscillator = (): Particle => particle(1, 0, 0, 0);
+
+function leapfrog(p: Particle, dt: number, accel: AccelFn, steps: number): void {
+  for (let i = 0; i < steps; i++) {
+    leapfrogInto(p.count, p.px, p.py, p.vx, p.vy, dt, accel, p.ax, p.ay);
+  }
+}
+
+/** Primes ax/ay with a(t), as verletStep requires on entry, then steps. */
+function verlet(p: Particle, dt: number, accel: AccelFn, steps: number): void {
+  accel(p.count, p.px, p.py, p.vx, p.vy, p.ax, p.ay);
+  for (let i = 0; i < steps; i++) {
+    verletStep(p.count, p.px, p.py, p.vx, p.vy, dt, accel, p.ax, p.ay, p.axPrev, p.ayPrev);
+  }
+}
+
 // Total energy for harmonic oscillator: E = 0.5*(vx^2 + vy^2) + 0.5*omega^2*(x^2 + y^2).
-function harmonicEnergy(
-  vx: Float32Array,
-  vy: Float32Array,
-  px: Float32Array,
-  py: Float32Array,
-): number {
+function harmonicEnergy(p: Particle): number {
   return (
-    0.5 * ((vx[0] ?? 0) ** 2 + (vy[0] ?? 0) ** 2) +
-    0.5 * omega * omega * ((px[0] ?? 0) ** 2 + (py[0] ?? 0) ** 2)
+    0.5 * ((p.vx[0] ?? 0) ** 2 + (p.vy[0] ?? 0) ** 2) +
+    0.5 * omega * omega * ((p.px[0] ?? 0) ** 2 + (p.py[0] ?? 0) ** 2)
   );
 }
 
 describe('leapfrogInto', () => {
   test('harmonic oscillator energy stays in a tight band (symplectic — forward-Euler would fail)', () => {
-    const count = 1;
-    const px = new Float32Array([1.0]);
-    const py = new Float32Array([0.0]);
-    const vx = new Float32Array([0.0]);
-    const vy = new Float32Array([0.0]);
-    const ax = new Float32Array(count);
-    const ay = new Float32Array(count);
-    const dt = 0.01;
-    const steps = 2000;
+    const p = oscillator();
 
-    const e0 = harmonicEnergy(vx, vy, px, py);
-    for (let i = 0; i < steps; i++) {
-      leapfrogInto(count, px, py, vx, vy, dt, harmonicAccel, ax, ay);
-    }
-    const e1 = harmonicEnergy(vx, vy, px, py);
+    const e0 = harmonicEnergy(p);
+    leapfrog(p, 0.01, harmonicAccel, 2000);
+    const e1 = harmonicEnergy(p);
 
     // Symplectic integrator: energy bounded within 1% of initial.
     expect(Math.abs(e1 - e0)).toBeLessThan(e0 * 0.01);
     // Symplectic run must not blow up — the amplitude stays bounded near its initial value
-    // (the sign-change / oscillation guarantee is asserted separately in the next test).
-    expect(Math.abs(px[0] ?? 0)).toBeLessThan(1.1);
+    // (the trajectory itself is asserted separately in the next test).
+    expect(Math.abs(p.px[0] ?? 0)).toBeLessThan(1.1);
   });
 
-  test('harmonic oscillator position oscillates (sign of x changes)', () => {
-    const count = 1;
-    const px = new Float32Array([1.0]);
-    const py = new Float32Array([0.0]);
-    const vx = new Float32Array([0.0]);
-    const vy = new Float32Array([0.0]);
-    const ax = new Float32Array(count);
-    const ay = new Float32Array(count);
-    const dt = 0.01;
-    // Half period = pi/omega; at dt=0.01 that's ~157 steps.
-    // After ~200 steps x should be near -1 (crossed zero).
-    for (let i = 0; i < 200; i++) {
-      leapfrogInto(count, px, py, vx, vy, dt, harmonicAccel, ax, ay);
-    }
-    // x should be negative after half a period.
-    expect(px[0] ?? 0).toBeLessThan(0);
+  test('harmonic oscillator follows x = cos(omega·t), v = −omega·sin(omega·t)', () => {
+    const p = oscillator();
+    // 200 steps of 0.01 is t = 2, past the half period pi/omega ≈ 1.57, so x has changed sign.
+    leapfrog(p, 0.01, harmonicAccel, 200);
+    // The scheme's phase error at this step size is ~1e-4 rad by t = 2.
+    expect(p.px[0] ?? Number.NaN).toBeCloseTo(Math.cos(4), 3); // −0.6536
+    expect(p.vx[0] ?? Number.NaN).toBeCloseTo(-2 * Math.sin(4), 3); // 1.5136
+    expect(p.py[0]).toBe(0);
+    expect(p.vy[0]).toBe(0);
   });
 
   test('zero acceleration: position drifts linearly, velocity unchanged', () => {
-    const zeroAccel: AccelFn = (_c, _px, _py, _vx, _vy, ax, ay) => {
-      ax.fill(0);
-      ay.fill(0);
-    };
-    const count = 1;
-    const px = new Float32Array([0.0]);
-    const py = new Float32Array([0.0]);
-    const vx = new Float32Array([3.0]);
-    const vy = new Float32Array([4.0]);
-    const ax = new Float32Array(count);
-    const ay = new Float32Array(count);
+    const p = particle(0, 0, 3, 4);
     const dt = 0.1;
     const steps = 50;
-    for (let i = 0; i < steps; i++) {
-      leapfrogInto(count, px, py, vx, vy, dt, zeroAccel, ax, ay);
-    }
+    leapfrog(p, dt, zeroAccel, steps);
     // x = vx0 * dt * steps = 3 * 0.1 * 50 = 15 (Float32 accumulation: precision 3)
-    expect(px[0] ?? 0).toBeCloseTo(3.0 * dt * steps, 3);
-    expect(py[0] ?? 0).toBeCloseTo(4.0 * dt * steps, 3);
+    expect(p.px[0] ?? 0).toBeCloseTo(3.0 * dt * steps, 3);
+    expect(p.py[0] ?? 0).toBeCloseTo(4.0 * dt * steps, 3);
     // velocity unchanged
-    expect(vx[0] ?? 0).toBeCloseTo(3.0, 5);
-    expect(vy[0] ?? 0).toBeCloseTo(4.0, 5);
+    expect(p.vx[0] ?? 0).toBeCloseTo(3.0, 5);
+    expect(p.vy[0] ?? 0).toBeCloseTo(4.0, 5);
   });
 });
 
 describe('verletStep', () => {
   test('reproduces same trajectory as leapfrogInto within tolerance for harmonic oscillator', () => {
-    const count = 1;
     const dt = 0.01;
     const steps = 500;
 
-    // leapfrog run
-    const lf_px = new Float32Array([1.0]);
-    const lf_py = new Float32Array([0.0]);
-    const lf_vx = new Float32Array([0.0]);
-    const lf_vy = new Float32Array([0.0]);
-    const lf_ax = new Float32Array(count);
-    const lf_ay = new Float32Array(count);
-    for (let i = 0; i < steps; i++) {
-      leapfrogInto(count, lf_px, lf_py, lf_vx, lf_vy, dt, harmonicAccel, lf_ax, lf_ay);
-    }
+    const lf = oscillator();
+    leapfrog(lf, dt, harmonicAccel, steps);
 
-    // verletStep run — prime ax/ay with a(t) first
-    const vs_px = new Float32Array([1.0]);
-    const vs_py = new Float32Array([0.0]);
-    const vs_vx = new Float32Array([0.0]);
-    const vs_vy = new Float32Array([0.0]);
-    const vs_ax = new Float32Array(count);
-    const vs_ay = new Float32Array(count);
-    const vs_axPrev = new Float32Array(count);
-    const vs_ayPrev = new Float32Array(count);
-    harmonicAccel(count, vs_px, vs_py, vs_vx, vs_vy, vs_ax, vs_ay); // prime
-    for (let i = 0; i < steps; i++) {
-      verletStep(
-        count,
-        vs_px,
-        vs_py,
-        vs_vx,
-        vs_vy,
-        dt,
-        harmonicAccel,
-        vs_ax,
-        vs_ay,
-        vs_axPrev,
-        vs_ayPrev,
-      );
-    }
+    const vs = oscillator();
+    verlet(vs, dt, harmonicAccel, steps);
 
     // Both integrators are velocity-Verlet equivalent — trajectories should match very closely.
-    expect(Math.abs((lf_px[0] ?? 0) - (vs_px[0] ?? 0))).toBeLessThan(1e-3);
-    expect(Math.abs((lf_vx[0] ?? 0) - (vs_vx[0] ?? 0))).toBeLessThan(1e-3);
+    expect(Math.abs((lf.px[0] ?? 0) - (vs.px[0] ?? 0))).toBeLessThan(1e-3);
+    expect(Math.abs((lf.vx[0] ?? 0) - (vs.vx[0] ?? 0))).toBeLessThan(1e-3);
   });
 
   test('zero acceleration: position drifts linearly, velocity unchanged', () => {
-    const zeroAccel: AccelFn = (_c, _px, _py, _vx, _vy, ax, ay) => {
-      ax.fill(0);
-      ay.fill(0);
-    };
-    const count = 1;
-    const px = new Float32Array([0.0]);
-    const py = new Float32Array([0.0]);
-    const vx = new Float32Array([5.0]);
-    const vy = new Float32Array([2.0]);
-    const ax = new Float32Array(count);
-    const ay = new Float32Array(count);
-    const axPrev = new Float32Array(count);
-    const ayPrev = new Float32Array(count);
+    const p = particle(0, 0, 5, 2);
     const dt = 0.1;
     const steps = 50;
-    // Prime ax/ay
-    zeroAccel(count, px, py, vx, vy, ax, ay);
-    for (let i = 0; i < steps; i++) {
-      verletStep(count, px, py, vx, vy, dt, zeroAccel, ax, ay, axPrev, ayPrev);
-    }
-    expect(px[0] ?? 0).toBeCloseTo(5.0 * dt * steps, 5);
-    expect(py[0] ?? 0).toBeCloseTo(2.0 * dt * steps, 5);
-    expect(vx[0] ?? 0).toBeCloseTo(5.0, 5);
-    expect(vy[0] ?? 0).toBeCloseTo(2.0, 5);
+    verlet(p, dt, zeroAccel, steps);
+    expect(p.px[0] ?? 0).toBeCloseTo(5.0 * dt * steps, 5);
+    expect(p.py[0] ?? 0).toBeCloseTo(2.0 * dt * steps, 5);
+    expect(p.vx[0] ?? 0).toBeCloseTo(5.0, 5);
+    expect(p.vy[0] ?? 0).toBeCloseTo(2.0, 5);
   });
 
   test('energy bounded for harmonic oscillator (symplectic)', () => {
-    const count = 1;
-    const px = new Float32Array([1.0]);
-    const py = new Float32Array([0.0]);
-    const vx = new Float32Array([0.0]);
-    const vy = new Float32Array([0.0]);
-    const ax = new Float32Array(count);
-    const ay = new Float32Array(count);
-    const axPrev = new Float32Array(count);
-    const ayPrev = new Float32Array(count);
-    const dt = 0.01;
-    const steps = 2000;
+    const p = oscillator();
 
-    harmonicAccel(count, px, py, vx, vy, ax, ay);
-    const e0 = harmonicEnergy(vx, vy, px, py);
-    for (let i = 0; i < steps; i++) {
-      verletStep(count, px, py, vx, vy, dt, harmonicAccel, ax, ay, axPrev, ayPrev);
-    }
-    const e1 = harmonicEnergy(vx, vy, px, py);
+    const e0 = harmonicEnergy(p);
+    verlet(p, 0.01, harmonicAccel, 2000);
+    const e1 = harmonicEnergy(p);
     expect(Math.abs(e1 - e0)).toBeLessThan(e0 * 0.01);
   });
 });

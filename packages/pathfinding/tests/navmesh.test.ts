@@ -5,6 +5,7 @@ import {
   findPolygonAt,
   type NavMeshPolygon,
 } from '../src/navmesh.js';
+import { rowMesh } from './support/fixtures.js';
 
 // ─── Test helpers ────────────────────────────────────────────────
 
@@ -34,48 +35,6 @@ function makeSquareMesh(): NavMeshPolygon[] {
         { x: 5, y: 10 },
       ],
       portals: [{ neighborId: 0, a: { x: 5, y: 10 }, b: { x: 5, y: 0 } }],
-    },
-  ];
-}
-
-function makeThreePolyMesh(): NavMeshPolygon[] {
-  // Three polygons in a row:
-  //  0: (0,0)-(4,0)-(4,4)-(0,4)
-  //  1: (4,0)-(8,0)-(8,4)-(4,4)
-  //  2: (8,0)-(12,0)-(12,4)-(8,4)
-  return [
-    {
-      id: 0,
-      vertices: [
-        { x: 0, y: 0 },
-        { x: 4, y: 0 },
-        { x: 4, y: 4 },
-        { x: 0, y: 4 },
-      ],
-      portals: [{ neighborId: 1, a: { x: 4, y: 0 }, b: { x: 4, y: 4 } }],
-    },
-    {
-      id: 1,
-      vertices: [
-        { x: 4, y: 0 },
-        { x: 8, y: 0 },
-        { x: 8, y: 4 },
-        { x: 4, y: 4 },
-      ],
-      portals: [
-        { neighborId: 0, a: { x: 4, y: 4 }, b: { x: 4, y: 0 } },
-        { neighborId: 2, a: { x: 8, y: 0 }, b: { x: 8, y: 4 } },
-      ],
-    },
-    {
-      id: 2,
-      vertices: [
-        { x: 8, y: 0 },
-        { x: 12, y: 0 },
-        { x: 12, y: 4 },
-        { x: 8, y: 4 },
-      ],
-      portals: [{ neighborId: 1, a: { x: 8, y: 4 }, b: { x: 8, y: 0 } }],
     },
   ];
 }
@@ -148,6 +107,48 @@ describe('findPolygonAt', () => {
     expect(findPolygonAt(mesh, -1, 5)).toBe(-1);
     expect(findPolygonAt(mesh, 15, 5)).toBe(-1);
   });
+
+  test('a point on the outer boundary is inside', () => {
+    const mesh = createNavMesh(makeSquareMesh());
+    expect(findPolygonAt(mesh, 0, 5)).toBe(0);
+    expect(findPolygonAt(mesh, 0, 0)).toBe(0);
+    expect(findPolygonAt(mesh, 10, 5)).toBe(1);
+    expect(findPolygonAt(mesh, 10, 10)).toBe(1);
+  });
+
+  test('a point on a shared edge or vertex belongs to the polygon listed first', () => {
+    const polys = makeSquareMesh();
+    const mesh = createNavMesh(polys);
+    expect(findPolygonAt(mesh, 5, 5)).toBe(0);
+    expect(findPolygonAt(mesh, 5, 0)).toBe(0);
+    expect(findPolygonAt(mesh, 5, 10)).toBe(0);
+
+    // Array order decides, not the id.
+    const reversed = createNavMesh(polys.slice().reverse());
+    expect(findPolygonAt(reversed, 5, 5)).toBe(1);
+    expect(findPolygonAt(reversed, 5, 0)).toBe(1);
+  });
+
+  test('a point on the line through an edge but beyond its ends is outside', () => {
+    const mesh = createNavMesh(makeSquareMesh());
+    expect(findPolygonAt(mesh, 5, 12)).toBe(-1);
+    expect(findPolygonAt(mesh, 5, -2)).toBe(-1);
+  });
+
+  test('a polygon with fewer than three vertices contains no point', () => {
+    const segment: NavMeshPolygon = {
+      id: 7,
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 4, y: 0 },
+      ],
+      portals: [],
+    };
+    const mesh = createNavMesh([segment]);
+    expect(findPolygonAt(mesh, 2, 0)).toBe(-1);
+    expect(findPolygonAt(mesh, 0, 0)).toBe(-1);
+    expect(findPolygonAt(createNavMesh([{ id: 8, vertices: [], portals: [] }]), 0, 0)).toBe(-1);
+  });
 });
 
 describe('findNavMeshPath', () => {
@@ -171,7 +172,7 @@ describe('findNavMeshPath', () => {
   });
 
   test('path across three polygons', () => {
-    const mesh = createNavMesh(makeThreePolyMesh());
+    const mesh = rowMesh();
     const result = findNavMeshPath(mesh, { x: 1, y: 2 }, { x: 11, y: 2 });
     expect(result).not.toBeNull();
     expect(result!.corridor).toEqual([0, 1, 2]);
@@ -218,7 +219,7 @@ describe('findNavMeshPath', () => {
   });
 
   test('funnel produces smooth path (no backtracking)', () => {
-    const mesh = createNavMesh(makeThreePolyMesh());
+    const mesh = rowMesh();
     const result = findNavMeshPath(mesh, { x: 1, y: 2 }, { x: 11, y: 2 });
     expect(result).not.toBeNull();
     // Path should be monotonically increasing in x
@@ -228,7 +229,7 @@ describe('findNavMeshPath', () => {
   });
 
   test('a straight corridor smooths to exactly start and end', () => {
-    const mesh = createNavMesh(makeThreePolyMesh());
+    const mesh = rowMesh();
     // The segment crosses x = 4 at y = 1.6 and x = 8 at y = 2.4, inside both portals.
     const result = findNavMeshPath(mesh, { x: 1, y: 1 }, { x: 11, y: 3 });
     expect(result).not.toBeNull();

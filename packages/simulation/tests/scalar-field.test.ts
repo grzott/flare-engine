@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createScalarField, decideTurn } from '../src/index.js';
+import { createScalarField } from '../src/index.js';
 
 // Strided field total via cell-center sample grid.
 const fieldTotal = (f: ReturnType<typeof createScalarField>): number => {
@@ -155,34 +155,30 @@ describe('ScalarField', () => {
 
   test('step clamps cells to maxVal', () => {
     const f = createScalarField(120, 80, 4);
-    for (let i = 0; i < 50; i++) f.deposit(40, 40, 10);
+    for (let i = 0; i < 50; i++) f.deposit(40, 40, 10); // 500 in cell (10, 10), centre (42, 42)
     f.step(0, 1, 1);
-    expect(f.sample(40, 40)).toBeLessThanOrEqual(1.0001);
-  });
-
-  test('decideTurn follows the brightest sensor', () => {
-    expect(decideTurn(1, 9, 1, 0)).toBe(0); // center brightest → straight
-    expect(decideTurn(1, 5, 9, 0)).toBe(1); // right brightest → turn right
-    expect(decideTurn(9, 5, 1, 0)).toBe(-1); // left brightest → turn left
-    expect(decideTurn(9, 1, 9, 0.2)).toBe(-1); // symmetric dip, rand<0.5 → left
+    expect(f.sample(42, 42)).toBe(1);
+    expect(f.maxValue(1)).toBe(1);
+    expect(f.sample(40, 40)).toBe(0.25); // corner shared with three empty cells
   });
 
   test('gradient points from low toward high field value', () => {
     const f = createScalarField(200, 200, 4);
     const cx = 120;
     const cy = 80;
-    for (let k = 0; k < 20; k++) f.deposit(cx, cy, 10);
+    for (let k = 0; k < 20; k++) f.deposit(cx, cy, 10); // 200 in the cell whose corner is (cx, cy)
 
     const out = { x: 0, y: 0 };
-    // One cell to the left: gradient(cx-cell) samples (cx) and (cx-2*cell);
-    // (cx) is bright → x component is positive (points right toward the deposit).
+    // One cell to the left: gradient(cx-cell) samples (cx) and (cx-2*cell). (cx, cy) is a corner
+    // of the deposit cell, so it reads 200 / 4 = 50; the far sample reads 0. The x component is
+    // positive (points right toward the deposit) and both y samples miss the deposit.
     f.gradient(cx - f.cell, cy, out);
-    expect(out.x).toBeGreaterThan(0);
+    expect(out).toEqual({ x: 50, y: 0 });
 
-    // One cell above: gradient(cy-cell) samples (cy) and (cy-2*cell);
-    // (cy) is bright → y component is positive (points down toward the deposit).
+    // One cell above: gradient(cy-cell) samples (cy) and (cy-2*cell), the same two readings on
+    // the other axis → y component is positive (points down toward the deposit).
     f.gradient(cx, cy - f.cell, out);
-    expect(out.y).toBeGreaterThan(0);
+    expect(out).toEqual({ x: 0, y: 50 });
   });
 
   test('edge modes differ: clamp vs toroidal at wrapped boundary', () => {

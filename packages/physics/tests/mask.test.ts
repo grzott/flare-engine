@@ -15,6 +15,7 @@ import {
   maskStripStop,
   rayVsMask,
 } from '../src/mask.js';
+import { rng } from './support.js';
 
 const UNIT = 2;
 
@@ -133,23 +134,34 @@ describe('mask geometry (ported from PV-05a)', () => {
     expect(maskOverlapsBox(block, p, colX(p, 3.5), 0, 0.4, 0.4, true)).toBe(true);
   });
 
-  test('a beam stops at the first opaque pixel', () => {
+  describe('a beam stops at the first opaque pixel', () => {
     // A T: a bar on row 0 (columns 0-4), a stem on column 2 down to row 3.
     const t = createMaskShape(['#####', '..#..', '..#..', '..#..']);
     const p = pose(50, 50, 2.5, 1.5);
-    // A forward beam, up from y 80, 1 unit either side of the stem's centre.
     const stem = colX(p, 2.5);
-    expect(maskStripStop(t, p, stem - 1, 0, stem + 1, 80, 0, -1)).toBeCloseTo(rowY(p, 4), 9);
-    // Beside the stem it reaches the bar's underside.
-    const side = colX(p, 0.5);
-    expect(maskStripStop(t, p, side - 1, 0, side + 1, 80, 0, -1)).toBeCloseTo(rowY(p, 1), 9);
-    // Clear of the mask it stops nowhere.
-    expect(Number.isNaN(maskStripStop(t, p, 0, 0, 2, 80, 0, -1))).toBe(true);
-    // A ray straight up the stem stops at its bottom.
-    expect(rayVsMask(t, p, stem, 80, 0, -1, 100)).toBeCloseTo(80 - rowY(p, 4), 9);
-    // A side beam from the left, along row 0, stops at the bar's left edge.
-    const row0 = rowY(p, 0.5);
-    expect(maskStripStop(t, p, 0, row0 - 0.5, 50, row0 + 0.5, 1, 0)).toBeCloseTo(colX(p, 0), 9);
+
+    test('a forward beam up the stem stops at its bottom', () => {
+      // Up from y 80, 1 unit either side of the stem's centre.
+      expect(maskStripStop(t, p, stem - 1, 0, stem + 1, 80, 0, -1)).toBeCloseTo(rowY(p, 4), 9);
+    });
+
+    test('a forward beam beside the stem reaches the underside of the bar', () => {
+      const side = colX(p, 0.5);
+      expect(maskStripStop(t, p, side - 1, 0, side + 1, 80, 0, -1)).toBeCloseTo(rowY(p, 1), 9);
+    });
+
+    test('a beam clear of the mask stops nowhere', () => {
+      expect(Number.isNaN(maskStripStop(t, p, 0, 0, 2, 80, 0, -1))).toBe(true);
+    });
+
+    test('a ray straight up the stem stops at its bottom', () => {
+      expect(rayVsMask(t, p, stem, 80, 0, -1, 100)).toBeCloseTo(80 - rowY(p, 4), 9);
+    });
+
+    test('a side beam from the left, along row 0, stops at the left edge of the bar', () => {
+      const row0 = rowY(p, 0.5);
+      expect(maskStripStop(t, p, 0, row0 - 0.5, 50, row0 + 0.5, 1, 0)).toBeCloseTo(colX(p, 0), 9);
+    });
   });
 
   test('a ray that misses every pixel reads -1; one starting inside a pixel reads 0', () => {
@@ -229,24 +241,35 @@ describe('createMaskShape / isMaskSolidAt', () => {
     expect(isMaskSolidAt(m, 1, 1)).toBe(true);
   });
 
-  test('a row wider than 32 px spans several words', () => {
+  describe('a row wider than 32 px', () => {
     const row = `${'.'.repeat(31)}##${'.'.repeat(30)}.#`;
     const m = createMaskShape([row, '#'.repeat(65)]);
-    expect(m.w).toBe(65);
-    expect(m.words.length).toBe(6);
-    expect(isMaskSolidAt(m, 30, 0)).toBe(false);
-    expect(isMaskSolidAt(m, 31, 0)).toBe(true);
-    expect(isMaskSolidAt(m, 32, 0)).toBe(true);
-    expect(isMaskSolidAt(m, 33, 0)).toBe(false);
-    expect(isMaskSolidAt(m, 63, 0)).toBe(false);
-    expect(isMaskSolidAt(m, 64, 0)).toBe(true);
-    // Bit 31 of a word is the sign bit of a signed 32-bit value.
-    expect(isMaskSolidAt(m, 31, 1)).toBe(true);
-    expect(isMaskSolidAt(m, 32, 1, true)).toBe(false);
-    const three = createMaskShape(['#'.repeat(65), '#'.repeat(65), '#'.repeat(65)]);
-    expect(isMaskSolidAt(three, 31, 1, true)).toBe(true);
-    expect(isMaskSolidAt(three, 32, 1, true)).toBe(true);
-    expect(isMaskSolidAt(three, 64, 1, true)).toBe(false);
+
+    test('spans several words', () => {
+      expect(m.w).toBe(65);
+      expect(m.words.length).toBe(6);
+    });
+
+    test('cells either side of a word boundary are read from their own word', () => {
+      expect(isMaskSolidAt(m, 30, 0)).toBe(false);
+      expect(isMaskSolidAt(m, 31, 0)).toBe(true);
+      expect(isMaskSolidAt(m, 32, 0)).toBe(true);
+      expect(isMaskSolidAt(m, 33, 0)).toBe(false);
+      expect(isMaskSolidAt(m, 63, 0)).toBe(false);
+      expect(isMaskSolidAt(m, 64, 0)).toBe(true);
+    });
+
+    test('bit 31 of a word, the sign bit of a signed 32-bit value, reads as solid', () => {
+      expect(isMaskSolidAt(m, 31, 1)).toBe(true);
+    });
+
+    test('erosion looks at neighbours across a word boundary', () => {
+      expect(isMaskSolidAt(m, 32, 1, true)).toBe(false);
+      const three = createMaskShape(['#'.repeat(65), '#'.repeat(65), '#'.repeat(65)]);
+      expect(isMaskSolidAt(three, 31, 1, true)).toBe(true);
+      expect(isMaskSolidAt(three, 32, 1, true)).toBe(true);
+      expect(isMaskSolidAt(three, 64, 1, true)).toBe(false);
+    });
   });
 
   test('a plain object with number[] words is a MaskShape, signed words included', () => {
@@ -310,7 +333,7 @@ describe('maskBoundsInto', () => {
     expect(out.height).toBeCloseTo(2 * half, 9);
   });
 
-  test('the bounds contain every solid cell corner of a turned, offset mask', () => {
+  test('the rect contains every corner of the bounds of a turned, offset mask', () => {
     const m = createMaskShape(['#..', '.#.', '..#', '###'], 2, -1);
     const p = pose(7, -3, 0.5, 2.5, 0.7, 1.5);
     const b = maskBoundsInto(m, p, rect());
@@ -572,11 +595,7 @@ describe('maskOverlapsMask', () => {
   test('agrees with a brute-force polygon test over random poses', () => {
     const a = createMaskShape(['#..#', '.##.', '#..#']);
     const b = createMaskShape(['.#.', '###', '.#.', '.#.'], 1, 2);
-    let seed = 12345;
-    const rnd = (): number => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 0x100000000;
-    };
+    const rnd = rng(12345);
     let hits = 0;
     for (let i = 0; i < 400; i++) {
       const pa = pose(rnd() * 6 - 3, rnd() * 6 - 3, 2, 1.5, rnd() * 7, 0.5 + rnd() * 2);

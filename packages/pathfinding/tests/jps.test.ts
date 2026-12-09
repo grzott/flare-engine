@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { findPath } from '../src/astar.js';
-import { createGrid, type Grid, setCost, setWalkable } from '../src/grid.js';
+import { createGrid, setCost, setWalkable } from '../src/grid.js';
 import { findPathJPS } from '../src/jps.js';
+import { expectLegalPath } from './support/fixtures.js';
 
 describe('findPathJPS', () => {
   test('trivial same-cell path', () => {
@@ -28,23 +29,18 @@ describe('findPathJPS', () => {
     const g = createGrid({ width: 5, height: 5 });
     const result = findPathJPS(g, 0, 0, 4, 0);
     expect(result).not.toBeNull();
-    expect(result!.path[0]).toEqual({ x: 0, y: 0 });
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 4, y: 0 });
+    // Four cardinal steps along the top row.
+    expect(result!.cost).toBe(4);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 4, y: 0 });
   });
 
   test('diagonal path', () => {
     const g = createGrid({ width: 5, height: 5 });
     const result = findPathJPS(g, 0, 0, 4, 4);
     expect(result).not.toBeNull();
-    expect(result!.path[0]).toEqual({ x: 0, y: 0 });
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 4, y: 4 });
-    // All intermediate steps should be diagonal
-    for (let i = 1; i < result!.path.length; i++) {
-      const dx = Math.abs(result!.path[i]!.x - result!.path[i - 1]!.x);
-      const dy = Math.abs(result!.path[i]!.y - result!.path[i - 1]!.y);
-      expect(dx).toBeLessThanOrEqual(1);
-      expect(dy).toBeLessThanOrEqual(1);
-    }
+    // Corner to corner on an open grid: four diagonal steps.
+    expect(result!.cost).toBeCloseTo(4 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 4, y: 4 });
   });
 
   test('returns null when no path exists', () => {
@@ -58,7 +54,11 @@ describe('findPathJPS', () => {
     for (let x = 0; x < 4; x++) setWalkable(g, x, 2, false);
     const result = findPathJPS(g, 0, 0, 0, 4);
     expect(result).not.toBeNull();
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 0, y: 4 });
+    // Row 2 is open only at (4,2), and no diagonal may pass the wall's tip at (3,2),
+    // so the route runs (4,1) → (4,2) → (4,3): two cardinal steps, with three
+    // cardinal and one diagonal step on each side to cover 4 columns and 1 row.
+    expect(result!.cost).toBeCloseTo(8 + 2 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 0, y: 4 });
   });
 
   test('JPS finds same-length path as A* on uniform grid', () => {
@@ -106,13 +106,8 @@ describe('findPathJPS', () => {
     setWalkable(g, 5, 2, false);
     const result = findPathJPS(g, 0, 0, 9, 5);
     expect(result).not.toBeNull();
-    // Every consecutive pair should differ by at most 1 in each axis
-    for (let i = 1; i < result!.path.length; i++) {
-      const dx = Math.abs(result!.path[i]!.x - result!.path[i - 1]!.x);
-      const dy = Math.abs(result!.path[i]!.y - result!.path[i - 1]!.y);
-      expect(dx).toBeLessThanOrEqual(1);
-      expect(dy).toBeLessThanOrEqual(1);
-    }
+    // Jump points are expanded back into single-cell steps.
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 9, y: 5 });
   });
 });
 
@@ -122,36 +117,6 @@ describe('findPathJPS', () => {
 // diagonally past a wall's tip, and switched rules whenever any tile on the grid
 // cost more than 1 (it then delegates to `findPath`).
 // ---------------------------------------------------------------------------
-
-type Pt = { x: number; y: number };
-
-function walkable(grid: Grid, x: number, y: number): boolean {
-  return (
-    x >= 0 && y >= 0 && x < grid.width && y < grid.height && grid.data[y * grid.width + x]! > 0
-  );
-}
-
-/** Every step moves one cell onto a walkable cell, no diagonal squeezes a corner, and the step lengths sum to `cost`. */
-function expectLegalPath(grid: Grid, path: readonly Pt[], cost: number, from: Pt, to: Pt): void {
-  expect(path[0]).toEqual(from);
-  expect(path[path.length - 1]).toEqual(to);
-  let sum = 0;
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1]!;
-    const b = path[i]!;
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    expect(Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && (dx !== 0 || dy !== 0)).toBe(true);
-    expect(walkable(grid, b.x, b.y)).toBe(true);
-    if (dx !== 0 && dy !== 0) {
-      expect(walkable(grid, a.x + dx, a.y) && walkable(grid, a.x, a.y + dy)).toBe(true);
-      sum += Math.SQRT2;
-    } else {
-      sum += 1;
-    }
-  }
-  expect(cost).toBeCloseTo(sum, 9);
-}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -193,7 +158,7 @@ describe('corner cutting — one rule for findPath and findPathJPS (#507)', () =
     expectLegalPath(g, jps!.path, jps!.cost, { x: 0, y: 0 }, { x: 1, y: 1 });
   });
 
-  test('the issue probe prints one cost for all three calls', () => {
+  test('around a long wall, findPath, findPathJPS and JPS delegating to A* report one cost', () => {
     const grid = createGrid({ width: 16, height: 16 });
     for (let y = 0; y < 12; y++) setWalkable(grid, 8, y, false);
     const astar = findPath(grid, 1, 1, 14, 14);

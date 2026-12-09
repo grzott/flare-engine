@@ -1,6 +1,7 @@
 import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
-import { addBody, createBody, createTimeline, createWorld, isAtRest, step } from '../src/index.js';
+import { addBody, createTimeline, isAtRest, step } from '../src/index.js';
+import { addDroppedBox, box, floorWorld, stackWorld } from './support.js';
 
 const LOOPS = 20_000;
 
@@ -28,14 +29,8 @@ const MAX_RETAINED_BYTES = 256 * 1024;
 
 describe('step retained heap', () => {
   it('retains nothing across steps in steady state', () => {
-    const world = createWorld({ gravity: { x: 0, y: 1800 } });
-    addBody(
-      world,
-      createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
-    );
-    for (let i = 0; i < 12; i++) {
-      addBody(world, createBody({ position: { x: i * 9 - 40, y: -i * 13 }, half: { x: 5, y: 5 } }));
-    }
+    const world = floorWorld();
+    for (let i = 0; i < 12; i++) addBody(world, box(i * 9 - 40, -i * 13));
 
     // Warm up: let the pools reach steady-state capacity and the pile settle.
     for (let i = 0; i < 600; i++) step(world, 1 / 120);
@@ -49,21 +44,8 @@ describe('step retained heap', () => {
   });
 
   it('retains nothing with sleeping on while bodies sleep and wake', () => {
-    const world = createWorld({
-      gravity: { x: 0, y: 1800 },
-      sleep: { linearThreshold: 14, angularThreshold: 1.5, steps: 30 },
-    });
-    addBody(
-      world,
-      createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
-    );
-    for (let i = 0; i < 3; i++) {
-      addBody(world, createBody({ position: { x: 0, y: 85 - i * 11 }, half: { x: 5, y: 5 } }));
-    }
-    const dropped = addBody(
-      world,
-      createBody({ position: { x: 3, y: -40 }, half: { x: 5, y: 5 } }),
-    );
+    const { world } = stackWorld({ linearThreshold: 14, angularThreshold: 1.5, steps: 30 });
+    const dropped = addDroppedBox(world);
     // Every 400 steps the landed box is put back above the stack by writing
     // its state (a write wake), so each cycle lands on the sleeping stack
     // (contact wake, one level per step) and everything sleeps again.

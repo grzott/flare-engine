@@ -1,25 +1,8 @@
-import { describe, expect, mock, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { Camera2D, SpriteBatch, tint } from '@flare-engine/render';
 import type { TileAnimation, TileLayer, TilemapData, TilesetRef } from '../src/tilemap-data.js';
-
-// Restore real @flare-engine/ecs FIRST — render/dist/index.mjs has a static
-// `import { defineComponent } from "@flare-engine/ecs"`.  If the ecs cache
-// holds the stripped mock { World, Position } (set by game-view.test.ts),
-// Bun throws SyntaxError when any code path loads @flare-engine/render dist.
-const _realEcs = await import('@flare-engine/ecs');
-mock.module('@flare-engine/ecs', () => ({ ..._realEcs }));
-
-// Restore real @flare-engine/render before loading TilemapRenderer.
-// game-view.test.ts and virtual-controls.test.ts mock @flare-engine/render
-// with stub Camera2D classes that lack getBoundsInto / setViewport.
-const _realRender = await import('@flare-engine/render');
-mock.module('@flare-engine/render', () => ({ ..._realRender }));
-const { Camera2D, SpriteBatch, tint } = await import('@flare-engine/render');
-
-// Dynamically import TilemapRenderer AFTER mocks are restored — tilemap-renderer.ts
-// imports SpriteBatch from '@flare-engine/render' (package name → dist), which
-// in turn imports { defineComponent } from '@flare-engine/ecs'.  Loading it
-// statically would trigger that chain before mock.module() runs.
-const { TilemapRenderer } = await import('../src/tilemap-renderer.js');
+import { TilemapRenderer } from '../src/tilemap-renderer.js';
+import { makeLayer, makeMap, makeTileset } from './fixtures/builders.js';
 
 // The module namespace, so a test can spy on an export the renderer must not call.
 const tilemapData = await import('../src/tilemap-data.js');
@@ -32,53 +15,14 @@ function mockImage() {
   };
 }
 
-function makeMap(): TilemapData {
-  const tiles = new Uint32Array(10 * 10);
-  // Fill with tile 1
-  for (let i = 0; i < tiles.length; i++) {
-    tiles[i] = 1;
-  }
-
-  const layer: TileLayer = {
-    type: 'tile',
-    name: 'ground',
-    width: 10,
-    height: 10,
-    tiles,
-    visible: true,
-    opacity: 1,
-    offsetX: 0,
-    offsetY: 0,
-    properties: {},
-  };
-
-  const tileset: TilesetRef = {
-    firstGid: 1,
-    name: 'terrain',
-    tileWidth: 16,
-    tileHeight: 16,
-    columns: 10,
-    tileCount: 100,
-    image: 'terrain.png',
-    imageWidth: 160,
-    imageHeight: 160,
-    tileProperties: new Map(),
-    solidTiles: new Set(),
-  };
-
-  return {
-    width: 10,
-    height: 10,
-    tileWidth: 16,
-    tileHeight: 16,
-    layers: [layer],
-    tilesets: [tileset],
-    properties: {},
-  };
+/** A 10x10 map filled with gid 1 from a 10-column, 100-tile `terrain` tileset. */
+function makeGroundMap(): TilemapData {
+  const layer = makeLayer(10, 10, new Array<number>(100).fill(1));
+  return makeMap([layer], [makeTileset({ columns: 10, tileCount: 100 })]);
 }
 
 /** Flushes `batch` and returns each queued tile's [dstX, dstY], sorted by row then column. */
-function queuedCells(batch: InstanceType<typeof SpriteBatch>): [number, number][] {
+function queuedCells(batch: SpriteBatch): [number, number][] {
   const cells: [number, number][] = [];
   batch.flush((_image, commands) => {
     for (const cmd of commands) cells.push([cmd.dstX, cmd.dstY]);
@@ -88,14 +32,14 @@ function queuedCells(batch: InstanceType<typeof SpriteBatch>): [number, number][
 
 describe('TilemapRenderer', () => {
   test('creates a renderer with a map', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     expect(renderer.map).toBe(map);
     expect(renderer.batch.count).toBe(0);
   });
 
   test('draws tiles within camera bounds', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     const image = mockImage();
     renderer.setTilesetImage('terrain', image);
@@ -115,7 +59,7 @@ describe('TilemapRenderer', () => {
   });
 
   test('culls tiles outside camera bounds', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     const image = mockImage();
     renderer.setTilesetImage('terrain', image);
@@ -134,7 +78,7 @@ describe('TilemapRenderer', () => {
   });
 
   test('a camera away from the map origin queues exactly the cells its view touches', () => {
-    const renderer = new TilemapRenderer(makeMap());
+    const renderer = new TilemapRenderer(makeGroundMap());
     renderer.setTilesetImage('terrain', mockImage());
 
     const camera = new Camera2D();
@@ -159,7 +103,7 @@ describe('TilemapRenderer', () => {
   });
 
   test('culling follows a non-zero layer offset', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const layer = map.layers[0] as TileLayer;
     layer.offsetX = 20;
     layer.offsetY = -6;
@@ -188,7 +132,7 @@ describe('TilemapRenderer', () => {
   });
 
   test('skips invisible layers', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     (map.layers[0]! as TileLayer).visible = false;
     const renderer = new TilemapRenderer(map);
     const image = mockImage();
@@ -199,13 +143,15 @@ describe('TilemapRenderer', () => {
     camera.x = 80;
     camera.y = 80;
 
+    let count = -1;
     renderer.draw(camera, (batch) => {
-      expect(batch.count).toBe(0);
+      count = batch.count;
     });
+    expect(count).toBe(0);
   });
 
   test('skips tiles with no tileset image', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     // Don't set any tileset image
 
@@ -214,13 +160,15 @@ describe('TilemapRenderer', () => {
     camera.x = 80;
     camera.y = 80;
 
+    let count = -1;
     renderer.draw(camera, (batch) => {
-      expect(batch.count).toBe(0);
+      count = batch.count;
     });
+    expect(count).toBe(0);
   });
 
   test('skips empty tiles (gid 0)', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     // Make half the tiles empty
     const layer = map.layers[0] as TileLayer;
     for (let i = 0; i < layer.tiles.length; i += 2) {
@@ -237,7 +185,7 @@ describe('TilemapRenderer', () => {
 
     let fullCount = 0;
     // First get fully visible tile count with all tiles
-    const fullMap = makeMap();
+    const fullMap = makeGroundMap();
     const fullRenderer = new TilemapRenderer(fullMap);
     fullRenderer.setTilesetImage('terrain', image);
     fullRenderer.draw(camera, (batch) => {
@@ -257,7 +205,7 @@ describe('TilemapRenderer', () => {
 
 describe('TilemapRenderer.drawInto', () => {
   test('queues tiles into an external batch, not into renderer.batch', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     const image = mockImage();
     renderer.setTilesetImage('terrain', image);
@@ -276,7 +224,7 @@ describe('TilemapRenderer.drawInto', () => {
   });
 
   test('drawInto queues the same tile count as draw()', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     const image = mockImage();
     renderer.setTilesetImage('terrain', image);
@@ -300,7 +248,7 @@ describe('TilemapRenderer.drawInto', () => {
   });
 
   test('drawInto defers flushing to the caller (queues without consuming)', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
 
@@ -324,22 +272,6 @@ describe('TilemapRenderer.drawInto', () => {
     });
     expect(flushedTotal).toBe(queued);
   });
-
-  test('draw() still passes all existing behavior after delegation refactor', () => {
-    const map = makeMap();
-    (map.layers[0]! as TileLayer).visible = false;
-    const renderer = new TilemapRenderer(map);
-    renderer.setTilesetImage('terrain', mockImage());
-
-    const camera = new Camera2D();
-    camera.setViewport(160, 160);
-    camera.x = 80;
-    camera.y = 80;
-
-    renderer.draw(camera, (batch) => {
-      expect(batch.count).toBe(0); // invisible layer → nothing queued
-    });
-  });
 });
 
 describe('TilemapRenderer — layer opacity and draw options', () => {
@@ -351,7 +283,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
     return camera;
   }
 
-  function flushAll(batch: InstanceType<typeof SpriteBatch>) {
+  function flushAll(batch: SpriteBatch) {
     const commands: Array<{ alpha: number; effect: unknown }> = [];
     let runs = 0;
     batch.flush((_image, run) => {
@@ -362,7 +294,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
   }
 
   test('a layer with opacity 0.4 queues every tile with alpha 0.4', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     (map.layers[0] as TileLayer).opacity = 0.4;
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
@@ -376,7 +308,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
   });
 
   test('alphaScale multiplies layer.opacity', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     (map.layers[0] as TileLayer).opacity = 0.5;
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
@@ -390,7 +322,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
   });
 
   test('drawInto with a shared effect sets it on every tile and keeps one batch run', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
     const night = tint({ r: 0.2, g: 0.2, b: 0.6, a: 1 }, 0.5);
@@ -405,7 +337,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
   });
 
   test('draw(camera, flush, opts) threads the same options', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     (map.layers[0] as TileLayer).opacity = 0.8;
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
@@ -429,7 +361,7 @@ describe('TilemapRenderer — layer opacity and draw options', () => {
   });
 
   test('the two-argument call is unchanged: alpha 1, no effect', () => {
-    const map = makeMap();
+    const map = makeGroundMap();
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
 
@@ -457,55 +389,12 @@ describe('TilemapRenderer — flip-bit source rect (regression)', () => {
     const FLIP_H_UINT = 0x80000000; // 2147483648 as float64 Number
     const flippedGid = 19 + FLIP_H_UINT; // 2147483667
 
-    const terrain: TilesetRef = {
-      firstGid: 1,
-      name: 'terrain',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount: 16,
-      image: 'terrain.png',
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-    };
-    const props: TilesetRef = {
-      firstGid: 17,
-      name: 'props',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount: 16,
-      image: 'props.png',
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-    };
     // Layer: col 0 = unflipped gid 19 (props, local 2), col 1 = H-flipped gid 2147483667.
     // Both map to localId=2, srcCol=2, srcRow=0 → srcX=32, srcY=0.
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 2,
-      height: 1,
-      tiles: new Uint32Array([19, flippedGid]),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
-    const map: TilemapData = {
-      width: 2,
-      height: 1,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers: [layer],
-      tilesets: [terrain, props],
-      properties: {},
-    };
+    const map = makeMap(
+      [makeLayer(2, 1, [19, flippedGid])],
+      [makeTileset(), makeTileset({ name: 'props', firstGid: 17 })],
+    );
 
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
@@ -581,40 +470,7 @@ describe('TilemapRenderer — flipped GIDs draw mirrored', () => {
   }
 
   function drawRow(offsetX = 0, offsetY = 0): Captured[] {
-    const tileset: TilesetRef = {
-      firstGid: 1,
-      name: 'terrain',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount: 16,
-      image: 'terrain.png',
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-    };
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 8,
-      height: 1,
-      tiles: new Uint32Array(gids),
-      visible: true,
-      opacity: 1,
-      offsetX,
-      offsetY,
-      properties: {},
-    };
-    const map: TilemapData = {
-      width: 8,
-      height: 1,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers: [layer],
-      tilesets: [tileset],
-      properties: {},
-    };
+    const map = makeMap([makeLayer(8, 1, gids, { offsetX, offsetY })], [makeTileset()]);
 
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
@@ -647,63 +503,7 @@ describe('TilemapRenderer — flipped GIDs draw mirrored', () => {
     return captured;
   }
 
-  function at(col: number): Captured {
-    const captured = drawRow();
-    expect(captured).toHaveLength(8);
-    return captured[col]!;
-  }
-
-  test('a plain gid draws unflipped with no rotation', () => {
-    const cmd = at(0);
-    expect(cmd.flipX).toBe(false);
-    expect(cmd.flipY).toBe(false);
-    expect(cmd.rotation).toBe(0);
-  });
-
-  test('an H-flipped gid sets flipX', () => {
-    const cmd = at(1);
-    expect(cmd.flipX).toBe(true);
-    expect(cmd.flipY).toBe(false);
-    expect(cmd.rotation).toBe(0);
-  });
-
-  test('a V-flipped gid sets flipY', () => {
-    const cmd = at(2);
-    expect(cmd.flipX).toBe(false);
-    expect(cmd.flipY).toBe(true);
-    expect(cmd.rotation).toBe(0);
-  });
-
-  test('a diagonally flipped gid turns a quarter turn about the tile centre', () => {
-    // D+H is Tiled's rotate-right: 90° clockwise, no mirror.
-    const cmd = at(4);
-    expect(cmd.flipX).toBe(false);
-    expect(cmd.flipY).toBe(false);
-    expect(cmd.rotation).toBe(QUARTER);
-    expect(cmd.anchorX).toBe(0.5);
-    expect(cmd.anchorY).toBe(0.5);
-  });
-
-  test('a diagonal-only gid queues flipY plus a CW quarter turn about the tile centre', () => {
-    // D alone is a transpose: render draws it as flipY, then rotates 90° CW.
-    const cmd = at(6);
-    expect(cmd.flipX).toBe(false);
-    expect(cmd.flipY).toBe(true);
-    expect(cmd.rotation).toBe(QUARTER);
-    expect(cmd.anchorX).toBe(0.5);
-    expect(cmd.anchorY).toBe(0.5);
-  });
-
-  test('a D+H+V gid queues flipX plus a CW quarter turn about the tile centre', () => {
-    const cmd = at(7);
-    expect(cmd.flipX).toBe(true);
-    expect(cmd.flipY).toBe(false);
-    expect(cmd.rotation).toBe(QUARTER);
-    expect(cmd.anchorX).toBe(0.5);
-    expect(cmd.anchorY).toBe(0.5);
-  });
-
-  test('every flip combination maps to the Tiled table and stays in its cell', () => {
+  test('every flip combination maps to the Tiled table, turns about the tile centre and stays in its cell', () => {
     const captured = drawRow();
     expect(captured).toHaveLength(8);
     for (let col = 0; col < 8; col++) {
@@ -716,6 +516,8 @@ describe('TilemapRenderer — flipped GIDs draw mirrored', () => {
       expect(cmd.flipX).toBe(want.flipX);
       expect(cmd.flipY).toBe(want.flipY);
       expect(cmd.rotation).toBe(want.rotation);
+      expect(cmd.anchorX).toBe(0.5);
+      expect(cmd.anchorY).toBe(0.5);
     }
   });
 
@@ -751,41 +553,8 @@ describe('TilemapRenderer — animated tiles', () => {
   }
 
   function makeAnimatedMap(gids: number[]): TilemapData {
-    const tileset: TilesetRef = {
-      firstGid: 1,
-      name: 'terrain',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount: 16,
-      image: 'terrain.png',
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-      animations: new Map([[0, makeAnimation()]]),
-    };
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: gids.length,
-      height: 1,
-      tiles: new Uint32Array(gids),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
-    return {
-      width: gids.length,
-      height: 1,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers: [layer],
-      tilesets: [tileset],
-      properties: {},
-    };
+    const tileset = makeTileset({ animations: new Map([[0, makeAnimation()]]) });
+    return makeMap([makeLayer(gids.length, 1, gids)], [tileset]);
   }
 
   function rowCamera(cols: number) {
@@ -805,7 +574,7 @@ describe('TilemapRenderer — animated tiles', () => {
     rotation: number;
   }
 
-  function capture(batch: InstanceType<typeof SpriteBatch>): Captured[] {
+  function capture(batch: SpriteBatch): Captured[] {
     const captured: Captured[] = [];
     batch.flush((_image, commands) => {
       for (const cmd of commands) {
@@ -944,42 +713,8 @@ describe('TilemapRenderer — drawInto stays on the non-allocating forms', () =>
       ends: Float64Array.of(0.1, 0.35, 0.5),
       duration: 0.5,
     };
-    const animations = new Map([[0, anim]]);
-    const tileset: TilesetRef = {
-      firstGid: 1,
-      name: 'terrain',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount: 16,
-      image: 'terrain.png',
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-      animations,
-    };
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 4,
-      height: 1,
-      tiles: new Uint32Array([1, 1 + 0x80000000, 4, 1]),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
-    const map: TilemapData = {
-      width: 4,
-      height: 1,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers: [layer],
-      tilesets: [tileset],
-      properties: {},
-    };
+    const tileset = makeTileset({ animations: new Map([[0, anim]]) });
+    const map = makeMap([makeLayer(4, 1, [1, 1 + 0x80000000, 4, 1])], [tileset]);
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
     const camera = new Camera2D();
@@ -1071,48 +806,15 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
     'props | src 0,0,16,16 | dst 84,-8,16,16 | anchor 0.5,0.5 | alpha 0.25 | rot 0q | flip -- | normal | plain',
   ];
 
-  function makeTileset(name: string, firstGid: number, tileCount = 16): TilesetRef {
-    return {
-      firstGid,
-      name,
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 4,
-      tileCount,
-      image: `${name}.png`,
-      imageWidth: 64,
-      imageHeight: 64,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-    };
-  }
+  const terrainTileset = (tileCount = 16) => makeTileset({ tileCount });
+  const propsTileset = () => makeTileset({ name: 'props', firstGid: 17 });
 
-  function makeLayer(gids: number[], width = gids.length): TileLayer {
-    return {
-      type: 'tile',
-      name: 'ground',
-      width,
-      height: gids.length / width,
-      tiles: new Uint32Array(gids),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
+  function gridLayer(gids: number[], width = gids.length): TileLayer {
+    return makeLayer(width, gids.length / width, gids);
   }
 
   function makeRunMap(layers: TileLayer[], tilesets?: TilesetRef[]): TilemapData {
-    const first = layers[0]!;
-    return {
-      width: first.width,
-      height: first.height,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers,
-      tilesets: tilesets ?? [makeTileset('terrain', 1), makeTileset('props', 17)],
-      properties: {},
-    };
+    return makeMap(layers, tilesets ?? [terrainTileset(), propsTileset()]);
   }
 
   function mapCamera(map: TilemapData) {
@@ -1137,7 +839,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   }
 
   // One line per queued command, in queue order, naming the image by label.
-  function dump(batch: InstanceType<typeof SpriteBatch>, labels: Map<unknown, string>): string[] {
+  function dump(batch: SpriteBatch, labels: Map<unknown, string>): string[] {
     const lines: string[] = [];
     batch.flush((_image, commands) => {
       for (const c of commands) {
@@ -1175,10 +877,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
     return dump(batch, labels);
   }
 
-  function drawnImages(
-    renderer: InstanceType<typeof TilemapRenderer>,
-    map: TilemapData,
-  ): unknown[] {
+  function drawnImages(renderer: TilemapRenderer, map: TilemapData): unknown[] {
     const batch = new SpriteBatch();
     renderer.drawInto(mapCamera(map), batch);
     const images: unknown[] = [];
@@ -1194,7 +893,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   }
 
   test('a row of two same-tileset runs resolves twice, not once per tile', () => {
-    const map = makeRunMap([makeLayer([1, 2, 3, 4, 17, 18, 19, 20])]);
+    const map = makeRunMap([gridLayer([1, 2, 3, 4, 17, 18, 19, 20])]);
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
     renderer.setTilesetImage('props', mockImage());
@@ -1208,7 +907,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('mixed runs A A B B A resolve three times', () => {
-    const map = makeRunMap([makeLayer([A, A, B, B, A])]);
+    const map = makeRunMap([gridLayer([A, A, B, B, A])]);
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
     renderer.setTilesetImage('props', mockImage());
@@ -1222,11 +921,11 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('empty, flipped and animated tiles do not break a run', () => {
-    const tilesets = [makeTileset('terrain', 1), makeTileset('props', 17)];
+    const tilesets = [terrainTileset(), propsTileset()];
     tilesets[0]!.animations = new Map([
       [1, { frames: Uint32Array.of(4, 5), ends: Float64Array.of(0.1, 0.2), duration: 0.2 }],
     ]);
-    const map = makeRunMap([makeLayer([A, 0, A + H, 3 + D + V, 0, B, B + H + V])], tilesets);
+    const map = makeRunMap([gridLayer([A, 0, A + H, 3 + D + V, 0, B, B + H + V])], tilesets);
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('terrain', mockImage());
     renderer.setTilesetImage('props', mockImage());
@@ -1240,7 +939,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('a run of tiles whose tileset has no image still resolves once', () => {
-    const map = makeRunMap([makeLayer([A, A, A, B, B])]);
+    const map = makeRunMap([gridLayer([A, A, A, B, B])]);
     const renderer = new TilemapRenderer(map);
     renderer.setTilesetImage('props', mockImage());
     const batch = new SpriteBatch();
@@ -1253,7 +952,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('a tileset without an image skips its tiles and draws the rest in place', () => {
-    const map = makeRunMap([makeLayer([A, A, B, B, A])]);
+    const map = makeRunMap([gridLayer([A, A, B, B, A])]);
     expect(drawRunMap(map, { props: mockImage() })).toEqual([
       'props | src 16,0,16,16 | dst 32,0,16,16 | anchor 0.5,0.5 | alpha 1 | rot 0q | flip -- | normal | plain',
       'props | src 16,0,16,16 | dst 48,0,16,16 | anchor 0.5,0.5 | alpha 1 | rot 0q | flip -- | normal | plain',
@@ -1261,7 +960,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('setTilesetImage mid-session takes effect on the next draw', () => {
-    const map = makeRunMap([makeLayer([A, A, B, B, A])]);
+    const map = makeRunMap([gridLayer([A, A, B, B, A])]);
     const renderer = new TilemapRenderer(map);
     const terrain = mockImage();
     const props = mockImage();
@@ -1278,7 +977,7 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
   });
 
   test('an image set before its tileset joins the map is used once the tileset is there', () => {
-    const map = makeRunMap([makeLayer([A, B])], [makeTileset('terrain', 1)]);
+    const map = makeRunMap([gridLayer([A, B])], [terrainTileset()]);
     const renderer = new TilemapRenderer(map);
     const terrain = mockImage();
     const props = mockImage();
@@ -1288,29 +987,29 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
     // Gid 18 has no tileset of its own yet, so it falls to the last one below it.
     expectSameImages(drawnImages(renderer, map), [terrain, terrain]);
 
-    map.tilesets.push(makeTileset('props', 17));
+    map.tilesets.push(propsTileset());
     expectSameImages(drawnImages(renderer, map), [terrain, props]);
   });
 
   test('a gid inside an earlier tileset tile count but past the next firstGid uses the later tileset', () => {
-    const tilesets = [makeTileset('terrain', 1, 100), makeTileset('props', 17)];
-    const map = makeRunMap([makeLayer([A, 20, A])], tilesets);
+    const tilesets = [terrainTileset(100), propsTileset()];
+    const map = makeRunMap([gridLayer([A, 20, A])], tilesets);
     expect(drawRunMap(map, { terrain: mockImage(), props: mockImage() })).toEqual(GOLDEN_OVERLAP);
   });
 
   test('a gid past the last tileset tile count still draws from the last tileset', () => {
-    const map = makeRunMap([makeLayer([B, 40, B])]);
+    const map = makeRunMap([gridLayer([B, 40, B])]);
     expect(drawRunMap(map, { terrain: mockImage(), props: mockImage() })).toEqual(GOLDEN_PAST_END);
   });
 
   test('tilesets out of firstGid order resolve as a front-to-back walk does', () => {
-    const tilesets = [makeTileset('props', 17), makeTileset('terrain', 1)];
-    const map = makeRunMap([makeLayer([20, 5, 20, 17])], tilesets);
+    const tilesets = [propsTileset(), terrainTileset()];
+    const map = makeRunMap([gridLayer([20, 5, 20, 17])], tilesets);
     expect(drawRunMap(map, { terrain: mockImage(), props: mockImage() })).toEqual(GOLDEN_UNSORTED);
   });
 
   test('two layers of flipped and animated tiles over two tilesets queue the recorded commands', () => {
-    const tilesets = [makeTileset('terrain', 1), makeTileset('props', 17)];
+    const tilesets = [terrainTileset(), propsTileset()];
     tilesets[0]!.animations = new Map([
       [
         1,
@@ -1320,11 +1019,11 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
     tilesets[1]!.animations = new Map([
       [2, { frames: Uint32Array.of(9, 10), ends: Float64Array.of(0.2, 0.4), duration: 0.4 }],
     ]);
-    const ground = makeLayer(
+    const ground = gridLayer(
       [A, A + H, B, B + V, A + D + H, 0, 19, 19 + D, 19 + H + V, 7, A + D + V, 32 + D + H + V],
       6,
     );
-    const overlay = makeLayer([0, 19 + H, A + V, 0, 16, 17], 6);
+    const overlay = gridLayer([0, 19 + H, A + V, 0, 16, 17], 6);
     overlay.opacity = 0.5;
     overlay.offsetX = 4;
     overlay.offsetY = -8;

@@ -7,6 +7,7 @@ import {
   octileDistance,
 } from '../src/astar.js';
 import { createGrid, setCost, setWalkable } from '../src/grid.js';
+import { expectLegalPath } from './support/fixtures.js';
 
 // ─── Heuristics ──────────────────────────────────────────────────
 
@@ -14,16 +15,23 @@ describe('heuristics', () => {
   test('manhattan distance', () => {
     expect(manhattanDistance(0, 0, 3, 4)).toBe(7);
     expect(manhattanDistance(1, 1, 1, 1)).toBe(0);
+    expect(manhattanDistance(3, 4, 0, 0)).toBe(7);
   });
 
-  test('octile distance', () => {
+  test('octile distance is the longer axis plus (sqrt2 - 1) times the shorter, in either order', () => {
     expect(octileDistance(0, 0, 1, 1)).toBeCloseTo(Math.SQRT2, 10);
     expect(octileDistance(0, 0, 3, 0)).toBe(3);
+    // One diagonal step and two straight ones, whichever axis is longer.
+    expect(octileDistance(0, 0, 1, 3)).toBeCloseTo(2 + Math.SQRT2, 10);
+    expect(octileDistance(0, 0, 3, 1)).toBeCloseTo(2 + Math.SQRT2, 10);
+    expect(octileDistance(3, 1, 0, 0)).toBeCloseTo(2 + Math.SQRT2, 10);
+    expect(octileDistance(1, 3, 0, 0)).toBeCloseTo(2 + Math.SQRT2, 10);
   });
 
   test('chebyshev distance', () => {
     expect(chebyshevDistance(0, 0, 3, 4)).toBe(4);
     expect(chebyshevDistance(0, 0, 5, 2)).toBe(5);
+    expect(chebyshevDistance(5, 2, 0, 0)).toBe(5);
   });
 
   test('euclidean distance', () => {
@@ -56,10 +64,10 @@ describe('findPath', () => {
     const g = createGrid({ width: 3, height: 3 });
     const result = findPath(g, 0, 0, 2, 2, { diagonal: true });
     expect(result).not.toBeNull();
-    expect(result!.path[0]).toEqual({ x: 0, y: 0 });
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 2, y: 2 });
-    // Diagonal path should be shorter than 5 steps (Manhattan would be 4)
-    expect(result!.path.length).toBeLessThanOrEqual(3);
+    // Two diagonal steps through the centre: three cells, against five for the 4-directional route.
+    expect(result!.path.length).toBe(3);
+    expect(result!.cost).toBeCloseTo(2 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 2, y: 2 });
   });
 
   test('returns null when start is blocked', () => {
@@ -87,11 +95,15 @@ describe('findPath', () => {
     for (let x = 0; x < 4; x++) setWalkable(g, x, 2, false);
     const result = findPath(g, 0, 0, 0, 4, { diagonal: true });
     expect(result).not.toBeNull();
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 0, y: 4 });
+    // No diagonal may pass the wall's tip at (3,2), so the route runs
+    // (4,1) → (4,2) → (4,3): two cardinal steps, with three cardinal and one
+    // diagonal step on each side to cover 4 columns and 1 row.
+    expect(result!.cost).toBeCloseTo(8 + 2 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 0, y: 4 });
   });
 
   test('weighted costs affect path choice', () => {
-    // 3x1 grid with expensive middle
+    // 3x3 grid with an expensive centre
     const g = createGrid({ width: 3, height: 3 });
     setCost(g, 1, 1, 100);
     const result = findPath(g, 0, 0, 2, 2, { diagonal: true });
@@ -130,24 +142,32 @@ describe('findPath', () => {
     expect(result).toBeNull();
   });
 
-  test('custom heuristic', () => {
+  test('a custom heuristic is called from each cell to the goal and the path stays legal', () => {
     const g = createGrid({ width: 5, height: 5 });
-    let heuristicCalled = false;
+    const calls: number[][] = [];
     const result = findPath(g, 0, 0, 4, 4, {
       heuristic: (ax, ay, bx, by) => {
-        heuristicCalled = true;
+        calls.push([ax, ay, bx, by]);
         return Math.abs(ax - bx) + Math.abs(ay - by);
       },
     });
-    expect(heuristicCalled).toBe(true);
+    // The open set is seeded with the heuristic from start to goal.
+    expect(calls[0]).toEqual([0, 0, 4, 4]);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const call of calls) expect(call.slice(2)).toEqual([4, 4]);
     expect(result).not.toBeNull();
+    // Manhattan overestimates diagonal moves, but each step down the main diagonal
+    // lowers f (g + sqrt2, h - 2), so the search still returns the four-diagonal route.
+    expect(result!.cost).toBeCloseTo(4 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 4, y: 4 });
   });
 
   test('large grid path exists', () => {
     const g = createGrid({ width: 50, height: 50 });
     const result = findPath(g, 0, 0, 49, 49);
     expect(result).not.toBeNull();
-    expect(result!.path[0]).toEqual({ x: 0, y: 0 });
-    expect(result!.path[result!.path.length - 1]).toEqual({ x: 49, y: 49 });
+    // Corner to corner on an open grid: 49 diagonal steps.
+    expect(result!.cost).toBeCloseTo(49 * Math.SQRT2, 9);
+    expectLegalPath(g, result!.path, result!.cost, { x: 0, y: 0 }, { x: 49, y: 49 });
   });
 });

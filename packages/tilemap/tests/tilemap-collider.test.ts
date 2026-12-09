@@ -1,49 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import { extractColliders } from '../src/tilemap-collider.js';
-import type { TileLayer, TilemapData, TilesetRef } from '../src/tilemap-data.js';
+import type { ObjectLayer, TileLayer, TilemapData } from '../src/tilemap-data.js';
+import { makeLayer, makeMap, makeTileset } from './fixtures/builders.js';
 
 function makeSolidMap(): TilemapData {
   // 4x3 grid, tiles 1-12
-  // Tileset: tiles 0 and 2 are solid (GIDs 1 and 3)
-  const tiles = new Uint32Array([1, 2, 3, 0, 5, 6, 7, 8, 9, 10, 11, 12]);
-  const layer: TileLayer = {
-    type: 'tile',
-    name: 'ground',
-    width: 4,
-    height: 3,
-    tiles,
-    visible: true,
-    opacity: 1,
-    offsetX: 0,
-    offsetY: 0,
-    properties: {},
-  };
+  // Tileset: local IDs 0 and 2 are solid (GIDs 1 and 3)
+  const layer = makeLayer(4, 3, [1, 2, 3, 0, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const tileset = makeTileset({ name: 'tiles', solidTiles: new Set([0, 2]) });
+  return makeMap([layer], [tileset]);
+}
 
-  const solidTiles = new Set([0, 2]); // local IDs 0 and 2 are solid
-
-  const tileset: TilesetRef = {
-    firstGid: 1,
-    name: 'tiles',
-    tileWidth: 16,
-    tileHeight: 16,
-    columns: 4,
-    tileCount: 16,
-    image: 'tiles.png',
-    imageWidth: 64,
-    imageHeight: 64,
-    tileProperties: new Map(),
-    solidTiles,
-  };
-
-  return {
-    width: 4,
-    height: 3,
-    tileWidth: 16,
-    tileHeight: 16,
-    layers: [layer],
-    tilesets: [tileset],
-    properties: {},
-  };
+// 'ground' (2 solid tiles) under 'decoration', where all 12 tiles are GID 1 (local 0, solid).
+function makeTwoLayerMap(): TilemapData {
+  const map = makeSolidMap();
+  map.layers.push(makeLayer(4, 3, new Array<number>(12).fill(1), { name: 'decoration' }));
+  return map;
 }
 
 describe('extractColliders', () => {
@@ -89,21 +61,7 @@ describe('extractColliders', () => {
   });
 
   test('filters by layer name', () => {
-    const map = makeSolidMap();
-    // Add another layer that has no solid tiles
-    const layer2: TileLayer = {
-      type: 'tile',
-      name: 'decoration',
-      width: 4,
-      height: 3,
-      tiles: new Uint32Array([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]), // all GID 1 (solid)
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
-    map.layers.push(layer2);
+    const map = makeTwoLayerMap();
 
     // Only extract from 'ground' layer
     const groundColliders = extractColliders(map, 'ground');
@@ -112,6 +70,47 @@ describe('extractColliders', () => {
     // Extract from 'decoration' layer — all 12 are GID 1 (local 0, solid)
     const decoColliders = extractColliders(map, 'decoration');
     expect(decoColliders).toHaveLength(12);
+  });
+
+  test('with no layer name, extracts from every tile layer in layer order', () => {
+    const colliders = extractColliders(makeTwoLayerMap());
+
+    // 2 from 'ground', then 12 from 'decoration'.
+    expect(colliders).toHaveLength(14);
+    expect(colliders.slice(0, 2).map((c) => c.gid)).toEqual([1, 3]);
+    expect(colliders.slice(2).every((c) => c.gid === 1)).toBe(true);
+  });
+
+  test('an object layer between the tile layers is skipped, not a stopping point', () => {
+    const map = makeTwoLayerMap();
+    const objects: ObjectLayer = {
+      type: 'object',
+      name: 'entities',
+      objects: [
+        {
+          id: 1,
+          name: 'crate',
+          type: 'Crate',
+          x: 0,
+          y: 0,
+          width: 16,
+          height: 16,
+          rotation: 0,
+          properties: {},
+        },
+      ],
+      visible: true,
+      opacity: 1,
+      properties: {},
+    };
+    map.layers.splice(1, 0, objects);
+
+    expect(extractColliders(map)).toHaveLength(14);
+    expect(extractColliders(map, 'entities')).toEqual([]);
+  });
+
+  test('a layer name matching no layer returns an empty array', () => {
+    expect(extractColliders(makeTwoLayerMap(), 'missing')).toEqual([]);
   });
 
   test('returns empty array when no solid tiles', () => {
@@ -147,40 +146,9 @@ describe('extractColliders — later rows on a non-square tile size', () => {
   // 3x3 grid of 16x8 tiles. Local id 2 (gid 3) is solid. Row 0 holds no solid tile:
   // the solids are an H-flipped gid 3 at (col 2, row 1) and a plain gid 3 at (col 0, row 2).
   function makeWideTileMap(offsetX = 0, offsetY = 0): TilemapData {
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 3,
-      height: 3,
-      tiles: new Uint32Array([1, 2, 0, 0, 1, 3 + 0x80000000, 3, 0, 2]),
-      visible: true,
-      opacity: 1,
-      offsetX,
-      offsetY,
-      properties: {},
-    };
-    const tileset: TilesetRef = {
-      firstGid: 1,
-      name: 'tiles',
-      tileWidth: 16,
-      tileHeight: 8,
-      columns: 4,
-      tileCount: 16,
-      image: 'tiles.png',
-      imageWidth: 64,
-      imageHeight: 32,
-      tileProperties: new Map(),
-      solidTiles: new Set([2]),
-    };
-    return {
-      width: 3,
-      height: 3,
-      tileWidth: 16,
-      tileHeight: 8,
-      layers: [layer],
-      tilesets: [tileset],
-      properties: {},
-    };
+    const layer = makeLayer(3, 3, [1, 2, 0, 0, 1, 3 + 0x80000000, 3, 0, 2], { offsetX, offsetY });
+    const tileset = makeTileset({ name: 'tiles', tileHeight: 8, solidTiles: new Set([2]) });
+    return makeMap([layer], [tileset]);
   }
 
   test('a collider is the tile centre with half extents (tileWidth / 2, tileHeight / 2)', () => {
@@ -207,56 +175,18 @@ describe('extractColliders — flip-bit regression', () => {
   // Uses arithmetic addition (+) to represent the real Tiled on-disk form (positive float64).
 
   function makeFlippedMap(): TilemapData {
-    const ts1: TilesetRef = {
-      firstGid: 1,
-      name: 'terrain',
-      tileWidth: 16,
-      tileHeight: 16,
-      columns: 5,
-      tileCount: 10,
-      image: 'terrain.png',
-      imageWidth: 80,
-      imageHeight: 32,
-      tileProperties: new Map(),
-      solidTiles: new Set(),
-    };
-    const ts2: TilesetRef = {
-      firstGid: 11,
+    const ts1 = makeTileset({ columns: 5, tileCount: 10 });
+    const ts2 = makeTileset({
       name: 'props',
-      tileWidth: 16,
-      tileHeight: 16,
+      firstGid: 11,
       columns: 5,
       tileCount: 10,
-      image: 'props.png',
-      imageWidth: 80,
-      imageHeight: 32,
-      tileProperties: new Map(),
       solidTiles: new Set([2]), // local id 2 is solid → GID 13
-    };
+    });
 
     const flippedGid = 13 + 0x80000000; // H-flipped GID 13 (props, local 2) — real unsigned Tiled value
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 3,
-      height: 1,
-      tiles: new Uint32Array([1, flippedGid, 0]), // terrain (not solid), flipped-solid, empty
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
-
-    return {
-      width: 3,
-      height: 1,
-      tileWidth: 16,
-      tileHeight: 16,
-      layers: [layer],
-      tilesets: [ts1, ts2],
-      properties: {},
-    };
+    // terrain (not solid), flipped-solid, empty
+    return makeMap([makeLayer(3, 1, [1, flippedGid, 0])], [ts1, ts2]);
   }
 
   test('flipped solid tile in tileset #2 resolves to tileset #2 (not #1)', () => {

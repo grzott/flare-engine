@@ -1,20 +1,25 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import type { Vec2Out } from '../../src/core/conventions';
 import { generateFracture } from '../../src/core/fracture/generate';
 import { packShardsInto } from '../../src/core/fracture/pack';
 import type { FractureMesh, ShardPacking } from '../../src/core/fracture/types';
 import type { FragmentPose } from '../../src/core/motion/pose';
+import type { RectLike } from '../../src/core/placement';
 import { presetDuration, type SnapshotPreset, shatter } from '../../src/core/presets';
 import { shardXformInto } from '../../src/fx/fragments';
 import { bakeShardAtlas } from '../../src/fx/web/bake';
 import { shatterEffect } from '../../src/fx/web/effects/shatter';
 import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import { createWebFxRuntime, type WebRunState } from '../../src/web/fx-runtime';
+import type { WebRunState } from '../../src/web/fx-runtime';
 import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
+import { forgetSource } from '../support/fresh';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
+
+let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -27,7 +32,11 @@ const HEIGHT_PX = RECT.height * PIXEL_RATIO;
 
 const runtimes: (FxRuntime & { dispose(): void })[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The runtime remembers what it has warned of for the life of the process, so each test takes
+  // a new one: it has warned of nothing, whatever ran before.
+  forgetSource('web/fx-runtime');
+  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
   Reflect.set(globalThis, 'innerWidth', 400);
   Reflect.set(globalThis, 'innerHeight', 300);
   Reflect.set(globalThis, 'devicePixelRatio', 2);
@@ -39,10 +48,10 @@ afterEach(() => {
   for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
 });
 
-/** A capture of `RECT` at pixel ratio 2, reaching 8 layout pixels beyond it. */
-const capture = (): FxImage => ({
-  width: (RECT.width + 2 * PADDING) * PIXEL_RATIO,
-  height: (RECT.height + 2 * PADDING) * PIXEL_RATIO,
+/** A capture of `rect` at pixel ratio 2, reaching 8 layout pixels beyond it. */
+const capture = (rect: RectLike = RECT): FxImage => ({
+  width: (rect.width + 2 * PADDING) * PIXEL_RATIO,
+  height: (rect.height + 2 * PADDING) * PIXEL_RATIO,
   pixelRatio: PIXEL_RATIO,
   padding: PADDING,
   handle: document.createElement('canvas'),
@@ -59,7 +68,14 @@ interface Played {
 /** Starts a run of `preset` that draws with the shatter effect, up to its first frame request. */
 async function play(
   preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource; mk?: MockKit } = {},
+  o: {
+    direction?: 1 | -1;
+    progress?: ProgressSource;
+    mk?: MockKit;
+    /** The press point in element pixels. */
+    press?: Vec2Out;
+    rect?: RectLike;
+  } = {},
 ): Promise<Played> {
   const mk = o.mk ?? makeMockKit();
   const canvas = document.createElement('canvas');
@@ -70,8 +86,9 @@ async function play(
     effects: () => shatterEffect,
   });
   runtimes.push(fx);
-  const image = capture();
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
+  const rect = o.rect ?? RECT;
+  const image = capture(rect);
+  const target: FakeTarget = { ...createFakeTarget({ rect }) };
   target.capture = () => Promise.resolve(image);
   target.hideSync = () => {
     target.hideSyncs++;
@@ -79,7 +96,7 @@ async function play(
   const events: string[] = [];
   fx.run(target, preset, {
     direction: o.direction ?? -1,
-    press: null,
+    press: o.press ?? null,
     progress: o.progress,
     onHandoff: () => events.push('handoff'),
     onEnd: (finished) => events.push(`end:${finished}`),
@@ -124,12 +141,17 @@ const drawOf = (mk: MockKit, n: number): AtlasDraw => {
 };
 
 /** Every sprite of `xforms` sits unturned on its piece's place in the capture's box. */
-function expectAtHome(mesh: FractureMesh, xforms: Float32Array, scale: number): void {
+function expectAtHome(
+  mesh: FractureMesh,
+  xforms: Float32Array,
+  scale: number,
+  rect: RectLike = RECT,
+): void {
   for (let i = 0; i < mesh.count; i++) {
     expect(xforms[i * 4]).toBeCloseTo(scale, 5);
     expect(xforms[i * 4 + 1]).toBeCloseTo(0, 5);
-    expect(xforms[i * 4 + 2]).toBeCloseTo(PADDING + mesh.bounds[i * 4]! * RECT.width, 3);
-    expect(xforms[i * 4 + 3]).toBeCloseTo(PADDING + mesh.bounds[i * 4 + 1]! * RECT.height, 3);
+    expect(xforms[i * 4 + 2]).toBeCloseTo(PADDING + mesh.bounds[i * 4]! * rect.width, 3);
+    expect(xforms[i * 4 + 3]).toBeCloseTo(PADDING + mesh.bounds[i * 4 + 1]! * rect.height, 3);
   }
 }
 
@@ -321,6 +343,108 @@ describe('the shatter effect', () => {
 
     expect(packingOf(mesh).scale).toBe(1);
     expectAtHome(mesh, drawOf(mk, 0).xforms, 1 / PIXEL_RATIO);
+  });
+
+  test('with a press point, the break is around it: the pieces are those of a focus there', async () => {
+    const preset = shatter();
+    expect(preset.fragment.focus).toBe('press');
+    // (20, 30) of the 100 by 40 element, as a share of its size.
+    const pressed = generateFracture(
+      { ...preset.fragment, focus: { x: 0.2, y: 0.75 } },
+      RECT.width,
+      RECT.height,
+    );
+    const centred = meshOf(preset);
+    expect([...pressed.bounds]).not.toEqual([...centred.bounds]);
+
+    const { mk } = await play(preset, { press: { x: 20, y: 30 } });
+    await flushFrames(1);
+
+    expect(mk.paths).toHaveLength(pressed.count);
+    expectAtHome(pressed, drawOf(mk, 0).xforms, 1 / PIXEL_RATIO);
+  });
+
+  test('with a press point, a radial force throws every piece away from it', async () => {
+    const press = { x: 20, y: 30 };
+    // Nothing but the force moves a piece, and nothing turns it off its line.
+    const preset = shatter({
+      physics: { gravity: 0, randomness: 0, spin: 0 },
+      release: { timingRandomness: 0 },
+    });
+    expect(preset.forces).toHaveLength(1);
+    expect(preset.forces[0]).toMatchObject({ kind: 'radial', origin: 'press' });
+    const mesh = generateFracture(
+      { ...preset.fragment, focus: { x: 0.2, y: 0.75 } },
+      RECT.width,
+      RECT.height,
+    );
+    const packing = packingOf(mesh);
+    const { mk } = await play(preset, { press });
+    // Half a second in: every piece was released within the first 0.15 s.
+    await flushFrames(31);
+
+    const { xforms } = drawOf(mk, 30);
+    let thrown = 0;
+    let towardsCentre = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      const scos = xforms[i * 4]!;
+      const ssin = xforms[i * 4 + 1]!;
+      const cx = (mesh.centroids[i * 2]! - mesh.bounds[i * 4]!) * WIDTH_PX * packing.scale;
+      const cy = (mesh.centroids[i * 2 + 1]! - mesh.bounds[i * 4 + 1]!) * HEIGHT_PX * packing.scale;
+      // Where the piece's centroid is now, and where it started, from the element's corner.
+      const x = scos * cx - ssin * cy + xforms[i * 4 + 2]! - PADDING;
+      const y = ssin * cx + scos * cy + xforms[i * 4 + 3]! - PADDING;
+      const homeX = mesh.centroids[i * 2]! * RECT.width;
+      const homeY = mesh.centroids[i * 2 + 1]! * RECT.height;
+      const moved = Math.hypot(x - homeX, y - homeY);
+      if (moved < 1) continue;
+      thrown++;
+      // Along the line from the press point through its home, outwards.
+      const away = Math.hypot(homeX - press.x, homeY - press.y);
+      const along = ((x - homeX) * (homeX - press.x) + (y - homeY) * (homeY - press.y)) / away;
+      expect(along / moved).toBeCloseTo(1, 3);
+      // A force from the element's centre would throw this piece the other way.
+      if ((x - homeX) * (RECT.width / 2 - homeX) + (y - homeY) * (RECT.height / 2 - homeY) > 0) {
+        towardsCentre++;
+      }
+    }
+    expect(thrown).toBe(mesh.count);
+    expect(towardsCentre).toBeGreaterThan(0);
+  });
+
+  test('a shard atlas over 2048 px is baked at half size, and its shards are drawn at twice theirs', async () => {
+    const CARD = { x: 0, y: 0, width: 1000, height: 1000 };
+    const preset = shatter();
+    const mesh = generateFracture(preset.fragment, CARD.width, CARD.height);
+    const packing = packShardsInto(mesh, 2000, 2000, 2, 2048, {
+      atlasW: 0,
+      atlasH: 0,
+      scale: 1,
+      rects: new Float32Array(mesh.count * 4),
+    });
+    // The bounding boxes of the pieces of a 2000 px square do not fit 2048 px at full size.
+    expect(packing.scale).toBe(0.5);
+
+    const { mk, events } = await play(preset, { rect: CARD });
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    const surface = mk.offscreen[0]!;
+    expect([surface.width, surface.height]).toEqual([packing.atlasW, packing.atlasH]);
+    expect(Math.max(surface.width, surface.height)).toBeLessThanOrEqual(2048);
+    const { xforms } = drawOf(mk, 0);
+    // An atlas pixel is two image pixels, and an image pixel half a layout pixel.
+    for (let i = 0; i < mesh.count; i++) expect(xforms[i * 4]).toBe(1);
+    expectAtHome(mesh, xforms, 1, CARD);
+    for (let i = 0; i < mesh.count; i++) {
+      // The centroid in the piece's source rect, in atlas pixels from the rect's corner.
+      const cx = (mesh.centroids[i * 2]! - mesh.bounds[i * 4]!) * 2000 * 0.5;
+      const cy = (mesh.centroids[i * 2 + 1]! - mesh.bounds[i * 4 + 1]!) * 2000 * 0.5;
+      const x = xforms[i * 4]! * cx - xforms[i * 4 + 1]! * cy + xforms[i * 4 + 2]!;
+      const y = xforms[i * 4 + 1]! * cx + xforms[i * 4]! * cy + xforms[i * 4 + 3]!;
+      expect(x).toBeCloseTo(PADDING + mesh.centroids[i * 2]! * CARD.width, 2);
+      expect(y).toBeCloseTo(PADDING + mesh.centroids[i * 2 + 1]! * CARD.height, 2);
+    }
   });
 
   test('with a quarter turn, a shard turns about its centroid, which lands on its pose', async () => {

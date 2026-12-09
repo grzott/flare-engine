@@ -2,16 +2,25 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { generateFracture } from '../../src/core/fracture/generate';
 import type { FractureMesh } from '../../src/core/fracture/types';
 import type { RectLike } from '../../src/core/placement';
-import { disintegrate, presetDuration, type SnapshotPreset, shatter } from '../../src/core/presets';
+import {
+  disintegrate,
+  dust,
+  presetDuration,
+  type SnapshotPreset,
+  shatter,
+} from '../../src/core/presets';
 import { grainsEffect } from '../../src/fx/web/effects/grains';
 import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import { createWebFxRuntime, type WebRunState } from '../../src/web/fx-runtime';
+import type { WebRunState } from '../../src/web/fx-runtime';
 import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
+import { forgetSource } from '../support/fresh';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
+
+let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -21,7 +30,11 @@ const PIXEL_RATIO = 2;
 
 const runtimes: (FxRuntime & { dispose(): void })[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The runtime remembers what it has warned of for the life of the process, so each test takes
+  // a new one: it has warned of nothing, whatever ran before.
+  forgetSource('web/fx-runtime');
+  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
   Reflect.set(globalThis, 'innerWidth', 400);
   Reflect.set(globalThis, 'innerHeight', 300);
   Reflect.set(globalThis, 'devicePixelRatio', 2);
@@ -328,6 +341,17 @@ describe('the grains effect', () => {
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test('a preset that does not break into pieces falls back, with one warning of its own', async () => {
+    const { events, target } = await play(dust());
+
+    expect(events).toEqual(['fallback']);
+    expect(target.hidden.value).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'the grains effect cannot draw a dust preset',
+    );
   });
 });
 

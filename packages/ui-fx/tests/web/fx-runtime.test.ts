@@ -3,19 +3,17 @@ import type { CanvasKit } from 'canvaskit-wasm';
 import { shatter } from '../../src/core/presets';
 import type { FxImage, FxRuntime } from '../../src/runtime/contracts';
 import type { AtlasPool } from '../../src/web/atlas';
-import { captureView, setWebRasterizer } from '../../src/web/capture';
-import {
-  createWebFxRuntime,
-  type WebEffect,
-  type WebEffects,
-  type WebRunState,
-} from '../../src/web/fx-runtime';
+import type { WebEffect, WebEffects, WebRunState } from '../../src/web/fx-runtime';
 import { settle, start } from '../fx/native/support';
 import { expectSameNodes, flushFrames, installDom, pendingFrameCount } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
+import { forgetSource } from '../support/fresh';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
+
+let { captureView, setWebRasterizer } = await import('../../src/web/capture');
+let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -72,7 +70,12 @@ function mount(
 
 const methods = (mk: MockKit): string[] => mk.calls.map((call) => call.method);
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Both modules remember what they have warned of for the life of the process, so each test
+  // takes new ones: they have warned of nothing, whatever ran before.
+  forgetSource('web/capture', 'web/fx-runtime');
+  ({ captureView, setWebRasterizer } = await import('../../src/web/capture'));
+  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
   Reflect.set(globalThis, 'innerWidth', 400);
   Reflect.set(globalThis, 'innerHeight', 300);
   Reflect.set(globalThis, 'devicePixelRatio', 2);
@@ -475,6 +478,37 @@ describe('when capture or CanvasKit fails', () => {
     expect(c.events).toEqual(['handoff']);
   });
 
+  test('in production a rejected kit load falls back and warns of nothing', async () => {
+    const { fx } = mount(spriteEffect(), {
+      kit: () => Promise.reject(new Error('offline')),
+    });
+    const before = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const { events } = start(fx, shatter());
+      await settle();
+      expect(events).toEqual(['fallback']);
+    } finally {
+      process.env.NODE_ENV = before;
+    }
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('a kit that does not load and a surface that cannot be made are warned of separately', async () => {
+    const a = mount(spriteEffect(), { kit: () => Promise.reject(new Error('offline')) });
+    start(a.fx, shatter());
+    await settle();
+    const b = mount();
+    b.mk.failSurface = true;
+    start(b.fx, shatter());
+    await settle();
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('CanvasKit did not load: offline.');
+    expect(String(warn.mock.calls[1]?.[0])).toContain('No WebGL surface could be made.');
+  });
+
   test('a kit load rejecting with the number Infinity falls back, and the warning names the full binary', async () => {
     const { fx } = mount(spriteEffect(), {
       kit: () => Promise.reject(Number.POSITIVE_INFINITY),
@@ -507,6 +541,8 @@ describe('when capture or CanvasKit fails', () => {
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);
     expect(pendingFrameCount()).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('A capture could not be uploaded or baked.');
   });
 
   test('an effect that throws on its first frame falls back; later, the run ends unfinished', async () => {
@@ -520,6 +556,8 @@ describe('when capture or CanvasKit fails', () => {
     await flushFrames(1);
     expect(first.events).toEqual(['fallback']);
     expect(first.target.hidden.value).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('An effect threw while drawing.');
 
     const late = spriteEffect();
     const write = late.frame;
@@ -612,6 +650,8 @@ describe('an effect that paints', () => {
     expect(mk.images[0]!.deleted).toBe(true);
     expect(target.hidden.value).toBe(0);
     expect(pendingFrameCount()).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('Error: bad shader');
   });
 
   test('an effect that cannot compile for the preset falls back before the capture is uploaded', async () => {
@@ -649,6 +689,8 @@ describe('an effect that paints', () => {
     expect(events).toEqual(['fallback']);
     expect(effect.log.at(-1)).toBe('release');
     expect(target.hidden.value).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('A capture could not be drawn.');
   });
 });
 

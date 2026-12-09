@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { shaderEffect } from '../../src/core/custom';
 import { dust, type SnapshotPreset } from '../../src/core/presets';
-import { customShaderEffect } from '../../src/fx/web/effects/custom-shader';
 import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import { createWebFxRuntime, type WebRunState } from '../../src/web/fx-runtime';
+import type { WebRunState } from '../../src/web/fx-runtime';
 import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { type CallRecord, type MockKit, makeMockKit } from '../support/mock-kit';
+import { forgetSource } from '../support/fresh';
+import { type CallRecord, lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
+
+let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
+let { customShaderEffect } = await import('../../src/fx/web/effects/custom-shader');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -30,7 +33,13 @@ half4 main(float2 xy) { return image.eval(xy); }`;
 
 const runtimes: (FxRuntime & { dispose(): void })[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The runtime and the shader effect remember what they have warned of for the life of the
+  // process, so each test takes new ones: they have warned of nothing, whatever ran before. The
+  // effect is loaded again as well, since it holds on to the module that keeps its warnings.
+  forgetSource('web/fx-runtime', 'fx/custom-shader', 'fx/web/effects/custom-shader');
+  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
+  ({ customShaderEffect } = await import('../../src/fx/web/effects/custom-shader'));
   Reflect.set(globalThis, 'innerWidth', 400);
   Reflect.set(globalThis, 'innerHeight', 300);
   Reflect.set(globalThis, 'devicePixelRatio', 2);
@@ -178,6 +187,20 @@ describe('the shader effect', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test('fills its rect with the shader of that frame: the paint of the rect holds it', async () => {
+    const { mk } = await play(shaderEffect({ sksl: PLAIN_SKSL }));
+    await flushFrames(1);
+    const first = lastRectShader(mk);
+    expect(first).toMatchObject({ sksl: PLAIN_SKSL });
+    expect(mk.callsOf('drawRect')).toHaveLength(1);
+
+    await flushFrames(1);
+    const second = lastRectShader(mk);
+    expect(second).toMatchObject({ sksl: PLAIN_SKSL });
+    expect(second === first).toBe(false);
+    expect(mk.callsOf('drawRect')).toHaveLength(2);
+  });
+
   test('a preset made anew for each run compiles its SkSL once per kit', async () => {
     const on = stage();
     await play(shaderEffect({ sksl: PLAIN_SKSL }), { on });
@@ -319,7 +342,6 @@ describe('the shader effect', () => {
   });
 });
 
-// Before any other fallback: the runtime warns of a run it could not set up once per process.
 describe('SkSL that breaks the contract', () => {
   test('missing u_progress: the contract error is thrown on the first run, and the fallback plays', async () => {
     const mk = makeMockKit();
@@ -446,6 +468,20 @@ describe('a shader effect that cannot draw', () => {
     expect(second.events).toEqual(['fallback']);
     expect(on.mk.effects).toHaveLength(1);
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test('two SkSL texts that cannot draw are warned of once each, in the order they ran', async () => {
+    const noSize =
+      'uniform shader image; uniform float u_progress; half4 main(float2 xy) { return image.eval(xy); }';
+    const on = stage();
+    await play(shaderEffect({ sksl: NO_PROGRESS_SKSL }), { on });
+    await play(shaderEffect({ sksl: noSize }), { on });
+    await play(shaderEffect({ sksl: NO_PROGRESS_SKSL }), { on });
+
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float u_progress". Playing the live fallback.',
+      'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float2 u_size". Playing the live fallback.',
+    ]);
   });
 });
 

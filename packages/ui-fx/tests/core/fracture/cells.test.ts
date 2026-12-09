@@ -39,4 +39,11 @@ describe('cellGridFor', () => {
     expect(() => cellGridFor(100, 100, 4, 0)).toThrow(RangeError);
     expect(() => cellGridFor(100, 100, 4, 2.5)).toThrow(RangeError);
   });
+
+  // Without its guard an infinite size would grow the cell forever instead of returning.
+  test('rejects an infinite size or cell', () => {
+    expect(() => cellGridFor(Number.POSITIVE_INFINITY, 100, 4, 3000)).toThrow(RangeError);
+    expect(() => cellGridFor(100, Number.POSITIVE_INFINITY, 4, 3000)).toThrow(RangeError);
+    expect(() => cellGridFor(100, 100, Number.POSITIVE_INFINITY, 3000)).toThrow(RangeError);
+  });
 });

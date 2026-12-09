@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { generateFracture } from '../../../src/core/fracture/generate';
 import type { FractureMesh } from '../../../src/core/fracture/types';
 import type { FragmentSpec } from '../../../src/core/presets';
-import { fragmentSpec, polygonArea, sumAreas, worstTurn } from '../../support/fracture';
+import {
+  fragmentSpec,
+  polygonArea,
+  polygonCentroid,
+  sumAreas,
+  worstTurn,
+} from '../../support/fracture';
 
 const PATTERNS = ['grid', 'jittered-grid', 'triangles', 'radial-glass', 'cells'] as const;
 /** The patterns that draw from the seed; `grid` and `cells` are fully regular. */
@@ -95,10 +101,10 @@ for (const pattern of PATTERNS) {
             seenMaxY = Math.max(seenMaxY, mesh.vertices[v * 2 + 1]!);
           }
           expect([minX, minY, maxX, maxY]).toEqual([seenMinX, seenMinY, seenMaxX, seenMaxY]);
-          expect(mesh.centroids[i * 2]!).toBeGreaterThanOrEqual(minX);
-          expect(mesh.centroids[i * 2]!).toBeLessThanOrEqual(maxX);
-          expect(mesh.centroids[i * 2 + 1]!).toBeGreaterThanOrEqual(minY);
-          expect(mesh.centroids[i * 2 + 1]!).toBeLessThanOrEqual(maxY);
+          // The bounds alone would not do: the stored centroid is clamped into them.
+          const centroid = polygonCentroid(mesh, i);
+          expect(Math.abs(mesh.centroids[i * 2]! - centroid.x)).toBeLessThan(1e-6);
+          expect(Math.abs(mesh.centroids[i * 2 + 1]! - centroid.y)).toBeLessThan(1e-6);
         }
       }
     });
@@ -165,6 +171,20 @@ describe('grid', () => {
     expect(leftOfSecond - rightOfFirst).toBeCloseTo(4, 3);
     expect(mesh.bounds[0]! * 400).toBeCloseTo(2, 3);
     expect(mesh.bounds[1]! * 200).toBeCloseTo(2, 3);
+  });
+
+  test('a piece flattened by the gap has no area, and its centroid is the middle of what is left', () => {
+    // Four 25 x 8 px pieces in a row. A 10 px gap is more than their height, so each collapses
+    // to a horizontal line 15 px long through its centre.
+    const mesh = generateFracture(fragmentSpec({ pattern: 'grid', count: 4, gap: 10 }), 100, 8);
+    expect(mesh.count).toBe(4);
+    for (let i = 0; i < 4; i++) {
+      expect(mesh.areas[i]).toBe(0);
+      expect(mesh.bounds[i * 4]!).toBeCloseTo(0.05 + i * 0.25, 6);
+      expect(mesh.bounds[i * 4 + 2]!).toBeCloseTo(0.2 + i * 0.25, 6);
+      expect(mesh.centroids[i * 2]!).toBeCloseTo(0.125 + i * 0.25, 6);
+      expect(mesh.centroids[i * 2 + 1]!).toBe(0.5);
+    }
   });
 });
 

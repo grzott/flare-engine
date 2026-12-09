@@ -25,6 +25,39 @@ export const polygonArea = (mesh: FractureMesh, i: number): number => {
 };
 
 /**
+ * Area centroid of piece `i`, from its stored vertices: the area-weighted mean of the centroids
+ * of the triangles fanned out from its first vertex. A piece with no area has no area centroid,
+ * so its vertex mean stands in.
+ */
+export const polygonCentroid = (mesh: FractureMesh, i: number): { x: number; y: number } => {
+  const start = mesh.vertexStart[i]!;
+  const n = mesh.vertexStart[i + 1]! - start;
+  const x0 = mesh.vertices[start * 2]!;
+  const y0 = mesh.vertices[start * 2 + 1]!;
+  let weight = 0;
+  let x = 0;
+  let y = 0;
+  for (let k = 1; k < n - 1; k++) {
+    const ax = mesh.vertices[(start + k) * 2]! - x0;
+    const ay = mesh.vertices[(start + k) * 2 + 1]! - y0;
+    const bx = mesh.vertices[(start + k + 1) * 2]! - x0;
+    const by = mesh.vertices[(start + k + 1) * 2 + 1]! - y0;
+    const signedArea = (ax * by - bx * ay) / 2;
+    weight += signedArea;
+    x += ((ax + bx) / 3) * signedArea;
+    y += ((ay + by) / 3) * signedArea;
+  }
+  if (weight !== 0) return { x: x0 + x / weight, y: y0 + y / weight };
+  let meanX = 0;
+  let meanY = 0;
+  for (let v = start; v < start + n; v++) {
+    meanX += mesh.vertices[v * 2]! / n;
+    meanY += mesh.vertices[v * 2 + 1]! / n;
+  }
+  return { x: meanX, y: meanY };
+};
+
+/**
  * The smallest and largest cross product of consecutive edges over every piece. A convex piece
  * turns one way only, so within a piece they never have opposite signs; `worst` is the largest
  * magnitude found on the minority side of any piece (0 for exactly convex pieces).

@@ -13,13 +13,16 @@ import {
 import { dustEffect } from '../../src/fx/web/effects/dust';
 import { emergeEffect } from '../../src/fx/web/effects/emerge';
 import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import { createWebFxRuntime, type WebEffect, type WebRunState } from '../../src/web/fx-runtime';
+import type { WebEffect, WebRunState } from '../../src/web/fx-runtime';
 import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { type CallRecord, type MockKit, makeMockKit } from '../support/mock-kit';
+import { forgetSource } from '../support/fresh';
+import { type CallRecord, lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
 
 installDom();
+
+let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -29,7 +32,11 @@ const PIXEL_RATIO = 2;
 
 const runtimes: (FxRuntime & { dispose(): void })[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The runtime remembers what it has warned of for the life of the process, so each test takes
+  // a new one: it has warned of nothing, whatever ran before.
+  forgetSource('web/fx-runtime');
+  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
   Reflect.set(globalThis, 'innerWidth', 400);
   Reflect.set(globalThis, 'innerHeight', 300);
   Reflect.set(globalThis, 'devicePixelRatio', 2);
@@ -194,7 +201,9 @@ describe('the dust effect', () => {
   test('fills the rect with the shader, made from the packed uniforms', async () => {
     const preset = dust({ sweepAngle: 37, edgeColor: '#ff0000', spread: 32, seed: 7 });
     const { mk } = await play(preset);
-    await flushFrames(2);
+    await flushFrames(1);
+    const first = lastRectShader(mk);
+    await flushFrames(1);
 
     const given = uniformsOf(mk, 1);
     expect(given).toBeInstanceOf(Float32Array);
@@ -209,11 +218,11 @@ describe('the dust effect', () => {
     );
     for (let i = 0; i < DUST_UNIFORM_FLOATS; i++) expect(given[i]).toBeCloseTo(expected[i]!, 5);
 
-    // The paint of the rect holds the shader of that frame.
-    const shader = mk.callsOf('setShader')[1]!.args[0];
+    // The paint of the rect holds the shader of that frame, not the one of the frame before.
+    const shader = lastRectShader(mk);
     expect(shader).toMatchObject({ sksl: DUST_SKSL });
-    const [, paint] = callOf(mk, 'drawRect', 1).args;
-    expect(paint).toBeDefined();
+    expect(shader === first).toBe(false);
+    expect(mk.callsOf('drawRect')).toHaveLength(2);
   });
 
   test('gives the shader the capture as its one child, cut off at its edges', async () => {
@@ -465,6 +474,9 @@ describe('the shader emerge effect', () => {
     // The shader of the frame came from the effect `Make` returned.
     expect(mk.callsOf('makeShaderWithChildren')).toHaveLength(1);
     expect(mk.callsOf('setShader')[0]!.args[0]).toMatchObject({ sksl: EMERGE_SKSL });
+    // The paint of the rect holds that shader.
+    expect(lastRectShader(mk)).toMatchObject({ sksl: EMERGE_SKSL });
+    expect(mk.callsOf('drawRect')).toHaveLength(1);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -649,7 +661,7 @@ describe('the shader emerge effect', () => {
     expect(events).toEqual(['handoff']);
   });
 
-  test('SkSL that does not compile plays the live fallback, and leaves nothing behind', async () => {
+  test('SkSL that does not compile plays the live fallback, with one warning, and leaves nothing behind', async () => {
     const mk = makeMockKit();
     mk.failEffect = true;
     const { events, target } = await play(shader(), { on: emergeStage(mk) });
@@ -662,6 +674,8 @@ describe('the shader emerge effect', () => {
     expect(mk.images[0]!.deleted).toBe(true);
     expect(mk.liveShaders).toBe(0);
     expect(mk.deletedPaints).toBe(mk.paints - 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('the emerge shader did not compile');
   });
 
   test('a preset that is not emerge falls back', async () => {

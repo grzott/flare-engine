@@ -77,14 +77,18 @@ describe('createFractureCache', () => {
   test('defaults to 32 entries', () => {
     const cache = createFractureCache();
     const first = generateFracture(fragmentSpec({ seed: 0 }), 300, 200, cache);
-    for (let seed = 1; seed < 32; seed++) {
+    const second = generateFracture(fragmentSpec({ seed: 1 }), 300, 200, cache);
+    for (let seed = 2; seed < 32; seed++) {
       generateFracture(fragmentSpec({ seed }), 300, 200, cache);
     }
+    // All 32 fit: reading seed 0 finds it, and leaves seed 1 the oldest.
     expect(generateFracture(fragmentSpec({ seed: 0 }), 300, 200, cache)).toBe(first);
+    expect(cache.entries.size).toBe(32);
     generateFracture(fragmentSpec({ seed: 32 }), 300, 200, cache);
-    // Seed 1 is now the oldest of 33, so it was evicted.
-    const again = generateFracture(fragmentSpec({ seed: 0 }), 300, 200, cache);
-    expect(again).toBe(first);
+    // A 33rd does not: it evicts seed 1, so asking for seed 1 again builds a new mesh.
+    expect(cache.entries.size).toBe(32);
+    expect(generateFracture(fragmentSpec({ seed: 0 }), 300, 200, cache)).toBe(first);
+    expect(generateFracture(fragmentSpec({ seed: 1 }), 300, 200, cache)).not.toBe(second);
   });
 
   test('rejects a capacity that is not a positive integer', () => {

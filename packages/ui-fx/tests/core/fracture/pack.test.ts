@@ -66,10 +66,15 @@ describe('packShardsInto', () => {
   }
 
   test('padding and maxAtlas default to 2 and 2048', () => {
-    const mesh = generateFracture(fragmentSpec({ count: 40 }), 320, 200);
-    const explicit = packShardsInto(mesh, 320, 200, 2, 2048, packingFor(mesh));
-    const defaulted = packShardsInto(mesh, 320, 200, undefined, undefined, packingFor(mesh));
-    expect(defaulted).toEqual(explicit);
+    // Large enough that a 2048 atlas forces the scale down, so the maxAtlas default takes part.
+    const mesh = generateFracture(fragmentSpec({ count: 300 }), 1080, 1920);
+    const pack = (padding?: number, maxAtlas?: number): ShardPacking =>
+      packShardsInto(mesh, 1080, 1920, padding, maxAtlas, packingFor(mesh));
+    const defaulted = pack();
+    expect(defaulted).toEqual(pack(2, 2048));
+    expect(defaulted.scale).toBeLessThan(1);
+    expect(defaulted).not.toEqual(pack(2, 4096));
+    expect(defaulted).not.toEqual(pack(3, 2048));
   });
 
   test('a 1080x1920 element with 300 shards is scaled down into a 2048 atlas', () => {
@@ -117,5 +122,16 @@ describe('packShardsInto', () => {
   test('rejects a negative padding', () => {
     const mesh = generateFracture(fragmentSpec({ count: 40 }), 320, 200);
     expect(() => packShardsInto(mesh, 320, 200, -1, 2048, packingFor(mesh))).toThrow(RangeError);
+  });
+
+  test('rejects a padding that is not finite, by the padding guard', () => {
+    const mesh = generateFracture(fragmentSpec({ count: 40 }), 320, 200);
+    // Without the guard these still end in the "do not fit" RangeError, so the message is matched.
+    for (const padding of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const pack = (): ShardPacking =>
+        packShardsInto(mesh, 320, 200, padding, 2048, packingFor(mesh));
+      expect(pack).toThrow(RangeError);
+      expect(pack).toThrow(`packShardsInto: padding must be a finite number >= 0, got ${padding}`);
+    }
   });
 });

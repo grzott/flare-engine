@@ -10,6 +10,27 @@ const draw = (st: PrngStream, n: number): number[] => {
 const CONCERNS = ['sites', 'velocity', 'timing', 'noise'] as const;
 
 describe('createStream / nextUnit', () => {
+  // The literals come from a separate mulberry32 written in BigInt arithmetic, seeded with
+  // `seed ^ salt` as a uint32. A change to a salt, the increment, a shift or a multiplier moves
+  // them, and with them the look of every seeded effect.
+  test('the draws of a seed and concern are the documented mulberry32 sequence', () => {
+    const st = createStream(1, 'sites');
+    expect(st.s).toBe(-1640531528);
+    expect(draw(st, 4)).toEqual([
+      0.18967728852294385, 0.31778763560578227, 0.7830808095168322, 0.5346624867524952,
+    ]);
+    expect(st.s).toBe(1390764428);
+  });
+
+  test('each concern has its own salt', () => {
+    expect(createStream(1, 'velocity').s).toBe(-2048144790);
+    expect(createStream(1, 'timing').s).toBe(-1028477388);
+    expect(createStream(1, 'noise').s).toBe(668265262);
+    expect(nextUnit(createStream(1, 'velocity'))).toBe(0.6375652139540762);
+    expect(nextUnit(createStream(1, 'timing'))).toBe(0.0203582551330328);
+    expect(nextUnit(createStream(1, 'noise'))).toBe(0.838685640366748);
+  });
+
   test('the same seed and concern give the same 1,000 values', () => {
     for (const concern of CONCERNS) {
       expect(draw(createStream(7, concern), 1000)).toEqual(draw(createStream(7, concern), 1000));

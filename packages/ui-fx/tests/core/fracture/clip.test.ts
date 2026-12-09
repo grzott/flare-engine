@@ -7,13 +7,21 @@ const clip = (points: readonly number[]): number[] => {
   return Array.from(out.subarray(0, n * 2));
 };
 
+/** Shoelace area with its sign: the same polygon wound the other way gives the negative. */
 const area = (points: readonly number[]): number => {
   let twice = 0;
   for (let i = 0; i < points.length; i += 2) {
     const j = (i + 2) % points.length;
     twice += points[i]! * points[j + 1]! - points[j]! * points[i + 1]!;
   }
-  return Math.abs(twice) / 2;
+  return twice / 2;
+};
+
+/** The same vertices in the opposite order. */
+const reversed = (points: readonly number[]): number[] => {
+  const out: number[] = [];
+  for (let i = points.length - 2; i >= 0; i -= 2) out.push(points[i]!, points[i + 1]!);
+  return out;
 };
 
 describe('clipPolygonToUnitInto', () => {
@@ -36,10 +44,25 @@ describe('clipPolygonToUnitInto', () => {
   test('a polygon across one edge keeps the part inside', () => {
     // Half of a square centred on the right edge.
     const clipped = clip([0.5, 0.25, 1.5, 0.25, 1.5, 0.75, 0.5, 0.75]);
-    expect(area(clipped)).toBeCloseTo(0.25, 6);
-    for (let i = 0; i < clipped.length; i++) {
-      expect(clipped[i]!).toBeGreaterThanOrEqual(0);
-      expect(clipped[i]!).toBeLessThanOrEqual(1);
+    expect(clipped).toEqual([0.5, 0.25, 1, 0.25, 1, 0.75, 0.5, 0.75]);
+  });
+
+  test('a new vertex lies exactly on the edge that cut it, whatever the coordinates', () => {
+    // None of these coordinates is a binary fraction, so a cut found by interpolating along the
+    // edge would land a rounding error off the boundary.
+    for (const [x0, y0] of [
+      [-0.3, 0.1],
+      [-0.1, 0.3],
+      [-0.7, 0.45],
+      [-0.9, 0.6],
+    ] as const) {
+      const acrossLeft = clip([x0, y0, 0.7, 0.2, 0.4, 0.9]);
+      expect(acrossLeft.length / 2).toBe(4);
+      expect(acrossLeft.filter((value, i) => i % 2 === 0 && Object.is(value, 0))).toHaveLength(2);
+      // The same triangle mirrored in the diagonal crosses the top edge instead.
+      const acrossTop = clip([y0, x0, 0.9, 0.4, 0.2, 0.7]);
+      expect(acrossTop.length / 2).toBe(4);
+      expect(acrossTop.filter((value, i) => i % 2 === 1 && Object.is(value, 0))).toHaveLength(2);
     }
   });
 
@@ -50,12 +73,22 @@ describe('clipPolygonToUnitInto', () => {
     expect(area(clipped)).toBeCloseTo(0.75 * 0.75 - (0.25 * 0.25) / 2, 6);
   });
 
-  test('either winding gives the same area', () => {
+  test('the result keeps the winding of the input', () => {
     const forward = [0.5, -0.5, 1.5, 0.5, 0.5, 1.5, -0.5, 0.5];
     const backward = [-0.5, 0.5, 0.5, 1.5, 1.5, 0.5, 0.5, -0.5];
-    expect(area(clip(forward))).toBeCloseTo(area(clip(backward)), 6);
     // The diamond's sides pass through the square's corners, so all of the square is inside it.
     expect(area(clip(forward))).toBeCloseTo(1, 6);
+    expect(area(clip(backward))).toBeCloseTo(-1, 6);
+
+    const corner = [0.25, 0.25, 1.5, 0.25, 0.25, 1.5];
+    const cornerArea = 0.75 * 0.75 - (0.25 * 0.25) / 2;
+    expect(area(clip(corner))).toBeCloseTo(cornerArea, 6);
+    expect(area(clip(reversed(corner)))).toBeCloseTo(-cornerArea, 6);
+  });
+
+  test('a corner the polygon only touches is kept once, not doubled', () => {
+    expect(clip([0.5, -0.5, 1.5, 0.5, 0.5, 1.5, -0.5, 0.5])).toEqual([0, 0, 1, 0, 1, 1, 0, 1]);
+    expect(clip([-0.5, 0.5, 0.5, 1.5, 1.5, 0.5, 0.5, -0.5]).length / 2).toBe(4);
   });
 
   test('reads only the first n vertices of src', () => {
@@ -68,5 +101,8 @@ describe('clipPolygonToUnitInto', () => {
   test('rejects an out buffer too small for the worst case', () => {
     const src = Float32Array.from([0.1, 0.1, 0.9, 0.1, 0.5, 0.9]);
     expect(() => clipPolygonToUnitInto(src, 3, new Float32Array(6))).toThrow(RangeError);
+    // 3 vertices can become 7, which is 14 numbers.
+    expect(() => clipPolygonToUnitInto(src, 3, new Float32Array(13))).toThrow(RangeError);
+    expect(clipPolygonToUnitInto(src, 3, new Float32Array(14))).toBe(3);
   });
 });

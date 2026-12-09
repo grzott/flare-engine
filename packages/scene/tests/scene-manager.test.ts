@@ -995,6 +995,155 @@ describe('SceneManager — async preload', () => {
   });
 });
 
+describe('SceneManager — rejected onPreload (instant go / push)', () => {
+  /**
+   * Registers `level`, whose `onPreload` rejects on the first attempt only.
+   * Every instance logs all hooks; the built instances are returned in order.
+   */
+  function registerFailingOnce(mgr: SceneManager, log: string[], error: Error): Scene[] {
+    const logging = createTestScene('level', log);
+    const instances: Scene[] = [];
+    let failed = false;
+    mgr.register('level', (world, camera) => {
+      const scene: Scene = {
+        ...logging(world, camera),
+        onPreload(): Promise<void> {
+          log.push('level:preload');
+          if (failed) return Promise.resolve();
+          failed = true;
+          return Promise.reject(error);
+        },
+      };
+      instances.push(scene);
+      return scene;
+    });
+    return instances;
+  }
+
+  it('instant go(): rejects with the onPreload error and leaves no current scene', async () => {
+    const log: string[] = [];
+    const error = new Error('asset fail');
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    registerFailingOnce(mgr, log, error);
+    await mgr.go('first');
+    log.length = 0;
+
+    await expect(mgr.go('level')).rejects.toBe(error);
+
+    expect(log).toEqual(['first:exit', 'first:destroy', 'level:preload', 'level:destroy']);
+    expect(mgr.current).toBeUndefined();
+    expect(mgr.stackSize).toBe(0);
+  });
+
+  it('instant go(): a retry preloads, inits and enters a fresh instance', async () => {
+    const log: string[] = [];
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    const instances = registerFailingOnce(mgr, log, new Error('asset fail'));
+    await mgr.go('first');
+    await mgr.go('level').catch(() => {});
+    log.length = 0;
+
+    await mgr.go('level');
+
+    expect(log).toEqual(['level:preload', 'level:init', 'level:enter']);
+    expect(instances).toHaveLength(2);
+    expect(instances[1]).not.toBe(instances[0]);
+    expect(mgr.current).toBe(instances[1]);
+    expect(mgr.stackSize).toBe(1);
+  });
+
+  it('push(): rejects with the onPreload error and re-enters the scene below with no data', async () => {
+    const log: string[] = [];
+    const error = new Error('asset fail');
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    registerFailingOnce(mgr, log, error);
+    await mgr.go('first');
+    log.length = 0;
+
+    await expect(mgr.push('level', 'payload')).rejects.toBe(error);
+
+    expect(log).toEqual(['first:exit', 'level:preload', 'level:destroy', 'first:enter']);
+    expect(mgr.current?.name).toBe('first');
+    expect(mgr.stackSize).toBe(1);
+  });
+
+  it('push(): a retry exits the scene below once, then preloads, inits and enters', async () => {
+    const log: string[] = [];
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    const instances = registerFailingOnce(mgr, log, new Error('asset fail'));
+    await mgr.go('first');
+    await mgr.push('level').catch(() => {});
+    log.length = 0;
+
+    await mgr.push('level', 'payload');
+
+    expect(log).toEqual(['first:exit', 'level:preload', 'level:init', 'level:enter:payload']);
+    expect(instances).toHaveLength(2);
+    expect(mgr.current).toBe(instances[1]);
+    expect(mgr.stackSize).toBe(2);
+  });
+
+  it('overlay push(): rejects and gives the scene below no lifecycle call', async () => {
+    const log: string[] = [];
+    const error = new Error('asset fail');
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    registerFailingOnce(mgr, log, error);
+    await mgr.go('first');
+    log.length = 0;
+
+    await expect(mgr.push('level', undefined, { overlay: true })).rejects.toBe(error);
+
+    expect(log).toEqual(['level:preload', 'level:destroy']);
+    expect(mgr.current?.name).toBe('first');
+    expect(mgr.stackSize).toBe(1);
+
+    log.length = 0;
+    await mgr.push('level', undefined, { overlay: true });
+    expect(log).toEqual(['level:preload', 'level:init', 'level:enter']);
+    expect(mgr.stackSize).toBe(2);
+  });
+
+  it('no hook runs twice and none is skipped across the failure and the retry', async () => {
+    const log: string[] = [];
+    const mgr = new SceneManager();
+    mgr.register('first', createTestScene('first', log));
+    registerFailingOnce(mgr, log, new Error('asset fail'));
+    await mgr.go('first');
+
+    await mgr.push('level').catch(() => {});
+    await mgr.push('level');
+    mgr.pop();
+    mgr.destroy();
+
+    // `level` is built twice: the failed instance gets preload + destroy only,
+    // the retried one the full cycle. `first` exits once per push and is
+    // re-entered once after the failure and once by the pop.
+    expect(log).toEqual([
+      'first:preload',
+      'first:init',
+      'first:enter',
+      'first:exit',
+      'level:preload',
+      'level:destroy',
+      'first:enter',
+      'first:exit',
+      'level:preload',
+      'level:init',
+      'level:enter',
+      'level:exit',
+      'level:destroy',
+      'first:enter',
+      'first:exit',
+      'first:destroy',
+    ]);
+  });
+});
+
 describe('SceneManager — dev warning', () => {
   const g = globalThis as unknown as Record<string, unknown>;
   let originalDev: unknown;

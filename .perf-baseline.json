@@ -302,9 +302,9 @@
       "measuredAt": "2026-11-16"
     },
     "@flare-engine/scene": {
-      "ceiling": 17618,
-      "measured": 16016,
-      "measuredAt": "2026-11-06"
+      "ceiling": 20074,
+      "measured": 18249,
+      "measuredAt": "2026-12-09"
     },
     "@flare-engine/shapes": {
       "ceiling": 56550,
@@ -573,6 +573,10 @@
     {
       "date": "2026-12-09",
       "reason": "Issue #767 (owner decisions D2-D4 of #765): events ceiling raised 9706 -> 12138 B (measured 11034 x1.1), pending the owner's approval of the PR. Signal.add and EventEmitter.on now cancel a pending removal of the same handler (a swap-remove over the pending list), and Signal.clear() and EventEmitter.removeAll() called during an emit queue a deferred removal per subscribed handler in place of clearing at once. The class docstrings state the clear and re-add rules, the once() JSDoc states that only its Unsubscribe removes it, and the README gains three lines on the same. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 9706 B and this change adds at least 1328 B to the tarball; the last recorded measurement is 8823 B (2026-09-08), so part of the 2211 B since then may belong to earlier changes that stayed under the ceiling. packages/events/src/signal.ts and emitter.ts together go 6892 -> 9517 B raw and README.md 1428 -> 2008 B; the tarball ships the sources in index.mjs, index.js and both source maps' sourcesContent, comments included, and the docstrings again in both declaration files. emit() is unchanged. A defect fix plus its documentation, not a regression."
+    },
+    {
+      "date": "2026-12-09",
+      "reason": "Issue #788 (owner decision D6 of #765): scene ceiling raised 17618 -> 20074 B (measured 18249 x1.1), pending the owner's approval of the PR. When onPreload rejects on an instant go() or a push(), SceneManager now gives the target onDestroy, drops it from the cache and the initialized set, and rethrows; a non-overlay push() also calls onEnter() on the scene below. The guard-and-destroy body of _discardPending moved into a private _destroyUnentered that both paths call, and the go() and push() JSDoc state the three outcomes. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 17618 B and this change adds at least 631 B to the tarball; the last recorded measurement is 16016 B (2026-11-06), so part of the 2233 B since then may belong to earlier changes that stayed under the ceiling. packages/scene/src/scene-manager.ts goes 13166 -> 14721 B raw; the tarball ships it in index.mjs, index.js and both source maps' sourcesContent, comments included, and the JSDoc again in both declaration files. packages/scene is in no perf lane and no counter changed. A defect fix plus its documentation, not a regression."
     }
   ]
 }

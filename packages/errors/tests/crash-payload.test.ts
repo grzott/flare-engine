@@ -32,6 +32,15 @@ describe('createCrashPayload', () => {
     expect(typeof p.message).toBe('string');
   });
 
+  test('falls back to String() when JSON.stringify returns undefined', () => {
+    expect(createCrashPayload(undefined).message).toBe('undefined');
+    expect(createCrashPayload(Symbol('boom')).message).toBe('Symbol(boom)');
+    const thrown = () => 1;
+    const p = createCrashPayload(thrown);
+    expect(p.message).toBe(String(thrown));
+    expect(p.name).toBe('NonError');
+  });
+
   test('merges caller context', () => {
     const p = createCrashPayload(new Error('x'), { userId: 'abc', scene: 'menu' });
     expect(p.context).toEqual({ userId: 'abc', scene: 'menu' });

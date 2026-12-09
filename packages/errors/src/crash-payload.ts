@@ -37,7 +37,9 @@ export function createCrashPayload(
   }
   let message: string;
   try {
-    message = JSON.stringify(error);
+    // Returns undefined, despite its type, for undefined, a function or a symbol.
+    const json: string | undefined = JSON.stringify(error);
+    message = json ?? String(error);
   } catch {
     message = String(error);
   }

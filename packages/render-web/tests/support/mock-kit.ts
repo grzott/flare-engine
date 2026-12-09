@@ -1,9 +1,10 @@
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage, Surface } from 'canvaskit-wasm';
 
+/** One canvas call, or a surface's `flush`, in the order they happened. */
 export type CallRecord = {
   method: string;
   args?: unknown[];
-  /** Id of the surface whose canvas took the call (numbered in creation order, from 1). */
+  /** Id of the surface that took the call, or whose canvas did (numbered in creation order, from 1). */
   surface?: number;
   /** drawRect only: the rect's values at call time; the source reuses one scratch rect. */
   rect?: number[];
@@ -29,7 +30,7 @@ export interface MockKit {
   /** Packed uniforms handed to makeShaderWithChildren, one copy per pass. */
   uniformsSeen: Float32Array[];
   blendModes: unknown[];
-  /** How many on-screen surfaces have been created (one per build + one per resize). */
+  /** How many on-screen surfaces `MakeOnScreenGLSurface` has made: one per successful build or resize. */
   onscreenCount: () => number;
   /** `[width, height]` of each on-screen surface, in creation order. */
   onscreenSizes: [number, number][];
@@ -37,14 +38,15 @@ export interface MockKit {
   offscreenSizes: [number, number][];
   /** Id of the surface a canvas belongs to; undefined for anything that is not a mock canvas. */
   canvasSurfaceId: (canvas: unknown) => number | undefined;
+  /** Id of the surface an image was snapshotted from; undefined for anything else. */
+  snapshotSurfaceId: (image: unknown) => number | undefined;
   /** The colour last given to a paint's setColor, copied at call time. */
   paintColor: (paint: unknown) => number[] | undefined;
   deletedContexts: number[];
   deletedGrContexts: number[];
-  /** Force the next buildGpu() to fail, simulating a GPU that cannot allocate. */
-  failNextBuild: (v: boolean) => void;
   /**
-   * Force allocation to fail at a chosen stage, to cover partial-allocation teardown.
+   * Make every build or resize from now on fail at a chosen stage, until set back to
+   * `none`. `context` fails `GetWebGLContext`, `grcontext` fails `MakeWebGLContext`,
    * `surface` fails the on-screen surface; `offscreen` lets it succeed and fails the
    * surfaces made from it.
    */
@@ -64,6 +66,7 @@ export function makeMockKit(opts: MockKitOptions = {}): MockKit {
   const onscreenSizes: [number, number][] = [];
   const offscreenSizes: [number, number][] = [];
   const canvasSurfaceIds = new WeakMap<object, number>();
+  const snapshotSurfaceIds = new WeakMap<object, number>();
   const paintColors = new WeakMap<object, number[]>();
   let surfaceId = 0;
   let paintId = 0;
@@ -101,9 +104,13 @@ export function makeMockKit(opts: MockKitOptions = {}): MockKit {
     canvasSurfaceIds.set(canvas, id);
     return {
       getCanvas: () => canvas as unknown as CKCanvas,
-      flush: () => {},
+      flush: () => calls.push({ method: 'flush', surface: id }),
       delete: () => deletedSurfaces.push(id),
-      makeImageSnapshot: () => makeSnapshot(`snap-${++snapshotIdx}`),
+      makeImageSnapshot: () => {
+        const snapshot = makeSnapshot(`snap-${++snapshotIdx}`);
+        snapshotSurfaceIds.set(snapshot, id);
+        return snapshot;
+      },
       makeSurface: (info: { width: number; height: number }) => {
         if (failStage === 'offscreen') return null;
         offscreenSizes.push([info.width, info.height]);
@@ -122,10 +129,6 @@ export function makeMockKit(opts: MockKitOptions = {}): MockKit {
   };
 
   const kit = {
-    MakeWebGLCanvasSurface: () => {
-      onscreenCount++;
-      return makeSurface();
-    },
     GetWebGLContext: () => (failStage === 'context' ? 0 : ++ctxId),
     MakeWebGLContext: (handle: number) => {
       if (failStage === 'grcontext') return null;
@@ -180,13 +183,12 @@ export function makeMockKit(opts: MockKitOptions = {}): MockKit {
     offscreenSizes,
     canvasSurfaceId: (canvas: unknown) =>
       typeof canvas === 'object' && canvas !== null ? canvasSurfaceIds.get(canvas) : undefined,
+    snapshotSurfaceId: (image: unknown) =>
+      typeof image === 'object' && image !== null ? snapshotSurfaceIds.get(image) : undefined,
     paintColor: (paint: unknown) =>
       typeof paint === 'object' && paint !== null ? paintColors.get(paint) : undefined,
     deletedContexts,
     deletedGrContexts,
-    failNextBuild: (v: boolean) => {
-      failStage = v ? 'context' : 'none';
-    },
     failAt: (stage: FailStage) => {
       failStage = stage;
     },

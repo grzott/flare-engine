@@ -9,104 +9,25 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
 import type {
-  DrawSurfaceLike,
   FrameRendererModule,
   ImageSampling,
-  PaintLike,
   SamplingOptionsLike,
 } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { outline, tint } from '../src/sprite-effects.js';
+import { makeCommand, makeRecordingSkia, type RecordedCall } from './support/recording-skia.js';
 
-interface Call {
-  method: 'drawAtlas' | 'drawImageRect' | 'drawImageRectOptions';
-  args: unknown[];
-}
+/** A recorded call: `args` is exactly what the surface received, so its length is the arity. */
+type Call = RecordedCall;
 
-function makePaint(): PaintLike {
-  return {
-    setAlphaf() {},
-    setColorFilter() {},
-    setShader() {},
-    setImageFilter() {},
-    setBlendMode() {},
-  };
-}
-
+/** `calls` is the module's live log — read it after drawing. */
 function makeRecordingModule(opts: { withImageRectOptions: boolean }): {
   mod: FrameRendererModule;
   calls: Call[];
 } {
-  const calls: Call[] = [];
-
-  const plain: DrawSurfaceLike = {
-    save() {
-      return 0;
-    },
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawRect() {},
-    drawAtlas(...args: unknown[]) {
-      calls.push({ method: 'drawAtlas', args });
-    },
-    drawImageRect(...args: unknown[]) {
-      calls.push({ method: 'drawImageRect', args });
-    },
-  };
-  const canvas: DrawSurfaceLike = opts.withImageRectOptions
-    ? {
-        ...plain,
-        drawImageRectOptions(...args: unknown[]) {
-          calls.push({ method: 'drawImageRectOptions', args });
-        },
-      }
-    : plain;
-
-  const mod: FrameRendererModule = {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform() {
-      return { scos: 1, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint: makePaint,
-    PictureRecorder() {
-      return {
-        beginRecording() {
-          return canvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend() {
-        return {};
-      },
-      MakeMatrix() {
-        return {};
-      },
-    },
-  };
-
-  return { mod, calls };
+  const { module, rec } = makeRecordingSkia({ drawImageRectOptions: opts.withImageRectOptions });
+  return { mod: module, calls: rec.calls };
 }
 
 function image(): SkImageLike {
@@ -114,30 +35,13 @@ function image(): SkImageLike {
 }
 
 function cmdOf(img: SkImageLike, o: Partial<SpriteDrawCommand> = {}): SpriteDrawCommand {
-  return {
-    image: img,
-    srcX: 0,
-    srcY: 0,
-    srcW: 16,
-    srcH: 16,
-    dstX: 0,
-    dstY: 0,
-    dstW: 32,
-    dstH: 32,
-    effect: undefined,
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-    ...o,
-  };
+  return makeCommand({ image: img, srcW: 16, srcH: 16, ...o });
 }
 
-function byMethod(calls: Call[], method: Call['method']): Call[] {
+function byMethod(
+  calls: Call[],
+  method: 'drawAtlas' | 'drawImageRect' | 'drawImageRectOptions',
+): Call[] {
   return calls.filter((c) => c.method === method);
 }
 

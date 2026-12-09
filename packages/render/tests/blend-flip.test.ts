@@ -3,122 +3,40 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike, SpriteFrame } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { SpriteBatch } from '../src/sprite-batch.js';
+import {
+  callsOf,
+  canvasOps,
+  makeCommand,
+  makeRecordingSkia,
+  mockImage,
+  type SkiaRecording,
+} from './support/recording-skia.js';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-function mockImage(): SkImageLike {
-  return { width: () => 64, height: () => 64, readPixels: () => null };
-}
-
 function frame(x = 0, y = 0, w = 32, h = 32): SpriteFrame {
   return { name: 'f', x, y, w, h };
 }
 
-type TrackPaint = PaintLike & {
-  _alphaf: number;
-  _blendMode: number | null;
-};
+/** Draws one run on a fresh renderer and returns everything the surface and the paints received. */
+function drawRun(commands: SpriteDrawCommand[]): SkiaRecording {
+  const { module, rec } = makeRecordingSkia();
+  const renderer = createFrameRenderer(module);
+  renderer.beginFrame(128, 128);
+  renderer.drawAtlas({} as SkImageLike, commands);
+  return rec;
+}
 
-type DrawRecord = { op: 'atlas' | 'imageRect' | 'save' | 'restore' | 'translate' | 'scale' };
-
-function makeTrackingModule(): {
-  mod: FrameRendererModule;
-  draws: DrawRecord[];
-  blendModes: number[];
-} {
-  const draws: DrawRecord[] = [];
-  const blendModes: number[] = [];
-
-  function makePaint(): TrackPaint {
-    const p: TrackPaint = {
-      _alphaf: 1,
-      _blendMode: null,
-      setAlphaf(a) {
-        p._alphaf = a;
-      },
-      setColorFilter() {},
-      setShader() {},
-      setImageFilter() {},
-      setBlendMode(mode) {
-        blendModes.push(mode);
-        p._blendMode = mode;
-      },
-    };
-    return p;
-  }
-
-  const fakeCanvas = {
-    save() {
-      draws.push({ op: 'save' });
-      return 0;
-    },
-    restore() {
-      draws.push({ op: 'restore' });
-    },
-    translate() {
-      draws.push({ op: 'translate' });
-    },
-    scale() {
-      draws.push({ op: 'scale' });
-    },
-    rotate() {},
-    clear() {},
-    drawAtlas() {
-      draws.push({ op: 'atlas' });
-    },
-    drawImageRect() {
-      draws.push({ op: 'imageRect' });
-    },
-    drawRect() {},
-  };
-
-  const mod: FrameRendererModule = {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(_sc, _ss, _tx, _ty) {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint: makePaint,
-    PictureRecorder() {
-      return {
-        beginRecording() {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend() {
-        return {};
-      },
-      MakeMatrix() {
-        return {};
-      },
-    },
-  };
-
-  return { mod, draws, blendModes };
+/** Blend-mode changes and draws in the order they happened, e.g. `['blend:12', 'drawAtlas', 'blend:3']`. */
+function blendAndDrawOrder(rec: SkiaRecording): string[] {
+  return callsOf(rec, 'setBlendMode', 'drawAtlas', 'drawImageRect').map((call) =>
+    call.method === 'setBlendMode' ? `blend:${String(call.args[0])}` : call.method,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -394,92 +312,27 @@ describe('SpriteBatch — cullBounds', () => {
 
 describe('frame-renderer — additive blend', () => {
   it('normal blend does not call setBlendMode (stays SrcOver by default)', () => {
-    const { mod, blendModes } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: false,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    // No setBlendMode calls for normal blend
-    expect(blendModes).toHaveLength(0);
+    const rec = drawRun([makeCommand()]);
+    expect(blendAndDrawOrder(rec)).toEqual(['drawAtlas']);
   });
 
-  it('additive blend calls setBlendMode with Plus (12) before draw and resets to SrcOver (3) after', () => {
-    const { mod, blendModes } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'additive',
-      flipX: false,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(blendModes).toHaveLength(2);
-    expect(blendModes[0]).toBe(12); // BLEND_PLUS before
-    expect(blendModes[1]).toBe(3); // BLEND_SRC_OVER after
+  // Literal Skia BlendMode values: Plus = 12, SrcOver = 3.
+  it('additive blend sets Plus (12) on the draw paint before the draw and SrcOver (3) after it', () => {
+    const rec = drawRun([makeCommand({ blend: 'additive' })]);
+    expect(blendAndDrawOrder(rec)).toEqual(['blend:12', 'drawAtlas', 'blend:3']);
+    const [plus, draw, srcOver] = callsOf(rec, 'setBlendMode', 'drawAtlas');
+    expect(plus?.paint).toBe(draw?.paint);
+    expect(srcOver?.paint).toBe(draw?.paint);
+    expect(draw?.paintState?.blend).toBe(12);
   });
 
-  it('additive blend on stretch path also calls setBlendMode', () => {
-    const { mod, blendModes } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 64,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: true,
-      blend: 'additive',
-      flipX: false,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(blendModes).toHaveLength(2);
-    expect(blendModes[0]).toBe(12);
-    expect(blendModes[1]).toBe(3);
+  it('additive blend on the stretch path sets Plus (12) before drawImageRect and SrcOver (3) after it', () => {
+    const rec = drawRun([makeCommand({ dstW: 64, stretch: true, blend: 'additive' })]);
+    expect(blendAndDrawOrder(rec)).toEqual(['blend:12', 'drawImageRect', 'blend:3']);
+    const [plus, draw, srcOver] = callsOf(rec, 'setBlendMode', 'drawImageRect');
+    expect(plus?.paint).toBe(draw?.paint);
+    expect(srcOver?.paint).toBe(draw?.paint);
+    expect(draw?.paintState?.blend).toBe(12);
   });
 });
 
@@ -488,157 +341,17 @@ describe('frame-renderer — additive blend', () => {
 // ---------------------------------------------------------------------------
 
 describe('frame-renderer — flipX / flipY', () => {
-  it('non-flipped sprite uses drawAtlas (no save/restore)', () => {
-    const { mod, draws } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: false,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(draws.some((d) => d.op === 'atlas')).toBe(true);
-    expect(draws.some((d) => d.op === 'save')).toBe(false);
-    expect(draws.some((d) => d.op === 'imageRect')).toBe(false);
-  });
-
-  it('flipX=true uses drawImageRect with save/restore/translate/scale sequence', () => {
-    const { mod, draws } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 10,
-      dstY: 20,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: true,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(draws.some((d) => d.op === 'save')).toBe(true);
-    expect(draws.some((d) => d.op === 'scale')).toBe(true);
-    expect(draws.some((d) => d.op === 'imageRect')).toBe(true);
-    expect(draws.some((d) => d.op === 'restore')).toBe(true);
-    expect(draws.some((d) => d.op === 'atlas')).toBe(false);
-  });
-
-  it('flipY=true uses drawImageRect with save/restore/translate/scale sequence', () => {
-    const { mod, draws } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: false,
-      flipY: true,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(draws.some((d) => d.op === 'save')).toBe(true);
-    expect(draws.some((d) => d.op === 'imageRect')).toBe(true);
+  // Where a flipped sprite lands — the mirror itself — is asserted against a
+  // real canvas matrix in flip-rotation.test.ts.
+  it('non-flipped sprite is one drawAtlas call (no save/restore)', () => {
+    const rec = drawRun([makeCommand()]);
+    expect(canvasOps(rec)).toEqual(['drawAtlas']);
   });
 
   it('two flipX=true sprites each get their own save/restore pair', () => {
-    const { mod, draws } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const mkCmd = (x: number): SpriteDrawCommand => ({
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: x,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: true,
-      flipY: false,
-    });
-    renderer.drawAtlas({} as SkImageLike, [mkCmd(0), mkCmd(40)]);
-    const saveCount = draws.filter((d) => d.op === 'save').length;
-    const restoreCount = draws.filter((d) => d.op === 'restore').length;
-    const rectCount = draws.filter((d) => d.op === 'imageRect').length;
-    expect(saveCount).toBe(2);
-    expect(restoreCount).toBe(2);
-    expect(rectCount).toBe(2);
-  });
-
-  it('flipX=true on stretch=true sprite also uses the flip canvas transform', () => {
-    const { mod, draws } = makeTrackingModule();
-    const renderer = createFrameRenderer(mod);
-    renderer.beginFrame(128, 128);
-    const cmd: SpriteDrawCommand = {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 64,
-      dstH: 32,
-      effect: undefined,
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: true,
-      blend: 'normal',
-      flipX: true,
-      flipY: false,
-    };
-    renderer.drawAtlas({} as SkImageLike, [cmd]);
-    expect(draws.some((d) => d.op === 'save')).toBe(true);
-    expect(draws.some((d) => d.op === 'imageRect')).toBe(true);
+    const rec = drawRun([makeCommand({ flipX: true }), makeCommand({ dstX: 40, flipX: true })]);
+    const perSprite = ['save', 'translate', 'scale', 'translate', 'drawImageRect', 'restore'];
+    expect(canvasOps(rec)).toEqual([...perSprite, ...perSprite]);
   });
 });
 

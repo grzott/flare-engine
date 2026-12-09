@@ -1,39 +1,12 @@
-import { describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
+import { Position, World } from '@flare-engine/ecs';
 import type { SpriteData } from '../src/render-system.js';
+import { createProbedRenderSystem, createRenderSystem, Sprite } from '../src/render-system.js';
 import { Renderer } from '../src/renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import { SpriteBatch } from '../src/sprite-batch.js';
 import { tint } from '../src/sprite-effects.js';
-
-// Restore real @flare-engine/ecs BEFORE importing render-system.js.
-// render-system.ts has a static `import { defineComponent } from '@flare-engine/ecs'`;
-// if the ecs mock cache only has { World, Position } (set by game-view.test.ts),
-// Bun throws SyntaxError: Export named 'defineComponent' not found.
-// The factory must return a plain object (spread) — not a module namespace object.
-const _realEcs = await import('../../ecs/src/index.js');
-mock.module('@flare-engine/ecs', () => ({ ..._realEcs }));
-const { World: EcsWorld } = await import('@flare-engine/ecs');
-
-// Dynamically import render-system AFTER the ecs mock is restored so the
-// static `import { defineComponent }` inside render-system.ts resolves correctly.
-const {
-  Sprite: RenderSprite,
-  createRenderSystem,
-  createProbedRenderSystem,
-} = await import('../src/render-system.js');
-
-// Define the test's Position via the real defineComponent *after* RenderSprite
-// is loaded so its id increments off the live counter and cannot collide with
-// RenderSprite.id. Using the canonical _realEcs.Position is order-dependent:
-// its id was baked when components.ts first loaded, which may equal whatever
-// the counter happens to be when render-system.ts later evaluates Sprite —
-// causing world.add to overwrite the position store with sprite data and
-// surfacing as `pos.x = undefined → dstX = NaN` under full-suite runs.
-const EcsPosition = _realEcs.defineComponent<{ x: number; y: number }>('Position', () => ({
-  x: 0,
-  y: 0,
-}));
 
 function mockImage(): SkImageLike {
   return { width: () => 64, height: () => 64, readPixels: () => null };
@@ -51,12 +24,10 @@ function mockCanvas() {
 }
 
 // The system subscribes to the query's add / remove signals, so every test
-// drives a real World: a hand-rolled query would have to re-implement them.
-const Position = EcsPosition;
-const Sprite = RenderSprite;
-
+// drives a real World with the canonical Position and Sprite components: a
+// hand-rolled query would have to re-implement them.
 function createECS() {
-  const world = new EcsWorld();
+  const world = new World();
   return { world, query: world.query(Position, Sprite) };
 }
 
@@ -100,7 +71,7 @@ function countedZ(value: number, counter: { reads: number }): number {
 }
 
 describe('RenderSystem', () => {
-  it('queues entities with Position + Sprite into the batch', () => {
+  it('queues one command per Position + Sprite entity, at the entity position', () => {
     const { world, query } = createECS();
     const batch = new SpriteBatch();
     const renderer = new Renderer();
@@ -109,20 +80,27 @@ describe('RenderSystem', () => {
     const renderSystem = createRenderSystem(world, query, Position, Sprite, batch);
 
     const e1 = world.spawn();
-    world.add(e1, Position, { x: 10, y: 20 });
+    world.add(e1, Position, { x: 5, y: 7 });
     world.add(e1, Sprite, {
       image: mockImage(),
-      frame: { name: 'a', x: 0, y: 0, w: 32, h: 32 },
+      frame: { name: 'a', x: 0, y: 0, w: 16, h: 16 },
       z: 0,
     });
 
+    const captured: SpriteDrawCommand[] = [];
     renderer.begin();
     renderSystem();
-    batch.flush(() => {}, renderer);
+    expect(batch.count).toBe(1);
+    batch.flush((_image, commands) => {
+      captured.push(...commands.map((c) => ({ ...c })));
+    }, renderer);
     renderer.end();
 
     expect(batch.count).toBe(0);
-    expect(renderer.stats.drawCalls).toBeGreaterThanOrEqual(1);
+    expect(renderer.stats.drawCalls).toBe(1);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]?.dstX).toBe(5);
+    expect(captured[0]?.dstY).toBe(7);
   });
 
   it('sorts by z-order', () => {
@@ -180,37 +158,6 @@ describe('RenderSystem', () => {
     renderer.end();
     expect(batch.count).toBe(0);
     expect(renderer.stats.drawCalls).toBe(0);
-  });
-
-  it('works with the real @flare-engine/ecs World and canonical Sprite component', () => {
-    const world = new EcsWorld();
-    const batch = new SpriteBatch();
-    const renderer = new Renderer();
-    renderer.setCanvas(mockCanvas());
-
-    const query = world.query(EcsPosition, RenderSprite);
-    const renderSystem = createRenderSystem(world, query, EcsPosition, RenderSprite, batch);
-
-    const img = mockImage();
-    const e1 = world.spawn();
-    world.add(e1, EcsPosition, { x: 5, y: 7 });
-    world.add(e1, RenderSprite, {
-      image: img,
-      frame: { name: 'a', x: 0, y: 0, w: 16, h: 16 },
-      z: 0,
-    });
-
-    const captured: SpriteDrawCommand[] = [];
-    renderer.begin();
-    renderSystem();
-    batch.flush((_image, commands) => {
-      captured.push(...commands.map((c) => ({ ...c })));
-    }, renderer);
-    renderer.end();
-
-    expect(captured).toHaveLength(1);
-    expect(captured[0]?.dstX).toBe(5);
-    expect(captured[0]?.dstY).toBe(7);
   });
 
   it('passes Sprite.effect through to the batch command', () => {
@@ -547,7 +494,7 @@ describe('RenderSystem draw order across frames', () => {
   });
 
   it('skips a query member that has no sprite', () => {
-    const world = new EcsWorld();
+    const world = new World();
     const batch = new SpriteBatch();
     // Wider than the system expects: every positioned entity matches.
     const query = world.query(Position);

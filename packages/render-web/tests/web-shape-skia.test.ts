@@ -7,7 +7,6 @@
  * the CanvasKit 0.40 mutable-`Path` fallback.
  */
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { resolve } from 'node:path';
 import { createFrameRenderer, Renderer, SpriteBatch } from '@flare-engine/render';
 import {
   bakeShapeAtlas,
@@ -20,17 +19,7 @@ import {
 import type { CanvasKit, Image as CKImage } from 'canvaskit-wasm';
 import { createWebShapeSkia, type WebShapeSkia } from '../src/web-shape-skia.js';
 import { createWebSkiaModule } from '../src/web-skia-module.js';
-
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
-
-async function loadCK(): Promise<CanvasKit> {
-  const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
-  const wasmBinary = new Uint8Array(await Bun.file(WASM_PATH).arrayBuffer());
-  return initCK({ locateFile: () => WASM_PATH, wasmBinary });
-}
+import { loadCK, rasterize } from './support/real-kit.js';
 
 let kit: CanvasKit;
 
@@ -109,7 +98,8 @@ describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
     image.delete();
   });
 
-  it('bakes every spec kind without throwing, glow included', () => {
+  it('bakes the remaining spec kinds, each where and how its spec says, glow included', () => {
+    const WHITE = [255, 255, 255, 255];
     const specs: ShapeSpec[] = [
       { kind: 'ngon', n: 6, r: 10, fill: 0xffffffff, stroke: 0xff000000 },
       {
@@ -144,8 +134,57 @@ describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
     const atlas = bakeShapeAtlas(createWebShapeSkia(kit), specs, 1.5);
     expect(atlas.cells).toHaveLength(specs.length);
     const img = readRgba(atlas.image as unknown as CKImage);
+
+    // Hexagon: filled, with its black stroke on the top vertex.
+    expect(cellPixel(atlas, img, 0, 0, 0)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 0, 0, -9.5)).toEqual([0, 0, 0, 255]);
+    // Star: a point straight up, a notch straight down, and the hazard glow ring
+    // 3 units outside the outer radius, clear of the body.
+    expect(cellPixel(atlas, img, 1, 0, -6)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 1, 0, 7)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 1, 11, 0)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 1, 0, 13)).toEqual([0xe8, 0x4b, 0x2a, 0x99]);
+    // Ring: stroke only, then the friendly glow ring 4 units outside it.
+    expect(cellPixel(atlas, img, 2, 0, 0)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 2, 8, 0)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 2, 10, 0)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 2, 12, 0)).toEqual([0x6f, 0xa6, 0x6b, 0x40]);
+    // Polyline: stroked along its two segments, not filled between them.
+    expect(cellPixel(atlas, img, 3, -2.5, 2.5)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 3, 2.5, 2.5)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 3, 0, 2)).toEqual(CLEAR);
+    // Gradient rect on the x axis: colorA on the left half, colorB on the right.
+    expect(cellPixel(atlas, img, 4, -5, 0)).toEqual(RED);
+    expect(cellPixel(atlas, img, 4, 5, 0)).toEqual(BLUE);
+    expect(cellPixel(atlas, img, 4, 0, 4)).toEqual(CLEAR);
+    // Full annulus: a band between the radii all the way round, with a clear hole.
+    expect(cellPixel(atlas, img, 5, 0, 0)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 5, 4, 0)).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 5, 8, 0)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 5, -8, 0)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 5, 0, -8)).toEqual(WHITE);
+    // Partial annulus, 0 to 2 rad clockwise from +X: painted at 1 rad, clear opposite it.
+    expect(cellPixel(atlas, img, 6, 8 * Math.cos(1), 8 * Math.sin(1))).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 6, -8 * Math.cos(1), -8 * Math.sin(1))).toEqual(CLEAR);
+    expect(cellPixel(atlas, img, 6, 0, -8)).toEqual(CLEAR);
+    // Trapezoid turned 0.5 rad clockwise: (2.7, 5.4) is below the unrotated shape's
+    // bottom edge at y = 4 and inside the rotated one; its mirror image is outside.
+    expect(cellPixel(atlas, img, 7, 0, 0)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 7, 2.7, 5.4)).toEqual(WHITE);
+    expect(cellPixel(atlas, img, 7, -2.7, 5.4)).toEqual(CLEAR);
+    // An unparsable path paints nothing anywhere in its cell.
+    const empty = atlas.cells[8]!.frame;
+    expect(empty.w).toBeGreaterThan(0);
+    expect(empty.h).toBeGreaterThan(0);
+    let painted = 0;
+    for (let y = empty.y; y < empty.y + empty.h; y++) {
+      for (let x = empty.x; x < empty.x + empty.w; x++) {
+        if (at(img, x, y)[3] !== 0) painted++;
+      }
+    }
+    expect(painted).toBe(0);
     // The ship's hull covers its origin.
-    expect(cellPixel(atlas, img, 9, 0, 0)).toEqual([255, 255, 255, 255]);
+    expect(cellPixel(atlas, img, 9, 0, 0)).toEqual(WHITE);
     (atlas.image as unknown as CKImage).delete();
   });
 
@@ -198,15 +237,7 @@ describe('createWebShapeSkia — baked instances through the CanvasKit frame ren
     expect(pic).not.toBeNull();
     if (!pic) return;
 
-    const target = kit.MakeSurface(W, H);
-    expect(target).not.toBeNull();
-    if (!target) return;
-    const tc = target.getCanvas();
-    tc.clear(kit.Color4f(0, 0, 0, 0));
-    tc.drawPicture(pic as Parameters<typeof tc.drawPicture>[0]);
-    target.flush();
-    const snapshot = target.makeImageSnapshot();
-    const img = readRgba(snapshot);
+    const img = rasterize(kit, pic, W, H, [0, 0, 0, 0]);
 
     // Three uncoloured instances are one run whatever their scale and rotation; the
     // coloured one is a second, because coloured and uncoloured sprites never share a run.
@@ -223,9 +254,6 @@ describe('createWebShapeSkia — baked instances through the CanvasKit frame ren
     expect(at(img, 110, 40)).toEqual(CLEAR);
     expect(at(img, 20, 60)).toEqual([0, 0, 0, 255]);
 
-    snapshot.delete();
-    target.delete();
-    (pic as { delete?: () => void }).delete?.();
     (atlas.image as unknown as CKImage).delete();
   });
 
@@ -360,18 +388,11 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
     surface.dispose();
   }
 
-  it('maps the numeric paint style onto CanvasKit enum entries and turns anti-aliasing on', () => {
-    const { kit: mock, log } = makeMock(true);
-    exercise(createWebShapeSkia(mock));
-    expect(log).toContain('paint1.setAntiAlias(true)');
-    expect(log).toContain('paint1.setStyle(Fill)');
-    expect(log).toContain('paint1.setStyle(Stroke)');
-  });
-
   it('PathBuilder: draws a snapshot per draw and deletes it; dispose frees surface, paint and builders', () => {
     const { kit: mock, log } = makeMock(true);
     exercise(createWebShapeSkia(mock));
     expect(log).toEqual([
+      // Anti-aliasing on, then the numeric styles 0 and 1 as CanvasKit's enum entries.
       'paint1.setAntiAlias(true)',
       'paint1.setStyle(Fill)',
       'paint1.setStyle(Stroke)',

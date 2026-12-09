@@ -51,6 +51,18 @@ describe('DrawOrder', () => {
       const result = sortByDrawOrder(items);
       expect(result).toBe(items);
     });
+
+    it('sorts only items[0..length) and leaves the tail where it was', () => {
+      const items: Drawable[] = [{ z: 3 }, { z: 1 }, { z: 2 }, { z: 0 }];
+      sortByDrawOrder(items, 3);
+      expect(items.map((i) => i.z)).toEqual([1, 2, 3, 0]);
+    });
+
+    it('length 0 leaves the array unchanged', () => {
+      const items: Drawable[] = [{ z: 3 }, { z: 1 }, { z: 2 }];
+      sortByDrawOrder(items, 0);
+      expect(items.map((i) => i.z)).toEqual([3, 1, 2]);
+    });
   });
 
   describe('drawOrderCompare', () => {

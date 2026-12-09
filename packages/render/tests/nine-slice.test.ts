@@ -202,9 +202,13 @@ describe('drawNineSlice — effect and alpha', () => {
 // ---------------------------------------------------------------------------
 
 describe('drawNineSlice — cullBounds coarse precheck', () => {
-  it('draws all 9 slices when cullBounds is null', () => {
+  it('draws all 9 slices once cullBounds that excluded the rect are cleared', () => {
     const img = mockImage();
-    const cmds = collectCmds((b) => drawNineSlice(b, img, frame(), 0, 0, 128, 128, 8));
+    const cmds = collectCmds((b) => {
+      b.setCullBounds(0, 0, 400, 400);
+      b.clearCullBounds();
+      drawNineSlice(b, img, frame(), 500, 500, 128, 128, 8);
+    });
     expect(cmds).toHaveLength(9);
   });
 

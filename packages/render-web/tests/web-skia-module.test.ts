@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import type { SkImageLike } from '@flare-engine/assets';
 import type {
   DrawSurfaceLike,
   FrameRendererModule,
   PaintLike,
   RectLike,
   RSXformLike,
+  SpriteDrawCommand,
 } from '@flare-engine/render';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createWebSkiaModule } from '../src/web-skia-module.js';
@@ -87,7 +87,7 @@ function makeFakeKit(): { kit: CanvasKit; canvases: FakeCanvas[] } {
   return { kit, canvases };
 }
 
-const IMAGE = {} as SkImageLike;
+const IMAGE = {} as SpriteDrawCommand['image'];
 
 interface Run {
   srcs: RectLike[];

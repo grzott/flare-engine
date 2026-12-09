@@ -410,14 +410,18 @@ describe('Camera2D', () => {
       expect(after).toBeGreaterThan(0);
     });
 
-    it('motionScale=1 preserves legacy behavior', () => {
+    it('setMotionScale(1) shakes exactly as a camera whose scale was never set', () => {
       const cam = new Camera2D();
+      const untouched = new Camera2D();
       cam.setMotionScale(1);
       cam.shake(15, 0.3);
+      untouched.shake(15, 0.3);
       cam.update(0.1);
-      // Still shakes (non-zero offset at t < duration)
-      const offset = Math.abs(cam.effectiveX - cam.x);
-      expect(offset).toBeGreaterThan(0);
+      untouched.update(0.1);
+      // A zero offset would make the comparison below vacuous.
+      expect(Math.abs(cam.effectiveX - cam.x)).toBeGreaterThan(0);
+      expect(cam.effectiveX).toBe(untouched.effectiveX);
+      expect(cam.effectiveY).toBe(untouched.effectiveY);
     });
   });
 

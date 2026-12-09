@@ -82,7 +82,7 @@ describe('SpriteBatch alpha passthrough', () => {
     expect(batches[0]?.count).toBe(2);
   });
 
-  it('pooled command initialises alpha to 1', () => {
+  it("a recycled command does not keep the previous draw's alpha", () => {
     const batch = new SpriteBatch();
     const img = mockImage();
     batch.draw(img, frame(), 0, 0, undefined, undefined, undefined, 0, 0, 0.3);

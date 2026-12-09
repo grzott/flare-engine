@@ -25,8 +25,9 @@ afterEach(() => {
 });
 
 // Each call imports a separate loader instance, with its own singleton, AFTER the mock is in place.
+let loaderSeq = 0;
 async function freshLoader(): Promise<typeof import('../src/loader.js')> {
-  return import(`../src/loader.js?t=${Math.random()}`);
+  return import(`../src/loader.js?t=${++loaderSeq}`);
 }
 
 describe('loadCanvasKit', () => {
@@ -133,9 +134,11 @@ describe('loadCanvasKit resilience', () => {
       secondCallFetched = true;
       return Promise.reject(new Error('still down'));
     }) as unknown as typeof fetch;
-    await loadCanvasKit('/hang/canvaskit.wasm', undefined, { deadlineMs: 200 }).catch(() => {});
+    // A fetch that rejects is not fatal: the glue is left to load the URL itself.
+    const retried = await loadCanvasKit('/hang/canvaskit.wasm', undefined, { deadlineMs: 200 });
 
     expect(secondCallFetched).toBe(true);
+    expect(retried as unknown).toBe(FAKE_KIT);
   });
 
   it('rejects when the load exceeds the deadline', async () => {
@@ -147,9 +150,10 @@ describe('loadCanvasKit resilience', () => {
     ).rejects.toThrow(/exceeded/);
   });
 
-  it('aborts a stalled stream', async () => {
+  it('aborts the request when no response arrives within stallMs', async () => {
     const { loadCanvasKit } = await freshLoader();
     let aborted = false;
+    // This fetch records the abort but never settles, so the load ends at the deadline.
     globalThis.fetch = ((_u: string, init?: RequestInit) => {
       init?.signal?.addEventListener('abort', () => {
         aborted = true;
@@ -157,10 +161,9 @@ describe('loadCanvasKit resilience', () => {
       return new Promise<Response>(() => {});
     }) as unknown as typeof fetch;
 
-    await loadCanvasKit('/stall/canvaskit.wasm', undefined, {
-      stallMs: 20,
-      deadlineMs: 200,
-    }).catch(() => {});
+    await expect(
+      loadCanvasKit('/stall/canvaskit.wasm', undefined, { stallMs: 20, deadlineMs: 200 }),
+    ).rejects.toThrow('CanvasKit load exceeded 200ms');
 
     expect(aborted).toBe(true);
   });
@@ -182,8 +185,9 @@ describe('loadCanvasKit resilience', () => {
         headers: new Headers(),
       } as Response)) as unknown as typeof fetch;
 
-    await loadCanvasKit('/nolen/canvaskit.wasm', (f) => fractions.push(f)).catch(() => {});
+    const kit = await loadCanvasKit('/nolen/canvaskit.wasm', (f) => fractions.push(f));
 
+    expect(kit as unknown).toBe(FAKE_KIT);
     // Without a length the bar must creep, not sit at 0 and jump to 1: one value per chunk,
     // each strictly inside (0, 1) and above the one before, then the closing 1.
     expect(fractions).toHaveLength(3);
@@ -520,13 +524,16 @@ describe('loadCanvasKit stall timer', () => {
     });
     const fractions: number[] = [];
 
-    await loadCanvasKit(WASM_URL, (f) => fractions.push(f), { stallMs: 30, deadlineMs: 300 }).catch(
-      () => {},
-    );
+    const kit = await loadCanvasKit(WASM_URL, (f) => fractions.push(f), {
+      stallMs: 30,
+      deadlineMs: 300,
+    });
 
     // The first chunk arrived, so the abort came from the stall timer re-armed inside the body.
     expect(fractions[0]).toBe(0.25);
     expect(network.aborted()).toBe(true);
+    // A cut download is not fatal: the glue is left to load the URL itself.
+    expect(kit as unknown).toBe(FAKE_KIT);
   });
 });
 

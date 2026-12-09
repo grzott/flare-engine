@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
+import { FOG_SKSL } from '../src/shaders.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import type { SpriteColor } from '../src/sprite-effects.js';
 import { fog, updateEffect } from '../src/sprite-effects.js';
+import { makeCommand, makeRecordingSkia } from './support/recording-skia.js';
 
 const gray: SpriteColor = { r: 0.5, g: 0.5, b: 0.5, a: 1 };
 
@@ -36,143 +37,36 @@ describe('FogEffect', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Resolution plumbing — applyFog must pass real sprite dstW/H as resolution
-// uniforms slots 0 and 1. Old code hardcoded 0.
+// What the frame renderer hands Skia for a fog sprite: the SkSL it compiles
+// and the nine uniform floats, whose order must match the uniform declarations
+// in FOG_SKSL (resolution, color, density, speed, scale, time). The resolution
+// is the sprite's own dstW/dstH — old code hardcoded 0.
 // ---------------------------------------------------------------------------
 
-function makeRendererModule(capturedUniforms: number[][]): FrameRendererModule {
-  const fakePaint: PaintLike = {
-    setAlphaf() {},
-    setColorFilter() {},
-    setShader() {},
-    setImageFilter() {},
-  };
-  const fakeCanvas = {
-    save() {
-      return 0;
-    },
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawAtlas() {},
-    drawImageRect() {},
-    drawRect() {},
-  };
-  return {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(_scos, _ssin, _tx, _ty) {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint() {
-      return fakePaint;
-    },
-    PictureRecorder() {
-      return {
-        beginRecording(_bounds: unknown) {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend(_color: Float32Array, _mode: number) {
-        return {};
-      },
-      MakeMatrix(_m: number[]) {
-        return {};
-      },
-    },
-    RuntimeEffect: {
-      Make(_sksl: string) {
-        return {
-          makeShader(uniforms: number[]) {
-            capturedUniforms.push([...uniforms]);
-            return {};
-          },
-          getUniformCount() {
-            return 0;
-          },
-          getUniformFloatCount() {
-            return 9;
-          },
-          getUniformName(_i: number) {
-            return '';
-          },
-          getUniform(_i: number) {
-            return { columns: 1, rows: 1, slot: _i };
-          },
-        };
-      },
-    },
-  };
-}
-
 function makeFogCmd(dstW: number, dstH: number): SpriteDrawCommand {
-  return {
-    image: {} as SkImageLike,
-    srcX: 0,
-    srcY: 0,
-    srcW: 32,
-    srcH: 32,
-    dstX: 0,
-    dstY: 0,
-    dstW,
-    dstH,
-    effect: fog(gray, 0.6, 0.3, 2.0),
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-  };
+  return makeCommand({ dstW, dstH, effect: fog(gray, 0.6, 0.3, 2.0) });
 }
 
-describe('applyFog — resolution plumbing', () => {
-  it('resolution uniforms [0] and [1] equal command dstW and dstH (not hardcoded 0)', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
-    renderer.beginFrame(128, 64, 0, 1);
-    renderer.drawAtlas({} as SkImageLike, [makeFogCmd(96, 56)]);
-    expect(captured).toHaveLength(1);
-    expect(captured[0]![0]).toBe(96);
-    expect(captured[0]![1]).toBe(56);
-  });
+describe('applyFog — SkSL and uniform slots', () => {
+  it('compiles FOG_SKSL and writes resolution, color, density, speed, scale, time in order', () => {
+    const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+    const renderer = createFrameRenderer(module);
+    // Every field carries a value no other field shares; alpha is not a uniform.
+    const effect = fog({ r: 0.11, g: 0.12, b: 0.13, a: 0.99 }, 0.7, 1.25, 3.5);
+    renderer.beginFrame(128, 64, 4.5, 1);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ dstW: 96, dstH: 56, effect })]);
 
-  it('resolution uniforms are non-zero when dstW/H are positive', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
-    renderer.beginFrame(256, 256, 0, 1);
-    renderer.drawAtlas({} as SkImageLike, [makeFogCmd(32, 32)]);
-    expect(captured[0]![0]).toBeGreaterThan(0);
-    expect(captured[0]![1]).toBeGreaterThan(0);
+    expect(rec.makeCalls).toEqual([FOG_SKSL]);
+    expect(rec.shaderCalls).toHaveLength(1);
+    expect(rec.shaderCalls[0]?.sksl).toBe(FOG_SKSL);
+    expect(rec.shaderCalls[0]?.values).toEqual([96, 56, 0.11, 0.12, 0.13, 0.7, 1.25, 3.5, 4.5]);
   });
 });
 
 describe('applyFog — time forwarding (slot 8)', () => {
   it('fog time uniform advances across consecutive beginFrame calls', () => {
-    const captured: number[][] = [];
-    const renderer = createFrameRenderer(makeRendererModule(captured));
+    const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+    const renderer = createFrameRenderer(module);
 
     renderer.beginFrame(128, 64, 1.5, 1);
     renderer.drawAtlas({} as SkImageLike, [makeFogCmd(32, 32)]);
@@ -180,9 +74,8 @@ describe('applyFog — time forwarding (slot 8)', () => {
     renderer.beginFrame(128, 64, 4.2, 1);
     renderer.drawAtlas({} as SkImageLike, [makeFogCmd(32, 32)]);
 
-    expect(captured).toHaveLength(2);
-    expect(captured[0]![8]).toBeCloseTo(1.5);
-    expect(captured[1]![8]).toBeCloseTo(4.2);
-    expect(captured[0]![8]).not.toBe(captured[1]![8]);
+    expect(rec.shaderCalls).toHaveLength(2);
+    expect(rec.shaderCalls[0]?.values[8]).toBe(1.5);
+    expect(rec.shaderCalls[1]?.values[8]).toBe(4.2);
   });
 });

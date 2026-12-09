@@ -1,14 +1,23 @@
 /**
  * A flipped sprite draws with its `rotation`: the frame renderer rotates
  * about the anchor pivot (as the atlas path does), then mirrors about the
- * sprite centre. The recording canvas below keeps a real 2D affine matrix so
- * the assertions are on where the dst rect's corners land, not on op names.
+ * sprite centre. The canvas calls are replayed below through a real 2D affine
+ * matrix so the assertions are on where the dst rect's corners land, not on op
+ * names.
  */
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike, RectLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
+import {
+  callsOf,
+  canvasOps,
+  makeCommand,
+  makeRecordingSkia,
+  type RectSnapshot,
+  type SkiaRecording,
+  type XformSnapshot,
+} from './support/recording-skia.js';
 
 // ---------------------------------------------------------------------------
 // 2D affine helpers — x' = a*x + c*y + e, y' = b*x + d*y + f
@@ -63,189 +72,127 @@ function expectCornersClose(actual: Corners, expected: Corners): void {
 }
 
 // ---------------------------------------------------------------------------
-// Recording module — tracks the canvas matrix and the RSXforms it is handed
+// Replay of the recorded canvas calls through a matrix stack
 // ---------------------------------------------------------------------------
 
-type Op = 'save' | 'restore' | 'translate' | 'scale' | 'rotate' | 'imageRect' | 'atlas';
-
-interface Recorded {
-  ops: Op[];
-  /** The dst rect's four corners, mapped through the canvas matrix, per drawImageRect. */
-  imageRects: Corners[];
-  /** The (scos, ssin, tx, ty) each RSXform last received via `set`. */
-  xforms: Array<{ scos: number; ssin: number; tx: number; ty: number }>;
-  /** The src rects handed to drawAtlas, in order. */
-  atlasSrcs: RectLike[];
-}
-
-function makeRecordingModule(): { mod: FrameRendererModule; rec: Recorded } {
-  const rec: Recorded = { ops: [], imageRects: [], xforms: [], atlasSrcs: [] };
+/** The dst rect's four corners, mapped through the canvas matrix, per drawImageRect. */
+function imageRectCorners(rec: SkiaRecording): Corners[] {
+  const out: Corners[] = [];
   let matrix = identity();
   const stack: Affine[] = [];
-
-  function makePaint(): PaintLike {
-    return {
-      setAlphaf() {},
-      setColorFilter() {},
-      setShader() {},
-      setImageFilter() {},
-      setBlendMode() {},
-    };
+  for (const call of callsOf(rec)) {
+    const [p, q, r] = call.args as number[];
+    switch (call.method) {
+      case 'save':
+        stack.push(matrix);
+        break;
+      case 'restore':
+        matrix = stack.pop() ?? identity();
+        break;
+      case 'translate':
+        matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: p!, f: q! });
+        break;
+      case 'scale':
+        matrix = concat(matrix, { a: p!, b: 0, c: 0, d: q!, e: 0, f: 0 });
+        break;
+      case 'rotate': {
+        // rotate(degrees, cx, cy)
+        const rad = (p! * Math.PI) / 180;
+        const c = Math.cos(rad);
+        const s = Math.sin(rad);
+        matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: q!, f: r! });
+        matrix = concat(matrix, { a: c, b: s, c: -s, d: c, e: 0, f: 0 });
+        matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: -q!, f: -r! });
+        break;
+      }
+      case 'drawImageRect': {
+        const dst = call.dst!;
+        const corners = rectCorners(dst.x, dst.y, dst.width, dst.height);
+        out.push([
+          apply(matrix, corners[0]),
+          apply(matrix, corners[1]),
+          apply(matrix, corners[2]),
+          apply(matrix, corners[3]),
+        ]);
+        break;
+      }
+    }
   }
+  return out;
+}
 
-  const canvas = {
-    save() {
-      rec.ops.push('save');
-      stack.push(matrix);
-      return stack.length;
-    },
-    restore() {
-      rec.ops.push('restore');
-      matrix = stack.pop() ?? identity();
-    },
-    translate(x: number, y: number) {
-      rec.ops.push('translate');
-      matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: x, f: y });
-    },
-    scale(sx: number, sy: number) {
-      rec.ops.push('scale');
-      matrix = concat(matrix, { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 });
-    },
-    rotate(degrees: number, cx: number, cy: number) {
-      rec.ops.push('rotate');
-      const r = (degrees * Math.PI) / 180;
-      const c = Math.cos(r);
-      const s = Math.sin(r);
-      matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: cx, f: cy });
-      matrix = concat(matrix, { a: c, b: s, c: -s, d: c, e: 0, f: 0 });
-      matrix = concat(matrix, { a: 1, b: 0, c: 0, d: 1, e: -cx, f: -cy });
-    },
-    clear() {},
-    drawAtlas(_image: unknown, srcs: RectLike[]) {
-      rec.ops.push('atlas');
-      rec.atlasSrcs.push(...srcs);
-    },
-    drawImageRect(_image: unknown, _src: RectLike, dst: RectLike) {
-      rec.ops.push('imageRect');
-      const corners = rectCorners(dst.x, dst.y, dst.width, dst.height);
-      rec.imageRects.push([
-        apply(matrix, corners[0]),
-        apply(matrix, corners[1]),
-        apply(matrix, corners[2]),
-        apply(matrix, corners[3]),
-      ]);
-    },
-    drawRect() {},
-  };
-
-  const mod: FrameRendererModule = {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(scos, ssin, tx, ty) {
-      const entry = { scos, ssin, tx, ty };
-      rec.xforms.push(entry);
-      return {
-        scos,
-        ssin,
-        tx,
-        ty,
-        set(nscos: number, nssin: number, ntx: number, nty: number) {
-          entry.scos = nscos;
-          entry.ssin = nssin;
-          entry.tx = ntx;
-          entry.ty = nty;
-        },
-      };
-    },
-    Paint: makePaint,
-    PictureRecorder() {
-      return {
-        beginRecording() {
-          return canvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend() {
-        return {};
-      },
-      MakeMatrix() {
-        return {};
-      },
-    },
-  };
-
-  return { mod, rec };
+interface Recorded {
+  /** Canvas method names, in call order. */
+  ops: string[];
+  imageRects: Corners[];
+  /** The transforms and source rects handed to each drawAtlas, flattened in order. */
+  xforms: XformSnapshot[];
+  atlasSrcs: RectSnapshot[];
 }
 
 function cmdOf(o: Partial<SpriteDrawCommand>): SpriteDrawCommand {
-  return {
-    image: {} as SkImageLike,
-    srcX: 0,
-    srcY: 0,
-    srcW: 16,
-    srcH: 16,
-    dstX: 0,
-    dstY: 0,
-    dstW: 16,
-    dstH: 16,
-    effect: undefined,
-    alpha: 1,
-    rotation: 0,
-    anchorX: 0,
-    anchorY: 0,
-    stretch: false,
-    blend: 'normal',
-    flipX: false,
-    flipY: false,
-    ...o,
-  };
+  return makeCommand({ srcW: 16, srcH: 16, dstW: 16, dstH: 16, ...o });
 }
 
 function drawOne(cmd: SpriteDrawCommand): Recorded {
-  const { mod, rec } = makeRecordingModule();
-  const renderer = createFrameRenderer(mod);
+  const { module, rec } = makeRecordingSkia();
+  const renderer = createFrameRenderer(module);
   renderer.beginFrame(128, 128);
   renderer.drawAtlas({} as SkImageLike, [cmd]);
-  return rec;
+  const atlas = callsOf(rec, 'drawAtlas');
+  return {
+    ops: canvasOps(rec),
+    imageRects: imageRectCorners(rec),
+    xforms: atlas.flatMap((call) => call.xforms ?? []),
+    atlasSrcs: atlas.flatMap((call) => call.srcs ?? []),
+  };
 }
 
-/** Independent model: mirror about the dst centre, then rotate about the anchor pivot. */
-function expectedFlippedCorners(cmd: SpriteDrawCommand): Corners {
-  const cx = cmd.dstX + cmd.dstW * 0.5;
-  const cy = cmd.dstY + cmd.dstH * 0.5;
-  const px = cmd.dstX + cmd.anchorX * cmd.dstW;
-  const py = cmd.dstY + cmd.anchorY * cmd.dstH;
-  const c = Math.cos(cmd.rotation);
-  const s = Math.sin(cmd.rotation);
-  const map = (p: Point): Point => {
-    const mx = cmd.flipX ? 2 * cx - p[0] : p[0];
-    const my = cmd.flipY ? 2 * cy - p[1] : p[1];
-    const dx = mx - px;
-    const dy = my - py;
-    return [px + c * dx - s * dy, py + s * dx + c * dy];
-  };
-  const src = rectCorners(cmd.dstX, cmd.dstY, cmd.dstW, cmd.dstH);
-  return [map(src[0]), map(src[1]), map(src[2]), map(src[3])];
-}
+const FLIP_OPS = ['save', 'translate', 'scale', 'translate', 'drawImageRect', 'restore'];
 
 // ---------------------------------------------------------------------------
+
+describe('frame-renderer — flipped sprite without rotation', () => {
+  it('flipX mirrors the dst rect left-to-right about its centre', () => {
+    const rec = drawOne(cmdOf({ flipX: true, dstX: 10, dstY: 20 }));
+    expect(rec.ops).toEqual(FLIP_OPS);
+    expect(rec.imageRects).toHaveLength(1);
+    // dst (10,20) 16×16: TL<->TR and BL<->BR, y unchanged.
+    expectCornersClose(rec.imageRects[0]!, [
+      [26, 20],
+      [10, 20],
+      [10, 36],
+      [26, 36],
+    ]);
+  });
+
+  it('flipY mirrors the dst rect top-to-bottom about its centre', () => {
+    const rec = drawOne(cmdOf({ flipY: true, dstX: 10, dstY: 20 }));
+    expect(rec.ops).toEqual(FLIP_OPS);
+    expect(rec.imageRects).toHaveLength(1);
+    // dst (10,20) 16×16: TL<->BL and TR<->BR, x unchanged.
+    expectCornersClose(rec.imageRects[0]!, [
+      [10, 36],
+      [26, 36],
+      [26, 20],
+      [10, 20],
+    ]);
+  });
+
+  it('flipX on a stretch sprite mirrors the non-uniform dst rect the same way', () => {
+    const rec = drawOne(
+      cmdOf({ flipX: true, stretch: true, srcW: 32, srcH: 32, dstW: 64, dstH: 32 }),
+    );
+    expect(rec.ops).toEqual(FLIP_OPS);
+    expect(rec.imageRects).toHaveLength(1);
+    expectCornersClose(rec.imageRects[0]!, [
+      [64, 0],
+      [0, 0],
+      [0, 32],
+      [64, 32],
+    ]);
+  });
+});
 
 describe('frame-renderer — flipped sprite honours rotation', () => {
   it('flipY + 90° CW about the centre is a transpose (Tiled D-alone)', () => {
@@ -260,22 +207,21 @@ describe('frame-renderer — flipped sprite honours rotation', () => {
   });
 
   it('non-centre anchor with offset dst: mirror about centre, then rotate about the pivot', () => {
-    const cmd = cmdOf({
-      srcW: 32,
-      srcH: 32,
-      dstX: 10,
-      dstY: 20,
-      dstW: 32,
-      dstH: 32,
-      flipX: true,
-      rotation: Math.PI / 2,
-    });
-    const rec = drawOne(cmd);
+    const rec = drawOne(
+      cmdOf({
+        srcW: 32,
+        srcH: 32,
+        dstX: 10,
+        dstY: 20,
+        dstW: 32,
+        dstH: 32,
+        flipX: true,
+        rotation: Math.PI / 2,
+      }),
+    );
     expect(rec.imageRects).toHaveLength(1);
-    const got = rec.imageRects[0]!;
-    expectCornersClose(got, expectedFlippedCorners(cmd));
-    // Spelled out: centre (26,36), pivot (10,20).
-    expectCornersClose(got, [
+    // Centre (26,36), pivot (10,20).
+    expectCornersClose(rec.imageRects[0]!, [
       [10, 52],
       [10, 20],
       [-22, 20],
@@ -294,7 +240,7 @@ describe('frame-renderer — flipped sprite honours rotation', () => {
       rotation: Math.PI / 2,
     });
     const atlas = drawOne(base);
-    expect(atlas.ops).toContain('atlas');
+    expect(atlas.ops).toEqual(['drawAtlas']);
     expect(atlas.atlasSrcs).toHaveLength(1);
     const xf = atlas.xforms[0]!;
     const src = atlas.atlasSrcs[0]!;
@@ -320,19 +266,18 @@ describe('frame-renderer — flipped sprite honours rotation', () => {
     ]);
   });
 
-  it('a flip with zero rotation records exactly the previous op sequence (no rotate)', () => {
-    const rec = drawOne(cmdOf({ flipX: true, dstX: 10, dstY: 20 }));
-    expect(rec.ops).toEqual(['save', 'translate', 'scale', 'translate', 'imageRect', 'restore']);
-  });
-
   it('a flipped command with rotation still uses exactly one save and one restore', () => {
     const rec = drawOne(
       cmdOf({ flipX: true, flipY: true, rotation: 0.3, anchorX: 0.5, anchorY: 1 }),
     );
-    expect(rec.ops.filter((o) => o === 'save')).toHaveLength(1);
-    expect(rec.ops.filter((o) => o === 'restore')).toHaveLength(1);
-    expect(rec.ops.filter((o) => o === 'rotate')).toHaveLength(1);
-    expect(rec.ops[0]).toBe('save');
-    expect(rec.ops[rec.ops.length - 1]).toBe('restore');
+    expect(rec.ops).toEqual([
+      'save',
+      'rotate',
+      'translate',
+      'scale',
+      'translate',
+      'drawImageRect',
+      'restore',
+    ]);
   });
 });

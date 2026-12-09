@@ -29,19 +29,29 @@ function mockCanvas(): CanvasLike & { calls: string[] } {
 }
 
 describe('Renderer', () => {
-  it('begin/end lifecycle', () => {
+  it('begin saves, then clears to opaque black; end restores once', () => {
     const r = new Renderer();
     const c = mockCanvas();
     r.setCanvas(c);
 
     r.begin();
+    // 4278190080 = 0xFF000000, the default clear colour.
+    expect(c.calls).toEqual(['save', 'clear(4278190080)']);
+
+    r.end();
+    expect(c.calls).toEqual(['save', 'clear(4278190080)', 'restore']);
+  });
+
+  it('inFrame is true only between begin and end', () => {
+    const r = new Renderer();
+    r.setCanvas(mockCanvas());
+    expect(r.inFrame).toBe(false);
+
+    r.begin();
     expect(r.inFrame).toBe(true);
-    expect(c.calls).toContain('save');
-    expect(c.calls).toContain('clear(4278190080)'); // 0xFF000000
 
     r.end();
     expect(r.inFrame).toBe(false);
-    expect(c.calls).toContain('restore');
   });
 
   it('begin with custom clear color', () => {
@@ -117,17 +127,20 @@ describe('Renderer', () => {
     r.end();
   });
 
-  it('applyCamera includes rotation', () => {
+  it('applyCamera rotates about the origin, between the zoom and the camera offset', () => {
     const r = new Renderer();
     const c = mockCanvas();
     r.setCanvas(c);
     r.begin();
     c.calls.length = 0;
 
-    const rot = Math.PI / 4;
-    r.applyCamera(0, 0, 1, rot, 800, 600);
-    expect(c.calls).toHaveLength(4); // translate, scale, rotate, translate
-    expect(c.calls[2]).toContain('rotate');
+    r.applyCamera(100, 50, 2, Math.PI / 2, 800, 600);
+    expect(c.calls).toEqual([
+      'translate(400,300)',
+      'scale(2,2)',
+      'rotate(-90,0,0)',
+      'translate(-100,-50)',
+    ]);
     r.end();
   });
 

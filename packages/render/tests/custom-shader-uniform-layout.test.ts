@@ -1,73 +1,16 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-import type { FrameRendererModule, PaintLike, RuntimeEffectLike } from '../src/frame-renderer.js';
+import type { FrameRendererModule, RuntimeEffectLike } from '../src/frame-renderer.js';
 import { createFrameRenderer } from '../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../src/sprite-batch.js';
 import type { ShaderUniforms } from '../src/sprite-effects.js';
 import { custom } from '../src/sprite-effects.js';
+import { makeCommand, makeRecordingSkia } from './support/recording-skia.js';
 
-// FrameRendererModule stub (pattern from frame-renderer-slice-cache.test.ts)
+// The shaders under test are supplied by each test (`makeCountingShader`), so
+// the module itself needs no RuntimeEffect and nothing it records is read.
 function makeModule(): FrameRendererModule {
-  const fakePaint: PaintLike = {
-    setAlphaf() {},
-    setColorFilter() {},
-    setShader() {},
-    setImageFilter() {},
-  };
-  const fakeCanvas = {
-    save() {
-      return 0;
-    },
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-    clear() {},
-    drawAtlas() {},
-    drawImageRect() {},
-    drawRect() {},
-  };
-  return {
-    XYWHRect(x, y, w, h) {
-      const r = {
-        x,
-        y,
-        width: w,
-        height: h,
-        setXYWH(nx: number, ny: number, nw: number, nh: number) {
-          r.x = nx;
-          r.y = ny;
-          r.width = nw;
-          r.height = nh;
-        },
-      };
-      return r;
-    },
-    RSXform(_scos, _ssin, _tx, _ty) {
-      return { scos: 0, ssin: 0, tx: 0, ty: 0, set() {} };
-    },
-    Paint() {
-      return fakePaint;
-    },
-    PictureRecorder() {
-      return {
-        beginRecording(_bounds: unknown) {
-          return fakeCanvas;
-        },
-        finishRecordingAsPicture() {
-          return {};
-        },
-      };
-    },
-    ColorFilter: {
-      MakeBlend(_color: Float32Array, _mode: number) {
-        return {};
-      },
-      MakeMatrix(_m: number[]) {
-        return {};
-      },
-    },
-  };
+  return makeRecordingSkia().module;
 }
 
 type UniformDecl = { name: string; columns: number; rows: number; slot: number };
@@ -114,28 +57,7 @@ function makeCountingShader(decls: UniformDecl[], floatCount: number): CountingS
 }
 
 function makeRun(shader: RuntimeEffectLike, uniforms: ShaderUniforms): SpriteDrawCommand[] {
-  return [
-    {
-      image: {} as SkImageLike,
-      srcX: 0,
-      srcY: 0,
-      srcW: 32,
-      srcH: 32,
-      dstX: 0,
-      dstY: 0,
-      dstW: 32,
-      dstH: 32,
-      effect: custom(shader, uniforms),
-      alpha: 1,
-      rotation: 0,
-      anchorX: 0,
-      anchorY: 0,
-      stretch: false,
-      blend: 'normal',
-      flipX: false,
-      flipY: false,
-    },
-  ];
+  return [makeCommand({ effect: custom(shader, uniforms) })];
 }
 
 // float u_time; vec3 u_color; vec2 u_offset; mat2 u_m; — 10 floats

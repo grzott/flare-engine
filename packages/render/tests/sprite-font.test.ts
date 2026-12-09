@@ -102,9 +102,9 @@ describe('SpriteFont', () => {
       expect(measureText(font, '')).toBe(0);
     });
 
-    it('skips unknown characters', () => {
+    it('a missing glyph is skipped and kerning applies across it', () => {
       const font = parseBMFontJSON(makeFontJSON());
-      // 'A' = 12, '!' is unknown, 'B' = 11
+      // 'A' = 12, '!' has no glyph, kerning(A,B) = -1, 'B' = 11 → 12 + (-1) + 11 = 22
       expect(measureText(font, 'A!B')).toBe(22);
     });
   });

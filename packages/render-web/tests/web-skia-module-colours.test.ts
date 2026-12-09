@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import type { SkImageLike } from '@flare-engine/assets';
-import type { DrawSurfaceLike, PaintLike, RectLike, RSXformLike } from '@flare-engine/render';
+import type {
+  DrawSurfaceLike,
+  PaintLike,
+  RectLike,
+  RSXformLike,
+  SpriteDrawCommand,
+} from '@flare-engine/render';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createWebSkiaModule } from '../src/web-skia-module.js';
 
@@ -80,7 +85,7 @@ function setup(): {
   };
 }
 
-const IMAGE = {} as SkImageLike;
+const IMAGE = {} as SpriteDrawCommand['image'];
 
 /** `[r, g, b, a]` floats for a packed ARGB, as the frame renderer builds them. */
 function unpack(argb: number): Float32Array {

@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { resolve } from 'node:path';
 import type { SkImageLike } from '@flare-engine/postfx';
 import {
   COLOR_GRADING_LUT_SKSL,
@@ -16,23 +15,11 @@ import {
 } from '@flare-engine/postfx';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { createPostFxSurface } from '../src/postfx-surface.js';
+import { makeEventfulCanvas } from './support/eventful-canvas.js';
 import { makeMockKit } from './support/mock-kit.js';
+import { loadCK } from './support/real-kit.js';
 
-// ---------------------------------------------------------------------------
-// Real CanvasKit CPU loader (mirrors conformance.test.ts)
-// ---------------------------------------------------------------------------
-
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
-
-async function loadCK(): Promise<CanvasKit> {
-  const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
-  const wasmBinary = new Uint8Array(await Bun.file(WASM_PATH).arrayBuffer());
-  return initCK({ locateFile: () => WASM_PATH, wasmBinary });
-}
-
+// The real CanvasKit, on a CPU surface, for the shader-compilation and pixel suites.
 let ck: CanvasKit;
 
 beforeAll(async () => {
@@ -44,10 +31,16 @@ beforeAll(async () => {
 // ---------------------------------------------------------------------------
 
 describe('createPostFxSurface', () => {
-  it('returns null when the WebGL context cannot be acquired', () => {
-    const kit = { GetWebGLContext: () => 0 } as unknown as CanvasKit;
-    const canvas = { width: 100, height: 100 } as HTMLCanvasElement;
-    expect(createPostFxSurface(kit, canvas, new EffectChain())).toBeNull();
+  it('returns null, makes nothing and frees nothing when the WebGL context cannot be acquired', () => {
+    const m = makeMockKit();
+    m.failAt('context');
+    const canvas = makeEventfulCanvas();
+    expect(createPostFxSurface(m.kit, canvas, new EffectChain())).toBeNull();
+    expect(m.onscreenCount()).toBe(0);
+    expect(m.deletedContexts).toEqual([]);
+    expect(m.deletedGrContexts).toEqual([]);
+    expect(m.deletedSurfaces).toEqual([]);
+    expect(canvas.listenerCount()).toBe(0);
   });
 
   it('exposes correct initial width and height', () => {
@@ -59,15 +52,24 @@ describe('createPostFxSurface', () => {
     expect(surface!.height).toBe(240);
   });
 
-  it('updates width and height on resize', () => {
-    const { kit } = makeMockKit();
+  it('resize takes the new size, rebuilds all three surfaces and keeps the context', () => {
+    const m = makeMockKit();
     const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(kit, canvas, new EffectChain());
-    surface!.resize(800, 600);
-    expect(surface!.width).toBe(800);
-    expect(surface!.height).toBe(600);
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    expect(m.onscreenCount()).toBe(1);
+
+    surface.resize(800, 600);
+
+    expect(surface.width).toBe(800);
+    expect(surface.height).toBe(600);
     expect(canvas.width).toBe(800);
     expect(canvas.height).toBe(600);
+    // One more on-screen surface, made from the retained GrDirectContext.
+    expect(m.onscreenCount()).toBe(2);
+    // The on-screen, scene and pong surfaces from creation, so their backing stores are freed.
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(m.deletedGrContexts).toEqual([]);
+    expect(m.deletedContexts).toEqual([]);
   });
 
   it('sceneCanvas is the canvas clear() paints, onscreenCanvas the one composite() draws to', () => {
@@ -84,26 +86,10 @@ describe('createPostFxSurface', () => {
     surface.clear([0, 0, 0]);
     surface.composite();
 
-    expect(m.calls.map((c) => [c.method, c.surface])).toEqual([
+    expect(m.calls.filter((c) => c.method !== 'flush').map((c) => [c.method, c.surface])).toEqual([
       ['clear', sceneId as number],
       ['drawImage', 1],
     ]);
-  });
-
-  it('resize recreates the onscreen surface and deletes the previous one', () => {
-    const { kit, onscreenCount, deletedSurfaces } = makeMockKit();
-    const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(kit, canvas, new EffectChain())!;
-    expect(surface).not.toBeNull();
-    expect(onscreenCount()).toBe(1);
-
-    surface.resize(200, 150);
-
-    // resize() must call MakeOnScreenGLSurface a second time (once per resize),
-    // rebuilding surfaces from the retained GrDirectContext.
-    expect(onscreenCount()).toBe(2);
-    // The previous onscreen surface must be deleted so its backing store is freed
-    expect(deletedSurfaces.includes(1)).toBe(true);
   });
 });
 
@@ -112,22 +98,28 @@ describe('createPostFxSurface', () => {
 // ---------------------------------------------------------------------------
 
 describe('composite / dispose behavior (mock, empty chain)', () => {
-  it('composite with empty chain draws image directly then flushes onscreen', () => {
-    // RuntimeEffect.Make returns null → runtime.supported = false → pass-through branch
-    const { kit, calls } = makeMockKit();
-    const canvas = makeEventfulCanvas();
-    const chain = new EffectChain();
-    const surface = createPostFxSurface(kit, canvas, chain)!;
-    expect(surface).not.toBeNull();
+  // An empty chain has no pass to run whether or not the kit can compile a shader.
+  for (const runtimeSupported of [true, false]) {
+    const kitKind = runtimeSupported ? 'compiles' : 'cannot compile';
+    it(`composite with an empty chain draws the scene snapshot at the origin, then flushes on-screen (kit ${kitKind} shaders)`, () => {
+      const m = makeMockKit({ runtimeSupported });
+      const canvas = makeEventfulCanvas();
+      const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+      const sceneId = m.canvasSurfaceId(surface.sceneCanvas()) as number;
 
-    surface.composite(1);
+      surface.composite(1);
 
-    const drawImageCall = calls.find((c) => c.method === 'drawImage');
-    expect(drawImageCall).not.toBeUndefined();
-    // drawImage(img, 0, 0)
-    expect(drawImageCall!.args?.[1]).toBe(0);
-    expect(drawImageCall!.args?.[2]).toBe(0);
-  });
+      // The scene is flushed before it is snapshotted; on-screen is surface 1.
+      expect(m.calls.map((c) => [c.method, c.surface])).toEqual([
+        ['flush', sceneId],
+        ['drawImage', 1],
+        ['flush', 1],
+      ]);
+      const [image, x, y] = m.calls[1]?.args ?? [];
+      expect(m.snapshotSurfaceId(image)).toBe(sceneId);
+      expect([x, y]).toEqual([0, 0]);
+    });
+  }
 
   it('dispose deletes the on-screen, scene and pong surfaces and both paints, each once', () => {
     const { kit, deletedSurfaces, deletedPaints } = makeMockKit();
@@ -501,14 +493,6 @@ describe('explicit WebGL context lifecycle', () => {
     expect(m.deletedGrContexts).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
-  it('returns null and leaks nothing when the GPU cannot build', () => {
-    const m = makeMockKit();
-    m.failNextBuild(true);
-    const canvas = makeEventfulCanvas();
-    expect(createPostFxSurface(m.kit, canvas, new EffectChain())).toBeNull();
-    expect(m.deletedContexts.length).toBe(0);
-  });
-
   it('frees the WebGL context when GrDirectContext creation fails', () => {
     const m = makeMockKit();
     m.failAt('grcontext');
@@ -533,21 +517,6 @@ describe('explicit WebGL context lifecycle', () => {
     const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
     expect(surface.isLost()).toBe(false);
     expect(surface.onscreenCanvas()).not.toBeNull();
-  });
-
-  it('resize rebuilds the on-screen surface from the retained GrDirectContext', () => {
-    const m = makeMockKit();
-    const canvas = makeEventfulCanvas();
-    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
-    expect(m.onscreenCount()).toBe(1);
-
-    surface.resize(200, 150);
-
-    expect(m.onscreenCount()).toBe(2);
-    expect(surface.width).toBe(200);
-    expect(surface.height).toBe(150);
-    // The context is retained across resize — only surfaces are rebuilt.
-    expect(m.deletedContexts.length).toBe(0);
   });
 
   it('clamps non-finite and non-positive dimensions to 1', () => {
@@ -659,47 +628,6 @@ describe('explicit WebGL context lifecycle', () => {
 // WebGL context loss and restore self-heal
 // ---------------------------------------------------------------------------
 
-function makeEventfulCanvas(
-  width = 100,
-  height = 100,
-): HTMLCanvasElement & {
-  fire: (type: string) => Event;
-  listenerCount: () => number;
-} {
-  const listeners = new Map<string, Set<EventListener>>();
-  const canvas = {
-    width,
-    height,
-    addEventListener(type: string, fn: EventListener) {
-      const set = listeners.get(type) ?? new Set();
-      set.add(fn);
-      listeners.set(type, set);
-    },
-    removeEventListener(type: string, fn: EventListener) {
-      listeners.get(type)?.delete(fn);
-    },
-    fire(type: string) {
-      let defaultPrevented = false;
-      const ev = {
-        type,
-        preventDefault: () => {
-          defaultPrevented = true;
-        },
-        get defaultPrevented() {
-          return defaultPrevented;
-        },
-      } as unknown as Event;
-      for (const fn of listeners.get(type) ?? []) fn(ev);
-      return ev;
-    },
-    listenerCount: () => [...listeners.values()].reduce((n, s) => n + s.size, 0),
-  };
-  return canvas as unknown as HTMLCanvasElement & {
-    fire: (type: string) => Event;
-    listenerCount: () => number;
-  };
-}
-
 describe('WebGL context loss and restore', () => {
   it('calls preventDefault on loss so the context stays restorable', () => {
     const m = makeMockKit();
@@ -794,7 +722,7 @@ describe('WebGL context loss and restore', () => {
     const canvas = makeEventfulCanvas();
     const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
     canvas.fire('webglcontextlost');
-    m.failNextBuild(true);
+    m.failAt('context');
     canvas.fire('webglcontextrestored');
     expect(surface.isLost()).toBe(true);
   });

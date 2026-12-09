@@ -14,6 +14,12 @@ export type EventMap = Record<string, (...args: never[]) => void>;
  *   emit); the removal takes effect once the outermost emit completes.
  *   Exception: a `once` handler is guarded independently of deferred removal and
  *   fires at most once, even under a nested emit.
+ * - `removeAll()` and `removeAll(event)` during an emit follow the same rule: they
+ *   remove every handler subscribed at that moment (to that event), so those
+ *   still run for that emit (and any nested emit) and are gone once the outermost
+ *   emit completes.
+ * - **Adding** a handler again during an emit cancels its pending removal for that
+ *   event, whether that came from `off` or `removeAll`: the handler stays subscribed.
  * - `emit` is re-entrant (a handler may emit again) and throw-safe: a throwing
  *   handler propagates to the caller but never wedges deferred removal.
  */
@@ -24,6 +30,8 @@ export class EventEmitter<E extends EventMap> {
 
   /** Subscribe to an event. Returns unsubscribe function. */
   on<K extends keyof E>(event: K, handler: E[K]): Unsubscribe {
+    // Non-empty only during an emit: a re-add wins over a deferred removal.
+    if (this.pendingRemove.length > 0) this.cancelPendingRemove(event, handler);
     let set = this.listeners.get(event);
     if (!set) {
       set = new Set();
@@ -35,7 +43,11 @@ export class EventEmitter<E extends EventMap> {
     };
   }
 
-  /** Subscribe to an event once. Returns unsubscribe function. */
+  /**
+   * Subscribe to an event once. Returns unsubscribe function, which is the only
+   * way to remove the subscription before it fires: `off(event, handler)` does
+   * not find it.
+   */
   once<K extends keyof E>(event: K, handler: E[K]): Unsubscribe {
     let fired = false;
     const wrapper = ((...args: never[]) => {
@@ -99,16 +111,44 @@ export class EventEmitter<E extends EventMap> {
     this.pendingRemove.length = 0;
   }
 
-  /** Remove all listeners for a specific event, or all listeners. */
+  // Swap-remove every queued removal of `handler` for `event`; flush order does not matter.
+  private cancelPendingRemove(event: keyof E, handler: E[keyof E]): void {
+    const pending = this.pendingRemove;
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const entry = pending[i]!;
+      if (entry.event === event && entry.handler === handler) {
+        pending[i] = pending[pending.length - 1]!;
+        pending.pop();
+      }
+    }
+  }
+
+  /**
+   * Remove all listeners for a specific event, or all listeners. Deferred to the
+   * outermost emit if called during one.
+   */
   removeAll(event?: keyof E): void {
+    if (this.emitDepth > 0) {
+      if (event !== undefined) {
+        this.deferRemoveAll(event, this.listeners.get(event));
+        return;
+      }
+      for (const [ev, set] of this.listeners) {
+        this.deferRemoveAll(ev, set);
+      }
+      return;
+    }
     if (event !== undefined) {
       this.listeners.delete(event);
-      // Don't clear the shared pendingRemove here: mid-emit it may hold deferred
-      // removals for OTHER events. Entries for this event become harmless no-ops
-      // at flush (their Set is already gone).
       return;
     }
     this.listeners.clear();
-    this.pendingRemove.length = 0;
+  }
+
+  private deferRemoveAll(event: keyof E, set: Set<E[keyof E]> | undefined): void {
+    if (!set) return;
+    for (const handler of set) {
+      this.pendingRemove.push({ event, handler });
+    }
   }
 }

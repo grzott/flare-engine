@@ -222,9 +222,9 @@
       "measuredAt": "2026-11-07"
     },
     "@flare-engine/events": {
-      "ceiling": 9706,
-      "measured": 8823,
-      "measuredAt": "2026-09-08"
+      "ceiling": 12138,
+      "measured": 11034,
+      "measuredAt": "2026-12-09"
     },
     "@flare-engine/haptics": {
       "ceiling": 18853,
@@ -569,6 +569,10 @@
     {
       "date": "2026-12-03",
       "reason": "Issue #173 (ADR-0012 rows 2 and 3), two changes, both pending the owner's approval of the PR. (1) freshness.suites gains \"EcsWide\" -> @flare-engine/ecs, the one engine import of the new benchmarks/src/ecs-wide.bench.ts suite (three rows: ecs.wide.churn at 1000 and 5000 entities and ecs.wide.toggle at 1000, in a World with 128 component types). No counter changed. The suite has no captured number: microbench.json predates it, it is listed in PENDING_FIRST_CAPTURE beside UiFx, and check:perf-freshness reports it as mapped but absent from the capture until the next recapture (#414). (2) ecs ceiling raised 49830 -> 56449 B (measured 51317 x1.1). A World now sizes its archetype masks to its registered component types: word 0 stays a plain number per entity, and from the 33rd type on each entity also owns a recycled row of an Int32Array for the further words, with the growth, row claim and release, and multi-word match paths that needs; Query becomes an abstract class with the World's implementation beside it, not exported. ComponentDef.id / .bit, the id counter and the Query mask members are removed. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 49830 B and this change adds at least 1487 B to the tarball; the last recorded measurement is 45300 B (2026-11-18), so part of the 6017 B since then belongs to earlier changes that stayed under the ceiling. packages/ecs/src/world.ts, query.ts and component.ts together go 18148 -> 23362 B raw, and the tarball ships them in index.mjs, index.js and both source maps' sourcesContent, comments included. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-09",
+      "reason": "Issue #767 (owner decisions D2-D4 of #765): events ceiling raised 9706 -> 12138 B (measured 11034 x1.1), pending the owner's approval of the PR. Signal.add and EventEmitter.on now cancel a pending removal of the same handler (a swap-remove over the pending list), and Signal.clear() and EventEmitter.removeAll() called during an emit queue a deferred removal per subscribed handler in place of clearing at once. The class docstrings state the clear and re-add rules, the once() JSDoc states that only its Unsubscribe removes it, and the README gains three lines on the same. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 9706 B and this change adds at least 1328 B to the tarball; the last recorded measurement is 8823 B (2026-09-08), so part of the 2211 B since then may belong to earlier changes that stayed under the ceiling. packages/events/src/signal.ts and emitter.ts together go 6892 -> 9517 B raw and README.md 1428 -> 2008 B; the tarball ships the sources in index.mjs, index.js and both source maps' sourcesContent, comments included, and the docstrings again in both declaration files. emit() is unchanged. A defect fix plus its documentation, not a regression."
     }
   ]
 }

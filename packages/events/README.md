@@ -28,6 +28,9 @@ onHit.emit(10);
 
 - A handler **added** during an emit runs in that **same** emit.
 - A handler **removed** during an emit still runs for that emit (and any nested emit); the removal takes effect once the outermost emit completes. Exception: a `once()` handler fires at most once, even under a nested emit.
+- `Signal.clear()`, `EventEmitter.removeAll()` and `removeAll(event)` during an emit follow the same rule: they remove every handler subscribed at that moment, so those still run for that emit (and any nested emit) and are gone once the outermost emit completes.
+- **Adding** a handler again during an emit cancels its pending removal (for `EventEmitter`, on the same event): the handler stays subscribed.
+- A `once()` subscription is removed only through the `Unsubscribe` it returns: `remove(handler)` / `off(event, handler)` does not find it, and the handler still fires once.
 - `emit()` is **re-entrant** (a handler may call `emit()` again) and **throw-safe**: a throwing handler propagates to the caller but never wedges deferred removal.
 
 See [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineevents).

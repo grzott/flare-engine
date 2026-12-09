@@ -10,6 +10,11 @@ import type { Unsubscribe } from './emitter.js';
  *   emit); the removal takes effect once the outermost emit completes.
  *   Exception: a `once` handler is guarded independently of deferred removal and
  *   fires at most once, even under a nested emit.
+ * - `clear()` during an emit follows the same rule: it removes every handler
+ *   subscribed at that moment, so they still run for that emit (and any nested
+ *   emit) and are gone once the outermost emit completes.
+ * - **Adding** a handler again during an emit cancels its pending removal, whether
+ *   that came from `remove` or `clear()`: the handler stays subscribed.
  * - `emit` is re-entrant (a handler may emit again) and throw-safe: a throwing
  *   handler propagates to the caller but never wedges deferred removal.
  */
@@ -20,13 +25,18 @@ export class Signal<T = void> {
 
   /** Subscribe to the signal. Returns unsubscribe function. */
   add(handler: (value: T) => void): Unsubscribe {
+    // Non-empty only during an emit: a re-add wins over a deferred removal.
+    if (this.pendingRemove.length > 0) this.cancelPendingRemove(handler);
     this.handlers.add(handler);
     return () => {
       this.remove(handler);
     };
   }
 
-  /** Subscribe once. Returns unsubscribe function. */
+  /**
+   * Subscribe once. Returns unsubscribe function, which is the only way to
+   * remove the subscription before it fires: `remove(handler)` does not find it.
+   */
   once(handler: (value: T) => void): Unsubscribe {
     let fired = false;
     const wrapper = (value: T) => {
@@ -78,9 +88,25 @@ export class Signal<T = void> {
     this.pendingRemove.length = 0;
   }
 
-  /** Remove all handlers. */
+  // Swap-remove every queued removal of `handler`; flush order does not matter.
+  private cancelPendingRemove(handler: (value: T) => void): void {
+    const pending = this.pendingRemove;
+    for (let i = pending.length - 1; i >= 0; i--) {
+      if (pending[i] === handler) {
+        pending[i] = pending[pending.length - 1]!;
+        pending.pop();
+      }
+    }
+  }
+
+  /** Remove all handlers. Deferred to the outermost emit if called during one. */
   clear(): void {
+    if (this.emitDepth > 0) {
+      for (const handler of this.handlers) {
+        this.pendingRemove.push(handler);
+      }
+      return;
+    }
     this.handlers.clear();
-    this.pendingRemove.length = 0;
   }
 }

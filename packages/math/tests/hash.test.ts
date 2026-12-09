@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { hashU32, SeededRNG, seededIndex } from '../src/index.js';
 
-// Known-answer vectors — externally computed lowbias32 outputs, independent of
-// the implementation under test, so a regression in the finalizer is caught
-// (a self-copy of the algorithm would agree with any bug and prove nothing).
+// Known-answer vectors — fixed literals pinning the shipped outputs, so a
+// change to the hash is caught (a self-copy of the algorithm would agree with
+// any change and prove nothing).
 const HASH_VECTORS: readonly (readonly [number, number])[] = [
   [0, 0],
   [1, 824515495],
@@ -25,7 +25,7 @@ describe('hashU32', () => {
     }
   });
 
-  it('matches externally-computed lowbias32 known-answer vectors', () => {
+  it('matches known-answer vectors', () => {
     for (const [seed, want] of HASH_VECTORS) {
       expect(hashU32(seed)).toBe(want);
     }

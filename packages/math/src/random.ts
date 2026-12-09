@@ -147,10 +147,11 @@ export function weightedPick<T>(
 }
 
 /**
- * 32-bit avalanche finalizer (lowbias32). Mixes `seed` so that adjacent seeds
+ * 32-bit integer avalanche hash. Mixes `seed` so that adjacent seeds
  * decorrelate into different output values. Returns an unsigned 32-bit integer.
  *
- * Constants from https://nullprogram.com/blog/2018/07/31/ (lowbias32).
+ * `seed` is truncated to 32 bits, then mixed by two rounds of xor-shift right
+ * by 16 and multiply by `0x45d9f3b`, then a final xor-shift right by 16.
  */
 export function hashU32(seed: number): number {
   let h = (seed | 0) >>> 0;

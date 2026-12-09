@@ -443,6 +443,74 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(5);
   });
 
+  it('treats angularVelocityMax: 0 as the upper bound of a negative range', () => {
+    const emitter = new ParticleEmitter(
+      {
+        rate: 0,
+        lifetime: 10,
+        speed: 0,
+        direction: 0,
+        spread: 0,
+        angularVelocity: -2,
+        angularVelocityMax: 0,
+      },
+      { seed: 42 },
+    );
+    emitter.burst(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      expect(p.angularVelocity).toBeGreaterThanOrEqual(-2);
+      expect(p.angularVelocity).toBeLessThanOrEqual(0);
+      if (p.angularVelocity < min) min = p.angularVelocity;
+      if (p.angularVelocity > max) max = p.angularVelocity;
+    }
+    expect(min).toBeLessThan(-1.5);
+    expect(max).toBeGreaterThan(-0.5);
+  });
+
+  it('treats speedMax: 0 as a bound, for a point emitter and a shaped one', () => {
+    for (const shape of [undefined, { kind: 'circle', radius: 10 }] as const) {
+      const emitter = new ParticleEmitter(
+        { rate: 0, lifetime: 10, speed: 50, speedMax: 0, direction: 0, spread: 0, shape },
+        { seed: 42 },
+      );
+      emitter.burst(200);
+
+      let min = Number.POSITIVE_INFINITY;
+      let max = Number.NEGATIVE_INFINITY;
+      for (const p of emitter.pool.particles) {
+        const speed = Math.hypot(p.vx, p.vy);
+        expect(speed).toBeLessThanOrEqual(50 + 1e-9);
+        if (speed < min) min = speed;
+        if (speed > max) max = speed;
+      }
+      expect(min).toBeLessThan(12.5);
+      expect(max).toBeGreaterThan(37.5);
+    }
+  });
+
+  it('treats lifetimeMax: 0 as a bound', () => {
+    const emitter = new ParticleEmitter(
+      { rate: 0, lifetime: 2, lifetimeMax: 0, speed: 0, direction: 0, spread: 0 },
+      { seed: 42 },
+    );
+    emitter.burst(200);
+
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const p of emitter.pool.particles) {
+      expect(p.life).toBeGreaterThanOrEqual(0);
+      expect(p.life).toBeLessThanOrEqual(2);
+      expect(p.maxLife).toBe(p.life);
+      if (p.life < min) min = p.life;
+      if (p.life > max) max = p.life;
+    }
+    expect(min).toBeLessThan(0.5);
+    expect(max).toBeGreaterThan(1.5);
+  });
+
   it('fills size, alpha, colour and spin defaults when the config omits them', () => {
     const emitter = new ParticleEmitter({
       rate: 0,

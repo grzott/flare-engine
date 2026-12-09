@@ -44,6 +44,39 @@ describe('decodeImage', () => {
     expect(result).toBeNull();
   });
 
+  it('returns null when Data.fromBytes throws', () => {
+    let decodeCalls = 0;
+    const skia: SkiaImageDecodeModuleLike = {
+      Data: {
+        fromBytes() {
+          throw new Error('bad bytes');
+        },
+      },
+      Image: {
+        MakeImageFromEncoded() {
+          decodeCalls++;
+          return makeImage(1, 1);
+        },
+      },
+    };
+
+    expect(decodeImage(skia, new Uint8Array([0xff]))).toBeNull();
+    expect(decodeCalls).toBe(0);
+  });
+
+  it('returns null when MakeImageFromEncoded throws', () => {
+    const skia: SkiaImageDecodeModuleLike = {
+      Data: { fromBytes: () => makeSentinel() },
+      Image: {
+        MakeImageFromEncoded() {
+          throw new Error('bad encoding');
+        },
+      },
+    };
+
+    expect(decodeImage(skia, new Uint8Array([0xff]))).toBeNull();
+  });
+
   it('passes the exact input bytes to Data.fromBytes', () => {
     const bytes = new Uint8Array([10, 20, 30, 40]);
     const received: Uint8Array[] = [];

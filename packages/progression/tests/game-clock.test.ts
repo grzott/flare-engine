@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
 import {
   createGameClock,
@@ -423,21 +424,29 @@ describe('createGameClock — readouts', () => {
   });
 });
 
-describe('createGameClock — allocation', () => {
-  it('update does not grow the heap in steady state', () => {
+// Bounds retained heap only: the forced GC on both sides of the loop collects
+// per-update garbage, so this does not measure whether update allocates.
+describe('createGameClock — retained heap', () => {
+  it('update retains nothing in steady state', () => {
     const clock = at(0, {
       onSegmentChange: () => {},
       onPhaseChange: () => {},
     });
     for (let i = 0; i < 2_000; i++) clock.update(0.5);
 
+    // JSC's live object count after a full GC is exact, where
+    // `process.memoryUsage().heapUsed` did not move for 20 000 leaked objects.
     Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
+    const objectsBefore = heapStats().objectCount;
+    const bytesBefore = heapStats().heapSize;
     for (let i = 0; i < 20_000; i++) clock.update(0.5);
     Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    const objects = heapStats().objectCount - objectsBefore;
+    const bytes = heapStats().heapSize - bytesBefore;
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    // One object kept per update would retain 20 000.
+    expect(objects).toBeLessThan(2_000);
+    expect(bytes).toBeLessThan(256 * 1024);
     expect(clock.day).toBeGreaterThan(2);
   });
 });

@@ -221,6 +221,120 @@ describe('NBodySystem', () => {
     expect(nb.py[0] ?? 0).toBeCloseTo(mergedY, 4);
   });
 
+  test('closestPair reports sep = Infinity and no indices with fewer than two bodies', () => {
+    const nb = createNBodySystem(3);
+    const pair = { i: 4, j: 5, sep: 0 };
+    nb.closestPair(pair);
+    expect(pair).toEqual({ i: -1, j: -1, sep: Number.POSITIVE_INFINITY });
+
+    nb.add(3, 4, 0, 0, 1);
+    pair.i = 4;
+    pair.j = 5;
+    pair.sep = 0;
+    nb.closestPair(pair);
+    expect(pair).toEqual({ i: -1, j: -1, sep: Number.POSITIVE_INFINITY });
+  });
+
+  test('tag is stored per body, defaults to 0, and follows the body moved by absorb', () => {
+    const nb = createNBodySystem(3);
+    nb.add(0, 0, 0, 0, 10, 7);
+    nb.add(1, 0, 0, 0, 1, 8);
+    nb.add(50, 60, 3, -4, 2, 9);
+    expect(Array.from(nb.tag)).toEqual([7, 8, 9]);
+
+    nb.absorb(0, 1); // the last body (tag 9) is swapped into the victim's slot
+    expect(nb.count).toBe(2);
+    expect(nb.tag[0]).toBe(7);
+    expect(nb.tag[1]).toBe(9);
+    expect([nb.px[1], nb.py[1], nb.vx[1], nb.vy[1], nb.mass[1]]).toEqual([50, 60, 3, -4, 2]);
+
+    // Slot 2 still holds the stale 9; an untagged add must overwrite it with the default.
+    expect(nb.add(0, 0, 0, 0, 1)).toBe(2);
+    expect(nb.tag[2]).toBe(0);
+  });
+
+  test('absorbing the last body removes it without disturbing the others', () => {
+    const nb = createNBodySystem(3);
+    nb.add(0, 0, 0, 0, 10, 7);
+    nb.add(20, 30, 1, 2, 4, 8);
+    nb.add(6, 0, 0, 0, 2, 9);
+
+    nb.absorb(0, 2);
+    expect(nb.count).toBe(2);
+    expect(nb.mass[0]).toBe(12);
+    expect(nb.px[0]).toBe(1); // (0·10 + 6·2) / 12
+    expect(nb.tag[0]).toBe(7);
+    expect([nb.px[1], nb.py[1], nb.vx[1], nb.vy[1], nb.mass[1], nb.tag[1]]).toEqual([
+      20, 30, 1, 2, 4, 8,
+    ]);
+  });
+
+  test('translate shifts every position and leaves velocities alone', () => {
+    const nb = createNBodySystem(3);
+    nb.add(0, 0, 1, 2, 1);
+    nb.add(5, -5, 3, 4, 1);
+    nb.add(-20, 8, 5, 6, 1);
+
+    nb.translate(10, -3);
+
+    expect(Array.from(nb.px)).toEqual([10, 15, -10]);
+    expect(Array.from(nb.py)).toEqual([-3, -8, 5]);
+    expect(Array.from(nb.vx)).toEqual([1, 3, 5]);
+    expect(Array.from(nb.vy)).toEqual([2, 4, 6]);
+  });
+
+  test('maxMass is the largest live mass, and 0 for an empty system', () => {
+    const nb = createNBodySystem(3);
+    expect(nb.maxMass()).toBe(0);
+    nb.add(0, 0, 0, 0, 3);
+    nb.add(10, 0, 0, 0, 12);
+    nb.add(20, 0, 0, 0, 7);
+    expect(nb.maxMass()).toBe(12);
+
+    nb.absorb(0, 1); // 3 + 12 merge into slot 0, the 7 moves to slot 1
+    expect(nb.maxMass()).toBe(15);
+    nb.absorb(0, 1);
+    expect(nb.maxMass()).toBe(22);
+  });
+
+  test('absorb ignores equal, negative and out-of-range indices', () => {
+    const nb = createNBodySystem(4);
+    nb.add(0, 0, 1, 0, 5, 1);
+    nb.add(10, 0, 0, 1, 6, 2);
+    nb.add(20, 0, -1, 0, 7, 3);
+
+    for (const [into, victim] of [
+      [0, 0],
+      [-1, 1],
+      [1, -1],
+      [0, 3], // one past the live count, still inside capacity
+      [3, 0],
+      [0, 4],
+    ] as const) {
+      nb.absorb(into, victim);
+    }
+
+    expect(nb.count).toBe(3);
+    expect(Array.from(nb.mass.subarray(0, 3))).toEqual([5, 6, 7]);
+    expect(Array.from(nb.px.subarray(0, 3))).toEqual([0, 10, 20]);
+    expect(Array.from(nb.vx.subarray(0, 3))).toEqual([1, 0, -1]);
+    expect(Array.from(nb.tag.subarray(0, 3))).toEqual([1, 2, 3]);
+  });
+
+  test('absorb leaves two massless bodies untouched (no divide by zero total mass)', () => {
+    const nb = createNBodySystem(2);
+    nb.add(1, 2, 3, 4, 0);
+    nb.add(5, 6, 7, 8, 0);
+
+    nb.absorb(0, 1);
+
+    expect(nb.count).toBe(2);
+    expect(Array.from(nb.px)).toEqual([1, 5]);
+    expect(Array.from(nb.py)).toEqual([2, 6]);
+    expect(Array.from(nb.vx)).toEqual([3, 7]);
+    expect(Array.from(nb.vy)).toEqual([4, 8]);
+  });
+
   test("GR precession (gr>0) keeps a bound orbit's energy bounded over thousands of steps", () => {
     const nb = createNBodySystem(2);
     const G = 1;
@@ -281,14 +395,38 @@ describe('NBodySystem', () => {
     expect(rel.maxR).toBeLessThan(100 * 2.5); // never flies away
   });
 
-  test('softening keeps acceleration finite through a head-on near-collision', () => {
+  test('softening leaves exactly coincident bodies at rest instead of producing NaN', () => {
     const nb = createNBodySystem(2);
-    nb.add(0, 0, 0, 0, 100);
-    nb.add(0.001, 0, 0, 0, 100); // essentially coincident
+    nb.add(7, -3, 0, 0, 100);
+    nb.add(7, -3, 0, 0, 100);
+    // dx = dy = 0: with the Plummer term the pair force is 0 · G/ε³ = 0, so nothing moves.
+    // Without it the same product is 0 · Infinity = NaN.
     for (let i = 0; i < 100; i++) nb.step(0.01, 1, 4);
-    // Finite (not NaN/Infinity) positions ⇒ the soft core absorbed the singularity.
-    expect(Number.isFinite(nb.px[1] ?? Number.NaN)).toBe(true);
-    expect(Number.isFinite(nb.vx[1] ?? Number.NaN)).toBe(true);
+    expect(Array.from(nb.px)).toEqual([7, 7]);
+    expect(Array.from(nb.py)).toEqual([-3, -3]);
+    expect(Array.from(nb.vx)).toEqual([0, 0]);
+    expect(Array.from(nb.vy)).toEqual([0, 0]);
+  });
+
+  test('softening caps the acceleration of a near-miss at G·m·d/(d²+ε²)^1.5', () => {
+    const nb = createNBodySystem(2);
+    const G = 1;
+    const m = 100;
+    const soft = 4;
+    const dt = 0.01;
+    nb.add(0, 0, 0, 0, m);
+    nb.add(0.001, 0, 0, 0, m);
+    nb.step(dt, G, soft);
+
+    // d = 0.001 ≪ ε = 4, so |a| = 100 · 0.001 / (16 + 1e-6)^1.5 = 0.0015625 to 7 digits, and it
+    // stays that over one step (the bodies move ~1e-7 px). Velocity after one Verlet step is a·dt,
+    // each body pulled toward the other. Unsoftened, |a| would be 100 / 0.001² = 1e8.
+    expect(Math.abs((nb.vx[0] ?? Number.NaN) - 1.5625e-5)).toBeLessThan(1e-8);
+    expect(Math.abs((nb.vx[1] ?? Number.NaN) + 1.5625e-5)).toBeLessThan(1e-8);
+    expect(nb.vy[0]).toBe(0);
+    expect(nb.vy[1]).toBe(0);
+    // Whatever the separation, the Plummer force is below G·m/ε² = 6.25, so |v| ≤ 6.25·dt.
+    expect(Math.abs(nb.vx[1] ?? Number.NaN)).toBeLessThanOrEqual((G * m * dt) / (soft * soft));
   });
 
   // Golden: step() delegates to verletStep; trajectories must match the pre-delegation integrator

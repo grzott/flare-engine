@@ -18,6 +18,97 @@ describe('ScalarField', () => {
     expect(f.sample(40, 40)).toBeGreaterThan(0);
   });
 
+  test('sample interpolates bilinearly between cell centres', () => {
+    const f = createScalarField(120, 80, 4);
+    f.deposit(40, 40, 5); // lands in cell (10, 10), whose centre is (42, 42)
+
+    expect(f.sample(42, 42)).toBe(5); // on the centre: that cell alone
+    expect(f.sample(44, 42)).toBe(2.5); // midway to the empty cell on the right
+    expect(f.sample(42, 44)).toBe(2.5); // midway to the empty cell below
+    expect(f.sample(43, 42)).toBe(3.75); // a quarter of the way: 5 · 0.75
+    expect(f.sample(40, 40)).toBe(1.25); // corner shared by four cells: 5 / 4
+    expect(f.sample(44, 44)).toBe(1.25);
+    expect(f.sample(46, 42)).toBe(0); // centre of the next cell
+  });
+
+  test('meanValue and maxValue visit every stride-th cell', () => {
+    const f = createScalarField(16, 8, 4); // 4 × 2 cells, row-major
+    const values = [8, 100, 4, 46, 2, 70, 6, 30];
+    for (let i = 0; i < values.length; i++) {
+      f.deposit((i % 4) * 4 + 2, Math.floor(i / 4) * 4 + 2, values[i] ?? 0);
+    }
+
+    expect(f.meanValue(1)).toBe(33.25); // 266 / 8
+    expect(f.maxValue(1)).toBe(100);
+    expect(f.meanValue(2)).toBe(5); // cells 0, 2, 4, 6: (8 + 4 + 2 + 6) / 4
+    expect(f.maxValue(2)).toBe(8);
+    expect(f.meanValue(3)).toBe(20); // cells 0, 3, 6: (8 + 46 + 6) / 3
+    expect(f.maxValue(3)).toBe(46);
+  });
+
+  test('localMean of a uniform field is that value, wherever and however wide', () => {
+    const f = createScalarField(40, 40, 4);
+    for (let y = 2; y < 40; y += 4) {
+      for (let x = 2; x < 40; x += 4) f.deposit(x, y, 3);
+    }
+    expect(f.localMean(22, 22, 4)).toBe(3);
+    expect(f.localMean(22, 22, 8)).toBe(3);
+    expect(f.localMean(2, 2, 8)).toBe(3); // the neighbourhood wraps round both edges
+  });
+
+  test('localMean ignores cells beyond the radius', () => {
+    const f = createScalarField(40, 40, 4);
+    f.deposit(34, 22, 9); // three cells right of the query cell
+    expect(f.localMean(22, 22, 4)).toBe(0);
+    expect(f.localMean(22, 22, 8)).toBe(0);
+  });
+
+  test('toRGBA maps low → mid → hi → knot by value and scales rgb by brightness', () => {
+    const f = createScalarField(32, 4, 4); // one row of 8 cells
+    const values = [0, 2, 4, 5, 7, 8, 16, -4];
+    for (let i = 0; i < values.length; i++) f.deposit(i * 4 + 2, 2, values[i] ?? 0);
+
+    const out = new Uint8Array(32).fill(9);
+    f.toRGBA(out, 8, [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0.5, 0]);
+
+    // v = smoothstep(value / norm) picks the band and is also the brightness; bytes truncate.
+    expect(Array.from(out)).toEqual([
+      // 0 → v 0: black, but opaque.
+      0, 0, 0, 255,
+      // 2 → v 0.15625, 31.25% of the way low→mid: (0.6875, 0.3125, 0) · 39.84.
+      27, 12, 0, 255,
+      // 4 → v 0.5, the start of the mid→hi band: pure mid at half brightness (127.5).
+      0, 127, 0, 255,
+      // 5 → v 0.68359375, 52.455% of the way mid→hi: (0, 0.47545, 0.52455) · 174.32.
+      0, 82, 91, 255,
+      // 7 → v 0.95703125, 71.354% of the way hi→knot: (0.71354, 0.35677, 0.28646) · 244.04.
+      174, 87, 69, 255,
+      // 8 → v 1: pure knot at full brightness.
+      255, 127, 0, 255,
+      // 16 → above norm, clamped to v 1.
+      255, 127, 0, 255,
+      // −4 → negative, clamped to 0.
+      0, 0, 0, 255,
+    ]);
+  });
+
+  test('resize recomputes the grid from the new size and clears the data', () => {
+    const f = createScalarField(120, 80, 4);
+    expect([f.w, f.h, f.cols, f.rows]).toEqual([120, 80, 30, 20]);
+    f.deposit(42, 42, 5);
+
+    f.resize(50, 30);
+
+    expect([f.w, f.h, f.cols, f.rows, f.cell]).toEqual([50, 30, 13, 8, 4]); // ceil(12.5), ceil(7.5)
+    expect(f.maxValue(1)).toBe(0);
+    expect(f.sample(42, 42)).toBe(0);
+
+    // 13 × 8 = 104 cells, so 104 in one cell is a mean of exactly 1.
+    f.deposit(50, 30, 104); // cell (12, 7), the last one, centred on (50, 30)
+    expect(f.meanValue(1)).toBe(1);
+    expect(f.sample(50, 30)).toBe(104);
+  });
+
   test('step with no diffusion multiplies each cell by decayRate exactly', () => {
     const f = createScalarField(120, 80, 4);
     f.deposit(60, 40, 10);

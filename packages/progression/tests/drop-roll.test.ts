@@ -1,3 +1,4 @@
+import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
 import { createDropTable, rollDrop } from '../src/index.js';
 
@@ -140,7 +141,7 @@ describe('createDropTable — isAllowed gate', () => {
   });
 });
 
-describe('createDropTable — rollInto zero-alloc form', () => {
+describe('createDropTable — rollInto writes in place', () => {
   it('writes into out object in-place', () => {
     const table = createDropTable(TABLE);
     const pity: Record<MyKind, number> = { medikit: 24, ammo: 0, bomb: 0 };
@@ -168,6 +169,32 @@ describe('createDropTable — rollInto zero-alloc form', () => {
       table.rollInto(0.0, 0.0, CHANCE, zero, {}, () => true, out);
       expect(out.item).toBe('medikit');
     }
+  });
+
+  // Bounds retained heap only: the forced GC on both sides of the loop
+  // collects per-roll garbage, so this does not measure whether rollInto
+  // allocates.
+  it('retains nothing across repeated rolls', () => {
+    const table = createDropTable(TABLE);
+    const pity: Record<MyKind, number> = { medikit: 0, ammo: 0, bomb: 0 };
+    const out = { item: 'none' as MyKind | 'none', pity };
+    const allowAll = (): boolean => true;
+    // Alternates the weighted pick (chance gate open) with the pity path.
+    const roll = (i: number): void =>
+      table.rollInto((i % 97) / 97, (i % 2) * 0.99, CHANCE, pity, THRESHOLDS, allowAll, out);
+    for (let i = 0; i < 2_000; i++) roll(i);
+
+    Bun.gc(true);
+    const objectsBefore = heapStats().objectCount;
+    const bytesBefore = heapStats().heapSize;
+    for (let i = 0; i < 20_000; i++) roll(i);
+    Bun.gc(true);
+    const objects = heapStats().objectCount - objectsBefore;
+    const bytes = heapStats().heapSize - bytesBefore;
+
+    // One object kept per roll would retain 20 000.
+    expect(objects).toBeLessThan(2_000);
+    expect(bytes).toBeLessThan(256 * 1024);
   });
 });
 

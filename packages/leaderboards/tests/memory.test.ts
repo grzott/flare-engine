@@ -55,6 +55,60 @@ describe('createMemoryLeaderboards', () => {
     expect(await lb.getPlayerRank(BOARD)).toBe(1);
   });
 
+  test('getTopN truncates to the n highest; the local rank is reported from outside the top N', async () => {
+    const lb = seeded([
+      { playerId: 'a', displayName: 'A', score: 300 },
+      { playerId: 'b', displayName: 'B', score: 200 },
+      { playerId: 'c', displayName: 'C', score: 100 },
+    ]);
+    await lb.submitScore(BOARD, 150);
+
+    const top = await lb.getTopN(BOARD, 2);
+    expect(top.map((e) => [e.playerId, e.score, e.rank])).toEqual([
+      ['a', 300, 1],
+      ['b', 200, 2],
+    ]);
+    expect(await lb.getPlayerRank(BOARD)).toBe(3);
+
+    const top3 = await lb.getTopN(BOARD, 3);
+    expect(top3.map((e) => e.playerId)).toEqual(['a', 'b', 'local']);
+  });
+
+  test('an equal resubmission is ignored: the first meta stays', async () => {
+    const lb = createMemoryLeaderboards();
+
+    await lb.submitScore(BOARD, 100, { run: 'a' });
+    await lb.submitScore(BOARD, 100, { run: 'b' });
+
+    const top = await lb.getTopN(BOARD, 10);
+    expect(top).toHaveLength(1);
+    expect(top[0]?.score).toBe(100);
+    expect(top[0]?.meta).toEqual({ run: 'a' });
+  });
+
+  test('getPlayerRank is null on a seeded board the local player never submitted to', async () => {
+    const lb = seeded([
+      { playerId: 'a', displayName: 'A', score: 300 },
+      { playerId: 'b', displayName: 'B', score: 200 },
+    ]);
+
+    expect(await lb.getPlayerRank(BOARD)).toBeNull();
+    expect(await lb.getTopN(BOARD, 10)).toHaveLength(2);
+  });
+
+  test('a local score tying a seeded score ranks below it; seed meta passes through', async () => {
+    const lb = seeded([{ playerId: 'a', displayName: 'A', score: 500, meta: { region: 'eu' } }]);
+    await lb.submitScore(BOARD, 500);
+
+    const top = await lb.getTopN(BOARD, 10);
+    expect(top.map((e) => [e.playerId, e.rank])).toEqual([
+      ['a', 1],
+      ['local', 2],
+    ]);
+    expect(top[0]?.meta).toEqual({ region: 'eu' });
+    expect(await lb.getPlayerRank(BOARD)).toBe(2);
+  });
+
   test('uses configured local identity for submissions', async () => {
     const lb = createMemoryLeaderboards({ playerId: 'me', displayName: 'Me' });
     await lb.submitScore(BOARD, 42);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { createConsoleAnalytics, createMemoryAnalytics } from '../src/memory.js';
 import type { AnalyticsEvent } from '../src/provider.js';
 
@@ -29,6 +29,25 @@ describe('createMemoryAnalytics', () => {
 
     if (first?.type !== 'track') throw new Error('expected track event');
     expect(first.props).toEqual({ k: 1 });
+  });
+
+  test('screen carries its props', async () => {
+    const mem = createMemoryAnalytics({ now: () => 42 });
+    await mem.screen('s', { a: 1 });
+
+    expect(mem.getEvents()).toEqual([
+      { type: 'screen', name: 's', props: { a: 1 }, timestamp: 42 },
+    ]);
+  });
+
+  test('default capacity keeps the newest 256 events', async () => {
+    const mem = createMemoryAnalytics({ now: counterNow() });
+    for (let i = 0; i < 257; i++) await mem.track(`e${i}`);
+
+    const events = mem.getEvents();
+    expect(events).toHaveLength(256);
+    expect(events[0]).toEqual({ type: 'track', name: 'e1', timestamp: 2 });
+    expect(events[255]).toEqual({ type: 'track', name: 'e256', timestamp: 257 });
   });
 
   test('omits props/traits when the arg is undefined', async () => {
@@ -111,5 +130,43 @@ describe('createConsoleAnalytics', () => {
     if (event.type !== 'track') throw new Error('expected track event');
     expect(event.name).toBe('x');
     expect(event.timestamp).toBe(1);
+  });
+
+  test('logs track, identify and screen as their own event shapes, payloads included', async () => {
+    const calls: unknown[][] = [];
+    const provider = createConsoleAnalytics({
+      log: (...args: unknown[]) => {
+        calls.push(args);
+      },
+      now: counterNow(),
+    });
+
+    await provider.track('t', { k: 1 });
+    await provider.identify('u', { plan: 'pro' });
+    await provider.screen('s', { a: 1 });
+    await provider.identify('v');
+    await provider.screen('bare');
+
+    expect(calls).toEqual([
+      ['[analytics]', { type: 'track', name: 't', props: { k: 1 }, timestamp: 1 }],
+      ['[analytics]', { type: 'identify', userId: 'u', traits: { plan: 'pro' }, timestamp: 2 }],
+      ['[analytics]', { type: 'screen', name: 's', props: { a: 1 }, timestamp: 3 }],
+      ['[analytics]', { type: 'identify', userId: 'v', timestamp: 4 }],
+      ['[analytics]', { type: 'screen', name: 'bare', timestamp: 5 }],
+    ]);
+  });
+
+  test('logs to console.log when no sink is injected', async () => {
+    const logSpy = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const provider = createConsoleAnalytics({ now: () => 9 });
+      await provider.track('x');
+
+      expect(logSpy.mock.calls).toEqual([
+        ['[analytics]', { type: 'track', name: 'x', timestamp: 9 }],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

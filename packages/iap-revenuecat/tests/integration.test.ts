@@ -126,8 +126,8 @@ describe('iap-revenuecat integration', () => {
 
     expect(entitlementStore.isEntitled('grant1')).toBe(true);
     expect(entitlementStore.isEntitled('grant2')).toBe(true);
-    // Each distinct grantProduct call that adds new keys fires onChange once.
-    expect(changeCount).toBeGreaterThanOrEqual(1);
+    // Two restored products, one new grant each: one emission per product, none per key.
+    expect(changeCount).toBe(2);
 
     unsub();
   });

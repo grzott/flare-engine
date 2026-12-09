@@ -1,6 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { createDialogueGraph, type DialogueNode } from '../src/graph.js';
-import { createDialogueRunner, DialogueError, interpolate } from '../src/runner.js';
+import {
+  createDialogueRunner,
+  type DialogueChoiceEvent,
+  DialogueError,
+  interpolate,
+} from '../src/runner.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
@@ -174,6 +179,83 @@ describe('createDialogueRunner', () => {
 
     expect(lastChoice!.options.length).toBe(3);
     expect(lastChoice!.options[2]!.text).toBe('Secret');
+  });
+
+  // The hidden option sits in the middle, so the second visible option is raw option 2.
+  function hiddenMiddleGraph(): ReturnType<typeof createDialogueGraph> {
+    const nodes: Record<string, DialogueNode> = {
+      ask: {
+        kind: 'choice',
+        prompt: 'Where to, {name}?',
+        speaker: 'Guide',
+        options: [
+          { text: 'Go to {town}', next: 'town' },
+          { text: 'Use the key', next: 'vault', condition: 'hasKey' },
+          { text: 'Stay, {name}', next: 'stay' },
+        ],
+      },
+      town: { kind: 'line', speaker: 'Guide', text: 'To town.', next: null },
+      vault: { kind: 'line', speaker: 'Guide', text: 'The vault opens.', next: null },
+      stay: { kind: 'line', speaker: 'Guide', text: 'You stay.', next: null },
+    };
+    return createDialogueGraph('hidden_middle', 'ask', nodes);
+  }
+
+  test('choice event carries interpolated prompt and options, speaker and node id', () => {
+    const runner = createDialogueRunner({ conditions: (key) => key !== 'hasKey' });
+    const events: DialogueChoiceEvent[] = [];
+    runner.onChoice.add((e) => events.push({ ...e, options: e.options.map((o) => ({ ...o })) }));
+
+    runner.start(hiddenMiddleGraph(), { name: 'Hero', town: 'Riverton' });
+
+    expect(events).toEqual([
+      {
+        prompt: 'Where to, Hero?',
+        speaker: 'Guide',
+        options: [
+          { index: 0, text: 'Go to Riverton', next: 'town' },
+          { index: 1, text: 'Stay, Hero', next: 'stay' },
+        ],
+        nodeId: 'ask',
+      },
+    ]);
+  });
+
+  test('selectChoice indexes the visible options, skipping a hidden middle option', () => {
+    const runner = createDialogueRunner({ conditions: (key) => key !== 'hasKey' });
+    const lines: string[] = [];
+    runner.onLine.add((e) => lines.push(e.text));
+
+    runner.start(hiddenMiddleGraph(), { name: 'Hero', town: 'Riverton' });
+    expect(runner.state).toBe('waiting-choice');
+
+    runner.selectChoice(1);
+    expect(lines).toEqual(['You stay.']);
+    expect(runner.currentNodeId).toBe('stay');
+    expect(runner.state).toBe('running');
+  });
+
+  test('selectChoice with an out-of-range index is a no-op', () => {
+    const runner = createDialogueRunner({ conditions: (key) => key !== 'hasKey' });
+    const lines: string[] = [];
+    let ended = 0;
+    runner.onLine.add((e) => lines.push(e.text));
+    runner.onEnd.add(() => ended++);
+
+    runner.start(hiddenMiddleGraph(), { name: 'Hero', town: 'Riverton' });
+
+    // Two options are visible, so 2 is already out of range even though raw option 2 exists.
+    for (const index of [99, 2, -1]) {
+      runner.selectChoice(index);
+      expect(runner.state).toBe('waiting-choice');
+      expect(runner.currentNodeId).toBe('ask');
+    }
+    expect(lines).toEqual([]);
+    expect(ended).toBe(0);
+
+    // The choice is still answerable afterwards.
+    runner.selectChoice(0);
+    expect(lines).toEqual(['To town.']);
   });
 
   test('handles branch nodes', () => {

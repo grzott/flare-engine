@@ -133,6 +133,77 @@ describe('sleeping', () => {
     expect(middle.position.y).toBeGreaterThan(top.position.y);
   });
 
+  it('keeps a sleeper asleep when the body that reaches it is itself settling', () => {
+    // A 240-step window keeps the slider awake (and counting) until it
+    // arrives. The impact makes it rock at 1.502 rad/s (measured), so the
+    // angular threshold is raised: at 1.5 the slider would count as moving
+    // again and wake the sleeper on the next step, which is the other rule.
+    const world = floorWorld({ linearThreshold: 14, angularThreshold: 10, steps: 240 });
+    const sleeper = addBody(world, box(0, 85));
+    settle(world, 400);
+    expect(isSleeping(world, sleeper)).toBe(true);
+    const restX = sleeper.position.x;
+    const restY = sleeper.position.y;
+
+    // Frictionless, 3 px left of the sleeper's face, drifting at 5 px/s:
+    // under the 14 px/s threshold all the way, and in contact after ~72 steps.
+    const slider = addBody(
+      world,
+      createBody({
+        position: { x: -13, y: 85 },
+        half: { x: 5, y: 5 },
+        velocity: { x: 5, y: 0 },
+        friction: 0,
+      }),
+    );
+
+    let sleeperWoke = false;
+    let sliderMaxX = slider.position.x;
+    const rested = stepsUntil(
+      world,
+      () => {
+        if (!isSleeping(world, sleeper)) sleeperWoke = true;
+        sliderMaxX = Math.max(sliderMaxX, slider.position.x);
+        return isAtRest(world);
+      },
+      600,
+    );
+    expect(rested).toBeGreaterThan(0);
+    expect(sleeperWoke).toBe(false);
+    expect(sleeper.position.x).toBe(restX);
+    expect(sleeper.position.y).toBe(restY);
+
+    // The slider did reach the sleeper and was stopped by it: it got face to
+    // face (x = -10, within the solver's 0.5 px penetration slop) and no
+    // further. Unobstructed, 5 px/s over its 2 s window would carry it to -3.
+    expect(sliderMaxX).toBeGreaterThan(-10.5);
+    expect(sliderMaxX).toBeLessThan(-9.4);
+    expect(isSleeping(world, slider)).toBe(true);
+  });
+
+  it('keeps sleepers asleep when a body added later grows the per-body buffers', () => {
+    // Floor + 7 boxes fill the initial 8 slots; the next body doubles them.
+    const world = floorWorld();
+    const boxes = [];
+    for (let i = 0; i < 7; i++) boxes.push(addBody(world, box(i * 30 - 90, 85)));
+    settle(world, 150);
+    expect(world.bodies.length).toBe(8);
+    for (const b of boxes) expect(isSleeping(world, b)).toBe(true);
+    const restY = boxes.map((b) => b.position.y);
+
+    const late = addBody(world, box(300, -1000));
+    step(world, DT);
+
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i]!;
+      expect(isSleeping(world, b)).toBe(true);
+      expect(b.velocity.y).toBe(0);
+      expect(b.position.y).toBe(restY[i]!);
+    }
+    expect(isSleeping(world, late)).toBe(false);
+    expect(late.velocity.y).toBeCloseTo(1800 * DT, 12);
+  });
+
   it('is deterministic with sleeping on', () => {
     const run = () => {
       const { world, stack } = stackWorld();

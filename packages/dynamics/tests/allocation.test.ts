@@ -1,8 +1,33 @@
+import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
 import { addBody, createBody, createTimeline, createWorld, isAtRest, step } from '../src/index.js';
 
-describe('step allocation', () => {
-  it('does not grow the heap in steady state', () => {
+const LOOPS = 20_000;
+
+// These bound what a loop RETAINS: a leak, or a pool that keeps growing. The
+// forced GC on both sides collects per-iteration garbage, so they do not
+// measure whether an iteration allocates. JSC's live object count after a full
+// GC is exact, where `process.memoryUsage().heapUsed` did not move for 20 000
+// leaked objects.
+function retainedBy(run: () => void): { objects: number; bytes: number } {
+  Bun.gc(true);
+  const objects = heapStats().objectCount;
+  const bytes = heapStats().heapSize;
+  run();
+  Bun.gc(true);
+  return {
+    objects: heapStats().objectCount - objects,
+    bytes: heapStats().heapSize - bytes,
+  };
+}
+
+// One object kept per iteration would retain LOOPS objects; a clean loop
+// measures under 20.
+const MAX_RETAINED_OBJECTS = LOOPS / 10;
+const MAX_RETAINED_BYTES = 256 * 1024;
+
+describe('step retained heap', () => {
+  it('retains nothing across steps in steady state', () => {
     const world = createWorld({ gravity: { x: 0, y: 1800 } });
     addBody(
       world,
@@ -15,16 +40,15 @@ describe('step allocation', () => {
     // Warm up: let the pools reach steady-state capacity and the pile settle.
     for (let i = 0; i < 600; i++) step(world, 1 / 120);
 
-    Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
-    for (let i = 0; i < 20_000; i++) step(world, 1 / 120);
-    Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    const retained = retainedBy(() => {
+      for (let i = 0; i < LOOPS; i++) step(world, 1 / 120);
+    });
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    expect(retained.objects).toBeLessThan(MAX_RETAINED_OBJECTS);
+    expect(retained.bytes).toBeLessThan(MAX_RETAINED_BYTES);
   });
 
-  it('does not grow the heap with sleeping on while bodies sleep and wake', () => {
+  it('retains nothing with sleeping on while bodies sleep and wake', () => {
     const world = createWorld({
       gravity: { x: 0, y: 1800 },
       sleep: { linearThreshold: 14, angularThreshold: 1.5, steps: 30 },
@@ -57,26 +81,25 @@ describe('step allocation', () => {
     expect(isAtRest(world)).toBe(true);
 
     let sleptCycles = 0;
-    Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
-    for (let i = 0; i < 20_000; i++) {
-      if (i % 400 === 0) {
-        if (isAtRest(world)) sleptCycles++;
-        redrop();
+    const retained = retainedBy(() => {
+      for (let i = 0; i < LOOPS; i++) {
+        if (i % 400 === 0) {
+          if (isAtRest(world)) sleptCycles++;
+          redrop();
+        }
+        step(world, 1 / 120);
       }
-      step(world, 1 / 120);
-    }
-    Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    });
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    expect(retained.objects).toBeLessThan(MAX_RETAINED_OBJECTS);
+    expect(retained.bytes).toBeLessThan(MAX_RETAINED_BYTES);
     // The measured loop really did sleep and wake: every cycle ended at rest.
     expect(sleptCycles).toBe(50);
   });
 });
 
-describe('sampleInto allocation', () => {
-  it('does not grow the heap across repeated samples', () => {
+describe('sampleInto retained heap', () => {
+  it('retains nothing across repeated samples', () => {
     const t = createTimeline(16, 1 / 60, { maxFrames: 120 });
     t.record(
       (buf, base) => {
@@ -88,12 +111,11 @@ describe('sampleInto allocation', () => {
 
     for (let i = 0; i < 1_000; i++) t.sampleInto((i % 101) / 100, out);
 
-    Bun.gc(true);
-    const before = process.memoryUsage().heapUsed;
-    for (let i = 0; i < 20_000; i++) t.sampleInto((i % 101) / 100, out);
-    Bun.gc(true);
-    const after = process.memoryUsage().heapUsed;
+    const retained = retainedBy(() => {
+      for (let i = 0; i < LOOPS; i++) t.sampleInto((i % 101) / 100, out);
+    });
 
-    expect(after - before).toBeLessThan(256 * 1024);
+    expect(retained.objects).toBeLessThan(MAX_RETAINED_OBJECTS);
+    expect(retained.bytes).toBeLessThan(MAX_RETAINED_BYTES);
   });
 });

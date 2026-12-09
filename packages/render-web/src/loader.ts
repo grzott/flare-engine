@@ -31,6 +31,10 @@ let pendingUrl: string | null = null;
  * A rejected load is NOT cached — a transient failure would otherwise strand every later caller
  * on the same rejection for the module's lifetime. After a failed load any `wasmUrl` is accepted.
  *
+ * A response that is not 2xx rejects with an `Error` naming the URL and the status, for example
+ * `loadCanvasKit: GET /canvaskit.wasm returned 404`. `onProgress` is not called and CanvasKit's own
+ * loader is not tried.
+ *
  * A rejection that is not an `Error` is wrapped in one that names the likely cause, a wasm that
  * does not match the full glue, with the original value as `cause`.
  *
@@ -96,11 +100,18 @@ async function init(
   const mod = (await import('canvaskit-wasm/bin/full/canvaskit.js')) as {
     default: CanvasKitInitFn;
   };
+  let badStatus: Error | undefined;
   try {
-    const wasmBinary = await fetchWithProgress(wasmUrl, onProgress, options);
+    const fetched = await fetchWithProgress(wasmUrl, onProgress, options);
+    if (typeof fetched === 'number') {
+      badStatus = new Error(`loadCanvasKit: GET ${wasmUrl} returned ${fetched}`);
+      throw badStatus;
+    }
     onProgress?.(1);
-    return await initFromBytes(mod.default, wasmUrl, wasmBinary);
+    return await initFromBytes(mod.default, wasmUrl, fetched);
   } catch {
+    // CanvasKit's own loader would request the same URL and get the same status.
+    if (badStatus !== undefined) throw badStatus;
     onProgress?.(1);
     return mod.default({ locateFile: () => wasmUrl });
   }
@@ -129,11 +140,12 @@ async function initFromBytes(
   }
 }
 
+// Resolves to the HTTP status instead of the bytes when the response is not 2xx.
 async function fetchWithProgress(
   url: string,
   onProgress: ((fraction: number) => void) | undefined,
   options: LoadCanvasKitOptions,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<Uint8Array<ArrayBuffer> | number> {
   if (typeof fetch === 'undefined') {
     const fs = await import('node:fs/promises');
     return new Uint8Array(await fs.readFile(url));
@@ -150,7 +162,8 @@ async function fetchWithProgress(
   try {
     armStall();
     const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok || !res.body) return new Uint8Array(await res.arrayBuffer());
+    if (!res.ok) return res.status;
+    if (!res.body) return new Uint8Array(await res.arrayBuffer());
 
     const total = Number(res.headers.get('Content-Length')) || 0;
     const reader = res.body.getReader();

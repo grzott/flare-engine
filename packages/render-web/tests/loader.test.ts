@@ -231,6 +231,79 @@ describe('loadCanvasKit init rejection', () => {
   });
 });
 
+describe('loadCanvasKit non-2xx response', () => {
+  const MISSING_URL = '/missing/canvaskit.wasm';
+
+  /** Stubs fetch with an HTML error page for every request and counts the requests. */
+  function stubErrorPage(status: number): { hits: () => number } {
+    let hits = 0;
+    globalThis.fetch = (() => {
+      hits++;
+      return Promise.resolve(
+        new Response('<!doctype html><title>Not Found</title>', {
+          status,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      );
+    }) as unknown as typeof fetch;
+    return { hits: () => hits };
+  }
+
+  it('rejects a 404 with an Error naming the URL and the status, without the glue or progress', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const network = stubErrorPage(404);
+    const { located } = recordGlue();
+    const fractions: number[] = [];
+
+    const err: unknown = await loadCanvasKit(MISSING_URL, (f) => fractions.push(f)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe(`loadCanvasKit: GET ${MISSING_URL} returned 404`);
+    expect(located).toEqual([]);
+    expect(network.hits()).toBe(1);
+    expect(fractions).toEqual([]);
+  });
+
+  it('does not cache the rejection: a later call with the same URL fetches again', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const network = stubErrorPage(500);
+    await expect(loadCanvasKit(MISSING_URL)).rejects.toThrow(
+      `loadCanvasKit: GET ${MISSING_URL} returned 500`,
+    );
+    expect(network.hits()).toBe(1);
+
+    const bytes = wasmPattern(64);
+    const recovered = stubNetwork(bytes);
+    const { binaries } = recordGlue();
+
+    expect((await loadCanvasKit(MISSING_URL)) as unknown).toBe(FAKE_KIT);
+    expect(recovered.hits()).toBe(1);
+    expect(binaries).toEqual([bytes]);
+  });
+
+  it('keeps loading an ok response that has no body', async () => {
+    const { loadCanvasKit } = await freshLoader();
+    const bytes = wasmPattern(64);
+    globalThis.fetch = (() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        body: null,
+        headers: new Headers(),
+        arrayBuffer: () => Promise.resolve(bytes.buffer),
+      } as Response)) as unknown as typeof fetch;
+    const { binaries } = recordGlue();
+    const fractions: number[] = [];
+
+    expect((await loadCanvasKit(WASM_URL, (f) => fractions.push(f))) as unknown).toBe(FAKE_KIT);
+    expect(binaries).toEqual([bytes]);
+    expect(fractions).toEqual([1]);
+  });
+});
+
 const WASM_URL = 'http://localhost/canvaskit.wasm';
 
 function wasmPattern(length: number): Uint8Array<ArrayBuffer> {

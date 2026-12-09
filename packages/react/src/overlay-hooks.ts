@@ -27,7 +27,9 @@ function useRafTween(target: number, durationMs: number, ease: (t: number) => nu
 
     const step = (now: number) => {
       if (startRef.current === null) startRef.current = now;
-      const t = Math.min((now - startRef.current) / durationMs, 1);
+      // A duration that is not > 0 (zero, negative, NaN) has no usable ratio: 0 / 0 is NaN and a
+      // negative ratio never reaches 1. Land on the target at once.
+      const t = durationMs > 0 ? Math.min((now - startRef.current) / durationMs, 1) : 1;
       setValue(from + (target - from) * ease(t));
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step);

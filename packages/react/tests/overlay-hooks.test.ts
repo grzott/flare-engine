@@ -228,6 +228,19 @@ describe('useOverlayFade (rAF env)', () => {
     expect(rafQueue.size).toBe(0);
   });
 
+  it.each([
+    ['zero', 0],
+    ['negative', -100],
+    ['NaN', Number.NaN],
+  ])('a %s duration lands on the target on the first frame and stops', (_label, durationMs) => {
+    stateStore[0] = 0;
+    useOverlayFade(true, durationMs);
+    flushEffects();
+    stepRaf(16);
+    expect(stateStore[0]).toBe(1);
+    expect(rafQueue.size).toBe(0);
+  });
+
   it('returns the target on the first render, before any effect or frame runs', () => {
     expect(useOverlayFade(true, 200)).toBe(1);
     resetHookState();
@@ -355,6 +368,19 @@ describe('useCountUp (rAF env)', () => {
     expect(stateStore[0]).toBe(87.5);
     // t = 600 / 600 = 1.
     stepRaf(300);
+    expect(stateStore[0]).toBe(100);
+    expect(rafQueue.size).toBe(0);
+  });
+
+  it.each([
+    ['zero', 0],
+    ['negative', -100],
+    ['NaN', Number.NaN],
+  ])('a %s duration lands on the target on the first frame and stops', (_label, durationMs) => {
+    stateStore[0] = 0;
+    useCountUp(100, durationMs);
+    flushEffects();
+    stepRaf(16);
     expect(stateStore[0]).toBe(100);
     expect(rafQueue.size).toBe(0);
   });

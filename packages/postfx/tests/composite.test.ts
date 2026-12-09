@@ -259,6 +259,31 @@ describe('globalIntensity scales composite intensity slots', () => {
     expect(p[15]).toBe(0);
   });
 
+  test('scale 0.5 halves crtScanlineIntensity [11]', () => {
+    const p = buildAt(0.5, { crtScanlineIntensity: 0.4 });
+    if (!p) throw new Error('no pass');
+    expect(p[11]).toBeCloseTo(0.2);
+  });
+
+  test('scale 0 zeroes crtScanlineIntensity [11]', () => {
+    const p = buildAt(0, { crtScanlineIntensity: 0.4 });
+    if (!p) throw new Error('no pass');
+    expect(p[11]).toBe(0);
+  });
+
+  test('scale 1 leaves crtScanlineIntensity [11] unchanged', () => {
+    const p = buildAt(1, { crtScanlineIntensity: 0.4 });
+    if (!p) throw new Error('no pass');
+    expect(p[11]).toBeCloseTo(0.4);
+  });
+
+  test('scale 0 leaves crtCurvature [12] and crtEnabled [13] unchanged', () => {
+    const p = buildAt(0);
+    if (!p) throw new Error('no pass');
+    expect(p[12]).toBeCloseTo(0.12);
+    expect(p[13]).toBe(1.0);
+  });
+
   test('weatherDensity [22] and weatherStreakLen [23] are NOT scaled by globalIntensity', () => {
     const p = buildAt(0.5, { weatherDensity: 0.5, weatherStreakLen: 0.15 });
     if (!p) throw new Error('no pass');

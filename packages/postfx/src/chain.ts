@@ -22,6 +22,13 @@ export class EffectChain {
    *  - chromatic-aberration.amount
    *  - crt.scanlineIntensity
    *  - bloom.intensity
+   *  - god-rays.intensity
+   *  - color-grading-lut.intensity
+   *  - weather-rain.intensity, weather-sun-shaft.intensity,
+   *    weather-dark-vignette.intensity, weather-clouds.intensity
+   *  - composite.vignetteIntensity, composite.bloomIntensity,
+   *    composite.flashIntensity, composite.chromaAmount,
+   *    composite.crtScanlineIntensity, composite.weatherIntensity
    *
    * Geometry-like uniforms (radius, curvature, threshold) are not scaled.
    * Intended for a11y reduced-motion (set to 0 to null all dampen-able

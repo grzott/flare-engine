@@ -77,6 +77,15 @@ export class SceneManager {
    * it: the superseded target gets `onDestroy` (never `onInit` / `onEnter`).
    * `go()` may be called from a scene's `onEnter`; under an animated transition
    * that scene stays current while it fades out to the new target.
+   *
+   * When the target's `onPreload` rejects:
+   * - instant `go()` (no transition, or no current scene): the call rejects
+   *   with that error. The old stack is already torn down, so no scene is
+   *   current. The target gets `onDestroy` (never `onInit` / `onEnter`) and is
+   *   dropped, so a retry builds a fresh instance and preloads it again.
+   * - animated `go()`: the call has already resolved, so nothing rejects. The
+   *   error is logged with `console.error` when `__DEV__` is set, and the
+   *   target still gets `onInit` → `onEnter` once the fade-out ends.
    */
   async go(name: string, data?: unknown): Promise<void> {
     if (!this._factories.has(name)) {
@@ -146,6 +155,13 @@ export class SceneManager {
    * before the pushed scene. The new scene gets onPreload → onInit → onEnter.
    * Ignored while an animated `go()` is still fading out — that `go()` clears
    * the stack when the fade-out ends; nothing is called and nothing changes.
+   *
+   * When the pushed scene's `onPreload` rejects, the call rejects with that
+   * error and the stack is unchanged. The pushed scene gets `onDestroy` (never
+   * `onInit` / `onEnter`) and is dropped, so a retry builds a fresh instance
+   * and preloads it again. The scene below then gets `onEnter()` with no data,
+   * balancing its `onExit` — unless `options.overlay` is true, where it got no
+   * `onExit` and gets no call.
    */
   async push(name: string, data?: unknown, options?: ScenePushOptions): Promise<void> {
     if (this._refusedByPendingGo()) return;
@@ -153,8 +169,15 @@ export class SceneManager {
     if (!scene) return;
 
     const overlay = options?.overlay === true;
-    if (!overlay) this.current?.onExit?.();
-    await this._initIfNeeded(scene);
+    const below = overlay ? undefined : this.current;
+    below?.onExit?.();
+    try {
+      await this._initIfNeeded(scene);
+    } catch (err) {
+      // Balance the onExit above, unless the stack changed during the preload.
+      if (below && this.current === below) below.onEnter?.();
+      throw err;
+    }
     this._kept.delete(scene);
     this._stack.push(scene);
     this._overlay.push(overlay);
@@ -245,7 +268,12 @@ export class SceneManager {
   private async _initIfNeeded(scene: Scene): Promise<void> {
     if (this._initialized.has(scene.name)) return;
     this._initialized.add(scene.name);
-    await scene.onPreload?.();
+    try {
+      await scene.onPreload?.();
+    } catch (err) {
+      this._destroyUnentered(scene);
+      throw err;
+    }
     scene.onInit?.();
   }
 
@@ -290,25 +318,33 @@ export class SceneManager {
   /**
    * Destroy the target of an animated `go()` that was superseded before its
    * out-phase finished. It got `onPreload` but never `onInit`. Fields are
-   * cleared first so a re-entrant call from `onDestroy` cannot destroy twice;
-   * an instance someone else still holds (stack, kept set) or has already
-   * destroyed (evicted from the cache) is left alone.
+   * cleared first so a re-entrant call from `onDestroy` cannot destroy twice.
    */
   private _discardPending(): void {
     const pending = this._pendingScene;
     if (!pending) return;
     this._pendingScene = null;
     this._pendingData = undefined;
+    this._destroyUnentered(pending);
+  }
+
+  /**
+   * Destroy a scene that got `onPreload` but never `onInit`, and forget it so
+   * its name builds a fresh instance next time. An instance someone else still
+   * holds (stack, kept set) or has already destroyed (evicted from the cache)
+   * is left alone.
+   */
+  private _destroyUnentered(scene: Scene): void {
     if (
-      this._scenes.get(pending.name) !== pending ||
-      this._stack.includes(pending) ||
-      this._kept.has(pending)
+      this._scenes.get(scene.name) !== scene ||
+      this._stack.includes(scene) ||
+      this._kept.has(scene)
     ) {
       return;
     }
-    pending.onDestroy?.();
-    this._scenes.delete(pending.name);
-    this._initialized.delete(pending.name);
+    scene.onDestroy?.();
+    this._scenes.delete(scene.name);
+    this._initialized.delete(scene.name);
   }
 
   private _finishOutPhase(): void {

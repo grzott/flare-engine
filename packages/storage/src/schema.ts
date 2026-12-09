@@ -38,8 +38,9 @@ function checkString(input: unknown, path: string): ParseResult<string> {
 }
 
 function checkNumber(input: unknown, path: string): ParseResult<number> {
-  if (typeof input !== 'number' || Number.isNaN(input))
-    return err(path, `expected number, got ${typeof input}`);
+  if (typeof input !== 'number') return err(path, `expected number, got ${typeof input}`);
+  // JSON has no NaN or Infinity: either would be saved as null and fail to load.
+  if (!Number.isFinite(input)) return err(path, `expected finite number, got ${input}`);
   return { ok: true, value: input };
 }
 

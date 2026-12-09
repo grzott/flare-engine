@@ -15,6 +15,32 @@ describe('schema primitives', () => {
     expect(s.number().safeParse('1').ok).toBe(false);
   });
 
+  test('number rejects a non-finite value and names it', () => {
+    expect(s.number().safeParse(Number.POSITIVE_INFINITY)).toEqual({
+      ok: false,
+      error: 'expected finite number, got Infinity',
+    });
+    expect(s.number().safeParse(Number.NEGATIVE_INFINITY)).toEqual({
+      ok: false,
+      error: 'expected finite number, got -Infinity',
+    });
+    expect(s.number().safeParse(Number.NaN)).toEqual({
+      ok: false,
+      error: 'expected finite number, got NaN',
+    });
+    expect(s.number().safeParse('1')).toEqual({ ok: false, error: 'expected number, got string' });
+  });
+
+  test('a number the schema accepts is read back after a JSON round-trip', () => {
+    const schema = s.object({ hp: s.number() });
+    expect(schema.safeParse({ hp: Number.POSITIVE_INFINITY })).toEqual({
+      ok: false,
+      error: 'hp: expected finite number, got Infinity',
+    });
+    const saved = schema.parse({ hp: Number.MAX_VALUE });
+    expect(schema.parse(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  });
+
   test('boolean accepts true/false only', () => {
     expect(s.boolean().parse(true)).toBe(true);
     expect(s.boolean().parse(false)).toBe(false);

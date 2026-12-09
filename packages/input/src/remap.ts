@@ -82,7 +82,7 @@ export interface RemapStore {
   set(key: string, value: string): Promise<void>;
 }
 
-/** Persist a remap table under the given key. Throws on invalid table shape. */
+/** Persist a remap table under the given key. */
 export async function saveRemap(store: RemapStore, key: string, table: RemapTable): Promise<void> {
   await store.set(key, JSON.stringify(table));
 }

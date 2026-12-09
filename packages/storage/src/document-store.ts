@@ -33,7 +33,10 @@ export interface DocumentStore<T> {
    * (the stored version is newer than this store's, or a migration throws),
    * returns parse(undefined) (then onFirstRun) for this call only and does
    * **not** persist — the stored document is left untouched so a build that
-   * can read it recovers the original data. `load()` never throws.
+   * can read it recovers the original data. `load()` never throws: if the
+   * adapter's read fails it returns the same fallback, again without
+   * persisting, and if the adapter's write fails it returns the fallback it
+   * could not persist. A `parse` or `onFirstRun` that throws still rejects.
    */
   load(): Promise<T>;
   /**
@@ -69,6 +72,13 @@ export function createDocumentStore<T>(options: DocumentStoreOptions<T>): Docume
     await adapter.set(key, makeEnvelope(doc));
   }
 
+  // load() only: a failed write leaves the seeded document unpersisted.
+  async function tryPersistRaw(doc: T): Promise<void> {
+    try {
+      await persistRaw(doc);
+    } catch {}
+  }
+
   function seedFirstRun(): T {
     const doc = parse(undefined);
     return onFirstRun ? onFirstRun(doc) : doc;
@@ -101,10 +111,19 @@ export function createDocumentStore<T>(options: DocumentStoreOptions<T>): Docume
 
   return {
     async load() {
-      const raw = await adapter.get(key);
+      let raw: string | null;
+      try {
+        raw = await adapter.get(key);
+      } catch {
+        // A failed read says nothing about what is stored, so do not write
+        // over it.
+        const doc = seedFirstRun();
+        cached = doc;
+        return doc;
+      }
       if (raw === null) {
         const doc = seedFirstRun();
-        await persistRaw(doc);
+        await tryPersistRaw(doc);
         cached = doc;
         return doc;
       }
@@ -118,7 +137,7 @@ export function createDocumentStore<T>(options: DocumentStoreOptions<T>): Docume
       // Never persist over a document we could not migrate — only over one
       // that was never a valid envelope to begin with.
       if (result.kind === 'malformed') {
-        await persistRaw(doc);
+        await tryPersistRaw(doc);
       }
       cached = doc;
       return doc;

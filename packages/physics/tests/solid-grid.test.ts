@@ -241,19 +241,12 @@ describe('moveAndSlideInto', () => {
   });
 
   test('y-check uses the POST-x position (nx)', () => {
-    // Construct a scenario where the y-check result differs between using original x vs updated nx.
-    // solid tile at col=1 (x=16..31), row=1 (y=16..31)
-    // Start: x=8, y=8. dx=+8 → nx=16 (now at col=1 boundary, still x+halfW=20 → col=1 overlap!)
-    // Actually let's use: solid at (row=1, col=1). dx shifts into col=1 x-region.
-    // dy +8 → ny=16 → would hit row=1 if checked from nx=16 (halfW=4: 12..19 spans col=0 and 1).
-    // But from original x=8 (halfW=4: 4..12), col range = 0 only → would NOT detect col=1 block.
-    // So with y using nx the result differs from y using original x when the tile is at col=1, row=1.
+    // One solid tile at row 1, col 1 (x 16..32, y 16..32). Start (8, 8), move (+8, +8).
+    // The x move to 16 is free: the box (x 12..20, y 4..12) stays in row 0.
+    // The y move to 16 is blocked only when checked at the new x: x 12..20 reaches col 1,
+    // while the original x 4..12 stays in col 0 and would let it through.
     const grid = makeGrid([{ row: 1, col: 1 }]);
     const out = { x: 0, y: 0 };
-    // Start (8,8), dx=+8 → nx=16, halfW=4 → x-range [12,20) → maxCol = floor(19.9999/16)=1 → col=1.
-    // x move: isBlockedAABB(grid, 16, 8, 4, 4) → row=0 (y 4..11), col 1 (x 12..19) → solid(1,1)? row=0 ≠ 1 → false → nx=16.
-    // y move: isBlockedAABB(grid, 16, 16, 4, 4) using nx=16 → row range [12/16=0..19.9999/16=1] → row 1 → col 1 → BLOCKED → ny=8.
-    // If y used original x=8 instead: isBlockedAABB(grid, 8, 16, 4, 4) → col range [4..11] → col 0 → no solid → ny=16.
     moveAndSlideInto(grid, 8, 8, 8, 8, halfW, halfH, out);
     expect(out.x).toBe(16); // x applied (tile at row=1 not involved)
     expect(out.y).toBe(8); // y blocked because y-check uses nx=16 which now spans col=1 where row=1 is solid

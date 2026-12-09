@@ -43,6 +43,17 @@ describe('geometry writers', () => {
     expect(Array.from(verts)).toEqual([8, 17, 12, 17, 12, 23, 8, 23]);
   });
 
+  it('rotates corners by +angle from +x toward +y, keeping their order', () => {
+    // A quarter turn maps local (x, y) to (-y, x), so the corners
+    // (-2,-1) (2,-1) (2,1) (-2,1) land on (1,-2) (1,2) (-1,2) (-1,-2) about
+    // the centre (10, 20). The opposite sense would give (9,22) first.
+    const b = createBody({ position: { x: 10, y: 20 }, half: { x: 2, y: 1 }, angle: Math.PI / 2 });
+    const verts = new Float64Array(8);
+    writeBoxVertices(b, verts, 0);
+    const expected = [11, 18, 11, 22, 9, 22, 9, 18];
+    for (let i = 0; i < 8; i++) expect(verts[i]).toBeCloseTo(expected[i]!, 12);
+  });
+
   it('writes unit-length normals pointing away from the center', () => {
     const b = createBody({ position: { x: 0, y: 0 }, half: { x: 1, y: 1 } });
     const verts = new Float64Array(8);

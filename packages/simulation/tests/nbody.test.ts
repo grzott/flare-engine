@@ -1,96 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createNBodySystem } from '../src/integrate/nbody.js';
-
-// Verbatim copy of the integrator `step()` carried before it delegated to `verletStep` (its own
-// drift / computeAccel / half-kick loops). Frozen here as the golden reference: do not "tidy" it.
-function createReferenceNBody(cap: number) {
-  const px = new Float32Array(cap);
-  const py = new Float32Array(cap);
-  const vx = new Float32Array(cap);
-  const vy = new Float32Array(cap);
-  const mass = new Float32Array(cap);
-  const ax = new Float32Array(cap);
-  const ay = new Float32Array(cap);
-  const axOld = new Float32Array(cap);
-  const ayOld = new Float32Array(cap);
-  let count = 0;
-  let primed = false;
-
-  const computeAccel = (g: number, soft: number, gr: number, rs: number): void => {
-    const soft2 = soft * soft;
-    for (let i = 0; i < count; i++) {
-      ax[i] = 0;
-      ay[i] = 0;
-    }
-    for (let i = 0; i < count; i++) {
-      const xi = px[i] ?? 0;
-      const yi = py[i] ?? 0;
-      const mi = mass[i] ?? 0;
-      for (let j = i + 1; j < count; j++) {
-        const dx = (px[j] ?? 0) - xi;
-        const dy = (py[j] ?? 0) - yi;
-        const d2 = dx * dx + dy * dy + soft2;
-        const invD = 1 / Math.sqrt(d2);
-        const invD3 = g * invD * invD * invD;
-        const mj = mass[j] ?? 0;
-        ax[i] = (ax[i] ?? 0) + dx * invD3 * mj;
-        ay[i] = (ay[i] ?? 0) + dy * invD3 * mj;
-        ax[j] = (ax[j] ?? 0) - dx * invD3 * mi;
-        ay[j] = (ay[j] ?? 0) - dy * invD3 * mi;
-      }
-    }
-    if (gr > 0 && count > 1) {
-      const cxp = px[0] ?? 0;
-      const cyp = py[0] ?? 0;
-      const beta = gr * g * (mass[0] ?? 0) * rs * rs;
-      for (let i = 1; i < count; i++) {
-        const dx = (px[i] ?? 0) - cxp;
-        const dy = (py[i] ?? 0) - cyp;
-        const r2 = dx * dx + dy * dy + soft2;
-        const invr2 = 1 / r2;
-        const k = beta * invr2 * invr2 * Math.sqrt(invr2);
-        ax[i] = (ax[i] ?? 0) - dx * k;
-        ay[i] = (ay[i] ?? 0) - dy * k;
-      }
-    }
-  };
-
-  return {
-    px,
-    py,
-    vx,
-    vy,
-    add(x: number, y: number, vx0: number, vy0: number, m: number): void {
-      const i = count++;
-      px[i] = x;
-      py[i] = y;
-      vx[i] = vx0;
-      vy[i] = vy0;
-      mass[i] = m;
-      primed = false;
-    },
-    step(dt: number, g: number, soft: number, gr = 0, rs = 0): void {
-      if (count === 0 || dt <= 0) return;
-      if (!primed) {
-        computeAccel(g, soft, gr, rs);
-        primed = true;
-      }
-      for (let i = 0; i < count; i++) {
-        const axi = ax[i] ?? 0;
-        const ayi = ay[i] ?? 0;
-        px[i] = (px[i] ?? 0) + (vx[i] ?? 0) * dt + 0.5 * axi * dt * dt;
-        py[i] = (py[i] ?? 0) + (vy[i] ?? 0) * dt + 0.5 * ayi * dt * dt;
-        axOld[i] = axi;
-        ayOld[i] = ayi;
-      }
-      computeAccel(g, soft, gr, rs);
-      for (let i = 0; i < count; i++) {
-        vx[i] = (vx[i] ?? 0) + 0.5 * ((axOld[i] ?? 0) + (ax[i] ?? 0)) * dt;
-        vy[i] = (vy[i] ?? 0) + 0.5 * ((ayOld[i] ?? 0) + (ay[i] ?? 0)) * dt;
-      }
-    },
-  };
-}
+import { createNBodySystem, type NBodySystem } from '../src/integrate/nbody.js';
 
 // mulberry32 — small deterministic PRNG so the golden system is the same on every run.
 function mulberry32(seed: number): () => number {
@@ -104,6 +13,28 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** FNV-1a, 64-bit, over the raw bytes; dependency-free and byte-exact. */
+function fnv1a64Hex(bytes: Uint8Array): string {
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= BigInt(bytes[i] ?? 0);
+    h = (h * prime) & mask;
+  }
+  return h.toString(16).padStart(16, '0');
+}
+
+/** A unit-mass satellite on a Newtonian circular orbit (G = 1) of radius `r` around a central mass
+ *  `Mc`, which carries the counter-momentum so the centre of mass stays put. */
+function circularOrbit(Mc: number, r: number): NBodySystem {
+  const nb = createNBodySystem(2);
+  const vCirc = Math.sqrt(Mc / r);
+  nb.add(0, 0, 0, -vCirc / Mc, Mc);
+  nb.add(r, 0, 0, vCirc, 1); // satellite, perpendicular velocity
+  return nb;
+}
+
 describe('NBodySystem', () => {
   test('add respects capacity and reports indices', () => {
     const nb = createNBodySystem(2);
@@ -114,15 +45,9 @@ describe('NBodySystem', () => {
   });
 
   test('a circular-ish two-body orbit conserves energy over thousands of steps', () => {
-    const nb = createNBodySystem(2);
     const G = 1;
     const soft = 2;
-    const Mc = 1000;
-    const m = 1;
-    const r = 100;
-    const vCirc = Math.sqrt((G * Mc) / r); // Newtonian circular speed
-    nb.add(0, 0, 0, (-m * vCirc) / Mc, Mc); // central — counter-momentum so the COM stays put
-    nb.add(r, 0, 0, vCirc, m); // satellite, perpendicular velocity
+    const nb = circularOrbit(1000, 100);
 
     const e0 = nb.totalEnergy(G, soft);
     for (let i = 0; i < 6000; i++) nb.step(0.01, G, soft);
@@ -132,14 +57,10 @@ describe('NBodySystem', () => {
   });
 
   test('the orbit stays bound (separation never escapes a band)', () => {
-    const nb = createNBodySystem(2);
     const G = 1;
     const soft = 2;
-    const Mc = 1000;
     const r = 100;
-    const vCirc = Math.sqrt((G * Mc) / r);
-    nb.add(0, 0, 0, (-1 * vCirc) / Mc, Mc);
-    nb.add(r, 0, 0, vCirc, 1);
+    const nb = circularOrbit(1000, r);
 
     const pair: { i: number; j: number; sep: number } = { i: -1, j: -1, sep: 0 };
     let minSep = Number.POSITIVE_INFINITY;
@@ -155,12 +76,8 @@ describe('NBodySystem', () => {
   });
 
   test('center of mass holds (zero net momentum stays framed)', () => {
-    const nb = createNBodySystem(2);
     const G = 1;
-    const Mc = 1000;
-    const vCirc = Math.sqrt((G * Mc) / 100);
-    nb.add(0, 0, 0, (-1 * vCirc) / Mc, Mc);
-    nb.add(100, 0, 0, vCirc, 1);
+    const nb = circularOrbit(1000, 100);
     const com0 = { x: 0, y: 0 };
     nb.centerOfMass(com0);
     for (let i = 0; i < 3000; i++) nb.step(0.01, G, 2);
@@ -429,20 +346,35 @@ describe('NBodySystem', () => {
     expect(Math.abs(nb.vx[1] ?? Number.NaN)).toBeLessThanOrEqual((G * m * dt) / (soft * soft));
   });
 
-  // Golden: step() delegates to verletStep; trajectories must match the pre-delegation integrator
-  // bit for bit (Object.is, so -0 vs +0 and NaN are told apart too).
-  for (const [label, gr, rs] of [
-    ['Newtonian', 0, 0],
-    ['GR precession', 0.3, 12],
+  // Golden: the hash covers px/py/vx/vy of every body after every step, and was recorded while the
+  // integrator still matched, bit for bit, the hand-written loop it carried before step() delegated
+  // to verletStep. The integrator uses only + − × ÷ and Math.sqrt on Float32 lanes, all of which
+  // IEEE 754 rounds exactly, so the bytes are the same on every conforming engine. A change here
+  // means the trajectory changed: re-record only for an intended change to the physics.
+  for (const { label, gr, rs, hash, end1 } of [
+    {
+      label: 'Newtonian',
+      gr: 0,
+      rs: 0,
+      hash: 'a194c51dd807d822',
+      end1: [96.84044647216797, -134.1060028076172, -10.395410537719727, 14.637557983398438],
+    },
+    {
+      label: 'GR precession',
+      gr: 0.3,
+      rs: 12,
+      hash: '3996fc9074b2a302',
+      end1: [96.84315490722656, -134.1072998046875, -10.391039848327637, 14.635462760925293],
+    },
   ] as const) {
-    test(`golden: seeded 8-body, 200 steps, byte-identical to the reference (${label})`, () => {
+    test(`golden: seeded 8-body, 200 steps, byte-identical to the recorded run (${label})`, () => {
       const N = 8;
       const STEPS = 200;
+      const LANES = 4;
       const G = 1;
       const soft = 3;
       const rand = mulberry32(0x5eed84);
       const nb = createNBodySystem(N);
-      const ref = createReferenceNBody(N);
       for (let i = 0; i < N; i++) {
         const x = (rand() - 0.5) * 400;
         const y = (rand() - 0.5) * 400;
@@ -450,26 +382,28 @@ describe('NBodySystem', () => {
         const vy = (rand() - 0.5) * 30;
         const m = i === 0 ? 5000 : 1 + rand() * 50;
         nb.add(x, y, vx, vy, m);
-        ref.add(x, y, vx, vy, m);
       }
 
       const x0 = nb.px[1];
+      const state = new Float32Array(STEPS * N * LANES);
       for (let s = 0; s < STEPS; s++) {
         // Vary dt so the comparison is not limited to one step size.
         const dt = s % 3 === 0 ? 0.01 : 0.004;
         nb.step(dt, G, soft, gr, rs);
-        ref.step(dt, G, soft, gr, rs);
         for (let i = 0; i < N; i++) {
-          if (
-            !Object.is(nb.px[i], ref.px[i]) ||
-            !Object.is(nb.py[i], ref.py[i]) ||
-            !Object.is(nb.vx[i], ref.vx[i]) ||
-            !Object.is(nb.vy[i], ref.vy[i])
-          ) {
-            throw new Error(`trajectory diverged from the reference at step ${s}, body ${i}`);
-          }
+          const o = (s * N + i) * LANES;
+          state[o] = nb.px[i] ?? Number.NaN;
+          state[o + 1] = nb.py[i] ?? Number.NaN;
+          state[o + 2] = nb.vx[i] ?? Number.NaN;
+          state[o + 3] = nb.vy[i] ?? Number.NaN;
         }
       }
+
+      // Body 1's end state first: a readable diff when the hash below also moves.
+      expect([nb.px[1], nb.py[1], nb.vx[1], nb.vy[1]]).toEqual([...end1]);
+      expect(fnv1a64Hex(new Uint8Array(state.buffer, state.byteOffset, state.byteLength))).toBe(
+        hash,
+      );
       expect(Object.is(nb.px[1], x0)).toBe(false); // the system evolved — not a vacuous match
       expect(Number.isFinite(nb.px[N - 1] ?? Number.NaN)).toBe(true);
     });

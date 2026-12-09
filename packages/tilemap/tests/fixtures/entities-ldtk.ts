@@ -31,6 +31,8 @@ export const entitiesLdtk: unknown = {
           __gridSize: 16,
           visible: true,
           __opacity: 1,
+          gridTiles: [],
+          autoLayerTiles: [],
           entityInstances: [
             {
               __identifier: 'Player',
@@ -67,6 +69,7 @@ export const entitiesLdtk: unknown = {
           visible: true,
           __opacity: 1,
           gridTiles: [{ px: [0, 0], src: [0, 0], f: 0, t: 0 }],
+          autoLayerTiles: [],
         },
       ],
     },

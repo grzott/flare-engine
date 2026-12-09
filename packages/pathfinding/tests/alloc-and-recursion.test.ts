@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Vec2 } from '@flare-engine/math';
 import { findPath, octileDistance } from '../src/astar.js';
-import type { Grid } from '../src/grid.js';
 import { createGrid, setWalkable } from '../src/grid.js';
 import { findPathJPS } from '../src/jps.js';
 import {
@@ -12,39 +11,9 @@ import {
   type NavMeshPolygon,
   type Portal,
 } from '../src/navmesh.js';
+import { hashedGrid, hashPair, rowMesh } from './support/fixtures.js';
 
 // ─── #123 — findNavMeshPath: id index per mesh, centroids once per search ───
-
-function column(x0: number, x1: number, vertex: (x: number, y: number) => Vec2): Vec2[] {
-  return [vertex(x0, 0), vertex(x1, 0), vertex(x1, 4), vertex(x0, 4)];
-}
-
-const plain = (x: number, y: number): Vec2 => ({ x, y });
-
-/** Three 4x4 squares in a row, ids 0 | 1 | 2 from x = 0 to x = 12; `order` picks the array order. */
-function rowMesh(order: readonly number[], middleVertex: (x: number, y: number) => Vec2) {
-  const polys: NavMeshPolygon[] = [
-    {
-      id: 0,
-      vertices: column(0, 4, plain),
-      portals: [{ neighborId: 1, a: { x: 4, y: 0 }, b: { x: 4, y: 4 } }],
-    },
-    {
-      id: 1,
-      vertices: column(4, 8, middleVertex),
-      portals: [
-        { neighborId: 0, a: { x: 4, y: 4 }, b: { x: 4, y: 0 } },
-        { neighborId: 2, a: { x: 8, y: 0 }, b: { x: 8, y: 4 } },
-      ],
-    },
-    {
-      id: 2,
-      vertices: column(8, 12, plain),
-      portals: [{ neighborId: 1, a: { x: 8, y: 4 }, b: { x: 8, y: 0 } }],
-    },
-  ];
-  return createNavMesh(order.map((i) => polys[i]!));
-}
 
 /** Axis-aligned rectangle (x0, y0)-(x1, y1) with plain vertices. */
 function rect(id: number, x0: number, y0: number, x1: number, y1: number, portals: Portal[]) {
@@ -100,7 +69,7 @@ describe('findNavMeshPath per-mesh index (#123)', () => {
     expect(reads).toBe(8);
 
     // Same result as the same mesh with plain vertices in natural order.
-    expect(first).toEqual(findNavMeshPath(rowMesh([0, 1, 2], plain), start, end));
+    expect(first).toEqual(findNavMeshPath(rowMesh(), start, end));
   });
 
   test('a polygon pushed after a search is routed to and from (r1)', () => {
@@ -282,26 +251,6 @@ describe('findPathJPS jump scan is iterative (#125)', () => {
 
 // ─── Goldens — successor order and jump points are unchanged ─────
 
-const N64 = 64;
-
-function mix(i: number): number {
-  let h = Math.imul(i ^ (i >>> 16), 0x45d9f3b);
-  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-/** 64x64, ~20% blocked, deterministic — the `scratch-reuse` fixture without the cleared endpoints. */
-function hashedGrid(): Grid {
-  const data = new Uint8Array(N64 * N64).fill(1);
-  for (let i = 0; i < data.length; i++) if (mix(i) % 5 === 0) data[i] = 0;
-  return createGrid({ width: N64, height: N64, data });
-}
-
-function hashPair(k: number): [number, number, number, number] {
-  const h = mix(1000 + k);
-  return [h & 63, (h >>> 6) & 63, (h >>> 12) & 63, (h >>> 18) & 63];
-}
-
 describe('findPathJPS results are pinned', () => {
   test('cost, explored count and path length match the recorded values', () => {
     // [cost, explored, path.length] per pair, recorded at #507 (the no-corner-cutting
@@ -321,6 +270,7 @@ describe('findPathJPS results are pinned', () => {
       null,
       [6.414213562373095, 4, 7],
     ];
+    // The hashed grid as generated, no endpoint cleared: two of the pairs have no route.
     const grid = hashedGrid();
     for (let k = 0; k < recorded.length; k++) {
       const [sx, sy, ex, ey] = hashPair(k);

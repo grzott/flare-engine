@@ -42,18 +42,12 @@ describe('createUnlockDag — frontier', () => {
     expect(dag.frontier(new Set())).toEqual(['a']);
   });
 
-  it('after clearing a: frontier includes b and c', () => {
-    const f = dag.frontier(new Set(['a']));
-    expect(f).toContain('b');
-    expect(f).toContain('c');
-    expect(f).not.toContain('a');
-    expect(f).not.toContain('d');
+  it('after clearing a: frontier is b and c, in insertion order', () => {
+    expect(dag.frontier(new Set(['a']))).toEqual(['b', 'c']);
   });
 
   it('after clearing a,b: frontier includes c only (d not yet)', () => {
-    const f = dag.frontier(new Set(['a', 'b']));
-    expect(f).toContain('c');
-    expect(f).not.toContain('d');
+    expect(dag.frontier(new Set(['a', 'b']))).toEqual(['c']);
   });
 
   it('after clearing a,b,c: frontier is d', () => {
@@ -77,14 +71,11 @@ describe('createUnlockDag — allUnlocked', () => {
   });
 
   it('cleared a: a and b (b requirement met)', () => {
-    expect(dag.allUnlocked(new Set(['a']))).toContain('b');
+    expect(dag.allUnlocked(new Set(['a']))).toEqual(['a', 'b']);
   });
 
   it('cleared a,b: all three', () => {
-    const all = dag.allUnlocked(new Set(['a', 'b']));
-    expect(all).toContain('a');
-    expect(all).toContain('b');
-    expect(all).toContain('c');
+    expect(dag.allUnlocked(new Set(['a', 'b']))).toEqual(['a', 'b', 'c']);
   });
 });
 
@@ -95,7 +86,7 @@ describe('createUnlockDag — duplicate id throws', () => {
         { id: 'a', requires: [] },
         { id: 'a', requires: [] },
       ]),
-    ).toThrow();
+    ).toThrow('createUnlockDag: duplicate node id "a"');
   });
 });
 

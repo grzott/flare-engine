@@ -332,6 +332,47 @@ describe('createDialogueRunner', () => {
     expect(signalActions).toEqual(['giveItem']);
   });
 
+  test('emits onAction before calling the action handler', () => {
+    const order: string[] = [];
+    const runner = createDialogueRunner({
+      actions: (key) => {
+        order.push(`handler:${key}`);
+      },
+    });
+    runner.onAction.add((key) => {
+      order.push(`signal:${key}`);
+    });
+
+    runner.start(actionGraph());
+    expect(order).toEqual(['signal:giveItem', 'handler:giveItem']);
+  });
+
+  test('advance is a no-op while waiting for a choice', () => {
+    const runner = createDialogueRunner({ conditions: () => false });
+    const lines: string[] = [];
+    let choices = 0;
+    let ended = 0;
+    runner.onLine.add((e) => lines.push(e.text));
+    runner.onChoice.add(() => choices++);
+    runner.onEnd.add(() => ended++);
+
+    runner.start(choiceGraph());
+    runner.advance(); // → choice node
+    expect(runner.state).toBe('waiting-choice');
+
+    runner.advance();
+    runner.advance();
+    expect(runner.state).toBe('waiting-choice');
+    expect(runner.currentNodeId).toBe('ask');
+    expect(lines).toEqual(['Choose wisely.']);
+    expect(choices).toBe(1);
+    expect(ended).toBe(0);
+
+    // The choice is still answerable afterwards.
+    runner.selectChoice(1);
+    expect(lines).toEqual(['Choose wisely.', 'You run!']);
+  });
+
   test('stop resets state', () => {
     const runner = createDialogueRunner();
     runner.start(simpleGraph());
@@ -470,18 +511,45 @@ describe('DialogueError diagnostics', () => {
     expect(runner.state).toBe('ended');
   });
 
+  test('onError observes a missing start node, with the missing id as nodeId', () => {
+    const graph = createDialogueGraph('no_start', 'ghost', {});
+    const errors: DialogueError[] = [];
+    const ends: string[] = [];
+    const runner = createDialogueRunner({ onError: (err) => errors.push(err) });
+    runner.onEnd.add((id) => ends.push(id));
+
+    runner.start(graph);
+
+    expect(errors.length).toBe(1);
+    const err = errors[0]!;
+    expect(err).toBeInstanceOf(DialogueError);
+    expect(err.code).toBe('missing-node');
+    expect(err.missingId).toBe('ghost');
+    // There is no source node, so nodeId falls back to the id that was not found.
+    expect(err.nodeId).toBe('ghost');
+    expect(err.message).toContain("'no_start'");
+    expect(err.message).toContain("missing node 'ghost' as its start node");
+    expect(err.message).not.toContain('from node');
+    expect(runner.state).toBe('ended');
+    expect(runner.currentNodeId).toBeNull();
+    expect(ends).toEqual(['no_start']);
+  });
+
   test('default logs console.warn on dangling id', () => {
     const graph = danglingGraph('dangle2');
     const runner = createDialogueRunner(); // no onError
 
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
-    runner.start(graph);
-    runner.advance();
+    try {
+      runner.start(graph);
+      runner.advance();
 
-    expect(warn.mock.calls.length).toBeGreaterThan(0);
-    const firstArg = warn.mock.calls[0]?.[0];
-    expect(String(firstArg)).toContain('ghost');
-    warn.mockRestore();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const firstArg = warn.mock.calls[0]?.[0];
+      expect(String(firstArg)).toContain('ghost');
+    } finally {
+      warn.mockRestore();
+    }
 
     expect(runner.state).toBe('ended');
   });

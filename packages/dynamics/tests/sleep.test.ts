@@ -10,28 +10,22 @@ import {
   type World,
   wakeBody,
 } from '../src/world.js';
-
-const DT = 1 / 120;
+import {
+  addDroppedBox,
+  addFloor,
+  box,
+  DT,
+  floorWorld,
+  recordStates,
+  settle,
+  stackWorld,
+} from './support.js';
 
 // A half-5 box resting on two contact points rocks at ±1.12 rad/s peaks in
 // this solver's limit cycle (5.8 px/s edge speed over a 5 px half-width), so
 // the consumer's 0.6 rad/s would never see 30 consecutive quiet steps here.
 // 1.5 clears the measured peak; 14 px/s clears the 5.8 px/s linear peak.
 const SLEEP: SleepOptions = { linearThreshold: 14, angularThreshold: 1.5, steps: 30 };
-
-function floorWorld(sleep: SleepOptions | null = SLEEP): World {
-  const world = createWorld({ gravity: { x: 0, y: 1800 }, sleep: sleep ?? undefined });
-  addBody(world, createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }));
-  return world;
-}
-
-function box(x: number, y: number): Body {
-  return createBody({ position: { x, y }, half: { x: 5, y: 5 } });
-}
-
-function settle(world: World, steps: number): void {
-  for (let i = 0; i < steps; i++) step(world, DT);
-}
 
 /** Steps until `pred()` holds, returning the step count, or -1 past `max`. */
 function stepsUntil(world: World, pred: () => boolean, max: number): number {
@@ -42,37 +36,9 @@ function stepsUntil(world: World, pred: () => boolean, max: number): number {
   return -1;
 }
 
-/** Floor + a resting stack of three boxes (optionally sleep off). */
-function stackWorld(sleep: SleepOptions | null = SLEEP): { world: World; stack: Body[] } {
-  const world = floorWorld(sleep);
-  const stack = [];
-  for (let i = 0; i < 3; i++) stack.push(addBody(world, box(0, 85 - i * 11)));
-  return { world, stack };
-}
-
-/** Packs position, angle and both velocities of every body, every step. */
-function recordStates(world: World, steps: number): Float64Array {
-  const n = world.bodies.length;
-  const out = new Float64Array(steps * n * 6);
-  for (let s = 0; s < steps; s++) {
-    step(world, DT);
-    for (let i = 0; i < n; i++) {
-      const b = world.bodies[i]!;
-      const o = (s * n + i) * 6;
-      out[o] = b.position.x;
-      out[o + 1] = b.position.y;
-      out[o + 2] = b.angle;
-      out[o + 3] = b.velocity.x;
-      out[o + 4] = b.velocity.y;
-      out[o + 5] = b.angularVelocity;
-    }
-  }
-  return out;
-}
-
 describe('sleeping', () => {
   it('puts a box dropped on the floor to sleep with exactly zero velocity', () => {
-    const world = floorWorld();
+    const world = floorWorld(SLEEP);
     const b = addBody(world, box(0, 0));
 
     // Measured 91 at these thresholds; the bound leaves headroom for solver drift.
@@ -96,7 +62,7 @@ describe('sleeping', () => {
   });
 
   it('sleeps a resting stack, wakes it when a box lands on it, and sleeps again', () => {
-    const { world, stack } = stackWorld();
+    const { world, stack } = stackWorld(SLEEP);
     const [bottom, middle, top] = stack as [Body, Body, Body];
 
     // Measured 36.
@@ -104,7 +70,7 @@ describe('sleeping', () => {
     expect(rested).toBeGreaterThan(0);
     for (const b of stack) expect(isSleeping(world, b)).toBe(true);
 
-    const dropped = addBody(world, box(3, -40));
+    const dropped = addDroppedBox(world);
     expect(isAtRest(world)).toBe(false);
 
     // Measured: top wakes at 40 (impact), middle at 41, bottom at 42 — no
@@ -183,7 +149,7 @@ describe('sleeping', () => {
 
   it('keeps sleepers asleep when a body added later grows the per-body buffers', () => {
     // Floor + 7 boxes fill the initial 8 slots; the next body doubles them.
-    const world = floorWorld();
+    const world = floorWorld(SLEEP);
     const boxes = [];
     for (let i = 0; i < 7; i++) boxes.push(addBody(world, box(i * 30 - 90, 85)));
     settle(world, 150);
@@ -206,8 +172,8 @@ describe('sleeping', () => {
 
   it('is deterministic with sleeping on', () => {
     const run = () => {
-      const { world, stack } = stackWorld();
-      const dropped = addBody(world, box(3, -40));
+      const { world, stack } = stackWorld(SLEEP);
+      const dropped = addDroppedBox(world);
       const states = recordStates(world, 600);
       return { states, slept: isAtRest(world), tumbled: dropped.angle !== 0, top: stack[2]! };
     };
@@ -222,7 +188,7 @@ describe('sleeping', () => {
 
   describe('wake on writes', () => {
     function sleepingBox(): { world: World; b: Body } {
-      const world = floorWorld();
+      const world = floorWorld(SLEEP);
       const b = addBody(world, box(0, 0));
       settle(world, 150);
       expect(isSleeping(world, b)).toBe(true);
@@ -280,7 +246,7 @@ describe('sleeping', () => {
     it('wakes the sleeper when the removal shifts it to another slot', () => {
       // Floor first, box second: removing the floor moves the box to slot 0,
       // whose owner was the floor, so the slot resets and the box is awake.
-      const world = floorWorld();
+      const world = floorWorld(SLEEP);
       const b = addBody(world, box(0, 0));
       settle(world, 150);
       expect(isSleeping(world, b)).toBe(true);
@@ -298,10 +264,7 @@ describe('sleeping', () => {
       // box, so nothing wakes it — it stays asleep in mid-air.
       const world = createWorld({ gravity: { x: 0, y: 1800 }, sleep: SLEEP });
       const b = addBody(world, box(0, 0));
-      addBody(
-        world,
-        createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }),
-      );
+      addFloor(world);
       settle(world, 150);
       expect(isSleeping(world, b)).toBe(true);
       const y0 = b.position.y;
@@ -320,7 +283,7 @@ describe('sleeping', () => {
   });
 
   it('resets the slots shifted by a bodies insertion, which re-sleep', () => {
-    const world = floorWorld();
+    const world = floorWorld(SLEEP);
     const b = addBody(world, box(0, 0));
     settle(world, 150);
     expect(isSleeping(world, b)).toBe(true);
@@ -337,7 +300,7 @@ describe('sleeping', () => {
 
   describe('sleep off', () => {
     it('never reports sleeping or rest with a dynamic body', () => {
-      const world = floorWorld(null);
+      const world = floorWorld();
       const b = addBody(world, box(0, 0));
       settle(world, 1200);
       expect(isSleeping(world, b)).toBe(false);
@@ -346,14 +309,14 @@ describe('sleeping', () => {
     });
 
     it('reports rest for a world with only static bodies', () => {
-      const world = floorWorld(null);
+      const world = floorWorld();
       settle(world, 10);
       expect(isAtRest(world)).toBe(true);
       expect(isAtRest(createWorld())).toBe(true);
     });
 
     it('makes wakeBody a no-op', () => {
-      const world = floorWorld(null);
+      const world = floorWorld();
       const b = addBody(world, box(0, 0));
       settle(world, 600);
       const vy = b.velocity.y;
@@ -416,7 +379,7 @@ describe('sleeping', () => {
   });
 
   it('steps a lazily adopted copy of a sleeping world with sleep off', () => {
-    const world = floorWorld();
+    const world = floorWorld(SLEEP);
     const b = addBody(world, box(0, 0));
     const copy = { ...world };
     settle(copy, 1200);
@@ -426,11 +389,11 @@ describe('sleeping', () => {
   });
 
   it('reports false for a body that is not in the world', () => {
-    const world = floorWorld();
+    const world = floorWorld(SLEEP);
     const b = addBody(world, box(0, 0));
     settle(world, 150);
     expect(isSleeping(world, b)).toBe(true);
     expect(isSleeping(world, box(0, 0))).toBe(false);
-    expect(isSleeping(floorWorld(), b)).toBe(false);
+    expect(isSleeping(floorWorld(SLEEP), b)).toBe(false);
   });
 });

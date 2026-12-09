@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type CollisionPair, CollisionWorld } from '../src/collision-world.js';
 import { AABB, CircleShape, type Shape, shapeBounds, shapeOverlap } from '../src/shape.js';
+import { cellMapOf, pairLog, rng } from './support.js';
 
 // The broadphase behind CollisionWorld (#579): which pairs a step reports must
 // not depend on which bodies it chose to query from, nor on whether a move
@@ -10,17 +11,6 @@ const SHIP = 1;
 const SHOT = 2;
 const ENEMY = 4;
 
-function pairLog(world: CollisionWorld): string[] {
-  const log: string[] = [];
-  const rec = (event: string) => (p: CollisionPair) =>
-    log.push(`${event} ${p.entityA}-${p.entityB}`);
-  world.onCollisionStart.add(rec('start'));
-  world.onCollisionEnd.add(rec('end'));
-  world.onTriggerEnter.add(rec('enter'));
-  world.onTriggerExit.add(rec('exit'));
-  return log;
-}
-
 describe('CollisionWorld layer/mask pairing (#579)', () => {
   it('pairs when only the low id’s layer is in the high id’s mask', () => {
     const world = new CollisionWorld();
@@ -29,7 +19,7 @@ describe('CollisionWorld layer/mask pairing (#579)', () => {
     world.add(1, AABB(20, 20), 0, 0, false, 1, 0);
     world.add(2, AABB(20, 20), 5, 0, false, 2, 1);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
   });
 
   it('pairs when only the high id’s layer is in the low id’s mask', () => {
@@ -38,7 +28,7 @@ describe('CollisionWorld layer/mask pairing (#579)', () => {
     world.add(1, AABB(20, 20), 0, 0, false, 2, 1);
     world.add(2, AABB(20, 20), 5, 0, false, 1, 0);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
   });
 
   it('does not pair bodies whose layers and masks miss in both directions', () => {
@@ -67,7 +57,7 @@ describe('CollisionWorld layer/mask pairing (#579)', () => {
       world.step();
       const lo = Math.min(hitter, wallId);
       const hi = Math.max(hitter, wallId);
-      expect(log).toEqual([`start ${lo}-${hi}`]);
+      expect(log).toEqual([`collision:start ${lo}-${hi}`]);
     }
   });
 
@@ -83,10 +73,10 @@ describe('CollisionWorld layer/mask pairing (#579)', () => {
     // Same cell throughout: enter and exit come from moves that never relink.
     world.setPosition(1, 46, 46);
     world.step();
-    expect(log).toEqual(['start 1-3']);
+    expect(log).toEqual(['collision:start 1-3']);
     world.setPosition(1, 6, 6);
     world.step();
-    expect(log).toEqual(['start 1-3', 'end 1-3']);
+    expect(log).toEqual(['collision:start 1-3', 'collision:end 1-3']);
   });
 });
 
@@ -103,7 +93,7 @@ describe('CollisionWorld re-add reaches the broadphase (#579)', () => {
     // Same position, same cells: only the layer changes.
     world.add(2, AABB(20, 20), 5, 0, false, SHIP, 0);
     world.step();
-    expect(log).toEqual(['start 1-2', 'start 2-3']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:start 2-3']);
   });
 
   it('a re-add that changes mask in place starts and ends pairs', () => {
@@ -116,14 +106,14 @@ describe('CollisionWorld re-add reaches the broadphase (#579)', () => {
 
     world.add(1, AABB(20, 20), 0, 0, false, 1, 2);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
 
     world.add(1, AABB(20, 20), 0, 0, false, 1, 0);
     world.step();
-    expect(log).toEqual(['start 1-2', 'end 1-2']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2']);
   });
 
-  it('a re-add that changes the shape in place changes what it overlaps', () => {
+  it('a re-add that grows the shape in place starts the pair it now reaches', () => {
     const world = new CollisionWorld();
     const log = pairLog(world);
     world.add(1, AABB(4, 4), 10, 10);
@@ -133,17 +123,40 @@ describe('CollisionWorld re-add reaches the broadphase (#579)', () => {
 
     world.add(1, CircleShape(25), 10, 10);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
+  });
 
-    // Grown across cell boundaries: found from cells it did not occupy before.
+  it('a re-add grown across cell boundaries is found from cells it did not occupy before', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, CircleShape(25), 10, 10);
+    world.add(2, AABB(4, 4), 30, 10);
+    world.step();
+    expect(log).toEqual(['collision:start 1-2']);
+
     world.add(3, AABB(4, 4), 150, 150);
     world.add(1, AABB(400, 400), 10, 10);
     world.step();
-    expect(log).toEqual(['start 1-2', 'start 1-3']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:start 1-3']);
+  });
+
+  it('a re-add that shrinks the shape in place ends the pairs it no longer reaches', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(400, 400), 10, 10);
+    world.add(2, AABB(4, 4), 30, 10);
+    world.add(3, AABB(4, 4), 150, 150);
+    world.step();
+    expect(log).toEqual(['collision:start 1-2', 'collision:start 1-3']);
 
     world.add(1, AABB(4, 4), 10, 10);
     world.step();
-    expect(log).toEqual(['start 1-2', 'start 1-3', 'end 1-2', 'end 1-3']);
+    expect(log).toEqual([
+      'collision:start 1-2',
+      'collision:start 1-3',
+      'collision:end 1-2',
+      'collision:end 1-3',
+    ]);
   });
 
   it('removing the only body others could hit, then adding it back, still pairs', () => {
@@ -153,17 +166,17 @@ describe('CollisionWorld re-add reaches the broadphase (#579)', () => {
     world.add(2, AABB(8, 8), 12, 12, false, ENEMY, SHIP);
     world.add(3, AABB(8, 8), 11, 11, false, SHIP, ENEMY);
     world.step();
-    expect(log).toEqual(['start 1-3', 'start 2-3']);
+    expect(log).toEqual(['collision:start 1-3', 'collision:start 2-3']);
 
     world.remove(3);
-    expect(log.slice(2).sort()).toEqual(['end 1-3', 'end 2-3']);
+    expect(log.slice(2).sort()).toEqual(['collision:end 1-3', 'collision:end 2-3']);
     world.step();
     world.step();
     expect(log.length).toBe(4);
 
     world.add(3, AABB(8, 8), 11, 11, false, SHIP, ENEMY);
     world.step();
-    expect(log.slice(4)).toEqual(['start 1-3', 'start 2-3']);
+    expect(log.slice(4)).toEqual(['collision:start 1-3', 'collision:start 2-3']);
     expect(world.broadphaseSize).toBe(3);
   });
 
@@ -173,17 +186,17 @@ describe('CollisionWorld re-add reaches the broadphase (#579)', () => {
     world.add(1, AABB(20, 20), 0, 0);
     world.add(2, AABB(20, 20), 5, 0);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
 
     world.setPosition(2, Number.NaN, 0);
     world.step();
     world.setPosition(2, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY);
     world.step();
-    expect(log).toEqual(['start 1-2', 'end 1-2']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2']);
 
     world.setPosition(2, 5, 0);
     world.step();
-    expect(log).toEqual(['start 1-2', 'end 1-2', 'start 1-2']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2', 'collision:start 1-2']);
   });
 });
 
@@ -196,17 +209,6 @@ describe('CollisionWorld against a brute-force pair check (#579)', () => {
     layer: number;
     mask: number;
   };
-
-  function rng(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
 
   // What a step must report: layer/mask in either direction, bounding boxes
   // strictly overlapping, and the narrowphase agreeing.
@@ -399,7 +401,7 @@ describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
         world.add(1, point, x, y);
         world.add(2, AABB(10, 10), x, y);
         world.step();
-        expect(log).toEqual(['start 1-2']);
+        expect(log).toEqual(['collision:start 1-2']);
       });
     }
 
@@ -411,7 +413,7 @@ describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
       world.add(3, point, 128, 64);
       world.add(4, CircleShape(8), 128, 64);
       world.step();
-      expect(log).toEqual(['start 1-2', 'start 3-4']);
+      expect(log).toEqual(['collision:start 1-2', 'collision:start 3-4']);
     });
   }
 
@@ -421,7 +423,7 @@ describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
     world.add(1, AABB(0, 10), 64, 30);
     world.add(2, AABB(10, 10), 64, 30);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
   });
 
   it('a zero-size box moved onto a cell edge keeps its pair, and ends it on leaving', () => {
@@ -432,10 +434,10 @@ describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
     world.step();
     world.setPosition(1, 64, 64);
     world.step();
-    expect(log).toEqual(['start 1-2']);
+    expect(log).toEqual(['collision:start 1-2']);
     world.setPosition(1, 128, 128);
     world.step();
-    expect(log).toEqual(['start 1-2', 'end 1-2']);
+    expect(log).toEqual(['collision:start 1-2', 'collision:end 1-2']);
     world.remove(1);
     expect(world.broadphaseSize).toBe(1);
   });
@@ -452,7 +454,6 @@ describe('CollisionWorld zero-extent colliders on a cell edge (#710)', () => {
   it('a box whose far edge sits on a cell edge stays out of the next cell', () => {
     const world = new CollisionWorld();
     world.add(1, AABB(64, 64), 32, 32);
-    const grid = (world as unknown as { spatial: { _cells: Map<number, unknown> } }).spatial;
-    expect(grid._cells.size).toBe(1);
+    expect(cellMapOf(world).size).toBe(1);
   });
 });

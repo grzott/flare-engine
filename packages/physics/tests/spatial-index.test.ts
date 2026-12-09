@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { SpatialIndex } from '../src/spatial-index.js';
+import { CELL_LOOKUP_BUDGET, cellMapOf, rng, withCellLookupBudget } from './support.js';
 
 describe('SpatialIndex', () => {
   it('starts empty', () => {
@@ -156,50 +157,27 @@ describe('SpatialIndex', () => {
   // number of cell lookups — a bounded, deterministic stand-in for "did not
   // terminate" that fails fast instead of hanging the test run.
   describe('unbounded extents (F036)', () => {
-    // No real, in-range query ever needs this many cell lookups.
-    const BUDGET = 200_000;
-
-    function withCellLookupBudget<TReturn>(
-      idx: SpatialIndex<unknown>,
-      fn: () => TReturn,
-    ): { result: TReturn; calls: number } {
-      const cells = (idx as unknown as { _cells: Map<number, unknown[]> })._cells;
-      const realGet = cells.get.bind(cells);
-      let calls = 0;
-      cells.get = ((key: number) => {
-        if (++calls > BUDGET) {
-          throw new Error(`cell walk exceeded ${BUDGET} lookups without terminating`);
-        }
-        return realGet(key);
-      }) as typeof cells.get;
-      try {
-        return { result: fn(), calls };
-      } finally {
-        cells.get = realGet;
-      }
-    }
-
     it('a query with an infinite extent terminates within a bounded cell walk', () => {
       const idx = new SpatialIndex<number>();
       idx.insert(1, { x: 0, y: 0, width: 10, height: 10 });
 
-      const { result, calls } = withCellLookupBudget(idx, () =>
+      const { result, calls } = withCellLookupBudget(cellMapOf(idx), () =>
         idx.query({ x: 0, y: 0, width: Number.POSITIVE_INFINITY, height: 10 }),
       );
 
-      expect(calls).toBeLessThan(BUDGET);
+      expect(calls).toBeLessThan(CELL_LOOKUP_BUDGET);
       expect(result).toContain(1);
     });
 
     it('inserting an item at an infinite coordinate does not hang or grow a bucket without bound', () => {
       const idx = new SpatialIndex<number>();
 
-      const { calls } = withCellLookupBudget(idx, () => {
+      const { calls } = withCellLookupBudget(cellMapOf(idx), () => {
         idx.insert(1, { x: Number.POSITIVE_INFINITY, y: 0, width: 10, height: 10 });
         return idx.size;
       });
 
-      expect(calls).toBeLessThan(BUDGET);
+      expect(calls).toBeLessThan(CELL_LOOKUP_BUDGET);
       expect(idx.size).toBe(1);
     });
 
@@ -207,7 +185,7 @@ describe('SpatialIndex', () => {
       const idx = new SpatialIndex<number>();
       idx.insert(1, { x: 0, y: 0, width: 10, height: 10 });
 
-      const { calls } = withCellLookupBudget(idx, () => {
+      const { calls } = withCellLookupBudget(cellMapOf(idx), () => {
         idx.update(1, {
           x: Number.POSITIVE_INFINITY,
           y: Number.POSITIVE_INFINITY,
@@ -217,7 +195,7 @@ describe('SpatialIndex', () => {
         idx.update(1, { x: 5, y: 5, width: 10, height: 10 });
       });
 
-      expect(calls).toBeLessThan(BUDGET);
+      expect(calls).toBeLessThan(CELL_LOOKUP_BUDGET);
       expect(idx.query({ x: 0, y: 0, width: 20, height: 20 })).toContain(1);
     });
 
@@ -227,8 +205,11 @@ describe('SpatialIndex', () => {
 
       // dx=0, maxDist=Infinity → 0 * Infinity = NaN, the degenerate-direction
       // case CollisionWorld.raycast's bounding box produces for a vertical ray.
-      const hits = idx.query({ x: Number.NaN, y: 0, width: Number.NaN, height: 10 });
-      expect(hits).toEqual([]);
+      const { result, calls } = withCellLookupBudget(cellMapOf(idx), () =>
+        idx.query({ x: Number.NaN, y: 0, width: Number.NaN, height: 10 }),
+      );
+      expect(calls).toBe(0);
+      expect(result).toEqual([]);
     });
   });
 
@@ -299,8 +280,7 @@ describe('SpatialIndex', () => {
     it('a rect whose far edge sits on a cell edge stays out of the next cell', () => {
       const idx = new SpatialIndex<number>();
       idx.insert(1, { x: 0, y: 0, width: 64, height: 64 });
-      const cells = (idx as unknown as { _cells: Map<number, unknown[]> })._cells;
-      expect(cells.size).toBe(1);
+      expect(cellMapOf(idx).size).toBe(1);
     });
   });
 });
@@ -312,34 +292,6 @@ describe('SpatialIndex update and bucket bookkeeping (#579)', () => {
     return (
       a.x + a.width > b.x && a.x < b.x + b.width && a.y + a.height > b.y && a.y < b.y + b.height
     );
-  }
-
-  // mulberry32 — a seeded stream, so a failure reproduces.
-  function rng(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function countCellLookups(idx: SpatialIndex<number>, fn: () => void): number {
-    const cells = (idx as unknown as { _cells: Map<number, unknown[]> })._cells;
-    const realGet = cells.get.bind(cells);
-    let calls = 0;
-    cells.get = ((key: number) => {
-      calls++;
-      return realGet(key);
-    }) as typeof cells.get;
-    try {
-      fn();
-    } finally {
-      cells.get = realGet;
-    }
-    return calls;
   }
 
   it('an update inside the same cells refreshes the bounds queries test against', () => {
@@ -361,15 +313,15 @@ describe('SpatialIndex update and bucket bookkeeping (#579)', () => {
     // Spans cells (0..1, 0..1).
     idx.insert(1, { x: 50, y: 50, width: 30, height: 30 });
 
-    const same = countCellLookups(idx, () => {
+    const same = withCellLookupBudget(cellMapOf(idx), () => {
       idx.update(1, { x: 40, y: 45, width: 60, height: 50 });
     });
-    expect(same).toBe(0);
+    expect(same.calls).toBe(0);
 
-    const crossing = countCellLookups(idx, () => {
+    const crossing = withCellLookupBudget(cellMapOf(idx), () => {
       idx.update(1, { x: 70, y: 70, width: 10, height: 10 });
     });
-    expect(crossing).toBeGreaterThan(0);
+    expect(crossing.calls).toBeGreaterThan(0);
     expect(idx.query({ x: 0, y: 0, width: 64, height: 64 })).toEqual([]);
     expect(idx.query({ x: 64, y: 64, width: 64, height: 64 })).toEqual([1]);
   });

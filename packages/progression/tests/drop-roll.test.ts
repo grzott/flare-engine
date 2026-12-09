@@ -27,7 +27,7 @@ describe('createDropTable — pity override', () => {
     const pity: Record<MyKind, number> = { medikit: 23, ammo: 0, bomb: 0 };
     // chance gate closed (rollChance01 >= chancePerRoll) so only pity could fire
     const out = rollDrop(table, 0.99, 0.99, CHANCE, pity, THRESHOLDS);
-    expect(out.item).not.toBe('medikit');
+    expect(out.item).toBe('none');
   });
 
   it('fires bomb when bomb threshold reached and medikit not yet due', () => {
@@ -107,8 +107,8 @@ describe('createDropTable — isAllowed gate', () => {
       THRESHOLDS,
       (k) => k !== 'medikit' && k !== 'bomb',
     );
-    expect(out.item).not.toBe('medikit');
-    expect(out.item).not.toBe('bomb');
+    // Both due items are gated and the chance gate is closed, so nothing drops.
+    expect(out.item).toBe('none');
   });
 
   it('fully-gated pool with open chance gate fizzles to none', () => {
@@ -199,7 +199,7 @@ describe('createDropTable — rollInto writes in place', () => {
 });
 
 describe('createDropTable — weighted distribution', () => {
-  it('ammo dominates at uniform rolls when no pity/chance gate', () => {
+  it('an even sweep of rolls splits by weight when no pity/chance gate', () => {
     const table = createDropTable(TABLE);
     const zero: Record<MyKind, number> = { medikit: 0, ammo: 0, bomb: 0 };
     const counts: Record<string, number> = {};
@@ -209,6 +209,8 @@ describe('createDropTable — weighted distribution', () => {
       const out = rollDrop(table, roll, 0.0, 1.0, zero, {});
       counts[out.item] = (counts[out.item] ?? 0) + 1;
     }
-    expect(counts.ammo ?? 0).toBeGreaterThan(counts.medikit ?? 0);
+    // Roll i lands at i · 72 / 200 = 0.36 i on the cumulative weights 8 | 68 | 72:
+    // medikit for i 0..22, ammo for i 23..188, bomb for i 189..199.
+    expect(counts).toEqual({ medikit: 23, ammo: 166, bomb: 11 });
   });
 });

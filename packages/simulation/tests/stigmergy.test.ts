@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { SeededRNG } from '@flare-engine/math';
-import { createScalarField, createStigmergy } from '../src/index.js';
+import { type AgentField, createScalarField, createStigmergy, decideTurn } from '../src/index.js';
 
 const BASE_CFG = {
   count: 64,
@@ -12,28 +12,75 @@ const BASE_CFG = {
   chaos: 0.05,
 };
 
+/** Mean agent position over the whole population. */
+function meanPosition(agents: AgentField): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < agents.count; i++) {
+    x += agents.px[i] ?? 0;
+    y += agents.py[i] ?? 0;
+  }
+  return { x: x / agents.count, y: y / agents.count };
+}
+
+describe('decideTurn', () => {
+  // [left, center, right, rand, turn]: −1 left, 0 straight, +1 right.
+  const cases: readonly (readonly [number, number, number, number, -1 | 0 | 1, string])[] = [
+    [1, 9, 1, 0, 0, 'center brightest → straight'],
+    [1, 5, 9, 0, 1, 'right brightest → right'],
+    [9, 5, 1, 0, -1, 'left brightest → left'],
+    [9, 1, 9, 0.2, -1, 'symmetric dip, rand < 0.5 → left'],
+    [9, 1, 9, 0.5, 1, 'symmetric dip, rand = 0.5 → right'],
+    [9, 1, 9, 0.9, 1, 'symmetric dip, rand > 0.5 → right'],
+    [9, 1, 5, 0.2, -1, 'uneven dip is still decided by rand, not by the brighter side'],
+    [5, 1, 9, 0.9, 1, 'uneven dip, rand ≥ 0.5 → right'],
+    [5, 9, 5, 0.9, 0, 'equal sides below center → straight, rand unused'],
+    [1, 9, 9, 0.2, 1, 'center ties the brighter right → right'],
+    [9, 9, 1, 0.9, -1, 'center ties the brighter left → left'],
+    [1, 1, 9, 0.2, 1, 'center ties the dimmer left → right'],
+    [9, 1, 1, 0.9, -1, 'center ties the dimmer right → left'],
+    [5, 5, 5, 0.9, -1, 'all three equal → left, rand unused'],
+  ];
+
+  for (const [left, center, right, rand, turn, label] of cases) {
+    test(label, () => {
+      expect(decideTurn(left, center, right, rand)).toBe(turn);
+    });
+  }
+});
+
 describe('AgentField (stigmergy)', () => {
   test('determinism — identical seeds produce bit-exact px/py/heading', () => {
     const steps = 20;
+    const run = (seed: number): AgentField => {
+      const f = createScalarField(200, 200, 4);
+      const agents = createStigmergy(f, BASE_CFG, new SeededRNG(seed));
+      for (let i = 0; i < steps; i++) {
+        f.step(0.4, 0.95, Number.POSITIVE_INFINITY);
+        agents.update();
+      }
+      return agents;
+    };
 
-    const f1 = createScalarField(200, 200, 4);
-    const a1 = createStigmergy(f1, BASE_CFG, new SeededRNG(42));
-
-    const f2 = createScalarField(200, 200, 4);
-    const a2 = createStigmergy(f2, BASE_CFG, new SeededRNG(42));
-
-    for (let i = 0; i < steps; i++) {
-      f1.step(0.4, 0.95, Number.POSITIVE_INFINITY);
-      a1.update();
-      f2.step(0.4, 0.95, Number.POSITIVE_INFINITY);
-      a2.update();
-    }
+    const a1 = run(42);
+    const a2 = run(42);
 
     for (let i = 0; i < BASE_CFG.count; i++) {
       expect(Object.is(a1.px[i] ?? 0, a2.px[i] ?? 0)).toBe(true);
       expect(Object.is(a1.py[i] ?? 0, a2.py[i] ?? 0)).toBe(true);
       expect(Object.is(a1.heading[i] ?? 0, a2.heading[i] ?? 0)).toBe(true);
     }
+
+    // Not a vacuous match: the run moved every agent off its seeded start...
+    const start = createStigmergy(createScalarField(200, 200, 4), BASE_CFG, new SeededRNG(42));
+    for (let i = 0; i < BASE_CFG.count; i++) {
+      expect([i, a1.px[i] === start.px[i] && a1.py[i] === start.py[i]]).toEqual([i, false]);
+    }
+    // ...and the seed decides where they end up.
+    const other = run(43);
+    expect(Array.from(other.px)).not.toEqual(Array.from(a1.px));
+    expect(Array.from(other.py)).not.toEqual(Array.from(a1.py));
+    expect(Array.from(other.heading)).not.toEqual(Array.from(a1.heading));
   });
 
   test('deposit raises field mass above zero after several updates', () => {
@@ -45,13 +92,18 @@ describe('AgentField (stigmergy)', () => {
 
     for (let i = 0; i < 10; i++) agents.update();
 
-    // forEachAgent visits every agent at the default stride.
+    // Field mass must be strictly positive after agents deposited.
+    expect(f.meanValue(1)).toBeGreaterThan(0);
+  });
+
+  test('forEachAgent visits every agent at the default stride', () => {
+    const f = createScalarField(200, 200, 4);
+    const agents = createStigmergy(f, BASE_CFG, new SeededRNG(7));
+    for (let i = 0; i < 10; i++) agents.update();
+
     let visited = 0;
     agents.forEachAgent(() => visited++);
     expect(visited).toBe(BASE_CFG.count);
-
-    // Field mass must be strictly positive after agents deposited.
-    expect(f.meanValue(1)).toBeGreaterThan(0);
   });
 
   test('trail-following — maxValue climbs well above meanValue after sustained diffuse+decay', () => {
@@ -211,14 +263,7 @@ describe('AgentField (stigmergy)', () => {
       fCtrl.step(0.4, 0.95, Number.POSITIVE_INFINITY);
       aCtrl.update();
     }
-    let ctrlMeanX = 0;
-    let ctrlMeanY = 0;
-    for (let i = 0; i < BASE_CFG.count; i++) {
-      ctrlMeanX += aCtrl.px[i] ?? 0;
-      ctrlMeanY += aCtrl.py[i] ?? 0;
-    }
-    ctrlMeanX /= BASE_CFG.count;
-    ctrlMeanY /= BASE_CFG.count;
+    const ctrlMean = meanPosition(aCtrl);
 
     // Experimental — onSense steers toward (targetX, targetY).
     const fExp = createScalarField(200, 200, 4);
@@ -241,18 +286,11 @@ describe('AgentField (stigmergy)', () => {
       fExp.step(0.4, 0.95, Number.POSITIVE_INFINITY);
       aExp.update();
     }
-    let expMeanX = 0;
-    let expMeanY = 0;
-    for (let i = 0; i < BASE_CFG.count; i++) {
-      expMeanX += aExp.px[i] ?? 0;
-      expMeanY += aExp.py[i] ?? 0;
-    }
-    expMeanX /= BASE_CFG.count;
-    expMeanY /= BASE_CFG.count;
+    const expMean = meanPosition(aExp);
 
     // The hooked run must end measurably closer to the target.
-    const distCtrl = Math.hypot(ctrlMeanX - targetX, ctrlMeanY - targetY);
-    const distExp = Math.hypot(expMeanX - targetX, expMeanY - targetY);
+    const distCtrl = Math.hypot(ctrlMean.x - targetX, ctrlMean.y - targetY);
+    const distExp = Math.hypot(expMean.x - targetX, expMean.y - targetY);
     expect(distExp).toBeLessThan(distCtrl);
   });
 });

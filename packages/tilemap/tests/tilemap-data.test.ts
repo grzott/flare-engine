@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { TileLayer, TilesetRef } from '../src/tilemap-data.js';
+import type { TilesetRef } from '../src/tilemap-data.js';
 import {
   createTilemapData,
   decodeGidFlags,
@@ -11,6 +11,7 @@ import {
   setTileAt,
   stripGidFlags,
 } from '../src/tilemap-data.js';
+import { makeLayer, makeTileset } from './fixtures/builders.js';
 
 describe('tilemap-data', () => {
   test('createTilemapData returns empty map', () => {
@@ -25,36 +26,14 @@ describe('tilemap-data', () => {
   });
 
   test('getTileAt returns correct GID', () => {
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 3,
-      height: 2,
-      tiles: new Uint32Array([1, 2, 3, 4, 5, 6]),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
+    const layer = makeLayer(3, 2, [1, 2, 3, 4, 5, 6]);
     expect(getTileAt(layer, 0, 0)).toBe(1);
     expect(getTileAt(layer, 2, 0)).toBe(3);
     expect(getTileAt(layer, 1, 1)).toBe(5);
   });
 
   test('getTileAt returns 0 for out-of-bounds', () => {
-    const layer: TileLayer = {
-      type: 'tile',
-      name: 'ground',
-      width: 2,
-      height: 2,
-      tiles: new Uint32Array([1, 2, 3, 4]),
-      visible: true,
-      opacity: 1,
-      offsetX: 0,
-      offsetY: 0,
-      properties: {},
-    };
+    const layer = makeLayer(2, 2, [1, 2, 3, 4]);
     expect(getTileAt(layer, -1, 0)).toBe(0);
     expect(getTileAt(layer, 0, -1)).toBe(0);
     expect(getTileAt(layer, 2, 0)).toBe(0);
@@ -101,9 +80,9 @@ describe('tilemap-data', () => {
 
   test('getTilesetForGid finds correct tileset', () => {
     const tilesets: TilesetRef[] = [
-      makeTileset('ground', 1, 100),
-      makeTileset('objects', 101, 50),
-      makeTileset('decorations', 151, 30),
+      makeTileset({ name: 'ground', tileCount: 100 }),
+      makeTileset({ name: 'objects', firstGid: 101, tileCount: 50 }),
+      makeTileset({ name: 'decorations', firstGid: 151, tileCount: 30 }),
     ];
     expect(getTilesetForGid(tilesets, 1)?.name).toBe('ground');
     expect(getTilesetForGid(tilesets, 100)?.name).toBe('ground');
@@ -113,12 +92,12 @@ describe('tilemap-data', () => {
   });
 
   test('getTilesetForGid returns undefined for GID 0', () => {
-    const tilesets: TilesetRef[] = [makeTileset('ground', 1, 100)];
+    const tilesets: TilesetRef[] = [makeTileset({ name: 'ground', tileCount: 100 })];
     expect(getTilesetForGid(tilesets, 0)).toBeUndefined();
   });
 
   test('getTileSourceRect computes correct source rect', () => {
-    const tileset = makeTileset('tiles', 1, 20, 16, 16, 5);
+    const tileset = makeTileset({ name: 'tiles', tileCount: 20, columns: 5 });
     // Local ID 0 → (0,0)
     const r0 = getTileSourceRect(tileset, 1);
     expect(r0).toEqual({ x: 0, y: 0, width: 16, height: 16 });
@@ -134,7 +113,7 @@ describe('tilemap-data', () => {
   });
 
   test('getTileSourceRectInto writes into and returns `out`, and getTileSourceRect gives the same rect', () => {
-    const tileset = makeTileset('tiles', 1, 20, 16, 16, 5);
+    const tileset = makeTileset({ name: 'tiles', tileCount: 20, columns: 5 });
     const out = { x: 0, y: 0, width: 0, height: 0 };
     const result = getTileSourceRectInto(tileset, 5, out);
     expect(result).toBe(out);
@@ -199,55 +178,17 @@ describe('GID flip API', () => {
     // Before B8, getTilesetForGid compared raw (unmasked) GIDs, so any value ≥ 2^31
     // had id > every firstGid yet still resolved — but negative int32 forms did NOT
     // (they compared less than firstGid=1). The mask at getTilesetForGid:143 fixes both.
-    const terrain = makeTileset('terrain', 1, 16);
-    const props = makeTileset('props', 17, 16);
+    const terrain = makeTileset();
+    const props = makeTileset({ name: 'props', firstGid: 17 });
     const flippedGid = 19 + 0x80000000; // 2147483667 — unsigned, as Tiled exports
     const result = getTilesetForGid([terrain, props], flippedGid);
     expect(result?.name).toBe('props');
   });
 
   test('getTileSourceRect returns same rect for flipped and unflipped GID', () => {
-    const props = makeTileset('props', 17, 16, 16, 16, 4);
+    const props = makeTileset({ name: 'props', firstGid: 17 });
     const rect = getTileSourceRect(props, 19);
     const rectFlipped = getTileSourceRect(props, 19 + 0x80000000);
     expect(rectFlipped).toEqual(rect);
   });
 });
-
-function makeTileset(
-  name: string,
-  firstGid: number,
-  tileCount: number,
-  tileWidth = 16,
-  tileHeight = 16,
-  columns = 10,
-): TilesetRef {
-  return {
-    firstGid,
-    name,
-    tileWidth,
-    tileHeight,
-    columns,
-    tileCount,
-    image: `${name}.png`,
-    imageWidth: columns * tileWidth,
-    imageHeight: Math.ceil(tileCount / columns) * tileHeight,
-    tileProperties: new Map(),
-    solidTiles: new Set(),
-  };
-}
-
-function makeLayer(width: number, height: number, tiles: number[]): TileLayer {
-  return {
-    type: 'tile',
-    name: 'ground',
-    width,
-    height,
-    tiles: new Uint32Array(tiles),
-    visible: true,
-    opacity: 1,
-    offsetX: 0,
-    offsetY: 0,
-    properties: {},
-  };
-}

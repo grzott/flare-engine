@@ -63,24 +63,49 @@ describe('updateTextReveal', () => {
     expect(s._cursor).toBe(cursor);
   });
 
-  test('punctuation delay holds the cursor, then resumes at speed', () => {
-    // "A.B" — after revealing "A.", the cursor waits 0.15 s and then B still
-    // needs its own 1/30 s at the normal speed.
+  test.each(['.', '!', '?', ':', ';'])(
+    'punctuation delay after %p holds the cursor, then resumes at speed',
+    (mark) => {
+      // "A.B" — after revealing "A.", the cursor waits 0.15 s and then B still
+      // needs its own 1/30 s at the normal speed.
+      const s = createTextReveal(`A${mark}B`);
+      updateTextReveal(s, 2 / 30);
+      expect(s.visibleText).toBe(`A${mark}`);
+
+      updateTextReveal(s, 0.01);
+      expect(s.visibleText).toBe(`A${mark}`);
+
+      // The pause alone (0.14 s more) does not reveal B
+      updateTextReveal(s, 0.14);
+      expect(s.visibleText).toBe(`A${mark}`);
+
+      // One character's worth of time at 30 cps does
+      updateTextReveal(s, 1 / 30 + 1e-9);
+      expect(s.visibleText).toBe(`A${mark}B`);
+      expect(s.complete).toBe(true);
+    },
+  );
+
+  test('a character outside the pause set does not hold the cursor', () => {
+    // "A,B" is three plain characters: 3/30 s reveals all of it.
+    const s = createTextReveal('A,B');
+    updateTextReveal(s, 3 / 30 + 1e-9);
+    expect(s.visibleText).toBe('A,B');
+    expect(s.complete).toBe(true);
+  });
+
+  test('punctuationDelay 0 turns the pause off', () => {
+    const dt = 3 / 30 + 1e-9;
     const s = createTextReveal('A.B');
-    updateTextReveal(s, 2 / 30);
-    expect(s.visibleText).toBe('A.');
-
-    updateTextReveal(s, 0.01);
-    expect(s.visibleText).toBe('A.');
-
-    // The pause alone (0.14 s more) does not reveal B
-    updateTextReveal(s, 0.14);
-    expect(s.visibleText).toBe('A.');
-
-    // One character's worth of time at 30 cps does
-    updateTextReveal(s, 1 / 30 + 1e-9);
+    updateTextReveal(s, dt, { punctuationDelay: 0 });
     expect(s.visibleText).toBe('A.B');
     expect(s.complete).toBe(true);
+
+    // The same dt with the default 0.15 s delay is still held at the full stop.
+    const paused = createTextReveal('A.B');
+    updateTextReveal(paused, dt);
+    expect(paused.visibleText).toBe('A.');
+    expect(paused.complete).toBe(false);
   });
 
   test('pause is added to the per-character time, not a speed override', () => {
@@ -169,6 +194,9 @@ describe('updateTextReveal', () => {
     expect(s.visibleText).toBe('H');
 
     // Strings compare by value, so a re-slice is only visible as a slice call.
+    // This couples the test to the implementation building visibleText with
+    // String.prototype.slice: with substring() the first count would be 0
+    // vacuously and the `calls === 1` check below is what would fail.
     const original = String.prototype.slice;
     let calls = 0;
     String.prototype.slice = function countingSlice(

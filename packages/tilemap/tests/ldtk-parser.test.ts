@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLDtk, parseLDtkEntities } from '../src/ldtk-parser.js';
-import { TilemapParseError } from '../src/parse-error.js';
 import { extractColliders } from '../src/tilemap-collider.js';
 import { getTilesetForGid } from '../src/tilemap-data.js';
 import { entitiesLdtk } from './fixtures/entities-ldtk.js';
+import { expectParseError } from './fixtures/expect-parse-error.js';
 import { twoTilesetIntGridLdtk } from './fixtures/two-tileset-intgrid.js';
 
 describe('parseLDtk', () => {
@@ -32,6 +32,8 @@ describe('parseLDtk', () => {
               visible: false,
               __opacity: 0.5,
               intGridCsv: [1, 0, 1, 0, 1, 0],
+              gridTiles: [],
+              autoLayerTiles: [],
             },
           ],
         }),
@@ -74,6 +76,7 @@ describe('parseLDtk', () => {
                 { px: [16, 0], src: [16, 0], f: 0, t: 1 },
                 { px: [32, 16], src: [32, 0], f: 0, t: 2 },
               ],
+              autoLayerTiles: [],
             },
           ],
         }),
@@ -151,6 +154,8 @@ describe('parseLDtk', () => {
               __gridSize: 16,
               visible: false,
               __opacity: 0.5,
+              gridTiles: [],
+              autoLayerTiles: [],
               entityInstances: [
                 {
                   __identifier: 'Player',
@@ -249,6 +254,7 @@ describe('parseLDtk', () => {
               visible: false,
               __opacity: 0.5,
               gridTiles: [],
+              autoLayerTiles: [],
             },
           ],
         }),
@@ -302,6 +308,8 @@ describe('parseLDtk', () => {
               visible: true,
               __opacity: 1,
               intGridCsv: [0, 0, 0, 0, 0, 0],
+              gridTiles: [],
+              autoLayerTiles: [],
             },
             {
               __identifier: 'Background',
@@ -312,6 +320,8 @@ describe('parseLDtk', () => {
               visible: true,
               __opacity: 1,
               intGridCsv: [1, 1, 1, 1, 1, 1],
+              gridTiles: [],
+              autoLayerTiles: [],
             },
           ],
         }),
@@ -321,6 +331,107 @@ describe('parseLDtk', () => {
     // Background should come first (bottom), Foreground second (top)
     expect(map.layers[0]!.name).toBe('Background');
     expect(map.layers[1]!.name).toBe('Foreground');
+  });
+
+  test('a tile whose px lies outside the level is dropped', () => {
+    const tile = (px: [number, number], t: number) => ({ px, src: [t * 16, 0], f: 0, t });
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          pxWid: 32,
+          pxHei: 32,
+          layerInstances: [
+            {
+              __identifier: 'Ground',
+              __type: 'Tiles',
+              __cWid: 2,
+              __cHei: 2,
+              __gridSize: 16,
+              __tilesetDefUid: 1,
+              __tilesetRelPath: 'tileset.png',
+              visible: true,
+              __opacity: 1,
+              // The level is 2x2 cells. Only (16, 16) is inside it; a raw row * width + col
+              // index would alias (32, 0) onto cell (0, 1) and (-16, 16) onto cell (1, 0).
+              gridTiles: [
+                tile([32, 0], 1),
+                tile([0, 32], 2),
+                tile([-16, 16], 3),
+                tile([16, 16], 0),
+              ],
+              autoLayerTiles: [],
+            },
+          ],
+        }),
+      ],
+    });
+    const layer = parseLDtk(json)[0]!.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(Array.from(layer.tiles)).toEqual([0, 0, 0, 1]);
+  });
+
+  test('two non-empty IntGrid layers get consecutive synthetic tilesets, bottom layer first', () => {
+    const intGrid = (name: string, intGridCsv: number[]) => ({
+      __identifier: name,
+      __type: 'IntGrid',
+      __cWid: 2,
+      __cHei: 1,
+      __gridSize: 16,
+      visible: true,
+      __opacity: 1,
+      intGridCsv,
+      gridTiles: [],
+      autoLayerTiles: [],
+    });
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({ layerInstances: [intGrid('Hazards', [2, 1]), intGrid('Walls', [3, 0])] }),
+      ],
+    });
+    const map = parseLDtk(json)[0]!;
+
+    // Walls is the bottom layer, so it is numbered first: values 1..3 take gids 1..3 and
+    // Hazards starts at 4. A synthetic tileset is one row of `tileCount` imageless cells.
+    expect(map.tilesets).toEqual([
+      {
+        firstGid: 1,
+        name: 'Walls',
+        tileWidth: 16,
+        tileHeight: 16,
+        columns: 3,
+        tileCount: 3,
+        image: '',
+        imageWidth: 0,
+        imageHeight: 0,
+        tileProperties: new Map(),
+        solidTiles: new Set([2]),
+      },
+      {
+        firstGid: 4,
+        name: 'Hazards',
+        tileWidth: 16,
+        tileHeight: 16,
+        columns: 2,
+        tileCount: 2,
+        image: '',
+        imageWidth: 0,
+        imageHeight: 0,
+        tileProperties: new Map(),
+        solidTiles: new Set([0, 1]),
+      },
+    ]);
+    expect(map.layers.map((layer) => layer.name)).toEqual(['Walls', 'Hazards']);
+    const [walls, hazards] = map.layers;
+    if (walls?.type !== 'tile' || hazards?.type !== 'tile') throw new Error('expected tile layers');
+    expect(Array.from(walls.tiles)).toEqual([3, 0]);
+    expect(Array.from(hazards.tiles)).toEqual([5, 4]);
+  });
+
+  test('a level size that is not a multiple of the grid size rounds up to whole cells', () => {
+    const map = parseLDtk(makeLDtkJSON({ levels: [makeLevel({ pxWid: 170, pxHei: 120 })] }))[0]!;
+    // 170 / 16 = 10.625 → 11 columns; 120 / 16 = 7.5 → 8 rows.
+    expect(map.width).toBe(11);
+    expect(map.height).toBe(8);
   });
 });
 
@@ -333,6 +444,9 @@ describe('parseLDtk — two-tileset IntGrid fixture', () => {
     expect(map.tilesets[0]!.firstGid).toBe(1);
     expect(map.tilesets[1]!.name).toBe('TileB');
     expect(map.tilesets[1]!.firstGid).toBe(17);
+    expect(map.tilesets[2]!.name).toBe('Walls');
+    expect(map.tilesets[2]!.firstGid).toBe(33);
+    expect(map.tilesets).toHaveLength(3);
     // Tilesets must be in ascending firstGid order for getTilesetForGid
     for (let i = 1; i < map.tilesets.length; i++) {
       expect(map.tilesets[i]!.firstGid).toBeGreaterThan(map.tilesets[i - 1]!.firstGid);
@@ -385,7 +499,6 @@ describe('parseLDtk — two-tileset IntGrid fixture', () => {
 
     expect(defaultCount).toBe(4);
     expect(customCount).toBe(2);
-    expect(customCount).toBeLessThan(defaultCount);
   });
 });
 
@@ -397,7 +510,6 @@ describe('parseLDtkEntities', () => {
 
     const player = entities.find((e) => e.id === 'Player')!;
     expect(player.id).toBe('Player');
-    expect(typeof player.id).toBe('string');
     expect(player.x).toBe(40);
     expect(player.y).toBe(56);
     expect(player.width).toBe(16);
@@ -413,11 +525,14 @@ describe('parseLDtkEntities', () => {
     expect(enemy.fields).toEqual({ patrol: true, speed: 40 });
   });
 
-  test('skips tile layers — count stays 2, no spurious ids', () => {
+  test('a tile layer beside the entity layer contributes no entities', () => {
     const map = parseLDtk(entitiesLdtk)[0]!;
-    const entities = parseLDtkEntities(map);
-    expect(entities).toHaveLength(2);
-    expect(entities.every((e) => e.id === 'Player' || e.id === 'Enemy')).toBe(true);
+    // The fixture really has a tile layer holding a tile, so there is something to skip.
+    const ground = map.layers[0]!;
+    if (ground.type !== 'tile') throw new Error('expected a tile layer');
+    expect(ground.tiles[0]).toBe(1);
+    expect(map.layers[1]!.type).toBe('object');
+    expect(parseLDtkEntities(map).map((e) => e.id)).toEqual(['Player', 'Enemy']);
   });
 
   test('returns empty array when no entity layers are present', () => {
@@ -427,12 +542,10 @@ describe('parseLDtkEntities', () => {
 });
 
 describe('parseLDtk — validation errors', () => {
-  test('throws TilemapParseError for invalid input ({})', () => {
-    expect(() => parseLDtk({})).toThrow(TilemapParseError);
-    try {
-      parseLDtk({});
-    } catch (e) {
-      expect((e as Error).message).toMatch(/LDtk/);
+  test('throws TilemapParseError (not TypeError) for input that is not an LDtk project', () => {
+    // The last two get past the `levels` check and stop at `defs`, then at `defs.tilesets`.
+    for (const bad of [{}, null, 'x', 42, { levels: [] }, { levels: [], defs: {} }]) {
+      expectParseError(() => parseLDtk(bad), 'parseLDtk: ', 'not an LDtk project JSON');
     }
   });
 
@@ -443,12 +556,7 @@ describe('parseLDtk — validation errors', () => {
       defs: { tilesets: [] },
       levels: [],
     };
-    expect(() => parseLDtk(bad)).toThrow(TilemapParseError);
-    try {
-      parseLDtk(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/externalLevels/);
-    }
+    expectParseError(() => parseLDtk(bad), 'parseLDtk: ', 'externalLevels');
   });
 });
 

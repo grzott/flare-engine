@@ -46,7 +46,7 @@ describe('createCollectibleRegistry — unlock', () => {
 
   it('throws on unknown id', () => {
     const reg = createCollectibleRegistry<ShardId>([...IDS]);
-    expect(() => reg.unlock('ghost' as ShardId)).toThrow();
+    expect(() => reg.unlock('ghost' as ShardId)).toThrow('CollectibleRegistry: unknown id "ghost"');
   });
 });
 
@@ -87,9 +87,8 @@ describe('createCollectibleRegistry — partition', () => {
     const reg = createCollectibleRegistry<ShardId>([...IDS]);
     const reg2 = reg.unlock('shard-1');
     const { have, missing } = reg2.partition();
-    expect(have).toContain('shard-1');
-    expect(missing).toContain('shard-2');
-    expect(missing).toContain('shard-3');
+    expect(have).toEqual(['shard-1']);
+    expect(missing).toEqual(['shard-2', 'shard-3']);
   });
 
   it('capstone excluded from partition (not in all)', () => {
@@ -110,12 +109,14 @@ describe('createCollectibleRegistry — list', () => {
 
 describe('createCollectibleRegistry — duplicate id throws', () => {
   it('throws on duplicate', () => {
-    expect(() => createCollectibleRegistry(['a', 'a'] as const)).toThrow();
+    expect(() => createCollectibleRegistry(['a', 'a'] as const)).toThrow(
+      'createCollectibleRegistry: duplicate id "a"',
+    );
   });
 });
 
-describe('createCollectibleRegistry — PT shard pattern', () => {
-  it('mirrors shardCodexUnlocksForZoneClear: unlock z1..z7 → capstone fires on last', () => {
+describe('createCollectibleRegistry — capstone over a longer set', () => {
+  it('capstone fires only on the last of seven', () => {
     type ZoneId = 'z1' | 'z2' | 'z3' | 'z4' | 'z5' | 'z6' | 'z7';
     const zones: ZoneId[] = ['z1', 'z2', 'z3', 'z4', 'z5', 'z6', 'z7'];
     let reg = createCollectibleRegistry<ZoneId | 'mirror-whole'>(zones, 'mirror-whole');

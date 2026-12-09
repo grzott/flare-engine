@@ -341,44 +341,84 @@ describe('rayVsShapeInto out contract', () => {
 });
 
 describe('axis-parallel ray with its origin exactly on a slab edge', () => {
-  // [label, ox, oy, dx, dy, distance, px, py, nx, ny]
-  const grazing: [
-    string,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ][] = [
-    ['down the left edge', 15, 0, 0, 1, 15, 15, 15, 0, -1],
-    ['down the right edge', 25, 0, 0, 1, 15, 25, 15, 0, -1],
-    ['up the left edge', 15, 40, 0, -1, 15, 15, 25, 0, 1],
-    ['along the top edge', 0, 15, 1, 0, 15, 15, 15, -1, 0],
-    ['along the bottom edge', 0, 25, 1, 0, 15, 15, 25, -1, 0],
-    ['back along the top edge', 40, 15, -1, 0, 15, 25, 15, 1, 0],
+  type Vec = { x: number; y: number };
+  type GrazingRow = {
+    label: string;
+    origin: Vec;
+    dir: Vec;
+    distance: number;
+    point: Vec;
+    normal: Vec;
+  };
+
+  const grazing: GrazingRow[] = [
+    {
+      label: 'down the left edge',
+      origin: { x: 15, y: 0 },
+      dir: { x: 0, y: 1 },
+      distance: 15,
+      point: { x: 15, y: 15 },
+      normal: { x: 0, y: -1 },
+    },
+    {
+      label: 'down the right edge',
+      origin: { x: 25, y: 0 },
+      dir: { x: 0, y: 1 },
+      distance: 15,
+      point: { x: 25, y: 15 },
+      normal: { x: 0, y: -1 },
+    },
+    {
+      label: 'up the left edge',
+      origin: { x: 15, y: 40 },
+      dir: { x: 0, y: -1 },
+      distance: 15,
+      point: { x: 15, y: 25 },
+      normal: { x: 0, y: 1 },
+    },
+    {
+      label: 'along the top edge',
+      origin: { x: 0, y: 15 },
+      dir: { x: 1, y: 0 },
+      distance: 15,
+      point: { x: 15, y: 15 },
+      normal: { x: -1, y: 0 },
+    },
+    {
+      label: 'along the bottom edge',
+      origin: { x: 0, y: 25 },
+      dir: { x: 1, y: 0 },
+      distance: 15,
+      point: { x: 15, y: 25 },
+      normal: { x: -1, y: 0 },
+    },
+    {
+      label: 'back along the top edge',
+      origin: { x: 40, y: 15 },
+      dir: { x: -1, y: 0 },
+      distance: 15,
+      point: { x: 25, y: 15 },
+      normal: { x: 1, y: 0 },
+    },
   ];
 
-  for (const [label, ox, oy, dx, dy, distance, px, py, nx, ny] of grazing) {
-    it(`raycast: ${label} is a finite hit`, () => {
-      const hit = raycast(ox, oy, dx, dy, 100, [BOX]);
-      expect(hit).not.toBeNull();
-      expect(hit!.entity).toBe(1);
-      expect(hit!.distance).toBe(distance);
-      expect(hit!.point).toEqual({ x: px, y: py });
-      expect(hit!.normal).toEqual({ x: nx, y: ny });
+  function expectHit(hit: RaycastHit | null, row: GrazingRow): void {
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(1);
+    expect(hit!.distance).toBe(row.distance);
+    expect(hit!.point).toEqual(row.point);
+    expect(hit!.normal).toEqual(row.normal);
+  }
+
+  for (const row of grazing) {
+    const { origin, dir } = row;
+
+    it(`raycast: ${row.label} is a finite hit`, () => {
+      expectHit(raycast(origin.x, origin.y, dir.x, dir.y, 100, [BOX]), row);
     });
 
-    it(`rayVsShapeInto: ${label} is a finite hit`, () => {
-      const hit = castInto(ox, oy, dx, dy);
-      expect(hit).not.toBeNull();
-      expect(hit!.entity).toBe(1);
-      expect(hit!.distance).toBe(distance);
-      expect(hit!.point).toEqual({ x: px, y: py });
-      expect(hit!.normal).toEqual({ x: nx, y: ny });
+    it(`rayVsShapeInto: ${row.label} is a finite hit`, () => {
+      expectHit(castInto(origin.x, origin.y, dir.x, dir.y), row);
     });
   }
 
@@ -436,4 +476,49 @@ describe('zero-length direction against an AABB', () => {
       expect(castInto(ox, oy, 0, 0, Number.POSITIVE_INFINITY)).toBeNull();
     });
   }
+});
+
+describe('zero-length direction against a circle', () => {
+  function castIntoCircle(ox: number, oy: number, maxDist: number) {
+    const c = CIRCLE;
+    return rayVsShapeInto(ox, oy, 0, 0, maxDist, c.entity, c.shape, c.x, c.y, newHit());
+  }
+
+  // [label, ox, oy]
+  const origins: [string, number, number][] = [
+    ['at the centre', 20, 20],
+    ['inside the circle', 22, 21],
+    ['on the rim', 15, 20],
+    ['outside the circle', 0, 0],
+  ];
+
+  for (const [label, ox, oy] of origins) {
+    it(`returns null with the origin ${label}`, () => {
+      expect(raycast(ox, oy, 0, 0, 100, [CIRCLE])).toBeNull();
+      expect(raycast(ox, oy, 0, 0, Number.POSITIVE_INFINITY, [CIRCLE])).toBeNull();
+      expect(castIntoCircle(ox, oy, 100)).toBeNull();
+      expect(castIntoCircle(ox, oy, Number.POSITIVE_INFINITY)).toBeNull();
+    });
+  }
+});
+
+describe('a hit at exactly maxDist', () => {
+  // From (0, 20) along +x, the box face and the circle rim are both at x = 15.
+  it('is a hit on a box, and a miss just short of it', () => {
+    const hit = raycast(0, 20, 1, 0, 15, [BOX]);
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(1);
+    expect(hit!.distance).toBe(15);
+    expect(hit!.point).toEqual({ x: 15, y: 20 });
+    expect(raycast(0, 20, 1, 0, 14.999, [BOX])).toBeNull();
+  });
+
+  it('is a hit on a circle, and a miss just short of it', () => {
+    const hit = raycast(0, 20, 1, 0, 15, [CIRCLE]);
+    expect(hit).not.toBeNull();
+    expect(hit!.entity).toBe(2);
+    expect(hit!.distance).toBe(15);
+    expect(hit!.point).toEqual({ x: 15, y: 20 });
+    expect(raycast(0, 20, 1, 0, 14.999, [CIRCLE])).toBeNull();
+  });
 });

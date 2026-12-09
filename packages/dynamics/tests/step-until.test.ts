@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { createBody } from '../src/body.js';
 import {
   addBody,
-  createWorld,
   type StepUntilResult,
   step,
   stepUntil,
   stepUntilInto,
   type World,
 } from '../src/world.js';
-
-const DT = 1 / 120;
+import { box, DT, floorWorld } from './support.js';
 
 /** A clock that advances `msPerCall` on every read, independent of wall time. */
 function tickingClock(msPerCall: number): () => number {
@@ -24,13 +21,10 @@ function tickingClock(msPerCall: number): () => number {
 
 const frozenClock = (): number => 0;
 
-/** Static floor plus a staggered pile of dynamic boxes (as in allocation.test.ts). */
+/** Static floor plus a staggered pile of dynamic boxes. */
 function pileWorld(): World {
-  const world = createWorld({ gravity: { x: 0, y: 1800 } });
-  addBody(world, createBody({ position: { x: 0, y: 100 }, half: { x: 500, y: 10 }, static: true }));
-  for (let i = 0; i < 8; i++) {
-    addBody(world, createBody({ position: { x: i * 9 - 30, y: -i * 13 }, half: { x: 5, y: 5 } }));
-  }
+  const world = floorWorld();
+  for (let i = 0; i < 8; i++) addBody(world, box(i * 9 - 30, -i * 13));
   return world;
 }
 
@@ -64,6 +58,30 @@ describe('stepUntil', () => {
     });
     expect(result).toEqual({ steps: 7, complete: false });
     expect(calls).toBe(7);
+  });
+
+  it('reports complete: true when done() turns true on the step that reaches maxSteps', () => {
+    // done is checked before maxSteps, so the tie goes to complete.
+    const world = pileWorld();
+    let calls = 0;
+    const result = stepUntil(world, DT, {
+      budgetMs: 1000,
+      maxSteps: 3,
+      now: frozenClock,
+      done: () => {
+        calls++;
+        return calls >= 3;
+      },
+    });
+    expect(result).toEqual({ steps: 3, complete: true });
+    expect(calls).toBe(3);
+  });
+
+  it('reports complete: true when done() turns true on the step that exhausts the budget', () => {
+    // The clock is already past the 0 ms budget after the first step.
+    const world = pileWorld();
+    const result = stepUntil(world, DT, { budgetMs: 0, now: tickingClock(5), done: () => true });
+    expect(result).toEqual({ steps: 1, complete: true });
   });
 
   it('stops with complete: false once now() - start >= budgetMs', () => {

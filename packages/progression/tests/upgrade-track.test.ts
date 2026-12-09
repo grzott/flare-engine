@@ -9,11 +9,11 @@ describe('createUpgradeTrack — price', () => {
   });
 
   it('level 1 = round(base * growth^1)', () => {
-    expect(track.price(1)).toBe(Math.round(500 * 1.5));
+    expect(track.price(1)).toBe(750);
   });
 
-  it('level 3 = round(base * growth^3)', () => {
-    expect(track.price(3)).toBe(Math.round(500 * 1.5 ** 3));
+  it('level 3 = round(base * growth^3), a half rounding up', () => {
+    expect(track.price(3)).toBe(1688); // 1687.5
   });
 
   it('at cap returns Infinity', () => {
@@ -24,10 +24,21 @@ describe('createUpgradeTrack — price', () => {
     expect(track.price(99)).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('matches PT formula byte-for-byte: round(base * growth^level)', () => {
-    for (let l = 0; l < 10; l++) {
-      const ptRef = Math.round(500 * 1.5 ** l);
-      expect(track.price(l)).toBe(ptRef);
+  it('every level below the cap is round(base * growth^level) (known-answer table)', () => {
+    const cases: readonly (readonly [number, number])[] = [
+      [0, 500],
+      [1, 750],
+      [2, 1125],
+      [3, 1688], // 1687.5
+      [4, 2531], // 2531.25
+      [5, 3797], // 3796.875
+      [6, 5695], // 5695.3125
+      [7, 8543], // 8542.96875
+      [8, 12814], // 12814.453125
+      [9, 19222], // 19221.6796875
+    ];
+    for (const [level, want] of cases) {
+      expect([level, track.price(level)]).toEqual([level, want]);
     }
   });
 });
@@ -66,14 +77,13 @@ describe('createUpgradeTrack — buy', () => {
   });
 
   it('successful buy deducts price and increments level', () => {
-    const price0 = track.price(0);
     const r = track.buy(1000, 0);
     expect(r.ok).toBe(true);
-    expect(r.wallet).toBe(1000 - price0);
+    expect(r.wallet).toBe(500);
     expect(r.level).toBe(1);
   });
 
-  it('wallet-neutral on block — mirrors PT buyShipUpgrade guard', () => {
+  it('blocked one short of the price leaves the wallet untouched', () => {
     const wallet = 499;
     const r = track.buy(wallet, 0);
     expect(r.ok).toBe(false);
@@ -105,12 +115,12 @@ describe('createUpgradeTrack — resolveStats', () => {
     expect(r.speed).toBeCloseTo(1.15, 10);
   });
 
-  it('matches PT effectiveShipStats pattern', () => {
+  it('reads each key level from a caller-held record', () => {
     const base = { hp: 100, speed: 1.0 };
     const deltas = { hp: 15, speed: 0.03 };
     const levels = { hp: 4, speed: 3 };
     const r = track.resolveStats(base, deltas, (k) => levels[k as keyof typeof levels] ?? 0);
-    expect(r.hp).toBe(100 + 15 * 4);
-    expect(r.speed).toBeCloseTo(1.0 + 0.03 * 3, 10);
+    expect(r.hp).toBe(160);
+    expect(r.speed).toBeCloseTo(1.09, 10);
   });
 });

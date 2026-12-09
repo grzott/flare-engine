@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { TilemapParseError } from '../src/parse-error.js';
 import { parseTiled } from '../src/tiled-parser.js';
 import { extractColliders } from '../src/tilemap-collider.js';
 import { decodeGidFlags, getTilesetForGid } from '../src/tilemap-data.js';
+import { expectParseError } from './fixtures/expect-parse-error.js';
 import { twoTilesetFlippedTmj } from './fixtures/two-tileset-flipped.js';
+
+/** Asserts `parseTiled(json)` throws a TilemapParseError prefixed `parseTiled: ` that has every fragment. */
+function expectTiledError(json: unknown, ...fragments: (string | RegExp)[]): void {
+  expectParseError(() => parseTiled(json), /^parseTiled: /, ...fragments);
+}
 
 describe('parseTiled', () => {
   test('parses a minimal orthogonal map', () => {
@@ -97,11 +102,10 @@ describe('parseTiled', () => {
     });
     const map = parseTiled(json);
     const layer = map.layers[0]!;
-    if (layer.type === 'tile') {
-      expect(layer.offsetX).toBe(8);
-      expect(layer.offsetY).toBe(-4);
-      expect(layer.opacity).toBe(0.5);
-    }
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(layer.offsetX).toBe(8);
+    expect(layer.offsetY).toBe(-4);
+    expect(layer.opacity).toBe(0.5);
   });
 
   test('parses object layers', () => {
@@ -287,9 +291,9 @@ describe('parseTiled', () => {
       ],
     });
     const map = parseTiled(json);
-    if (map.layers[0]!.type === 'object') {
-      expect(map.layers[0]!.objects[0]!.type).toBe('Enemy');
-    }
+    const layer = map.layers[0]!;
+    if (layer.type !== 'object') throw new Error('expected an object layer');
+    expect(layer.objects[0]!.type).toBe('Enemy');
   });
 });
 
@@ -301,11 +305,26 @@ describe('parseTiled — flip-bit fixture', () => {
     expect(map.tilesets[1]!.name).toBe('props');
   });
 
-  test('flipped solid tile resolves to the correct tileset (props, not terrain)', () => {
+  test('the five flip variants of GID 19 survive parsing and resolve to props, not terrain', () => {
     const map = parseTiled(twoTilesetFlippedTmj);
-    const flippedGid = 19 + 0x80000000; // 2147483667 — unsigned, as Tiled exports
-    const ts = getTilesetForGid(map.tilesets, flippedGid);
-    expect(ts?.name).toBe('props');
+    const layer = map.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    // Row 0: plain, H, V, D. Row 1: H+V+D, then terrain GID 1 and two empty cells.
+    expect(Array.from(layer.tiles)).toEqual([
+      19, 2147483667, 1073741843, 536870931, 3758096403, 1, 0, 0,
+    ]);
+    const flags = Array.from(layer.tiles.subarray(0, 5), (gid) => decodeGidFlags(gid));
+    expect(flags).toEqual([
+      { horizontal: false, vertical: false, diagonal: false },
+      { horizontal: true, vertical: false, diagonal: false },
+      { horizontal: false, vertical: true, diagonal: false },
+      { horizontal: false, vertical: false, diagonal: true },
+      { horizontal: true, vertical: true, diagonal: true },
+    ]);
+    for (const gid of layer.tiles.subarray(0, 5)) {
+      expect(getTilesetForGid(map.tilesets, gid)?.name).toBe('props');
+    }
+    expect(getTilesetForGid(map.tilesets, layer.tiles[5]!)?.name).toBe('terrain');
   });
 
   test('extractColliders finds all five flipped solid tiles and no terrain tiles', () => {
@@ -323,22 +342,6 @@ describe('parseTiled — flip-bit fixture', () => {
     ]);
   });
 
-  test('decodeGidFlags correctly identifies H-flipped GID', () => {
-    const flippedH = 19 + 0x80000000; // 2147483667 — real unsigned Tiled value
-    const f = decodeGidFlags(flippedH);
-    expect(f.horizontal).toBe(true);
-    expect(f.vertical).toBe(false);
-    expect(f.diagonal).toBe(false);
-  });
-
-  test('decodeGidFlags correctly identifies V-flipped GID', () => {
-    const flippedV = 19 + 0x40000000; // 1073741843
-    const f = decodeGidFlags(flippedV);
-    expect(f.horizontal).toBe(false);
-    expect(f.vertical).toBe(true);
-    expect(f.diagonal).toBe(false);
-  });
-
   test('all collider gids are the masked GID (19)', () => {
     const map = parseTiled(twoTilesetFlippedTmj);
     const colliders = extractColliders(map);
@@ -351,34 +354,19 @@ describe('parseTiled — flip-bit fixture', () => {
 describe('parseTiled — validation errors', () => {
   test('throws TilemapParseError for infinite maps', () => {
     const bad = makeTiledJSON({ infinite: true });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/[Ii]nfinite/);
-    }
+    expectTiledError(bad, /[Ii]nfinite/);
   });
 
   test('throws TilemapParseError for non-orthogonal orientation', () => {
     const bad = makeTiledJSON({ orientation: 'isometric' });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/orthogonal/);
-    }
+    expectTiledError(bad, 'orthogonal');
   });
 
   test('throws TilemapParseError for external tileset (source field present)', () => {
     const bad = makeTiledJSON({
       tilesets: [{ firstgid: 1, source: 'terrain.tsj' }],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/embed/i);
-    }
+    expectTiledError(bad, /embed/i);
   });
 
   test('throws TilemapParseError for base64-encoded layer (encoding: base64)', () => {
@@ -396,12 +384,7 @@ describe('parseTiled — validation errors', () => {
         },
       ],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/CSV/);
-    }
+    expectTiledError(bad, 'CSV');
   });
 
   test('throws TilemapParseError for compressed layer data (compression, no encoding)', () => {
@@ -420,8 +403,7 @@ describe('parseTiled — validation errors', () => {
         },
       ],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    expect(() => parseTiled(bad)).toThrow(/CSV/);
+    expectTiledError(bad, 'CSV');
   });
 
   test('throws TilemapParseError for chunked layer data on a non-infinite map', () => {
@@ -440,8 +422,7 @@ describe('parseTiled — validation errors', () => {
         },
       ],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    expect(() => parseTiled(bad)).toThrow(/CSV/);
+    expectTiledError(bad, 'CSV');
   });
 
   test('throws TilemapParseError for string layer data with no encoding field', () => {
@@ -458,39 +439,26 @@ describe('parseTiled — validation errors', () => {
         },
       ],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    expect(() => parseTiled(bad)).toThrow(/CSV/);
+    expectTiledError(bad, 'CSV');
   });
 
   test('throws TilemapParseError for group layer (unsupported type)', () => {
     const bad = makeTiledJSON({
       layers: [{ type: 'group', name: 'myGroup', layers: [] }],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/unsupported/i);
-      expect((e as Error).message).toContain('group');
-    }
+    expectTiledError(bad, /unsupported/i, '"group"');
   });
 
   test('throws TilemapParseError for imagelayer (unsupported type)', () => {
     const bad = makeTiledJSON({
       layers: [{ type: 'imagelayer', name: 'bg', image: 'bg.png' }],
     });
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    try {
-      parseTiled(bad);
-    } catch (e) {
-      expect((e as Error).message).toMatch(/unsupported/i);
-      expect((e as Error).message).toContain('imagelayer');
-    }
+    expectTiledError(bad, /unsupported/i, '"imagelayer"');
   });
 
   test('throws TilemapParseError (not TypeError) for non-map input', () => {
     for (const bad of [{}, null, 'garbage', 42, { width: 4, height: 3 }]) {
-      expect(() => parseTiled(bad)).toThrow(TilemapParseError);
+      expectTiledError(bad, 'not a Tiled map JSON');
     }
   });
 });
@@ -533,23 +501,6 @@ describe('parseTiled — malformed properties and entries (#509)', () => {
     tilesets: [tileset],
   };
 
-  function errorOf(json: unknown): unknown {
-    try {
-      parseTiled(json);
-    } catch (e) {
-      return e;
-    }
-    throw new Error('expected parseTiled to throw');
-  }
-
-  function expectParseError(json: unknown, ...fragments: string[]): void {
-    const error = errorOf(json);
-    expect(error).toBeInstanceOf(TilemapParseError);
-    const message = (error as Error).message;
-    expect(message).toStartWith('parseTiled: ');
-    for (const fragment of fragments) expect(message).toContain(fragment);
-  }
-
   test('the well-formed base map parses', () => {
     const map = parseTiled(base);
     expect(map.properties).toEqual({});
@@ -558,32 +509,32 @@ describe('parseTiled — malformed properties and entries (#509)', () => {
   });
 
   test('object-form properties on the map throw TilemapParseError naming the map', () => {
-    expectParseError({ ...base, properties: { solid: true } }, 'map has "properties"', 'array');
+    expectTiledError({ ...base, properties: { solid: true } }, 'map has "properties"', 'array');
   });
 
   test('object-form properties on a tile layer throw TilemapParseError naming the layer', () => {
-    expectParseError(
+    expectTiledError(
       { ...base, layers: [{ ...tileLayer, properties: { solid: true } }] },
       'layer "g" has "properties"',
     );
   });
 
   test('object-form properties on an object layer throw TilemapParseError naming the layer', () => {
-    expectParseError(
+    expectTiledError(
       { ...base, layers: [{ ...objectLayer, properties: { solid: true } }] },
       'layer "objs" has "properties"',
     );
   });
 
   test('object-form properties on a tile throw TilemapParseError naming tileset and tile', () => {
-    expectParseError(
+    expectTiledError(
       { ...base, tilesets: [{ ...tileset, tiles: [{ id: 0, properties: { solid: true } }] }] },
       'tileset "t" tile 0 has "properties"',
     );
   });
 
   test('object-form properties on an object throw TilemapParseError naming layer and object', () => {
-    expectParseError(
+    expectTiledError(
       {
         ...base,
         layers: [{ ...objectLayer, objects: [{ ...object, properties: { solid: true } }] }],
@@ -593,25 +544,25 @@ describe('parseTiled — malformed properties and entries (#509)', () => {
   });
 
   test('a non-array, non-object properties value throws TilemapParseError', () => {
-    expectParseError({ ...base, properties: 'solid' }, 'map has "properties"', 'string');
+    expectTiledError({ ...base, properties: 'solid' }, 'map has "properties"', 'string');
   });
 
   test('a null tileset entry throws TilemapParseError naming its index', () => {
-    expectParseError({ ...base, tilesets: [null] }, 'tilesets[0]', 'null');
-    expectParseError({ ...base, tilesets: [tileset, null] }, 'tilesets[1]', 'null');
+    expectTiledError({ ...base, tilesets: [null] }, 'tilesets[0]', 'null');
+    expectTiledError({ ...base, tilesets: [tileset, null] }, 'tilesets[1]', 'null');
   });
 
   test('a non-object tileset entry throws TilemapParseError naming its index', () => {
-    expectParseError({ ...base, tilesets: ['terrain.tsj'] }, 'tilesets[0]', 'string');
+    expectTiledError({ ...base, tilesets: ['terrain.tsj'] }, 'tilesets[0]', 'string');
   });
 
   test('a null layer entry throws TilemapParseError naming its index', () => {
-    expectParseError({ ...base, layers: [null] }, 'layers[0]', 'null');
-    expectParseError({ ...base, layers: [tileLayer, null] }, 'layers[1]', 'null');
+    expectTiledError({ ...base, layers: [null] }, 'layers[0]', 'null');
+    expectTiledError({ ...base, layers: [tileLayer, null] }, 'layers[1]', 'null');
   });
 
   test('a non-object layer entry throws TilemapParseError naming its index', () => {
-    expectParseError({ ...base, layers: [42] }, 'layers[0]', 'number');
+    expectTiledError({ ...base, layers: [42] }, 'layers[0]', 'number');
   });
 
   test('absent, null and empty properties still yield {}', () => {
@@ -655,15 +606,6 @@ describe('parseTiled — tile animations', () => {
         },
       ],
     });
-  }
-
-  function messageOf(json: unknown): string {
-    try {
-      parseTiled(json);
-    } catch (e) {
-      return (e as Error).message;
-    }
-    throw new Error('expected parseTiled to throw');
   }
 
   test('an animated tile yields frames, cumulative ends in seconds and the cycle duration', () => {
@@ -761,21 +703,14 @@ describe('parseTiled — tile animations', () => {
           ],
         },
       ]);
-      expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-      const message = messageOf(bad);
-      expect(message).toContain('water');
-      expect(message).toContain('tile 2');
-      expect(message).toContain(String(tileid));
+      expectTiledError(bad, 'water', 'tile 2', String(tileid));
     }
   });
 
   test('throws TilemapParseError for a non-integer frame tileid', () => {
     for (const tileid of [1.5, Number.NaN, '3']) {
       const bad = withTiles([{ id: 0, animation: [{ tileid, duration: 100 }] }]);
-      expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-      const message = messageOf(bad);
-      expect(message).toContain('water');
-      expect(message).toContain('tile 0');
+      expectTiledError(bad, 'water', 'tile 0');
     }
   });
 
@@ -789,21 +724,14 @@ describe('parseTiled — tile animations', () => {
         ],
       },
     ]);
-    expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-    const message = messageOf(bad);
-    expect(message).toContain('water');
-    expect(message).toContain('tile 5');
-    expect(message).toContain('-1');
+    expectTiledError(bad, 'water', 'tile 5', '-1');
   });
 
   test('throws TilemapParseError for a NaN or infinite frame duration', () => {
     // JSON cannot carry these, but parseTiled accepts in-memory objects.
     for (const duration of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       const bad = withTiles([{ id: 5, animation: [{ tileid: 5, duration }] }]);
-      expect(() => parseTiled(bad)).toThrow(TilemapParseError);
-      const message = messageOf(bad);
-      expect(message).toContain('water');
-      expect(message).toContain('tile 5');
+      expectTiledError(bad, 'water', 'tile 5');
     }
   });
 });

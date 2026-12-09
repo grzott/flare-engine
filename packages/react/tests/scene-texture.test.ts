@@ -50,6 +50,33 @@ function makeStubSkia(): { module: SceneSurfaceModuleLike; created: StubSurface[
   return { module, created };
 }
 
+/**
+ * Wraps a stub module so the next `gate.refuseNext` allocations are refused
+ * (`MakeOffscreen` returns null, as Skia does when it cannot build the surface).
+ * `requests` records every size asked for, refused or not.
+ */
+function withRefusals<TImage>(inner: SceneSurfaceModuleLike<TImage>): {
+  module: SceneSurfaceModuleLike<TImage>;
+  gate: { refuseNext: number };
+  requests: [number, number][];
+} {
+  const gate = { refuseNext: 0 };
+  const requests: [number, number][] = [];
+  const module: SceneSurfaceModuleLike<TImage> = {
+    Surface: {
+      MakeOffscreen(width: number, height: number) {
+        requests.push([width, height]);
+        if (gate.refuseNext > 0) {
+          gate.refuseNext--;
+          return null;
+        }
+        return inner.Surface.MakeOffscreen(width, height);
+      },
+    },
+  };
+  return { module, gate, requests };
+}
+
 describe('createSceneSurfaceCache', () => {
   it('allocates one offscreen surface for many frames at a constant size', () => {
     const { module, created } = makeStubSkia();
@@ -115,6 +142,61 @@ describe('createSceneSurfaceCache', () => {
 
     expect(cache.acquire(0, 0)).toBeNull();
     expect(created.length).toBe(0);
+  });
+
+  it('returns null and allocates nothing when either dimension is zero or negative', () => {
+    const stub = makeStubSkia();
+    const { module, requests } = withRefusals(stub.module);
+    const cache = createSceneSurfaceCache(module);
+
+    expect(cache.acquire(0, 600)).toBeNull();
+    expect(cache.acquire(800, 0)).toBeNull();
+    expect(cache.acquire(-800, 600)).toBeNull();
+    expect(cache.acquire(800, -600)).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  it('returns null when Skia refuses the allocation, and asks again on the next call at the same size', () => {
+    const stub = makeStubSkia();
+    const { module, gate, requests } = withRefusals(stub.module);
+    const cache = createSceneSurfaceCache(module);
+
+    gate.refuseNext = 1;
+    expect(cache.acquire(800, 600)).toBeNull();
+    expect(requests).toEqual([[800, 600]]);
+
+    const retried = cache.acquire(800, 600);
+    expect(retried).not.toBeNull();
+    expect(requests).toEqual([
+      [800, 600],
+      [800, 600],
+    ]);
+    // The retry's surface is then cached like any other.
+    expect(cache.acquire(800, 600)).toBe(retried);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('has already disposed the replaced surface when the allocation for a new size is refused', () => {
+    const stub = makeStubSkia();
+    const { module, gate, requests } = withRefusals(stub.module);
+    const cache = createSceneSurfaceCache(module);
+
+    const old = cache.acquire(800, 600);
+    gate.refuseNext = 1;
+    expect(cache.acquire(640, 480)).toBeNull();
+    expect(stub.created).toHaveLength(1);
+    expect(stub.created[0]?.disposed).toBe(true);
+
+    // The disposed surface is not handed back for its old size: it is reallocated.
+    const again = cache.acquire(800, 600);
+    expect(again).not.toBeNull();
+    expect(again).not.toBe(old);
+    expect(requests).toEqual([
+      [800, 600],
+      [640, 480],
+      [800, 600],
+    ]);
+    expect(stub.created[1]?.disposed).toBe(false);
   });
 });
 
@@ -328,6 +410,56 @@ describe('createSceneCapture', () => {
     expect(images.length).toBe(0);
   });
 
+  it('returns null, draws nothing and creates no image when Skia refuses the allocation, then captures on the next call', () => {
+    const stub = makeCaptureStub();
+    const { module, gate, requests } = withRefusals(stub.module);
+    const { compositor, calls } = makeCompositorStub(stub.ops);
+    const capture = createSceneCapture(module, { postfx: compositor });
+    const passes = [makeCompiledPass('a')];
+
+    gate.refuseNext = 1;
+    expect(capture.capture({}, 800, 600, passes)).toBeNull();
+    expect(stub.ops).toEqual([]);
+    expect(stub.images).toEqual([]);
+    expect(calls).toEqual([]);
+
+    const image = capture.capture({}, 800, 600, passes);
+    expect(image).not.toBeNull();
+    expect(requests).toEqual([
+      [800, 600],
+      [800, 600],
+    ]);
+    expect(stub.ops).toEqual(['drawPicture', 'flush', 'composite', 'makeImageSnapshot']);
+    expect(stub.images.filter((i) => i.kind === 'cpu')).toHaveLength(1);
+  });
+
+  it('leaves the held frame images alone when a refused allocation makes capture return null', () => {
+    const stub = makeCaptureStub();
+    const { module, gate } = withRefusals(stub.module);
+    const capture = createSceneCapture(module);
+
+    capture.capture({}, 800, 600);
+    capture.capture({}, 800, 600);
+    capture.capture({}, 800, 600);
+    const opsBefore = stub.ops.length;
+
+    // A resize forces a new allocation; refuse it for two frames running.
+    gate.refuseNext = 2;
+    expect(capture.capture({}, 640, 480)).toBeNull();
+    expect(capture.capture({}, 640, 480)).toBeNull();
+
+    expect(stub.ops).toHaveLength(opsBefore);
+    const cpu = stub.images.filter((i) => i.kind === 'cpu');
+    expect(cpu).toHaveLength(3);
+    expect(cpu.map((i) => i.disposed)).toEqual([false, false, false]);
+
+    // The ring was not advanced by the failed frames: the next good frame is the
+    // fourth image, so exactly the oldest one is released.
+    expect(capture.capture({}, 640, 480)).not.toBeNull();
+    const cpuAfter = stub.images.filter((i) => i.kind === 'cpu');
+    expect(cpuAfter.map((i) => i.disposed)).toEqual([true, false, false, false]);
+  });
+
   it('nonTextureImage: false — snapshot returned directly, makeNonTextureImage never called', () => {
     const { module, images } = makeCaptureStub();
     const capture = createSceneCapture(module, { nonTextureImage: false });
@@ -342,7 +474,7 @@ describe('createSceneCapture', () => {
     expect(snapshots[0]?.disposed).toBe(false);
   });
 
-  it('#60: capture(pic, w, h, passes) hands the compositor the cached surface and the same pass array', () => {
+  it('capture(pic, w, h, passes) hands the compositor the cached surface and the same pass array', () => {
     const { module, ops, surfaces } = makeCaptureStub();
     const { compositor, calls } = makeCompositorStub(ops);
     const capture = createSceneCapture(module, { postfx: compositor });
@@ -359,7 +491,7 @@ describe('createSceneCapture', () => {
     expect(calls[0]?.height).toBe(600);
   });
 
-  it('#60: the composite runs after drawPicture + flush and before the snapshot', () => {
+  it('the composite runs after drawPicture + flush and before the snapshot', () => {
     const { module, ops } = makeCaptureStub();
     const { compositor } = makeCompositorStub(ops);
     const capture = createSceneCapture(module, { postfx: compositor });
@@ -369,7 +501,7 @@ describe('createSceneCapture', () => {
     expect(ops).toEqual(['drawPicture', 'flush', 'composite', 'makeImageSnapshot']);
   });
 
-  it('#60: the compositor is not called for an empty or absent pass list', () => {
+  it('the compositor is not called for an empty or absent pass list', () => {
     const { module, ops } = makeCaptureStub();
     const { compositor, calls } = makeCompositorStub(ops);
     const capture = createSceneCapture(module, { postfx: compositor });
@@ -381,7 +513,7 @@ describe('createSceneCapture', () => {
     expect(ops.filter((o) => o === 'makeImageSnapshot')).toHaveLength(2);
   });
 
-  it('#60: passes without a compositor are ignored', () => {
+  it('passes without a compositor are ignored', () => {
     const { module, images } = makeCaptureStub();
     const capture = createSceneCapture(module);
 
@@ -391,7 +523,7 @@ describe('createSceneCapture', () => {
     expect(images.filter((i) => i.kind === 'snapshot')).toHaveLength(1);
   });
 
-  it('#60: dispose() disposes the compositor', () => {
+  it('dispose() disposes the compositor', () => {
     const { module, ops } = makeCaptureStub();
     const { compositor, disposeCount } = makeCompositorStub(ops);
     const capture = createSceneCapture(module, { postfx: compositor });

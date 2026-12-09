@@ -6,14 +6,15 @@ import type {
   SkiaModuleLike,
 } from '../src/skia-bridge.js';
 
-// Restore the real createFrameRenderer after game-view.test.ts may have mocked it.
+// Resolve @flare-engine/render to its frame-renderer source so this file does
+// not depend on a built or stale dist.
 const realRender = await import('../../render/src/frame-renderer.js');
 mock.module('@flare-engine/render', () => ({ ...realRender }));
 
 import { createSkiaFrameRenderer } from '../src/skia-bridge.js';
 
 // ---------------------------------------------------------------------------
-// Minimal mocks (no Surface needed — buildPostFxPasses is descriptor-only)
+// Minimal mocks
 // ---------------------------------------------------------------------------
 
 function makeMockSkia(): SkiaModuleLike {
@@ -170,9 +171,17 @@ describe('buildPostFxPasses — multi-pass descriptor ordering', () => {
     expect((result[1]!.uniforms as Record<string, unknown>).v).toBe(20);
   });
 
-  it('no offscreen surface allocations — buildPostFxPasses is descriptor-only', () => {
-    // Bridge has no Surface on the mock — would throw if surfaces were allocated.
-    const bridge = createSkiaFrameRenderer(makeMockSkia());
+  it('allocates no offscreen surface while building descriptors', () => {
+    let surfaceAllocs = 0;
+    const countAlloc = (): null => {
+      surfaceAllocs++;
+      return null;
+    };
+    const skia: SkiaModuleLike = {
+      ...makeMockSkia(),
+      Surface: { Make: countAlloc, MakeOffscreen: countAlloc },
+    };
+    const bridge = createSkiaFrameRenderer(skia);
     bridge.beginFrame(800, 600);
     const passes = [
       makePass('a', ['x'], [1]),
@@ -180,9 +189,9 @@ describe('buildPostFxPasses — multi-pass descriptor ordering', () => {
       makePass('c', ['x'], [3]),
     ];
     const runtime: PostFxRuntimeLike = { supported: true, buildPass: () => passes };
-    expect(() => bridge.buildPostFxPasses(runtime, makeMockChain(), 800, 600)).not.toThrow();
     const result = bridge.buildPostFxPasses(runtime, makeMockChain(), 800, 600);
     expect(result).toHaveLength(3);
+    expect(surfaceAllocs).toBe(0);
   });
 });
 

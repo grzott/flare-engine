@@ -70,10 +70,11 @@ function cmd(effect: AnySpriteEffect, partial: Partial<SpriteDrawCommand> = {}):
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 const WHITE = { r: 1, g: 1, b: 1, a: 1 };
 
-function customEffect(): AnySpriteEffect {
+/** A custom effect whose compiled shader builds `built` for every run. */
+function customEffect(built: unknown = {}): AnySpriteEffect {
   const shader: RuntimeEffectLike = {
     makeShader() {
-      return {};
+      return built;
     },
     getUniformCount() {
       return 0;
@@ -106,7 +107,7 @@ function run(mode: RuntimeEffectMode, commands: SpriteDrawCommand[], colors?: Ui
 }
 
 describe('shader sprite effects — drawn as a rect at the sprite-local origin', () => {
-  for (const [label, make] of [['custom', customEffect] as const, ...BUILT_INS]) {
+  for (const [label, make] of [['custom', () => customEffect()] as const, ...BUILT_INS]) {
     it(`${label}: translate to the sprite, then drawRect(0, 0, w, h) — no image draw`, () => {
       const log = run('compiled', [cmd(make())]);
       expect(log.ops).toEqual(['save', 'translate 12 4', 'drawRect 0 0 8 8', 'restore']);
@@ -189,11 +190,52 @@ describe('built-in shader sprite effects — resolution per sprite', () => {
   }
 });
 
+describe('shader sprite effects — compile and paint', () => {
+  it('custom: the rect is drawn with a paint of its own, carrying the shader makeShader built', () => {
+    const built = { built: true };
+    const log = run('compiled', [cmd(customEffect(built))]);
+    const rects = callsOf(log.rec, 'drawRect');
+    expect(rects).toHaveLength(1);
+    expect(rects[0]?.paintState?.shader).toBe(built);
+    expect(rects[0]?.paint).not.toBe(log.paints[0]);
+  });
+
+  for (const [label, make] of BUILT_INS) {
+    it(`${label}: compiled on the first draw; the rect is drawn with a paint of its own, carrying a shader`, () => {
+      const log = run('compiled', [cmd(make())]);
+      expect(log.rec.makeCalls).toHaveLength(1);
+      expect(log.rec.shaderCalls).toHaveLength(1);
+      const rects = callsOf(log.rec, 'drawRect');
+      expect(rects).toHaveLength(1);
+      expect(rects[0]?.paintState?.shader).toBeDefined();
+      expect(rects[0]?.paint).not.toBe(log.paints[0]);
+    });
+
+    it(`${label}: compiled once across runs and frames, with one shader built per run`, () => {
+      const { module, rec } = makeRecordingSkia({ runtimeEffect: 'compiled' });
+      const renderer = createFrameRenderer(module);
+      const commands = [cmd(make())];
+      renderer.beginFrame(64, 64);
+      renderer.drawAtlas({} as SkImageLike, commands);
+      renderer.drawAtlas({} as SkImageLike, commands);
+      renderer.endFrame();
+      renderer.beginFrame(64, 64);
+      renderer.drawAtlas({} as SkImageLike, commands);
+      renderer.endFrame();
+
+      expect(rec.makeCalls).toHaveLength(1);
+      expect(rec.shaderCalls).toHaveLength(3);
+    });
+  }
+});
+
 describe('built-in shader sprite effects — shader unavailable', () => {
   for (const mode of ['absent', 'make-null'] as const) {
     for (const [label, make] of BUILT_INS) {
-      it(`${label}, RuntimeEffect ${mode}: the plain sprite is drawn, never a bare rect`, () => {
-        expect(run(mode, [cmd(make())]).ops).toEqual(['drawAtlas shader=false']);
+      it(`${label}, RuntimeEffect ${mode}: the plain sprite is drawn with the default paint, never a bare rect`, () => {
+        const plain = run(mode, [cmd(make())]);
+        expect(plain.ops).toEqual(['drawAtlas shader=false']);
+        expect(callsOf(plain.rec, 'drawAtlas')[0]?.paint).toBe(plain.paints[0]);
         expect(run(mode, [cmd(make(), { stretch: true })]).ops).toEqual([
           'drawImageRect shader=false',
         ]);

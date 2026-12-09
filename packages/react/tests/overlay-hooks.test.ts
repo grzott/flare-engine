@@ -106,7 +106,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('useOverlayFade (no-rAF env)', () => {
-  it('snaps to 1 when visible=true and rAF absent — non-tautological', () => {
+  it('snaps to 1 when visible=true and rAF is absent', () => {
     // Seed state to 0 so target (1) differs from init.
     stateStore[0] = 0;
     useOverlayFade(true, 300);
@@ -115,7 +115,7 @@ describe('useOverlayFade (no-rAF env)', () => {
     expect(stateStore[0]).toBe(1);
   });
 
-  it('snaps to 0 when visible=false and rAF absent — non-tautological', () => {
+  it('snaps to 0 when visible=false and rAF is absent', () => {
     stateStore[0] = 1;
     useOverlayFade(false, 300);
     flushEffects();
@@ -162,7 +162,7 @@ describe('useOverlayFade (rAF env)', () => {
     expect(stateStore[0]).toBe(0.5);
   });
 
-  it('interruption — does NOT jump to previous target mid-animation (regression for useOverlayFade)', () => {
+  it('when the target flips mid-animation, it continues from the displayed value without jumping back', () => {
     // Phase 1: animate from 0 → 1 with 400ms duration.
     stateStore[0] = 0;
     useOverlayFade(true, 400);
@@ -253,7 +253,7 @@ describe('useOverlayFade (rAF env)', () => {
 // ---------------------------------------------------------------------------
 
 describe('useCountUp (no-rAF env)', () => {
-  it('snaps to target when rAF absent — non-tautological', () => {
+  it('snaps to the target when rAF is absent', () => {
     // Seed state to a different value so snap is observable.
     stateStore[0] = 0;
     useCountUp(100, 600);
@@ -307,7 +307,7 @@ describe('useCountUp (rAF env)', () => {
     expect(stateStore[0]).toBe(87.5);
   });
 
-  it('INTERRUPTION — continues from current display value, not previous target (Fix 1)', () => {
+  it('when the target changes mid-animation, it continues from the displayed value, not the previous target', () => {
     // Phase 1: animate 0 → 100 over 600ms.
     stateStore[0] = 0;
     useCountUp(100, 600);
@@ -391,7 +391,7 @@ describe('useCountUp (rAF env)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// useSignalState (verified strong — kept as-is)
+// useSignalState
 // ---------------------------------------------------------------------------
 
 describe('useSignalState', () => {

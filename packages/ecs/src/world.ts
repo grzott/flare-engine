@@ -39,7 +39,10 @@ export class World {
   private rowCapacity = 0;
   private queries: WorldQuery[] = [];
   private queryIterDepth = 0;
-  /** Bumped by every notify, so a notify loop can tell that a handler ran another one. */
+  /**
+   * Bumped by every notify and by every widening, so a notify loop can tell that a
+   * handler ran another notify or changed the World's width.
+   */
   private notifyEpoch = 0;
   private pendingQueryRemove: WorldQuery[] | null = null;
   private systems: {
@@ -167,6 +170,10 @@ export class World {
     }
     this.high = next;
     this.highWords = stride + 1;
+    // A handler can widen the World without a notify, by building a query on a new
+    // type. A notify loop still walking must then drop the width it read: that query
+    // is in its path, and its masks reach into the word just added.
+    this.notifyEpoch++;
   }
 
   /** Give a new entity a zeroed row, reusing a released one when there is one. */
@@ -327,9 +334,9 @@ export class World {
         if (wide) query._checkWide(entityId, word0, high, offset);
         else query._check(entityId, word0);
         if (this.notifyEpoch === epoch) continue;
-        // A signal handler mutated the World, and its own notify settled every
-        // query. If it destroyed this entity, checking the rest would put a dead id
-        // back; otherwise check them against what the entity holds now.
+        // A signal handler mutated the World or widened it. If it destroyed this
+        // entity, checking the rest would put a dead id back; otherwise check them
+        // against what the entity holds now, at the World's current width.
         const current = this.archetypes.get(entityId);
         if (current === undefined) return;
         epoch = this.notifyEpoch;

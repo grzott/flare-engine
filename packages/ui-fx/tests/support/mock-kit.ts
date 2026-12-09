@@ -1,7 +1,14 @@
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage, Surface } from 'canvaskit-wasm';
 import { uniformReflection } from './sksl-uniforms';
 
-export type CallRecord = { method: string; args: unknown[] };
+/** `result` is what the call returned, for the calls that record it: `makeShaderWithChildren`. */
+export type CallRecord = { method: string; args: unknown[]; result?: unknown };
+
+/** A stand-in for a CanvasKit `Paint`. */
+export interface MockKitPaint {
+  /** What `setShader` was last given, or `null` before it was called. */
+  shader: unknown;
+}
 
 /** A stand-in for a CanvasKit `Image` made from a capture. */
 export interface MockKitImage {
@@ -55,6 +62,40 @@ export interface MockKit {
   failEffect: boolean;
   /** The shaders made, by an image or by a runtime effect, and not deleted yet. */
   liveShaders: number;
+}
+
+/**
+ * The shader the latest `drawRect` on `mock` was filled with: the one the latest
+ * `makeShaderWithChildren` made. Throws unless the paint that `drawRect` was given holds that
+ * shader, and was given it before the rect was drawn. A paint holds only its latest shader, so
+ * call this after each frame to be checked, before the next one is drawn.
+ *
+ * It compares by identity and throws a short error, since a shader record reaches the capture's
+ * canvas, which a failed `toBe` would print in full.
+ */
+export function lastRectShader(mock: MockKit): unknown {
+  const { calls } = mock;
+  const lastCall = (matches: (call: CallRecord) => boolean): CallRecord | undefined => {
+    for (let i = calls.length - 1; i >= 0; i--) {
+      const call = calls[i];
+      if (call !== undefined && matches(call)) return call;
+    }
+    return undefined;
+  };
+  const rect = lastCall((call) => call.method === 'drawRect');
+  const made = lastCall((call) => call.method === 'makeShaderWithChildren');
+  if (rect === undefined || made === undefined) {
+    throw new Error('mock-kit: no rect was drawn, or no shader made');
+  }
+  const paint = rect.args[1] as MockKitPaint | null | undefined;
+  if (paint === null || paint === undefined || paint.shader !== made.result) {
+    throw new Error('mock-kit: the paint of the latest drawRect does not hold the latest shader');
+  }
+  const set = lastCall((call) => call.method === 'setShader' && call.args[0] === made.result);
+  if (set === undefined || calls.indexOf(set) > calls.indexOf(rect)) {
+    throw new Error('mock-kit: the latest drawRect was drawn before its paint had the shader');
+  }
+  return made.result;
 }
 
 /**
@@ -196,18 +237,22 @@ export function makeMockKit(): MockKit {
           ...uniformReflection(sksl),
           delete: () => {},
           makeShaderWithChildren: (...args: unknown[]) => {
-            calls.push({ method: 'makeShaderWithChildren', args });
-            return makeShader({ sksl, args });
+            const shader = makeShader({ sksl, args });
+            calls.push({ method: 'makeShaderWithChildren', args, result: shader });
+            return shader;
           },
         };
       },
     },
     TileMode: { Clamp: { name: 'Clamp' }, Decal: { name: 'Decal' } },
-    Paint: class {
+    Paint: class implements MockKitPaint {
+      // Kept so a test can tell which shader the paint given to a draw call holds.
+      shader: unknown = null;
       constructor() {
         mock.paints++;
       }
       setShader(shader: unknown): void {
+        this.shader = shader;
         calls.push({ method: 'setShader', args: [shader] });
       }
       delete(): void {

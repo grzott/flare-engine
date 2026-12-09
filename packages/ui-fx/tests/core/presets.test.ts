@@ -667,9 +667,10 @@ describe('liveFallbackOf', () => {
   });
 
   test('a press holds its pose at once instead of fading the element out', () => {
-    const p = press({ scale: 0.9, opacity: 0.8 });
+    const p = press({ scale: 0.9, opacity: 0.8, brightness: 1.2 });
     const f = liveFallbackOf(p);
-    expect(f).toEqual(press({ scale: 0.9, opacity: 0.8, duration: 0 }));
+    expect(f).toEqual(press({ scale: 0.9, opacity: 0.8, brightness: 1.2, duration: 0 }));
+    expect(f).toMatchObject({ scale: 0.9, opacity: 0.8, brightness: 1.2, duration: 0 });
     expect(isDeepFrozen(f)).toBe(true);
     expect(liveFallbackOf(p)).toBe(f);
     expect(liveFallbackOf(press({ spring: { duration: 0.3, bounce: 0.2 } }))).toEqual(

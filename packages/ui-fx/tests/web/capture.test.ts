@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import {
-  CAPTURE_PADDING,
-  captureView,
-  modernScreenshotRasterizer,
-  setWebRasterizer,
-  type WebRasterizer,
-} from '../../src/web/capture';
+import { CAPTURE_PADDING, type WebRasterizer } from '../../src/web/capture';
 import { expectNotSameNode, expectSameNode, installDom } from '../support/dom';
+import { forgetSource } from '../support/fresh';
 
 installDom();
+
+let { captureView, modernScreenshotRasterizer, setWebRasterizer } = await import(
+  '../../src/web/capture'
+);
 
 type DomToCanvasOptions = {
   scale: number;
@@ -35,7 +34,13 @@ function element(width: number, height: number): HTMLElement {
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
-beforeEach(() => {
+beforeEach(async () => {
+  // The module remembers what it has warned of for the life of the process, so each test takes
+  // a new one: it has warned of nothing, whatever ran before.
+  forgetSource('web/capture');
+  ({ captureView, modernScreenshotRasterizer, setWebRasterizer } = await import(
+    '../../src/web/capture'
+  ));
   Reflect.set(globalThis, 'devicePixelRatio', 2);
   warn.mockClear();
   domToCanvas.mockClear();
@@ -81,10 +86,40 @@ test('a rasterizer throwing SecurityError resolves null, warns once and does not
   expect(String(warn.mock.calls[0]?.[0])).toContain('SecurityError');
 });
 
-test('a rasterizer that rejects resolves null', async () => {
+test('a rasterizer that rejects resolves null, and warns once with the reason', async () => {
   setWebRasterizer(() => Promise.reject(new Error('no')));
 
   expect(await captureView(element(100, 40), 2048)).toBeNull();
+  expect(await captureView(element(100, 40), 2048)).toBeNull();
+
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls[0]?.[0])).toContain('Error: no');
+});
+
+test('a missing and a failing rasterizer are warned of separately, once each', async () => {
+  expect(await captureView(element(100, 40), 2048)).toBeNull();
+  setWebRasterizer(() => Promise.reject(new Error('no')));
+  expect(await captureView(element(100, 40), 2048)).toBeNull();
+  setWebRasterizer(null);
+  expect(await captureView(element(100, 40), 2048)).toBeNull();
+
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(String(warn.mock.calls[0]?.[0])).toContain('setWebRasterizer');
+  expect(String(warn.mock.calls[1]?.[0])).toContain('the web rasterizer failed');
+});
+
+test('in production neither a missing nor a failing rasterizer warns', async () => {
+  const before = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    expect(await captureView(element(100, 40), 2048)).toBeNull();
+    setWebRasterizer(() => Promise.reject(new Error('no')));
+    expect(await captureView(element(100, 40), 2048)).toBeNull();
+  } finally {
+    process.env.NODE_ENV = before;
+  }
+
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test('a rasterizer with nothing to give resolves null', async () => {

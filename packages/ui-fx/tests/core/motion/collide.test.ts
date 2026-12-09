@@ -111,6 +111,15 @@ describe('initCollisionInto', () => {
     expect(() => initCollisionInto('floor', 4, W, H, short, phys)).toThrow(RangeError);
     expect(() => initCollisionInto('floor', 4, W, H, new Float32Array(999), phys)).not.toThrow();
   });
+
+  test('throws when the physics block is shorter than PHYS_LEN', () => {
+    const state = new Float32Array(fragmentStateLength(4, 'floor'));
+    const short = new Float32Array(PHYS_LEN - 1);
+    expect(() => initCollisionInto('floor', 4, W, H, state, short)).toThrow(RangeError);
+    expect(() => initCollisionInto('floor', 4, W, H, state, short)).toThrow(
+      'initCollisionInto: phys needs 16 numbers, got 15',
+    );
+  });
 });
 
 describe("collide: 'none'", () => {
@@ -340,6 +349,22 @@ describe("collide: 'bounds'", () => {
     const sim = phys[SIM]! + SIM_HEADER;
     fragmentPoseInto(state, 0, 0.1, phys, newPose());
     expect(state[sim + SIM_VX]!).toBeCloseTo(-400 * 0.35, 3);
+  });
+
+  test('a piece thrown at the left wall comes back off it, slower', () => {
+    const { state, phys } = dropped('bounds', 20, 50, -400, 0);
+    const sim = phys[SIM]! + SIM_HEADER;
+    // 20 px to the wall at 400 px/s is 0.05 s, so by 0.1 s it has bounced once.
+    fragmentPoseInto(state, 0, 0.1, phys, newPose());
+    expect(state[sim + SIM_VX]!).toBeCloseTo(140, 3);
+  });
+
+  test('a piece thrown up at the top wall comes back off it, slower', () => {
+    const { state, phys } = dropped('bounds', 100, 20, 0, -400);
+    phys[GY] = 0;
+    const sim = phys[SIM]! + SIM_HEADER;
+    fragmentPoseInto(state, 0, 0.1, phys, newPose());
+    expect(state[sim + SIM_VY]!).toBeCloseTo(140, 3);
   });
 
   test('a contact slows the spin by the friction', () => {

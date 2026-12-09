@@ -93,6 +93,15 @@ describe('fragmentPoseInto, forward', () => {
     expect(out.y).toBe(50 + -120 * 0.3);
   });
 
+  test('with drag 0 gravity adds g·τ²/2 to the launch line', () => {
+    const state = stateOf([100, 50, 240, -120, 0, 0, 0, 0.8, 1, 0, 0, 0]);
+    const phys = physOf([30, 1800, 0, 0, 0, 1, 0, 1, 1, 0.5, 0, 1, 1, 1]);
+    const out = fragmentPoseInto(state, 0, 0.3, phys, newPose());
+    // x: 100 + 240 × 0.3 + 30 × 0.09 / 2. y: 50 − 120 × 0.3 + 1800 × 0.09 / 2.
+    expect(out.x).toBeCloseTo(173.35, 9);
+    expect(out.y).toBeCloseTo(95, 9);
+  });
+
   test('drag 1.2 with gravity 1800 at 180° is the limit of semi-implicit Euler at τ = 0.5', () => {
     const { state, phys, count } = built(
       shatter({ physics: { drag: 1.2, gravity: 1800, gravityAngle: 180 } }),

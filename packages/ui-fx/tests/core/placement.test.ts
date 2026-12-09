@@ -102,6 +102,34 @@ describe('placeFloatingInto: flip', () => {
     expect(out.y).toBe(-48);
   });
 
+  test('bottom does not flip when the top overflows more', () => {
+    const viewport: RectLike = { x: 0, y: 0, width: 400, height: 100 };
+    // bottom would end at 148, 56 past the padded bound of 92; top starts at -68, 76 past 8.
+    const anchor: RectLike = { x: 150, y: 20, width: 100, height: 40 };
+    const out = placeFloatingInto(anchor, 60, 80, viewport, options({ side: 'bottom' }), blank());
+    expect(out.side).toBe('bottom');
+    expect(out.y).toBe(68);
+  });
+
+  test('on a tie the requested side is kept', () => {
+    const viewport: RectLike = { x: 0, y: 0, width: 400, height: 100 };
+    // top starts at -58, 66 past the padded bound of 8; bottom ends at 158, 66 past 92.
+    const anchor: RectLike = { x: 150, y: 30, width: 100, height: 40 };
+    const top = placeFloatingInto(anchor, 60, 80, viewport, options({ side: 'top' }), blank());
+    expect(top.side).toBe('top');
+    expect(top.y).toBe(-58);
+    const bottom = placeFloatingInto(
+      anchor,
+      60,
+      80,
+      viewport,
+      options({ side: 'bottom' }),
+      blank(),
+    );
+    expect(bottom.side).toBe('bottom');
+    expect(bottom.y).toBe(78);
+  });
+
   test('left flips to right, and right to left', () => {
     const out = blank();
     const nearLeft: RectLike = { x: 10, y: 300, width: 40, height: 40 };

@@ -312,6 +312,25 @@ describe('initFragmentsInto', () => {
     }
   });
 
+  test('without a force a radial release spreads from fragment.focus', () => {
+    const b = build(
+      calm({
+        forces: [],
+        fragment: { focus: { x: 0, y: 0 } },
+        release: { order: 'radial', duration: 0.4 },
+      }),
+    );
+    expect(b.count).toBe(36);
+    // From the top left corner the farthest corner is the whole diagonal away.
+    for (let i = 0; i < b.count; i++) {
+      const dist = Math.hypot(at(b, i, HX), at(b, i, HY));
+      expect(at(b, i, DELAY)).toBeCloseTo((dist / Math.hypot(W, H)) * 0.4, 5);
+    }
+    // The 50 px cells nearest to and farthest from that corner are centred 25 px in from it.
+    expect(at(b, 0, DELAY)).toBeCloseTo((25 / 300) * 0.4, 5);
+    expect(at(b, 35, DELAY)).toBeCloseTo((275 / 300) * 0.4, 5);
+  });
+
   test('a sweep release at 90° gives the leftmost pieces the smallest delays', () => {
     const b = build(calm({ release: { order: 'sweep', angle: 90, duration: 0.5 } }));
     for (let i = 0; i < b.count; i++) {

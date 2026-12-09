@@ -204,6 +204,21 @@ describe('springSettleTime', () => {
     for (const epsilon of [0, 1, -1, Number.NaN])
       expect(() => springSettleTime({ omega0: 10, zeta: 1 }, epsilon)).toThrow(RangeError);
   });
+
+  // A critically damped spring with an ω0 of 0 never settles, so the scan for it would not end.
+  test('rejects an ω0 or ζ that is not a finite number above 0', () => {
+    for (const spring of [
+      { omega0: 0, zeta: 1 },
+      { omega0: 10, zeta: 0 },
+      { omega0: Number.NaN, zeta: 1 },
+      { omega0: Number.POSITIVE_INFINITY, zeta: 2 },
+      { omega0: 10, zeta: Number.NaN },
+      { omega0: 10, zeta: Number.POSITIVE_INFINITY },
+      { omega0: -10, zeta: 1 },
+    ]) {
+      expect(() => springSettleTime(spring)).toThrow(RangeError);
+    }
+  });
 });
 
 describe('compileTiming and timingAt', () => {

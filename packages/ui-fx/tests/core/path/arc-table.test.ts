@@ -162,6 +162,7 @@ describe('buildArcTable', () => {
     expect(() => buildArcTable({ points: [0, 0, 1, 1], curviness: Number.NaN })).toThrow(
       RangeError,
     );
+    expect(() => buildArcTable({ points: [0, 0, 1, 1], curviness: -0.5 })).toThrow(RangeError);
     expect(() => buildArcTable({ svg: 'M0 0' })).toThrow(RangeError);
   });
 

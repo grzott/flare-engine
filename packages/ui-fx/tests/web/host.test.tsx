@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { CanvasKit } from 'canvaskit-wasm';
 import { StrictMode } from 'react';
-import { disintegrate, dust, emerge, shatter } from '../../src/core/presets';
-import { EMERGE_SKSL } from '../../src/core/sksl';
+import { shaderEffect } from '../../src/core/custom';
+import { disintegrate, dust, emerge, iris, shatter } from '../../src/core/presets';
+import { EMERGE_SKSL, IRIS_SKSL } from '../../src/core/sksl';
 import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
@@ -299,6 +300,33 @@ describe('FlareFxHost', () => {
     expect(loadedKit.effects).toHaveLength(1);
     expect(loadedKit.callsOf('drawRect')).toHaveLength(1);
     expect(loadedKit.callsOf('drawAtlas')).toHaveLength(0);
+  });
+
+  test('plays iris with its own effect: a rect filled by the iris shader', async () => {
+    const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
+    const { events } = start(fx, iris());
+    await settle();
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    expect(loadedKit.effects).toEqual([IRIS_SKSL]);
+    expect(loadedKit.callsOf('drawRect')).toHaveLength(1);
+    expect(loadedKit.callsOf('drawAtlas')).toHaveLength(0);
+  });
+
+  test('plays a shaderEffect preset with its own effect: a rect filled by the SkSL of the preset', async () => {
+    const sksl = `uniform shader image; uniform float u_progress; uniform float2 u_size;
+half4 main(float2 xy) { return image.eval(xy) * half(1.0 - u_progress); }`;
+    const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
+    const { events } = start(fx, shaderEffect({ sksl }));
+    await settle();
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    expect(loadedKit.effects).toEqual([sksl]);
+    expect(loadedKit.callsOf('drawRect')).toHaveLength(1);
+    expect(loadedKit.callsOf('drawAtlas')).toHaveLength(0);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

@@ -9,8 +9,10 @@ import {
   sampleLivePosesInto,
 } from '../../src/core/live';
 import {
+  emerge,
   type FlarePreset,
   fade,
+  flip,
   isSnapshotPreset,
   liveFallbackOf,
   presetDuration,
@@ -127,11 +129,44 @@ describe('defineLivePreset', () => {
     expect(() => wobble({ duration: -1 })).toThrow(RangeError);
   });
 
-  test('a definition without a pose, or a preset without a name, throws a RangeError', () => {
+  test('a preset without a name throws a RangeError', () => {
     expect(() => defineLivePreset('', WOBBLE)).toThrow(RangeError);
-    expect(() =>
-      defineLivePreset('poseless', { ...WOBBLE, pose: undefined } as unknown as typeof WOBBLE),
-    ).toThrow(RangeError);
+  });
+
+  for (const field of ['duration', 'pack', 'pose'] as const) {
+    test(`a definition without its ${field} function throws a RangeError`, () => {
+      const partial = { ...WOBBLE, [field]: undefined } as unknown as typeof WOBBLE;
+      expect(() => defineLivePreset('partial', partial)).toThrow(RangeError);
+      expect(() => defineLivePreset('partial', partial)).toThrow(
+        `partial: ${field} must be a function, got undefined`,
+      );
+    });
+  }
+
+  test('a definition that is not an object throws a RangeError', () => {
+    for (const def of [null, [WOBBLE], 42]) {
+      const notADefinition = def as unknown as typeof WOBBLE;
+      expect(() => defineLivePreset('bare', notADefinition)).toThrow(RangeError);
+      expect(() => defineLivePreset('bare', notADefinition)).toThrow(
+        'bare: the definition must be an object',
+      );
+    }
+  });
+
+  test('made with a spring it has no duration of its own, and still compiles', () => {
+    const spring = { duration: 0.4, bounce: 0 };
+    const preset = wobble({ spring });
+    expect(preset.duration).toBeUndefined();
+    expect(preset.easing).toBeUndefined();
+    expect(preset.spring).toEqual(spring);
+
+    const c = compileLive(preset, 100, 40, false);
+    expect(c.kind).toBe(7);
+    expect(c.custom).toHaveLength(1);
+    expect(c.duration).toBeGreaterThan(0);
+    // The run ends at eased progress 1, where the wobble has turned by sin(20) × 5 degrees.
+    const out = livePoseAtInto(c, c.duration, 1, 0, pose());
+    expect(out.rotationDeg).toBeCloseTo(Math.sin(20) * 5, 3);
   });
 
   test('a custom live preset can be a fallback, and keeps its params there', () => {
@@ -228,6 +263,75 @@ describe('a custom live preset, compiled', () => {
     expect(c.uses3d).toBe(true);
   });
 
+  test('a pose that leaves the shadow at rest does not touch the shadow of a live emerge', () => {
+    const idle = defineLivePreset<Wobble>('idle', {
+      ...WOBBLE,
+      pose() {
+        'worklet';
+      },
+    });
+    const rise = emerge({ shadow: { opacity: 0.5 }, duration: 1 });
+    for (const presets of [
+      [rise, idle({ duration: 1 })],
+      [idle({ duration: 1 }), rise],
+    ]) {
+      const c = compileLive(
+        presets.map((preset) => ({ start: 0, preset })),
+        100,
+        40,
+        false,
+      );
+      // Entering at t = 0 the emerge is fully away: its edge has not moved and its shadow is whole.
+      const out = livePoseAtInto(c, 0, 1, 0, pose());
+      expect(out.shadowEdge).toBe(0);
+      expect(out.shadowOpacity).toBe(0.5);
+    }
+  });
+
+  test('a shadow the pose does write counts once its shadowOpacity is above 0', () => {
+    const shade = defineLivePreset<Wobble>('shade', {
+      ...WOBBLE,
+      pose(_t, _direction, _w, _h, _params, out) {
+        out.shadowEdge = 0.25;
+        out.shadowOpacity = 0.75;
+      },
+    });
+    const out = livePoseAtInto(compileLive(shade(), 100, 40, false), 0, 1, 0, pose());
+    expect(out.shadowEdge).toBe(0.25);
+    expect(out.shadowOpacity).toBe(0.75);
+  });
+
+  test('beside a flip the smallest perspective wins, and a perspective of 0 asks for none', () => {
+    const deep = defineLivePreset<{ depth: number }>('deep', {
+      defaults: { depth: 0 },
+      duration: () => 1,
+      pack(params, out) {
+        out[0] = params.depth;
+        return out.subarray(0, 1);
+      },
+      pose(_t, _direction, _w, _h, params, out) {
+        'worklet';
+        out.perspective = params[0]!;
+      },
+    });
+    const perspectiveWith = (depth: number, flipFirst: boolean): number => {
+      const presets = [flip({ perspective: 800, duration: 1 }), deep({ depth })];
+      if (!flipFirst) presets.reverse();
+      const c = compileLive(
+        presets.map((preset) => ({ start: 0, preset })),
+        100,
+        40,
+        false,
+      );
+      return livePoseAtInto(c, 0.5, 1, 0, pose()).perspective;
+    };
+    for (const flipFirst of [true, false]) {
+      expect(perspectiveWith(300, flipFirst)).toBe(300);
+      expect(perspectiveWith(0, flipFirst)).toBe(800);
+      expect(perspectiveWith(2000, flipFirst)).toBe(800);
+    }
+  });
+
   test('a timeline keeps it among its live entries', () => {
     const timeline = sequence(wobble(), fade());
     expect(liveEntries(timeline).map((entry) => entry.preset.kind)).toEqual([
@@ -282,6 +386,32 @@ describe('shaderEffect', () => {
     // The engine writes these two itself.
     expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_progress: 0.5 } })).toThrow(RangeError);
     expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_size: [1, 1] } })).toThrow(RangeError);
+  });
+
+  test('refuses blank SkSL and an empty uniform list with a RangeError', () => {
+    expect(() => shaderEffect({ sksl: '   ' })).toThrow(RangeError);
+    expect(() => shaderEffect({ sksl: ' \n\t' })).toThrow(
+      'shaderEffect: sksl must be a non-empty string',
+    );
+    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_x: [] } })).toThrow(RangeError);
+    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_x: [] } })).toThrow(
+      'shaderEffect: uniforms.u_x must be a finite number or a list of them, got an array of 0',
+    );
+  });
+
+  test('refuses options or uniforms that are not objects with a RangeError', () => {
+    type Options = Parameters<typeof shaderEffect>[0];
+    for (const options of [null, 'sksl', [SKSL]]) {
+      expect(() => shaderEffect(options as unknown as Options)).toThrow(RangeError);
+      expect(() => shaderEffect(options as unknown as Options)).toThrow(
+        'shaderEffect: the options must be an object',
+      );
+    }
+    for (const uniforms of [[1, 2], 3]) {
+      const options = { sksl: SKSL, uniforms } as unknown as Options;
+      expect(() => shaderEffect(options)).toThrow(RangeError);
+      expect(() => shaderEffect(options)).toThrow('shaderEffect: uniforms must be an object');
+    }
   });
 
   test('is a snapshot step of a timeline, and no live preset', () => {

@@ -90,11 +90,26 @@ describe('iris', () => {
     expect(preset.easing).toBeUndefined();
   });
 
-  test('rejects values out of range', () => {
-    expect(() => iris({ feather: -1 })).toThrow(RangeError);
-    expect(() => iris({ ring: { width: -1, color: '#fff' } })).toThrow(RangeError);
-    expect(() => iris({ origin: { x: Number.NaN, y: 0 } })).toThrow(RangeError);
-    expect(() => iris({ duration: -1 })).toThrow(RangeError);
+  test.each([
+    ['a negative feather', { feather: -1 }, 'iris: feather must be a finite number >= 0, got -1'],
+    [
+      'a negative ring width',
+      { ring: { width: -1, color: '#fff' } },
+      'iris: ring.width must be a finite number >= 0, got -1',
+    ],
+    [
+      'a NaN origin',
+      { origin: { x: Number.NaN, y: 0 } },
+      'iris: origin.x must be a finite number, got NaN',
+    ],
+    [
+      'a negative duration',
+      { duration: -1 },
+      'iris: duration must be a finite number >= 0, got -1',
+    ],
+  ])('rejects %s', (_rejected, options, message) => {
+    expect(() => iris(options)).toThrow(RangeError);
+    expect(() => iris(options)).toThrow(message);
   });
 });
 

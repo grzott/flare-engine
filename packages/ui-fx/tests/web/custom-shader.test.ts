@@ -1,24 +1,31 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { shaderEffect } from '../../src/core/custom';
 import { dust, type SnapshotPreset } from '../../src/core/presets';
-import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import type { WebRunState } from '../../src/web/fx-runtime';
-import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
-import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { forgetSource } from '../support/fresh';
-import { type CallRecord, lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
+import { lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
+import {
+  callOf,
+  captureOf,
+  closeStages,
+  freshWebRuntime,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playWith,
+  RECT,
+  runStateOf,
+  stage as stageWith,
+  uniformBufferOf,
+  uniformsOf,
+  type WebStage,
+} from '../support/web-run';
 
 installDom();
 
-let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
 let { customShaderEffect } = await import('../../src/fx/web/effects/custom-shader');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
-
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
 
 // The tint is declared between the two uniforms the engine writes, and the gain after them.
 const TINT_SKSL = `uniform shader image; uniform float u_progress; uniform half4 u_tint;
@@ -31,110 +38,27 @@ half4 main(float2 xy) { return image.eval(xy) * half(1.0 - u_progress); }`;
 const NO_PROGRESS_SKSL = `uniform shader image; uniform float2 u_size;
 half4 main(float2 xy) { return image.eval(xy); }`;
 
-const runtimes: (FxRuntime & { dispose(): void })[] = [];
-
 beforeEach(async () => {
-  // The runtime and the shader effect remember what they have warned of for the life of the
-  // process, so each test takes new ones: they have warned of nothing, whatever ran before. The
-  // effect is loaded again as well, since it holds on to the module that keeps its warnings.
-  forgetSource('web/fx-runtime', 'fx/custom-shader', 'fx/web/effects/custom-shader');
-  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
+  // The shader effect remembers what it has warned of for the life of the process, as the runtime
+  // does, so each test takes a new one. The effect is loaded again as well, since it holds on to
+  // the module that keeps its warnings.
+  await freshWebRuntime('fx/custom-shader', 'fx/web/effects/custom-shader');
   ({ customShaderEffect } = await import('../../src/fx/web/effects/custom-shader'));
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const fx of runtimes.splice(0)) fx.dispose();
-  for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
-});
+afterEach(closeStages);
 
-/** A capture of the element at 2x, reaching 8 layout pixels beyond it. */
-const capture = (): FxImage => ({
-  width: (RECT.width + 2 * PADDING) * PIXEL_RATIO,
-  height: (RECT.height + 2 * PADDING) * PIXEL_RATIO,
-  pixelRatio: PIXEL_RATIO,
-  padding: PADDING,
-  handle: document.createElement('canvas'),
-});
-
-interface Stage {
-  mk: MockKit;
-  fx: FxRuntime;
-}
-
-function stage(mk: MockKit = makeMockKit()): Stage {
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
-  const fx = createWebFxRuntime({
-    kit: () => Promise.resolve(mk.kit),
-    canvas,
-    effects: () => customShaderEffect,
-  });
-  runtimes.push(fx);
-  return { mk, fx };
-}
-
-interface Played {
-  mk: MockKit;
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
+const stage = (mk?: MockKit): WebStage => stageWith(customShaderEffect, mk);
 
 /** Starts a run of `preset` that draws with the shader effect, up to its first frame request. */
-async function play(
-  preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource; on?: Stage } = {},
-): Promise<Played> {
-  const { mk, fx } = o.on ?? stage();
-  const image = capture();
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  target.hideSync = () => {
-    target.hideSyncs++;
-  };
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { mk, target, image, events };
-}
-
-/** The `n`th call of `method`. */
-const callOf = (mk: MockKit, method: string, n: number): CallRecord => {
-  const call = mk.callsOf(method)[n];
-  if (call === undefined) throw new Error(`there was no ${method} call ${n}`);
-  return call;
-};
-
-/** The uniforms the `n`th frame's shader was made with. */
-const uniformsOf = (mk: MockKit, n: number): Float32Array =>
-  callOf(mk, 'makeShaderWithChildren', n).args[0] as Float32Array;
-
-const stateOf = (preset: SnapshotPreset, image: FxImage): WebRunState => ({
-  preset,
-  rect: RECT,
-  image,
-  direction: -1,
-  press: null,
-  progress: undefined,
-  swap: false,
-});
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playWith(customShaderEffect, preset, o);
 
 /** Runs `sprites` and `prepare` on `preset`, as the runtime does before a run's first frame. */
 const prepare = (preset: SnapshotPreset, mk: MockKit): void => {
-  const image = capture();
-  const state = stateOf(preset, image);
+  const image = captureOf();
+  const state = runStateOf(preset, image);
   customShaderEffect.sprites(state);
   customShaderEffect.prepare?.(
     state,
@@ -170,6 +94,21 @@ uniform half4 u_tint; half4 main(float2 xy) { return image.eval(xy) * u_tint; }`
     expect(given).toHaveLength(7);
     expect(given[0]).toBeCloseTo(0.5, 5);
     expect([...given.subarray(1)]).toEqual([RECT.width, RECT.height, 1, 0, 0, 1]);
+  });
+
+  test('a matrix takes four floats and an array one per element, and what follows sits after them', async () => {
+    const sksl = `uniform shader image; uniform float2x2 u_turn; uniform float u_progress;
+uniform float u_stops[3]; uniform float2 u_size;
+half4 main(float2 xy) { return image.eval(xy); }`;
+    const { mk, events } = await play(
+      shaderEffect({ sksl, uniforms: { u_stops: [5, 6, 7], u_turn: [1, 2, 3, 4] } }),
+      { direction: 1 },
+    );
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    // An enter starts at u_progress 1, which sits between the matrix and the array.
+    expect([...uniformsOf(mk, 0)]).toEqual([1, 2, 3, 4, 1, 5, 6, 7, RECT.width, RECT.height]);
   });
 });
 
@@ -264,7 +203,7 @@ describe('the shader effect', () => {
     const { mk } = await play(shaderEffect({ sksl: PLAIN_SKSL }));
     await flushFrames(3);
 
-    expect(uniformsOf(mk, 2)).toBe(uniformsOf(mk, 1));
+    expect(uniformBufferOf(mk, 2)).toBe(uniformBufferOf(mk, 1));
     expect(callOf(mk, 'drawRect', 2).args[0]).toBe(callOf(mk, 'drawRect', 1).args[0]);
     expect(mk.callsOf('drawAtlas')).toHaveLength(0);
     // Only the capture's shader outlives a frame.
@@ -278,7 +217,7 @@ describe('the shader effect', () => {
     await play(preset, { on, direction: 1 });
     await flushFrames(1);
 
-    expect(uniformsOf(on.mk, 0)).not.toBe(uniformsOf(on.mk, 1));
+    expect(uniformBufferOf(on.mk, 0)).not.toBe(uniformBufferOf(on.mk, 1));
     expect(uniformsOf(on.mk, 0)[0]).toBe(0);
     expect(uniformsOf(on.mk, 1)[0]).toBe(1);
   });
@@ -343,11 +282,9 @@ describe('the shader effect', () => {
 });
 
 describe('SkSL that breaks the contract', () => {
-  test('missing u_progress: the contract error is thrown on the first run, and the fallback plays', async () => {
+  test('missing u_progress: the first run compiles the SkSL and plays the fallback, with one warning', async () => {
     const mk = makeMockKit();
     const preset = shaderEffect({ sksl: NO_PROGRESS_SKSL });
-    // Making the preset compiles nothing.
-    expect(mk.effects).toEqual([]);
 
     const { events, target } = await play(preset, { on: stage(mk) });
     await flushFrames(1);
@@ -362,12 +299,28 @@ describe('SkSL that breaks the contract', () => {
     expect(String(warn.mock.calls[0]![0])).toContain(
       'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float u_progress"',
     );
+  });
+
+  test('missing u_progress: prepare throws the contract error', () => {
+    const mk = makeMockKit();
+    const preset = shaderEffect({ sksl: NO_PROGRESS_SKSL });
 
     expect(() => prepare(preset, mk)).toThrow(RangeError);
     expect(() => prepare(preset, mk)).toThrow(
       'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float u_progress"',
     );
-    // The failure is remembered: the kit is not asked to compile it again.
+  });
+
+  test('a failure is remembered: the kit is not asked to compile the SkSL again', async () => {
+    const mk = makeMockKit();
+    const preset = shaderEffect({ sksl: NO_PROGRESS_SKSL });
+    await play(preset, { on: stage(mk) });
+    expect(mk.effects).toEqual([NO_PROGRESS_SKSL]);
+
+    expect(() => prepare(preset, mk)).toThrow(RangeError);
+    expect(() => prepare(preset, mk)).toThrow(
+      'ui-fx: shaderEffect SkSL failed: it has to declare "uniform float u_progress"',
+    );
     expect(mk.effects).toEqual([NO_PROGRESS_SKSL]);
   });
 
@@ -407,6 +360,42 @@ describe('SkSL that breaks the contract', () => {
       `${PLAIN_SKSL} uniform int2 u_cells;`,
       { u_cells: [3, 4] },
       'uniform u_cells is an integer, and only float uniforms can be set',
+    ],
+    [
+      'a u_progress that is a vector',
+      'uniform shader image; uniform float2 u_progress; uniform float2 u_size; half4 main(float2 xy) { return image.eval(xy); }',
+      {},
+      'it has to declare "uniform float u_progress"',
+    ],
+    [
+      'a u_progress that is an integer',
+      'uniform shader image; uniform int u_progress; uniform float2 u_size; half4 main(float2 xy) { return image.eval(xy); }',
+      {},
+      'it has to declare "uniform float u_progress"',
+    ],
+    [
+      'a u_size that is a scalar',
+      'uniform shader image; uniform float u_progress; uniform float u_size; half4 main(float2 xy) { return image.eval(xy); }',
+      {},
+      'it has to declare "uniform float2 u_size"',
+    ],
+    [
+      'a u_size that is an integer vector',
+      'uniform shader image; uniform float u_progress; uniform int2 u_size; half4 main(float2 xy) { return image.eval(xy); }',
+      {},
+      'it has to declare "uniform float2 u_size"',
+    ],
+    [
+      'a matrix given a row of its numbers',
+      `${PLAIN_SKSL} uniform float2x2 u_turn;`,
+      { u_turn: [1, 0] },
+      'uniform u_turn takes 4 numbers, got 2',
+    ],
+    [
+      'an array given one of its numbers',
+      `${PLAIN_SKSL} uniform float u_stops[3];`,
+      { u_stops: [1] },
+      'uniform u_stops takes 3 numbers, got 1',
     ],
   ])('%s throws the contract error', (_name, sksl, values, text) => {
     const preset = shaderEffect({ sksl, uniforms: values });

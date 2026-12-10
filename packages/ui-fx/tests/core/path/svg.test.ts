@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parseSvgPath } from '../../../src/core/path/svg';
+import { rangeErrorMessageOf } from '../../support/core-helpers';
 
 const expectClose = (actual: readonly number[], expected: readonly number[]): void => {
   expect(actual.length).toBe(expected.length);
@@ -73,6 +74,14 @@ describe('parseSvgPath', () => {
     );
   });
 
+  test.each([
+    ['h', 'M0 0 h10 5', 'M0 0 h10 h5'],
+    ['V', 'M0 0 V10 30', 'M0 0 V10 V30'],
+    ['Q', 'M0 0 Q1 2 3 4 5 6 7 8', 'M0 0 Q1 2 3 4 Q5 6 7 8'],
+  ])('%s repeats while coordinates remain', (_command, implicit, explicit) => {
+    expectClose(parseSvgPath(implicit), parseSvgPath(explicit));
+  });
+
   test('compact number forms: commas, signs as separators, bare decimals, exponents', () => {
     expectClose(parseSvgPath('M0,0L10-5'), parseSvgPath('M0 0 L10 -5'));
     expectClose(parseSvgPath('M.5.5l1e1,0'), parseSvgPath('M0.5 0.5 l10 0'));
@@ -84,20 +93,26 @@ describe('parseSvgPath', () => {
     expectClose(cubics.slice(8, 10), [50, 50]);
   });
 
+  test('a relative moveto after drawing starts its subpath from the current point', () => {
+    expectClose(parseSvgPath('M0 0 L10 0 m5 5 l10 0'), parseSvgPath('M0 0 L10 0 M15 5 L25 5'));
+  });
+
   test('a path that draws nothing has no cubics', () => {
     expect(parseSvgPath('')).toEqual([]);
     expect(parseSvgPath('  ')).toEqual([]);
     expect(parseSvgPath('M10 10')).toEqual([]);
   });
 
-  test('rejects path data it cannot read', () => {
-    expect(() => parseSvgPath('L10 10')).toThrow(RangeError);
-    expect(() => parseSvgPath('10 10')).toThrow(RangeError);
-    expect(() => parseSvgPath('M0 0 L10')).toThrow(RangeError);
-    expect(() => parseSvgPath('M0 0 C1 2 3 4 5')).toThrow(RangeError);
-    expect(() => parseSvgPath('M0 0 Z 5 5')).toThrow(RangeError);
-    expect(() => parseSvgPath('M0 0 L')).toThrow(RangeError);
-    expect(() => parseSvgPath('M0 0 L10 # 10')).toThrow(RangeError);
+  test.each([
+    ['L10 10', 'parseSvgPath: path data must start with M or m'],
+    ['10 10', 'parseSvgPath: path data must start with M or m'],
+    ['M0 0 L10', 'parseSvgPath: "L" takes coordinates in groups of 2, got 1'],
+    ['M0 0 C1 2 3 4 5', 'parseSvgPath: "C" takes coordinates in groups of 6, got 5'],
+    ['M0 0 Z 5 5', 'parseSvgPath: "Z" takes no coordinates'],
+    ['M0 0 L', 'parseSvgPath: "L" takes coordinates in groups of 2, got 0'],
+    ['M0 0 L10 # 10', 'parseSvgPath: cannot read "#" at offset 8'],
+  ])('rejects "%s" as path data it cannot read', (d, message) => {
+    expect(rangeErrorMessageOf(() => parseSvgPath(d))).toBe(message);
   });
 
   test('rejects the commands it does not support, naming them', () => {

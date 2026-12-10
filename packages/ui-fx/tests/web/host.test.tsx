@@ -7,7 +7,7 @@ import { EMERGE_SKSL, IRIS_SKSL } from '../../src/core/sksl';
 import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
-import { ContextProbe, settle, start } from '../fx/native/support';
+import { ContextProbe } from '../fx/native/support';
 import {
   expectSameNode,
   expectSameNodes,
@@ -18,6 +18,8 @@ import {
   render,
 } from '../support/dom';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { settle, start } from '../support/run';
+import { freshWebRuntime } from '../support/web-run';
 
 installDom();
 
@@ -29,7 +31,7 @@ const loadCanvasKit = mock(
 mock.module('@flare-engine/render-web', () => ({ ...real, loadCanvasKit }));
 
 // Loaded after the mock, so the host never reaches the real loader.
-const { FlareFxHost, WebFxHost } = await import('../../src/fx/web/host');
+let { FlareFxHost, WebFxHost } = await import('../../src/fx/web/host');
 const { FlareProvider } = await import('../../src/dom/provider');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
@@ -48,10 +50,11 @@ const effects: WebEffects = () => ({
 const rendered: Rendered[] = [];
 const canvases = (): HTMLCanvasElement[] => [...document.body.querySelectorAll('canvas')];
 
-beforeEach(() => {
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
+beforeEach(async () => {
+  // The runtime warns of each kind of failure once per process and has no reset. Every test gets
+  // a runtime module that has warned of nothing, so a warning count is the test's own.
+  await freshWebRuntime('fx/web/host');
+  ({ FlareFxHost, WebFxHost } = await import('../../src/fx/web/host'));
   loadedKit = makeMockKit();
   loadCanvasKit.mockClear();
   warn.mockClear();
@@ -162,11 +165,12 @@ describe('FlareFxHost', () => {
     );
     rendered.push(view);
     const ctx = seen as FlareContextValue | null;
+    if (ctx === null) throw new Error('the probe never rendered');
 
-    expect(typeof ctx?.fx?.run).toBe('function');
-    expect(typeof ctx?.hostFactory).toBe('function');
-    expect(ctx?.overlay).not.toBeNull();
-    expect(ctx?.rtl).toBe(true);
+    expect(typeof ctx.fx?.run).toBe('function');
+    expect(typeof ctx.hostFactory).toBe('function');
+    expect(typeof ctx.overlay).toBe('function');
+    expect(ctx.rtl).toBe(true);
   });
 
   test('the runtime is the same object on every render', () => {
@@ -209,9 +213,10 @@ describe('FlareFxHost', () => {
     const nested = render(factory(probe, root));
     rendered.push(nested);
     const within = inner as FlareContextValue | null;
+    if (within === null) throw new Error('the nested probe never rendered');
 
-    expect(within?.fx).not.toBeNull();
-    expect(within?.fx).not.toBe(fx);
+    expect(typeof within.fx?.run).toBe('function');
+    expect(within.fx).not.toBe(fx);
     expectSameNodes(
       canvases().map((canvas) => canvas.parentElement),
       [document.body, root],
@@ -266,9 +271,13 @@ describe('FlareFxHost', () => {
     expect(loadedKit.callsOf('drawAtlas')[0]?.args[0]).toBe(loadedKit.offscreen[0]?.snapshot);
   });
 
-  test('plays a rectangular mesh as grains: cells of the capture, with no bake', async () => {
-    for (const preset of [disintegrate(), shatter({ fragment: { pattern: 'grid' } })]) {
-      loadedKit = makeMockKit();
+  test.each([
+    ['disintegrate()', disintegrate()],
+    ["shatter({ pattern: 'grid' })", shatter({ fragment: { pattern: 'grid' } })],
+    ["shatter({ pattern: 'cells' })", shatter({ fragment: { pattern: 'cells' } })],
+  ])(
+    'plays %s, a rectangular mesh, as grains: pieces of the capture, with no bake',
+    async (_name, preset) => {
       const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
       const { events } = start(fx, preset);
       await settle();
@@ -277,8 +286,8 @@ describe('FlareFxHost', () => {
       expect(events).toEqual(['handoff']);
       expect(loadedKit.offscreen).toHaveLength(0);
       expect(loadedKit.callsOf('drawAtlas')).toHaveLength(1);
-    }
-  });
+    },
+  );
 
   test("disintegrate({ pattern: 'triangles' }) is shards: it bakes", async () => {
     const { fx } = mount({ noEffects: true, wasmUrl: '/canvaskit.wasm' });
@@ -380,6 +389,7 @@ describe('the CanvasKit a host draws with', () => {
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('CanvasKit did not load: offline.'));
     expect(pendingFrameCount()).toBe(0);
   });
 
@@ -392,6 +402,47 @@ describe('the CanvasKit a host draws with', () => {
     expect(events).toEqual(['fallback']);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain('bin/full/canvaskit.wasm');
+  });
+});
+
+describe('a prop of a mounted host that changes', () => {
+  test('a wasmUrl given after the mount is what the next run loads from', async () => {
+    const { fx, view } = mount();
+    view.rerender(<WebFxHost wasmUrl="/canvaskit.wasm" effects={effects} />);
+
+    const { events } = start(fx, shatter());
+    await settle();
+    await flushFrames(1);
+
+    expect(loadCanvasKit.mock.calls).toEqual([['/canvaskit.wasm']]);
+    expect(events).toEqual(['handoff']);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('a canvasKit given after the mount is what the next run draws with', async () => {
+    const later = makeMockKit();
+    const { fx, view } = mount();
+    view.rerender(<WebFxHost canvasKit={later.kit} effects={effects} />);
+
+    const { events } = start(fx, shatter());
+    await settle();
+    await flushFrames(1);
+
+    expect(events).toEqual(['handoff']);
+    expect(later.callsOf('drawAtlas')).toHaveLength(1);
+    expect(loadCanvasKit).not.toHaveBeenCalled();
+  });
+
+  test('an effect table given after the mount is what the next run is played with', async () => {
+    const kit = makeMockKit();
+    const { fx, view } = mount({ canvasKit: kit.kit });
+    view.rerender(<WebFxHost canvasKit={kit.kit} effects={() => null} />);
+
+    const { events } = start(fx, shatter());
+    await settle();
+
+    expect(events).toEqual(['fallback']);
+    expect(kit.calls).toEqual([]);
   });
 });
 

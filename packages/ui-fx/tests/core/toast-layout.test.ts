@@ -91,6 +91,20 @@ describe('layoutToastStackInto', () => {
     expect(Array.from(out)).toEqual([744, 744]);
   });
 
+  test('a fractional visible is floored: 2.7 shows two and parks the third behind the second', () => {
+    const heights = new Float32Array([40, 40, 40]);
+    const out = new Float32Array(3);
+    expect(layoutToastStackInto(heights, 3, VIEWPORT, options({ visible: 2.7 }), out)).toBe(2);
+    expect(Array.from(out)).toEqual([744, 690, 690]);
+  });
+
+  test('a negative visible shows nothing, like 0', () => {
+    const heights = new Float32Array([40, 40]);
+    const out = new Float32Array(2);
+    expect(layoutToastStackInto(heights, 2, VIEWPORT, options({ visible: -1 }), out)).toBe(0);
+    expect(Array.from(out)).toEqual([744, 744]);
+  });
+
   test('throws when count exceeds either buffer', () => {
     const o = options();
     expect(() =>

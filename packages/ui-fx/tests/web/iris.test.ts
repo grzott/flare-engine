@@ -1,126 +1,46 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { dust, iris, type SnapshotPreset } from '../../src/core/presets';
-import {
-  IRIS_SKSL,
-  IRIS_UNIFORM_FLOATS,
-  IRIS_UNIFORMS,
-  packIrisUniformsInto,
-} from '../../src/core/sksl';
+import { IRIS_SKSL, IRIS_UNIFORM_FLOATS, IRIS_UNIFORMS } from '../../src/core/sksl';
 import { irisEffect } from '../../src/fx/web/effects/iris';
-import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import { createWebFxRuntime, type WebRunState } from '../../src/web/fx-runtime';
-import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
-import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { type CallRecord, type MockKit, makeMockKit } from '../support/mock-kit';
+import { type MockKit, makeMockKit } from '../support/mock-kit';
+import {
+  callOf,
+  captureOf,
+  closeStages,
+  freshWebRuntime,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playWith,
+  progressOf,
+  RECT,
+  runStateOf,
+  stage as stageWith,
+  uniformBufferOf,
+  uniformsOf,
+  type WebStage,
+} from '../support/web-run';
 
 installDom();
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
 const FRAME = 1 / 60;
 
-const runtimes: (FxRuntime & { dispose(): void })[] = [];
-
-beforeEach(() => {
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
+beforeEach(async () => {
+  await freshWebRuntime();
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const fx of runtimes.splice(0)) fx.dispose();
-  for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
-});
+afterEach(closeStages);
 
-/** A capture of the element at 2x, reaching 8 layout pixels beyond it. */
-const capture = (): FxImage => ({
-  width: (RECT.width + 2 * PADDING) * PIXEL_RATIO,
-  height: (RECT.height + 2 * PADDING) * PIXEL_RATIO,
-  pixelRatio: PIXEL_RATIO,
-  padding: PADDING,
-  handle: document.createElement('canvas'),
-});
-
-interface Stage {
-  mk: MockKit;
-  fx: FxRuntime;
-}
-
-function stage(mk: MockKit = makeMockKit()): Stage {
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
-  const fx = createWebFxRuntime({
-    kit: () => Promise.resolve(mk.kit),
-    canvas,
-    effects: () => irisEffect,
-  });
-  runtimes.push(fx);
-  return { mk, fx };
-}
-
-interface Played {
-  mk: MockKit;
-  target: FakeTarget;
-  image: FxImage;
-  run: FxRun;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
+const stage = (mk?: MockKit): WebStage => stageWith(irisEffect, mk);
 
 /** Starts a run of `preset` that draws with the iris effect, up to its first frame request. */
-async function play(
-  preset: SnapshotPreset,
-  o: {
-    direction?: 1 | -1;
-    progress?: ProgressSource;
-    press?: { x: number; y: number };
-    swap?: boolean;
-    on?: Stage;
-    onHandoff?(mk: MockKit): void;
-  } = {},
-): Promise<Played> {
-  const { mk, fx } = o.on ?? stage();
-  const image = capture();
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  target.hideSync = () => {
-    target.hideSyncs++;
-  };
-  const events: string[] = [];
-  const run = fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: o.press ?? null,
-    progress: o.progress,
-    swap: o.swap,
-    onHandoff() {
-      events.push('handoff');
-      o.onHandoff?.(mk);
-    },
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { mk, target, image, run, events };
-}
-
-/** The `n`th call of `method`. */
-const callOf = (mk: MockKit, method: string, n: number): CallRecord => {
-  const call = mk.callsOf(method)[n];
-  if (call === undefined) throw new Error(`there was no ${method} call ${n}`);
-  return call;
-};
-
-/** The uniforms the `n`th frame's shader was made with. */
-const uniformsOf = (mk: MockKit, n: number): Float32Array =>
-  callOf(mk, 'makeShaderWithChildren', n).args[0] as Float32Array;
-
-/** `u_progress` on the `n`th frame. The buffer is reused, so read it before the next frame. */
-const progressOf = (mk: MockKit, n: number): number => uniformsOf(mk, n)[0]!;
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playWith(irisEffect, preset, o);
 
 /** `u_hole` on the `n`th frame. */
 const holeOf = (mk: MockKit, n: number): number =>
@@ -143,29 +63,12 @@ describe('the iris effect', () => {
   });
 
   test('draws no sprite', () => {
-    const state: WebRunState = {
-      preset: iris(),
-      rect: RECT,
-      image: capture(),
-      direction: -1,
-      press: null,
-      progress: undefined,
-      swap: false,
-    };
-    expect(irisEffect.sprites(state)).toBe(0);
+    expect(irisEffect.sprites(runStateOf(iris(), captureOf()))).toBe(0);
   });
 
   test('cannot draw another preset', () => {
-    const state: WebRunState = {
-      preset: dust(),
-      rect: RECT,
-      image: capture(),
-      direction: -1,
-      press: null,
-      progress: undefined,
-      swap: false,
-    };
-    expect(() => irisEffect.sprites(state)).toThrow();
+    const state = runStateOf(dust(), captureOf());
+    expect(() => irisEffect.sprites(state)).toThrow('the iris effect cannot draw a dust preset');
   });
 
   test('draws the whole capture rect, from the corner the runtime moved to', async () => {
@@ -213,16 +116,31 @@ describe('the iris effect', () => {
 
     const given = uniformsOf(mk, 1);
     expect(given).toHaveLength(IRIS_UNIFORM_FLOATS);
-    const expected = packIrisUniformsInto(
-      preset,
+    // The rect the shader fills is the 100 by 40 element with 8 px around it, so the press point
+    // is at (38, 18) in it, and the corner farthest from there is 78 across and 38 down.
+    const expected = [
+      // u_progress: the second frame of a linear one-second enter.
       FRAME,
-      RECT.width,
-      RECT.height,
-      PADDING,
-      press,
-      false,
-      new Float32Array(IRIS_UNIFORM_FLOATS),
-    );
+      // u_origin
+      38,
+      18,
+      // u_maxR
+      Math.hypot(78, 38),
+      // u_feather
+      4,
+      // u_shape: a circle
+      0,
+      // u_hole
+      0,
+      // u_ringWidth
+      3,
+      // u_ringColor: #ff0000, opaque
+      1,
+      0,
+      0,
+      1,
+    ];
+    expect(expected).toHaveLength(IRIS_UNIFORM_FLOATS);
     for (let i = 0; i < IRIS_UNIFORM_FLOATS; i++) expect(given[i]).toBeCloseTo(expected[i]!, 4);
   });
 
@@ -238,7 +156,7 @@ describe('the iris effect', () => {
     const { mk } = await play(iris());
     await flushFrames(3);
 
-    expect(uniformsOf(mk, 2)).toBe(uniformsOf(mk, 1));
+    expect(uniformBufferOf(mk, 2)).toBe(uniformBufferOf(mk, 1));
     expect(callOf(mk, 'drawRect', 2).args[0]).toBe(callOf(mk, 'drawRect', 1).args[0]);
     expect(mk.callsOf('makeShaderOptions')).toHaveLength(1);
     // Only the capture's shader outlives a frame.
@@ -256,6 +174,19 @@ describe('the iris effect', () => {
     await flushFrames(31);
     expect(events).toEqual(['handoff', 'end:true']);
     expect(mk.liveShaders).toBe(0);
+  });
+
+  test("each frame's uniforms stay readable after later frames have been drawn", async () => {
+    const { mk } = await play(linear());
+    await flushFrames(46);
+
+    // One buffer took all 46 frames, and holds the last of them.
+    expect(uniformBufferOf(mk, 0)).toBe(uniformBufferOf(mk, 45));
+    expect(uniformBufferOf(mk, 0)[0]).toBeCloseTo(0.25, 4);
+    expect(progressOf(mk, 0)).toBe(1);
+    expect(progressOf(mk, 15)).toBeCloseTo(0.75, 4);
+    expect(progressOf(mk, 30)).toBeCloseTo(0.5, 4);
+    expect(progressOf(mk, 45)).toBeCloseTo(0.25, 4);
   });
 
   test('an enter opens the shape: u_progress runs from 0 to 1, and the element is shown', async () => {

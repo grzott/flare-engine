@@ -31,8 +31,11 @@ const cubicAt = (c: readonly number[], offset: number, t: number): { x: number; 
 
 describe('buildArcTable', () => {
   test('a straight cubic is as long as its chord', () => {
+    expect(Math.abs(buildArcTable({ cubic: LINE }).total - 100)).toBeLessThan(1e-3);
+  });
+
+  test('the table layout: the cubics as given, 32 samples a segment by default, lut from 0 to total', () => {
     const table = buildArcTable({ cubic: LINE });
-    expect(Math.abs(table.total - 100)).toBeLessThan(1e-3);
     expect(table.segCount).toBe(1);
     expect(table.samplesPerSeg).toBe(32);
     expect(table.segs).toBeInstanceOf(Float32Array);
@@ -51,7 +54,6 @@ describe('buildArcTable', () => {
     const coarse = buildArcTable({ cubic: S_CURVE }, 32);
     const reference = buildArcTable({ cubic: S_CURVE }, 4096);
     const error = Math.abs(coarse.total - reference.total) / reference.total;
-    console.log(`S-curve total length error at 32 samples: ${(error * 100).toFixed(4)}%`);
     expect(error).toBeLessThan(0.005);
   });
 
@@ -68,7 +70,6 @@ describe('buildArcTable', () => {
       worst = Math.max(worst, Math.hypot(a.x - b.x, a.y - b.y));
     }
     const error = worst / reference.total;
-    console.log(`S-curve worst pose error at 32 samples: ${(error * 100).toFixed(4)}%`);
     expect(error).toBeLessThan(0.005);
   });
 
@@ -309,7 +310,6 @@ describe('pathPoseAtInto', () => {
       slowest = Math.min(slowest, pace);
       fastest = Math.max(fastest, pace);
     }
-    console.log(`S-curve pace at 32 samples: ${slowest.toFixed(4)}..${fastest.toFixed(4)}`);
     expect(slowest).toBeGreaterThan(0.85);
     expect(fastest).toBeLessThan(1.15);
   });
@@ -358,13 +358,16 @@ describe('pathPoseAtInto', () => {
     expect(out.angleDeg).toBeCloseTo(90, 6);
   });
 
-  test('is a worklet that writes into and returns the out object it was given', () => {
+  test('is declared a worklet', () => {
     // Bun drops directives from Function.prototype.toString, so the source is what gets checked.
     const source = readFileSync(
       join(import.meta.dir, '..', '..', '..', 'src', 'core', 'path', 'arc-table.ts'),
       'utf8',
     );
     expect(source).toMatch(/function pathPoseAtInto\([^)]*\): PathPose \{\s*'worklet';/);
+  });
+
+  test('returns the out object it was given, for distances inside and outside the path', () => {
     const out = pose();
     expect(pathPoseAtInto(line, 10, out)).toBe(out);
     expect(pathPoseAtInto(line, -10, out)).toBe(out);

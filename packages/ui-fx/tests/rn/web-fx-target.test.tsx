@@ -4,7 +4,6 @@ import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import { useFlareContext } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
-import { settle } from '../fx/native/support';
 import {
   expectSameNode,
   expectSameNodes,
@@ -17,6 +16,7 @@ import { installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();

@@ -16,6 +16,7 @@ import {
   slide,
 } from '../../src/core/presets';
 import { resolveSpring, springSettleTime } from '../../src/core/timing';
+import { rangeErrorMessageOf as messageOf } from '../support/core-helpers';
 
 const DEFAULT_FORCE: ForceSpec = {
   kind: 'radial',
@@ -316,45 +317,312 @@ describe('frozen results', () => {
 });
 
 describe('validation', () => {
-  const messageOf = (run: () => unknown): string => {
-    try {
-      run();
-    } catch (error) {
-      expect(error).toBeInstanceOf(RangeError);
-      return (error as Error).message;
-    }
-    throw new Error('expected a throw');
-  };
-
-  test('fade opacity', () => {
-    expect(messageOf(() => fade({ opacity: 2 }))).toBe('fade: opacity must be in 0..1, got 2');
+  const sheen = (over: { width?: number; intensity?: number; delay?: number }) => ({
+    width: 0.2,
+    intensity: 0.5,
+    color: '#fff',
+    delay: 0,
+    ...over,
+  });
+  const subdivide = (over: { depth?: number; chance?: number }) => ({
+    depth: 1,
+    chance: 0.5,
+    select: 'random' as const,
+    ...over,
   });
 
-  test('disintegrate fragment.count is capped at the cell cap, not the shard cap', () => {
-    expect(messageOf(() => disintegrate({ fragment: { count: 3001 } }))).toBe(
-      'disintegrate: fragment.count must be an integer in 2..3000, got 3001',
-    );
-  });
+  // One row per range check of a factory, and one more for each further bound of that check. The
+  // message names the factory, the field and the range, so a row passes only on its own check.
+  const REJECTIONS: [message: string, run: () => unknown][] = [
+    ['fade: opacity must be in 0..1, got 2', () => fade({ opacity: 2 })],
+    ['fade: duration must be a finite number >= 0, got -1', () => fade({ duration: -1 })],
+    ['fade: delay must be a finite number >= 0, got NaN', () => fade({ delay: Number.NaN })],
 
-  test('shatter fragment.count', () => {
-    expect(messageOf(() => shatter({ fragment: { count: 1 } }))).toBe(
+    [
+      'slide: from.angle must be a finite number, got NaN',
+      () => slide({ from: { angle: Number.NaN, distance: 4 } }),
+    ],
+    [
+      'slide: from.distance must be a finite number >= 0, got -5',
+      () => slide({ from: { angle: 0, distance: -5 } }),
+    ],
+    [
+      'slide: from.x must be a finite number, got Infinity',
+      () => slide({ from: { x: Number.POSITIVE_INFINITY, y: 0 } }),
+    ],
+    [
+      'slide: from.y must be a finite number, got NaN',
+      () => slide({ from: { x: 0, y: Number.NaN } }),
+    ],
+    ['slide: distance must be a finite number >= 0, got -1', () => slide({ distance: -1 })],
+    [
+      'slide: alignOrigin.x must be a finite number, got NaN',
+      () => slide({ alignOrigin: { x: Number.NaN } }),
+    ],
+    [
+      'slide: alignOrigin.y must be a finite number, got Infinity',
+      () => slide({ alignOrigin: { y: Number.POSITIVE_INFINITY } }),
+    ],
+    ['slide: autoRotate must be a finite number, got NaN', () => slide({ autoRotate: Number.NaN })],
+    [
+      'slide: rotationLimit must be a finite number >= 0, got -1',
+      () => slide({ rotationLimit: -1 }),
+    ],
+    ['slide: start must be a finite number, got NaN', () => slide({ start: Number.NaN })],
+    [
+      'slide: end must be a finite number, got Infinity',
+      () => slide({ end: Number.POSITIVE_INFINITY }),
+    ],
+
+    ['press: scale must be a finite number >= 0, got -1', () => press({ scale: -1 })],
+    ['press: opacity must be in 0..1, got 1.5', () => press({ opacity: 1.5 })],
+    ['press: brightness must be a finite number >= 0, got -0.1', () => press({ brightness: -0.1 })],
+
+    [
+      'emerge: angle must be a finite number, got Infinity',
+      () => emerge({ angle: Number.POSITIVE_INFINITY }),
+    ],
+    ['emerge: softness must be in 0..1, got -0.1', () => emerge({ softness: -0.1 })],
+    ['emerge: distance must be a finite number >= 0, got -1', () => emerge({ distance: -1 })],
+    ['emerge: shadow.opacity must be in 0..1, got 1.5', () => emerge({ shadow: { opacity: 1.5 } })],
+    ['emerge: shadow.lag must be in 0..1, got 1.5', () => emerge({ shadow: { lag: 1.5 } })],
+    [
+      'emerge: shadow.blur must be a finite number >= 0, got -1',
+      () => emerge({ shadow: { blur: -1 } }),
+    ],
+    [
+      'emerge: shadow.length must be a finite number >= 0, got -1',
+      () => emerge({ shadow: { length: -1 } }),
+    ],
+    [
+      'emerge: sheen.width must be a finite number >= 0, got -1',
+      () => emerge({ sheen: sheen({ width: -1 }) }),
+    ],
+    [
+      'emerge: sheen.intensity must be a finite number >= 0, got -1',
+      () => emerge({ sheen: sheen({ intensity: -1 }) }),
+    ],
+    [
+      'emerge: sheen.delay must be a finite number >= 0, got -1',
+      () => emerge({ sheen: sheen({ delay: -1 }) }),
+    ],
+
+    [
       'shatter: fragment.count must be an integer in 2..300, got 1',
-    );
-    expect(messageOf(() => shatter({ fragment: { count: 2.5 } }))).toBe(
+      () => shatter({ fragment: { count: 1 } }),
+    ],
+    [
       'shatter: fragment.count must be an integer in 2..300, got 2.5',
-    );
-  });
-
-  test('disintegrate cell', () => {
-    expect(messageOf(() => disintegrate({ fragment: { cell: 0 } }))).toBe(
+      () => shatter({ fragment: { count: 2.5 } }),
+    ],
+    [
+      'shatter: fragment.count must be an integer in 2..300, got 301',
+      () => shatter({ fragment: { count: 301 } }),
+    ],
+    // The cell cap, not the shard cap.
+    [
+      'disintegrate: fragment.count must be an integer in 2..3000, got 3001',
+      () => disintegrate({ fragment: { count: 3001 } }),
+    ],
+    [
       'disintegrate: fragment.cell must be in 1..8, got 0',
-    );
-  });
+      () => disintegrate({ fragment: { cell: 0 } }),
+    ],
+    [
+      'disintegrate: fragment.cell must be in 1..8, got 9',
+      () => disintegrate({ fragment: { cell: 9 } }),
+    ],
+    [
+      'shatter: fragment.focus.x must be a finite number, got NaN',
+      () => shatter({ fragment: { focus: { x: Number.NaN, y: 0 } } }),
+    ],
+    [
+      'shatter: fragment.focus.y must be a finite number, got Infinity',
+      () => shatter({ fragment: { focus: { x: 0, y: Number.POSITIVE_INFINITY } } }),
+    ],
+    [
+      'shatter: fragment.deviation must be in 0.01..0.7, got 0.8',
+      () => shatter({ fragment: { deviation: 0.8 } }),
+    ],
+    [
+      'shatter: fragment.deviation must be in 0.01..0.7, got 0.005',
+      () => shatter({ fragment: { deviation: 0.005 } }),
+    ],
+    [
+      'shatter: fragment.jitter must be in 0..1, got 1.1',
+      () => shatter({ fragment: { jitter: 1.1 } }),
+    ],
+    [
+      'shatter: fragment.anisotropy.x must be a finite number >= 0, got -1',
+      () => shatter({ fragment: { anisotropy: { x: -1 } } }),
+    ],
+    [
+      'shatter: fragment.anisotropy.y must be a finite number >= 0, got -1',
+      () => shatter({ fragment: { anisotropy: { y: -1 } } }),
+    ],
+    [
+      'shatter: fragment.gap must be a finite number >= 0, got -1',
+      () => shatter({ fragment: { gap: -1 } }),
+    ],
+    [
+      'shatter: fragment.rotation must be a finite number, got NaN',
+      () => shatter({ fragment: { rotation: Number.NaN } }),
+    ],
+    [
+      'shatter: fragment.seed must be an integer in 0..4294967295, got -1',
+      () => shatter({ fragment: { seed: -1 } }),
+    ],
+    [
+      'shatter: fragment.seed must be an integer in 0..4294967295, got 1.5',
+      () => shatter({ fragment: { seed: 1.5 } }),
+    ],
+    [
+      'shatter: fragment.seed must be an integer in 0..4294967295, got 4294967296',
+      () => shatter({ fragment: { seed: 2 ** 32 } }),
+    ],
+    [
+      'shatter: fragment.subdivide.depth must be an integer >= 0, got 1.5',
+      () => shatter({ fragment: { subdivide: subdivide({ depth: 1.5 }) } }),
+    ],
+    [
+      'shatter: fragment.subdivide.chance must be in 0..1, got 1.5',
+      () => shatter({ fragment: { subdivide: subdivide({ chance: 1.5 }) } }),
+    ],
 
-  test('emerge softness', () => {
-    expect(messageOf(() => emerge({ softness: -0.1 }))).toBe(
-      'emerge: softness must be in 0..1, got -0.1',
-    );
+    [
+      'shatter: forces.length must be an integer in 0..2, got 3',
+      () => shatter({ forces: [{}, {}, {}] }),
+    ],
+    [
+      'shatter: forces[0].origin.x must be a finite number, got NaN',
+      () => shatter({ forces: [{ origin: { x: Number.NaN, y: 0 } }] }),
+    ],
+    [
+      'shatter: forces[0].radius must be a finite number >= 0, got -1',
+      () => shatter({ forces: [{ radius: -1 }] }),
+    ],
+    [
+      'shatter: forces[0].strength must be a finite number, got NaN',
+      () => shatter({ forces: [{ strength: Number.NaN }] }),
+    ],
+    [
+      'shatter: forces[0].angle must be a finite number, got Infinity',
+      () => shatter({ forces: [{ angle: Number.POSITIVE_INFINITY }] }),
+    ],
+    [
+      'shatter: forces[1].spread must be a finite number >= 0, got -1',
+      () => shatter({ forces: [{}, { spread: -1 }] }),
+    ],
+
+    [
+      'shatter: release.duration must be a finite number >= 0, got -1',
+      () => shatter({ release: { duration: -1 } }),
+    ],
+    [
+      'shatter: release.softness must be in 0..1, got 1.5',
+      () => shatter({ release: { softness: 1.5 } }),
+    ],
+    [
+      'shatter: release.timingRandomness must be in 0..1, got 2',
+      () => shatter({ release: { timingRandomness: 2 } }),
+    ],
+    [
+      'shatter: release.angle must be a finite number, got NaN',
+      () => shatter({ release: { angle: Number.NaN } }),
+    ],
+
+    [
+      'shatter: physics.gravity must be a finite number, got NaN',
+      () => shatter({ physics: { gravity: Number.NaN } }),
+    ],
+    [
+      'shatter: physics.gravityAngle must be a finite number, got Infinity',
+      () => shatter({ physics: { gravityAngle: Number.POSITIVE_INFINITY } }),
+    ],
+    [
+      'shatter: physics.drag must be a finite number >= 0, got -1',
+      () => shatter({ physics: { drag: -1 } }),
+    ],
+    [
+      'shatter: physics.angularDrag must be a finite number >= 0, got -1',
+      () => shatter({ physics: { angularDrag: -1 } }),
+    ],
+    [
+      'shatter: physics.spin must be a finite number, got NaN',
+      () => shatter({ physics: { spin: Number.NaN } }),
+    ],
+    [
+      'shatter: physics.randomness must be in 0..1, got 1.5',
+      () => shatter({ physics: { randomness: 1.5 } }),
+    ],
+    [
+      'shatter: physics.massVariance must be in 0..1, got -0.1',
+      () => shatter({ physics: { massVariance: -0.1 } }),
+    ],
+    [
+      'shatter: physics.depth must be a finite number, got NaN',
+      () => shatter({ physics: { depth: Number.NaN } }),
+    ],
+
+    [
+      'shatter: life.opacity[0] must be in 0..1, got -0.1',
+      () => shatter({ life: { opacity: [-0.1, 0] } }),
+    ],
+    [
+      'shatter: life.opacity[1] must be in 0..1, got 2',
+      () => shatter({ life: { opacity: [1, 2] } }),
+    ],
+    [
+      'shatter: life.scale[0] must be a finite number >= 0, got -1',
+      () => shatter({ life: { scale: [-1, 1] } }),
+    ],
+    [
+      'shatter: life.scale[1] must be a finite number >= 0, got -1',
+      () => shatter({ life: { scale: [1, -1] } }),
+    ],
+    [
+      'shatter: life.lifetime must be a finite number >= 0, got -1',
+      () => shatter({ life: { lifetime: -1 } }),
+    ],
+    [
+      'shatter: life.lifetimeVariance must be in 0..1, got 1.5',
+      () => shatter({ life: { lifetimeVariance: 1.5 } }),
+    ],
+    [
+      'shatter: life.fadeStart must be in 0..1, got 1.2',
+      () => shatter({ life: { fadeStart: 1.2 } }),
+    ],
+
+    [
+      'shatter: maxFragments must be an integer in 1..300, got 301',
+      () => shatter({ maxFragments: 301 }),
+    ],
+    [
+      'shatter: maxFragments must be an integer in 1..300, got 0',
+      () => shatter({ maxFragments: 0 }),
+    ],
+    [
+      'disintegrate: maxFragments must be an integer in 1..3000, got 3001',
+      () => disintegrate({ maxFragments: 3001 }),
+    ],
+
+    ['dust: sweepAngle must be a finite number, got NaN', () => dust({ sweepAngle: Number.NaN })],
+    ['dust: noiseScale must be a finite number >= 0, got -1', () => dust({ noiseScale: -1 })],
+    ['dust: noiseAmount must be in 0..1, got 2', () => dust({ noiseAmount: 2 })],
+    ['dust: softness must be in 0..1, got -1', () => dust({ softness: -1 })],
+    ['dust: edgeWidth must be in 0..1, got 1.5', () => dust({ edgeWidth: 1.5 })],
+    ['dust: spread must be a finite number >= 0, got -1', () => dust({ spread: -1 })],
+    ['dust: grainsAtFront must be a finite number >= 0, got -1', () => dust({ grainsAtFront: -1 })],
+    ['dust: seed must be an integer in 0..4294967295, got -3', () => dust({ seed: -3 })],
+    ['dust: seed must be an integer in 0..4294967295, got 1.5', () => dust({ seed: 1.5 })],
+    [
+      'dust: seed must be an integer in 0..4294967295, got 4294967296',
+      () => dust({ seed: 2 ** 32 }),
+    ],
+  ];
+
+  test.each(REJECTIONS)('%s', (message, run) => {
+    expect(messageOf(run)).toBe(message);
   });
 
   test('flip angle stays within half a turn either way', () => {
@@ -412,70 +680,10 @@ describe('validation', () => {
     expect(() => slide({ spring: { duration: 0.3, bounce: 1 } })).toThrow(RangeError);
   });
 
-  test('unbounded fields still need a finite number', () => {
-    expect(messageOf(() => fade({ duration: -1 }))).toBe(
-      'fade: duration must be a finite number >= 0, got -1',
+  test('a non-number where a number belongs is rejected, even one that would coerce into range', () => {
+    expect(messageOf(() => fade({ opacity: '0.5' } as never))).toBe(
+      'fade: opacity must be in 0..1, got 0.5',
     );
-    expect(messageOf(() => fade({ delay: Number.NaN }))).toBe(
-      'fade: delay must be a finite number >= 0, got NaN',
-    );
-    expect(messageOf(() => emerge({ angle: Number.POSITIVE_INFINITY }))).toBe(
-      'emerge: angle must be a finite number, got Infinity',
-    );
-    expect(messageOf(() => shatter({ fragment: { subdivide: { depth: 1.5 } } } as never))).toBe(
-      'shatter: fragment.subdivide.depth must be an integer >= 0, got 1.5',
-    );
-  });
-
-  test('nested and indexed fields are named by path', () => {
-    expect(messageOf(() => shatter({ forces: [{}, { spread: -1 }] }))).toBe(
-      'shatter: forces[1].spread must be a finite number >= 0, got -1',
-    );
-    expect(messageOf(() => shatter({ life: { opacity: [1, 2] } }))).toBe(
-      'shatter: life.opacity[1] must be in 0..1, got 2',
-    );
-    expect(messageOf(() => emerge({ shadow: { lag: 1.5 } }))).toBe(
-      'emerge: shadow.lag must be in 0..1, got 1.5',
-    );
-    expect(messageOf(() => slide({ from: { angle: 0, distance: -5 } }))).toBe(
-      'slide: from.distance must be a finite number >= 0, got -5',
-    );
-    expect(messageOf(() => shatter({ fragment: { focus: { x: Number.NaN, y: 0 } } }))).toBe(
-      'shatter: fragment.focus.x must be a finite number, got NaN',
-    );
-  });
-
-  test('at most two forces', () => {
-    expect(messageOf(() => shatter({ forces: [{}, {}, {}] }))).toBe(
-      'shatter: forces.length must be an integer in 0..2, got 3',
-    );
-  });
-
-  test('maxFragments stays inside the cap of its preset', () => {
-    expect(messageOf(() => shatter({ maxFragments: 301 }))).toBe(
-      'shatter: maxFragments must be an integer in 1..300, got 301',
-    );
-    expect(messageOf(() => disintegrate({ maxFragments: 3001 }))).toBe(
-      'disintegrate: maxFragments must be an integer in 1..3000, got 3001',
-    );
-    expect(disintegrate({ maxFragments: 1200 }).maxFragments).toBe(1200);
-  });
-
-  test('ranges from the parameter model', () => {
-    expect(() => shatter({ fragment: { deviation: 0.8 } })).toThrow(RangeError);
-    expect(() => shatter({ fragment: { jitter: 1.1 } })).toThrow(RangeError);
-    expect(() => disintegrate({ fragment: { cell: 9 } })).toThrow(RangeError);
-    expect(() => press({ opacity: 1.5 })).toThrow(RangeError);
-    expect(() => press({ scale: -1 })).toThrow(RangeError);
-    expect(() => dust({ noiseAmount: 2 })).toThrow(RangeError);
-    expect(() => dust({ softness: -1 })).toThrow(RangeError);
-    expect(() => shatter({ physics: { drag: -1 } })).toThrow(RangeError);
-    expect(() => shatter({ release: { timingRandomness: 2 } })).toThrow(RangeError);
-    expect(() => shatter({ life: { fadeStart: 1.2 } })).toThrow(RangeError);
-  });
-
-  test('a non-number where a number belongs is rejected', () => {
-    expect(() => fade({ opacity: '0.5' } as never)).toThrow(RangeError);
   });
 
   test('a fallback has to be a live preset', () => {
@@ -491,47 +699,53 @@ describe('validation', () => {
     type Fade = Parameters<typeof fade>[0];
     const parsed = <T>(json: string): T => JSON.parse(json) as T;
 
-    test('a null where an object belongs names the field', () => {
+    describe('a null where an object belongs names the field', () => {
       const object = (field: string) => `shatter: ${field} must be an object, got null`;
       const origin = (field: string) =>
         `shatter: ${field} must be 'center', 'press' or { x, y }, got null`;
-      const shatterMessage = (json: string) => messageOf(() => shatter(parsed<Shatter>(json)));
+      const FACTORIES = {
+        shatter: (json: string) => shatter(parsed<Shatter>(json)),
+        disintegrate: (json: string) => disintegrate(parsed<Shatter>(json)),
+        slide: (json: string) => slide(parsed<Slide>(json)),
+        emerge: (json: string) => emerge(parsed<Emerge>(json)),
+        fade: (json: string) => fade(parsed<Fade>(json)),
+      };
 
-      expect(shatterMessage('{"fragment":null}')).toBe(object('fragment'));
-      expect(shatterMessage('{"fragment":{"anisotropy":null}}')).toBe(
-        object('fragment.anisotropy'),
-      );
-      expect(shatterMessage('{"fragment":{"focus":null}}')).toBe(origin('fragment.focus'));
-      expect(shatterMessage('{"forces":null}')).toBe('shatter: forces must be an array, got null');
-      expect(shatterMessage('{"forces":[{},null]}')).toBe(object('forces[1]'));
-      expect(shatterMessage('{"forces":[{"origin":null}]}')).toBe(origin('forces[0].origin'));
-      expect(shatterMessage('{"release":null}')).toBe(object('release'));
-      expect(shatterMessage('{"physics":null}')).toBe(object('physics'));
-      expect(shatterMessage('{"life":null}')).toBe(object('life'));
-      expect(shatterMessage('{"life":{"opacity":null}}')).toBe(
-        'shatter: life.opacity must be an array of 2 numbers, got null',
-      );
-      expect(shatterMessage('{"life":{"scale":null}}')).toBe(
-        'shatter: life.scale must be an array of 2 numbers, got null',
-      );
-      expect(shatterMessage('{"fallback":null}')).toBe(
-        'shatter: fallback must be a live preset, got null',
-      );
-      expect(messageOf(() => disintegrate(parsed<Shatter>('{"physics":null}')))).toBe(
-        'disintegrate: physics must be an object, got null',
-      );
-      expect(messageOf(() => slide(parsed<Slide>('{"alignOrigin":null}')))).toBe(
-        'slide: alignOrigin must be an object, got null',
-      );
-      expect(messageOf(() => slide(parsed<Slide>('{"from":{"angle":null,"distance":4}}')))).toBe(
-        'slide: from.angle must be a finite number, got null',
-      );
-      expect(messageOf(() => emerge(parsed<Emerge>('{"shadow":null}')))).toBe(
-        'emerge: shadow must be an object, got null',
-      );
-      expect(messageOf(() => fade(parsed<Fade>('{"spring":null}')))).toBe(
-        'fade: spring must be an object, got null',
-      );
+      const NULLS: [factory: keyof typeof FACTORIES, json: string, message: string][] = [
+        ['shatter', '{"fragment":null}', object('fragment')],
+        ['shatter', '{"fragment":{"anisotropy":null}}', object('fragment.anisotropy')],
+        ['shatter', '{"fragment":{"focus":null}}', origin('fragment.focus')],
+        ['shatter', '{"forces":null}', 'shatter: forces must be an array, got null'],
+        ['shatter', '{"forces":[{},null]}', object('forces[1]')],
+        ['shatter', '{"forces":[{"origin":null}]}', origin('forces[0].origin')],
+        ['shatter', '{"release":null}', object('release')],
+        ['shatter', '{"physics":null}', object('physics')],
+        ['shatter', '{"life":null}', object('life')],
+        [
+          'shatter',
+          '{"life":{"opacity":null}}',
+          'shatter: life.opacity must be an array of 2 numbers, got null',
+        ],
+        [
+          'shatter',
+          '{"life":{"scale":null}}',
+          'shatter: life.scale must be an array of 2 numbers, got null',
+        ],
+        ['shatter', '{"fallback":null}', 'shatter: fallback must be a live preset, got null'],
+        ['disintegrate', '{"physics":null}', 'disintegrate: physics must be an object, got null'],
+        ['slide', '{"alignOrigin":null}', 'slide: alignOrigin must be an object, got null'],
+        [
+          'slide',
+          '{"from":{"angle":null,"distance":4}}',
+          'slide: from.angle must be a finite number, got null',
+        ],
+        ['emerge', '{"shadow":null}', 'emerge: shadow must be an object, got null'],
+        ['fade', '{"spring":null}', 'fade: spring must be an object, got null'],
+      ];
+
+      test.each(NULLS)('%s(%s)', (factory, json, message) => {
+        expect(messageOf(() => FACTORIES[factory](json))).toBe(message);
+      });
     });
 
     test('any other non-object where an object belongs names the field too', () => {
@@ -613,24 +827,56 @@ describe('validation', () => {
     expect(grains.maxFragments).toBe(100);
   });
 
-  test('boundary values pass', () => {
-    expect(fade({ opacity: 1 }).opacity).toBe(1);
-    expect(shatter({ fragment: { count: 2 } }).fragment.count).toBe(2);
-    expect(shatter({ fragment: { count: 300 } }).fragment.count).toBe(300);
-    expect(disintegrate({ fragment: { cell: 1 } }).fragment.cell).toBe(1);
-    expect(disintegrate({ fragment: { pattern: 'grid', count: 3000 } }).fragment.count).toBe(3000);
-    expect(shatter({ forces: [{ strength: -400 }] }).forces[0]?.strength).toBe(-400);
-    expect(slide({ start: -0.2, end: 1.3 }).end).toBe(1.3);
-    expect(flip({ angle: 180 }).angle).toBe(180);
-    expect(flip({ angle: -180 }).angle).toBe(-180);
-    expect(flip({ angle: 0 }).angle).toBe(0);
-    expect(flip({ perspective: 100 }).perspective).toBe(100);
-    expect(flip({ origin: { x: -0.5, y: 2 } }).origin).toEqual({ x: -0.5, y: 2 });
-    expect(flip({ origin: 'press', axis: 'x', fadeAtEdge: false })).toMatchObject({
-      origin: 'press',
-      axis: 'x',
-      fadeAtEdge: false,
-    });
+  const BOUNDARIES: [label: string, kept: () => unknown, expected: unknown][] = [
+    ['fade opacity 1', () => fade({ opacity: 1 }).opacity, 1],
+    ['shatter fragment.count 2', () => shatter({ fragment: { count: 2 } }).fragment.count, 2],
+    ['shatter fragment.count 300', () => shatter({ fragment: { count: 300 } }).fragment.count, 300],
+    [
+      'disintegrate fragment.cell 1',
+      () => disintegrate({ fragment: { cell: 1 } }).fragment.cell,
+      1,
+    ],
+    [
+      'disintegrate fragment.count 3000',
+      () => disintegrate({ fragment: { pattern: 'grid', count: 3000 } }).fragment.count,
+      3000,
+    ],
+    [
+      'disintegrate maxFragments 1200',
+      () => disintegrate({ maxFragments: 1200 }).maxFragments,
+      1200,
+    ],
+    [
+      'a negative force strength',
+      () => shatter({ forces: [{ strength: -400 }] }).forces[0]?.strength,
+      -400,
+    ],
+    ['slide start and end outside 0..1', () => slide({ start: -0.2, end: 1.3 }).end, 1.3],
+    ['flip angle 180', () => flip({ angle: 180 }).angle, 180],
+    ['flip angle -180', () => flip({ angle: -180 }).angle, -180],
+    ['flip angle 0', () => flip({ angle: 0 }).angle, 0],
+    ['flip perspective 100', () => flip({ perspective: 100 }).perspective, 100],
+    [
+      'a flip origin outside the box',
+      () => flip({ origin: { x: -0.5, y: 2 } }).origin,
+      { x: -0.5, y: 2 },
+    ],
+    [
+      "flip origin 'press', axis 'x', fadeAtEdge false",
+      () => {
+        const { origin, axis, fadeAtEdge } = flip({
+          origin: 'press',
+          axis: 'x',
+          fadeAtEdge: false,
+        });
+        return { origin, axis, fadeAtEdge };
+      },
+      { origin: 'press', axis: 'x', fadeAtEdge: false },
+    ],
+  ];
+
+  test.each(BOUNDARIES)('a boundary value passes: %s', (_label, kept, expected) => {
+    expect(kept()).toEqual(expected);
   });
 });
 

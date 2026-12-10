@@ -7,7 +7,7 @@
  * what the shader then draws.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CanvasKit, Image as CKImage, RuntimeEffect } from 'canvaskit-wasm';
 import { type IrisPreset, iris } from '../../src/core/presets';
 import {
@@ -17,10 +17,8 @@ import {
   packIrisUniformsInto,
 } from '../../src/core/sksl';
 
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
+// Wherever the package manager put `canvaskit-wasm`: hoisted to the repo root, or not.
+const WASM_PATH = fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/full/canvaskit.wasm'));
 
 const W = 100;
 const H = 40;
@@ -126,8 +124,9 @@ const CX = PADDING + W / 2;
 const CY = PADDING + H / 2;
 
 describe('IRIS_SKSL under a real CanvasKit', () => {
-  test('compiles without an error', () => {
-    expect(effect).not.toBeNull();
+  // A shader that does not compile at all fails `beforeAll`. This is the compiler saying
+  // something about one that does.
+  test('compiles without a compiler message', () => {
     expect(compileError).toBe('');
   });
 

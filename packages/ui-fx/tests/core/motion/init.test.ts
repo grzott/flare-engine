@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { Vec2Out } from '../../../src/core/conventions';
 import { generateFracture } from '../../../src/core/fracture/generate';
-import type { FractureMesh } from '../../../src/core/fracture/types';
 import { initFragmentsInto, packPhysicsInto } from '../../../src/core/motion/init';
 import {
   A0,
   ADRAG,
+  COLLIDE,
   CX,
   DELAY,
   DEPTH,
@@ -26,6 +26,7 @@ import {
   REVERSE_MODE,
   SC0,
   SC1,
+  SIM,
   SRC,
   TOTAL,
   VX,
@@ -40,6 +41,7 @@ import {
   type ShatterPreset,
   shatter,
 } from '../../../src/core/presets';
+import { type BuiltFragments, buildFragments } from '../../support/motion';
 
 const W = 300;
 const H = 300;
@@ -57,31 +59,35 @@ const calm = (over: Options = {}): ShatterPreset =>
     life: { lifetimeVariance: 0, ...over.life },
   });
 
-interface Built {
-  mesh: FractureMesh;
-  state: Float32Array;
-  count: number;
-}
-
 const build = (
   p: ShatterPreset | DisintegratePreset,
   press: Vec2Out | null = null,
   w = W,
   h = H,
-): Built => {
-  const mesh = generateFracture(p.fragment, w, h);
-  const state = new Float32Array(mesh.count * FRAG_STRIDE);
-  return { mesh, state, count: initFragmentsInto(mesh, p, w, h, press, state) };
+): BuiltFragments => buildFragments(p, { w, h, press });
+
+const at = (b: BuiltFragments, i: number, slot: number): number => b.state[i * FRAG_STRIDE + slot]!;
+
+/** The falloff test grid: its pieces as [radii from the centre, launch speed] at strength 1. */
+const speedsByRadius = (falloff: 'smoothstep' | 'inverse-square'): [number, number][] => {
+  const b = build(calm({ forces: [{ origin: 'center', falloff, radius: 0.5, strength: 1 }] }));
+  const radius = 0.5 * Math.hypot(W, H);
+  return Array.from({ length: b.count }, (_, i) => [
+    Math.hypot(at(b, i, HX) - W / 2, at(b, i, HY) - H / 2) / radius,
+    Math.hypot(at(b, i, VX), at(b, i, VY)),
+  ]);
 };
 
-const at = (b: Built, i: number, slot: number): number => b.state[i * FRAG_STRIDE + slot]!;
-
 describe('initFragmentsInto', () => {
-  test('returns the piece count and fills 12 floats per piece', () => {
-    const b = build(shatter());
-    expect(b.count).toBe(b.mesh.count);
-    expect(b.count).toBeGreaterThan(0);
-    for (const value of b.state) expect(Number.isFinite(value)).toBe(true);
+  test('returns the piece count and writes every slot with a finite value', () => {
+    const p = shatter();
+    const mesh = generateFracture(p.fragment, W, H);
+    const state = new Float32Array(mesh.count * FRAG_STRIDE).fill(Number.NaN);
+    const count = initFragmentsInto(mesh, p, W, H, null, state);
+    expect(count).toBe(mesh.count);
+    expect(count).toBeGreaterThan(0);
+    // A slot the call skipped is still NaN.
+    expect(state.findIndex((value) => !Number.isFinite(value))).toBe(-1);
   });
 
   test('home is the centroid in pixels, unrotated, and SRC is the piece index', () => {
@@ -141,24 +147,30 @@ describe('initFragmentsInto', () => {
     }
   });
 
-  test('smoothstep and inverse-square falloffs decrease with distance and stay in 0..1', () => {
-    for (const falloff of ['smoothstep', 'inverse-square'] as const) {
-      const b = build(calm({ forces: [{ origin: 'center', falloff, radius: 0.5, strength: 1 }] }));
-      const speeds: [number, number][] = [];
-      for (let i = 0; i < b.count; i++) {
-        speeds.push([
-          Math.hypot(at(b, i, HX) - W / 2, at(b, i, HY) - H / 2),
-          Math.hypot(at(b, i, VX), at(b, i, VY)),
-        ]);
-      }
-      speeds.sort((a, b2) => a[0] - b2[0]);
-      for (let n = 1; n < speeds.length; n++) {
-        expect(speeds[n]![1]).toBeLessThanOrEqual(speeds[n - 1]![1] + 1e-6);
-        expect(speeds[n]![1]).toBeLessThanOrEqual(1);
-        expect(speeds[n]![1]).toBeGreaterThanOrEqual(0);
-      }
-      expect(speeds[0]![1]).toBeGreaterThan(speeds[speeds.length - 1]![1]);
+  test('smoothstep falloff is s²(3 − 2s) of the strength, s the share of the radius left', () => {
+    const speeds = speedsByRadius('smoothstep');
+    expect(speeds).toHaveLength(36);
+    for (const [r, speed] of speeds) {
+      // Every piece of the grid is inside the radius.
+      expect(r).toBeLessThan(1);
+      const s = 1 - r;
+      expect(speed).toBeCloseTo(s * s * (3 - 2 * s), 5);
     }
+  });
+
+  test('inverse-square falloff is 1 / (1 + r²) of the strength at r radii', () => {
+    const speeds = speedsByRadius('inverse-square');
+    expect(speeds).toHaveLength(36);
+    for (const [r, speed] of speeds) expect(speed).toBeCloseTo(1 / (1 + r * r), 5);
+  });
+
+  test('inverse-square falloff still pushes a piece beyond the radius', () => {
+    // The radius is a tenth of the diagonal: every piece but the four at the centre is past it.
+    const b = build(
+      calm({ forces: [{ origin: 'center', falloff: 'inverse-square', radius: 0.1, strength: 1 }] }),
+    );
+    // The corner piece is 125√2 px out, 25/6 radii: 1 / (1 + 625/36).
+    expect(Math.hypot(at(b, 0, VX), at(b, 0, VY))).toBeCloseTo(36 / 661, 5);
   });
 
   test('implode and a negative strength both pull toward the origin', () => {
@@ -340,15 +352,17 @@ describe('initFragmentsInto', () => {
 
   test('a sweep release stays within 0..duration at any angle and on any aspect', () => {
     for (const angle of [0, 45, 135, 180, 270, 315]) {
-      const p = calm({ release: { order: 'sweep', angle, duration: 0.5 } });
-      const mesh = generateFracture(p.fragment, 400, 100);
-      const state = new Float32Array(mesh.count * FRAG_STRIDE);
-      const count = initFragmentsInto(mesh, p, 400, 100, null, state);
+      const wide = build(
+        calm({ release: { order: 'sweep', angle, duration: 0.5 } }),
+        null,
+        400,
+        100,
+      );
       let min = Infinity;
       let max = -Infinity;
-      for (let i = 0; i < count; i++) {
-        min = Math.min(min, state[i * FRAG_STRIDE + DELAY]!);
-        max = Math.max(max, state[i * FRAG_STRIDE + DELAY]!);
+      for (let i = 0; i < wide.count; i++) {
+        min = Math.min(min, at(wide, i, DELAY));
+        max = Math.max(max, at(wide, i, DELAY));
       }
       expect(min).toBeGreaterThanOrEqual(0);
       expect(max).toBeLessThanOrEqual(0.5);
@@ -459,8 +473,8 @@ describe('packPhysicsInto', () => {
     expect(phys[TOTAL]!).toBeCloseTo(0.15 + 0.9 * 1.25, 6);
     expect(phys[OMEGA0]!).toBeCloseTo((2 * Math.PI) / (0.15 + 0.9 * 1.25), 5);
     expect(phys[ZETA]!).toBe(1);
-    expect(phys[14]!).toBe(0);
-    expect(phys[15]!).toBe(0);
+    expect(phys[COLLIDE]!).toBe(0);
+    expect(phys[SIM]!).toBe(0);
   });
 
   test('gravity follows gravityAngle: 90° is +x, 0° is up', () => {

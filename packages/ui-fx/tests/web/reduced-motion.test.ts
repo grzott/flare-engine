@@ -1,23 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { A11yManager } from '@flare-engine/a11y';
-import { act, createElement, type ReactNode, useLayoutEffect, useRef } from 'react';
-import { fade, shatter } from '../../src/core/presets';
-import type { PresetRef } from '../../src/core/registry';
-import { createPresetRegistry } from '../../src/core/registry';
-import { type ElementPlatform, useFlareElement } from '../../src/runtime/element';
-import { FlarePresence } from '../../src/runtime/presence';
-import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import { exitA11yProps, moveFocusOff, webReducedMotionSource } from '../../src/web/reduced-motion';
-import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
-import {
-  createFakeDriver,
-  createFakeFxRuntime,
-  createFakeTarget,
-  type FakeDriver,
-  type FakeFxRuntime,
-  type FakeTarget,
-  staticReducedMotion,
-} from '../support/fakes';
+import { expectSameNode, installDom } from '../support/dom';
+
+// The cases with no window are in reduced-motion.ssr.test.ts, which registers no DOM.
+installDom();
+
+const ownMatchMedia: unknown = Reflect.get(globalThis, 'matchMedia');
+
+afterEach(() => {
+  Reflect.set(globalThis, 'matchMedia', ownMatchMedia);
+});
 
 interface FakeMedia {
   matches: boolean;
@@ -55,32 +48,6 @@ const installMatchMedia = (matches: boolean): FakeMedia => {
   });
   return media;
 };
-
-// This block runs first, before anything registers a DOM.
-describe('without a window (C19)', () => {
-  test('importing the module does not throw', async () => {
-    expect(typeof Reflect.get(globalThis, 'window')).toBe('undefined');
-    expect(Reflect.get(globalThis, 'matchMedia')).toBeUndefined();
-    const loaded = await import('../../src/web/reduced-motion');
-    expect(typeof loaded.webReducedMotionSource).toBe('function');
-  });
-
-  test('a source reports unreduced motion and takes subscribers', () => {
-    const source = webReducedMotionSource();
-    expect(source.get()).toBe(false);
-    const unsubscribe = source.subscribe(() => {});
-    expect(() => unsubscribe()).not.toThrow();
-  });
-
-  test('a source made on the server starts listening once matchMedia exists', () => {
-    const source = webReducedMotionSource();
-    expect(source.get()).toBe(false);
-
-    installMatchMedia(true);
-    expect(source.get()).toBe(true);
-    Reflect.deleteProperty(globalThis, 'matchMedia');
-  });
-});
 
 describe('webReducedMotionSource', () => {
   test('matchMedia is called lazily, once, on the first get', () => {
@@ -138,10 +105,16 @@ describe('webReducedMotionSource', () => {
 });
 
 describe('exitA11yProps', () => {
-  test('aria-hidden while exiting, nothing otherwise', () => {
+  test('an exiting element gets aria-hidden', () => {
     expect(exitA11yProps(true)).toEqual({ 'aria-hidden': true });
+  });
+
+  test('an element that is not exiting gets no props', () => {
     expect(exitA11yProps(false)).toEqual({});
-    // Called every render, so it hands back the same objects.
+  });
+
+  // It is called on every render.
+  test('each answer is the same object on every call', () => {
     expect(exitA11yProps(true)).toBe(exitA11yProps(true));
     expect(exitA11yProps(false)).toBe(exitA11yProps(false));
   });
@@ -151,7 +124,6 @@ describe('moveFocusOff', () => {
   const mounted: HTMLElement[] = [];
 
   const mount = (html: string): HTMLElement => {
-    installDom();
     const root = document.createElement('div');
     root.innerHTML = html;
     document.body.appendChild(root);
@@ -234,154 +206,5 @@ describe('moveFocusOff', () => {
 
     moveFocusOff(root.querySelector('#a')!);
     expectSameNode(document.activeElement, c);
-  });
-});
-
-describe('in the element runtime', () => {
-  interface RowProps {
-    id: string;
-    platform: ElementPlatform;
-    exit: PresetRef;
-  }
-
-  // What the Task 13 and Task 15 wrappers do with the handle.
-  function Row({ id, platform, exit }: RowProps): ReactNode {
-    const ref = useRef<HTMLDivElement>(null);
-    const handle = useFlareElement({ exit }, platform);
-    const exiting = handle.phase === 'exiting';
-    useLayoutEffect(() => {
-      if (exiting && ref.current !== null) moveFocusOff(ref.current);
-    }, [exiting]);
-    return createElement(
-      'div',
-      { ref, 'data-row': id, ...exitA11yProps(exiting) },
-      createElement('button', { type: 'button' }, id),
-    );
-  }
-
-  interface Harness {
-    fx: FakeFxRuntime;
-    drivers: Record<string, FakeDriver>;
-    targets: Record<string, FakeTarget>;
-    tree(ids: readonly string[]): ReactNode;
-    mount(ids: readonly string[]): Rendered;
-  }
-
-  const rendered: Rendered[] = [];
-
-  afterEach(() => {
-    for (const r of rendered.splice(0)) r.unmount();
-  });
-
-  const harness = (exit: PresetRef): Harness => {
-    installDom();
-    const fx = createFakeFxRuntime();
-    const ctx: FlareContextValue = {
-      registry: createPresetRegistry(),
-      reducedMotion: staticReducedMotion(false),
-      fx,
-      capture: null,
-      overlay: null,
-      hostFactory: null,
-      rtl: false,
-    };
-    const platforms: Record<string, ElementPlatform> = {};
-    const h: Harness = {
-      fx,
-      drivers: {},
-      targets: {},
-      tree(ids) {
-        return createElement(
-          FlareContext.Provider,
-          { value: ctx },
-          createElement(
-            FlarePresence,
-            null,
-            ids.map((id) => {
-              if (platforms[id] === undefined) {
-                const driver = createFakeDriver();
-                const target = createFakeTarget();
-                h.drivers[id] = driver;
-                h.targets[id] = target;
-                platforms[id] = { driver, target, size: () => ({ w: 100, h: 40 }) };
-              }
-              return createElement(Row, { key: id, id, platform: platforms[id]!, exit });
-            }),
-          ),
-        );
-      },
-      mount(ids) {
-        const r = render(h.tree(ids));
-        rendered.push(r);
-        return r;
-      },
-    };
-    return h;
-  };
-
-  const row = (r: Rendered, id: string): HTMLElement | null =>
-    r.container.querySelector<HTMLElement>(`[data-row="${id}"]`);
-  const button = (r: Rendered, id: string): HTMLElement => row(r, id)!.querySelector('button')!;
-
-  const settle = (): Promise<void> =>
-    act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-  test('an exiting element gets aria-hidden, and loses it when it comes back', () => {
-    const h = harness(fade());
-    const r = h.mount(['a']);
-    expect(row(r, 'a')!.hasAttribute('aria-hidden')).toBe(false);
-
-    r.rerender(h.tree([]));
-    expect(row(r, 'a')!.getAttribute('aria-hidden')).toBe('true');
-
-    r.rerender(h.tree(['a']));
-    expect(row(r, 'a')!.hasAttribute('aria-hidden')).toBe(false);
-  });
-
-  test('a focused element that starts a snapshot exit moves focus before it is hidden', async () => {
-    const h = harness(shatter());
-    const r = h.mount(['a', 'b']);
-    button(r, 'a').focus();
-    expectSameNode(document.activeElement, button(r, 'a'));
-
-    const target = h.targets.a!;
-    const focusAtHide: (Element | null)[] = [];
-    const hideSync = target.hideSync;
-    target.hideSync = () => {
-      focusAtHide.push(document.activeElement);
-      hideSync();
-    };
-
-    r.rerender(h.tree(['b']));
-    expectSameNode(document.activeElement, button(r, 'b'));
-    expect(row(r, 'a')!.getAttribute('aria-hidden')).toBe('true');
-    expect(target.hidden.value).toBe(0);
-
-    await settle();
-    expect(h.fx.runs).toHaveLength(1);
-    act(() => h.fx.handoff());
-    expect(target.hidden.value).toBe(1);
-    expectSameNodes(focusAtHide, [button(r, 'b')]);
-  });
-
-  test('with nothing after it, a focused exiting element hands focus to document.body', () => {
-    const h = harness(shatter());
-    const r = h.mount(['a', 'b']);
-    button(r, 'b').focus();
-
-    r.rerender(h.tree(['a']));
-    expectSameNode(document.activeElement, document.body);
-    expect(h.targets.b!.hidden.value).toBe(0);
-  });
-
-  test('an exit does not take focus from another element', () => {
-    const h = harness(shatter());
-    const r = h.mount(['a', 'b']);
-    button(r, 'b').focus();
-
-    r.rerender(h.tree(['b']));
-    expectSameNode(document.activeElement, button(r, 'b'));
   });
 });

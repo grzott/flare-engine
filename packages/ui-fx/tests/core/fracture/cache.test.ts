@@ -91,9 +91,10 @@ describe('createFractureCache', () => {
     expect(generateFracture(fragmentSpec({ seed: 1 }), 300, 200, cache)).not.toBe(second);
   });
 
-  test('rejects a capacity that is not a positive integer', () => {
-    expect(() => createFractureCache(0)).toThrow(RangeError);
-    expect(() => createFractureCache(1.5)).toThrow(RangeError);
-    expect(() => createFractureCache(Number.NaN)).toThrow(RangeError);
+  test.each([0, 1.5, Number.NaN])('rejects a capacity of %p', (capacity) => {
+    expect(() => createFractureCache(capacity)).toThrow(RangeError);
+    expect(() => createFractureCache(capacity)).toThrow(
+      `createFractureCache: capacity must be an integer >= 1, got ${capacity}`,
+    );
   });
 });

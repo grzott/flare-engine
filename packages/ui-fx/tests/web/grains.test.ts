@@ -10,92 +10,35 @@ import {
   shatter,
 } from '../../src/core/presets';
 import { grainsEffect } from '../../src/fx/web/effects/grains';
-import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import type { WebRunState } from '../../src/web/fx-runtime';
-import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
-import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { forgetSource } from '../support/fresh';
-import { type MockKit, makeMockKit } from '../support/mock-kit';
+import {
+  closeStages,
+  drawn,
+  atlasOf as drawOf,
+  freshWebRuntime,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playWith,
+  RECT,
+  runStateOf,
+} from '../support/web-run';
 
 installDom();
 
-let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
-
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
-
-const runtimes: (FxRuntime & { dispose(): void })[] = [];
-
 beforeEach(async () => {
-  // The runtime remembers what it has warned of for the life of the process, so each test takes
-  // a new one: it has warned of nothing, whatever ran before.
-  forgetSource('web/fx-runtime');
-  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
+  await freshWebRuntime();
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const fx of runtimes.splice(0)) fx.dispose();
-  for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
-});
-
-/** A capture of `rect` at `pixelRatio`, reaching 8 layout pixels beyond it. */
-const capture = (rect: RectLike, pixelRatio: number): FxImage => ({
-  width: (rect.width + 2 * PADDING) * pixelRatio,
-  height: (rect.height + 2 * PADDING) * pixelRatio,
-  pixelRatio,
-  padding: PADDING,
-  handle: document.createElement('canvas'),
-});
-
-interface Played {
-  mk: MockKit;
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
+afterEach(closeStages);
 
 /** Starts a run of `preset` that draws with the grains effect, up to its first frame request. */
-async function play(
-  preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource; rect?: RectLike; pixelRatio?: number } = {},
-): Promise<Played> {
-  const mk = makeMockKit();
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
-  const fx = createWebFxRuntime({
-    kit: () => Promise.resolve(mk.kit),
-    canvas,
-    effects: () => grainsEffect,
-  });
-  runtimes.push(fx);
-  const rect = o.rect ?? RECT;
-  const image = capture(rect, o.pixelRatio ?? PIXEL_RATIO);
-  const target: FakeTarget = { ...createFakeTarget({ rect }) };
-  target.capture = () => Promise.resolve(image);
-  target.hideSync = () => {
-    target.hideSyncs++;
-  };
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { mk, target, image, events };
-}
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playWith(grainsEffect, preset, o);
 
 /** The cells a run of `preset` cuts `rect` into: the mesh is sized in image pixels. */
 const meshOf = (
@@ -104,35 +47,6 @@ const meshOf = (
   pixelRatio = PIXEL_RATIO,
 ): FractureMesh =>
   generateFracture(preset.fragment, rect.width * pixelRatio, rect.height * pixelRatio);
-
-interface AtlasDraw {
-  atlas: unknown;
-  srcs: Float32Array;
-  xforms: Float32Array;
-  blend: unknown;
-  colors: Uint32Array;
-}
-
-/** The arguments of the `n`th `drawAtlas` call. */
-const drawOf = (mk: MockKit, n: number): AtlasDraw => {
-  const call = mk.callsOf('drawAtlas')[n];
-  if (call === undefined) throw new Error(`there was no drawAtlas call ${n}`);
-  const [atlas, srcs, xforms, , blend, colors] = call.args;
-  return {
-    atlas,
-    srcs: srcs as Float32Array,
-    xforms: xforms as Float32Array,
-    blend,
-    colors: colors as Uint32Array,
-  };
-};
-
-/** How many sprites of `xforms` draw: the others sit at zero scale. */
-const drawn = (xforms: Float32Array): number => {
-  let count = 0;
-  for (let o = 0; o < xforms.length; o += 4) if (xforms[o] !== 0 || xforms[o + 1] !== 0) count++;
-  return count;
-};
 
 /** Every sprite of `xforms` sits unturned on its cell's place in the capture's box. */
 function expectAtHome(mesh: FractureMesh, xforms: Float32Array, scale: number): void {
@@ -178,9 +92,9 @@ describe('an oversized element', () => {
     const { mk } = await play(disintegrate({ maxFragments: 500 }), { rect: CARD, pixelRatio: 3 });
     await flushFrames(1);
 
-    const count = drawn(drawOf(mk, 0).xforms);
-    expect(count).toBeGreaterThan(0);
-    expect(count).toBeLessThanOrEqual(500);
+    // 1080 by 192 image pixels. 21 px cells would be 52 by 10, which is 520: the cell grows to
+    // 22 px, 50 columns by 9 rows.
+    expect(drawn(drawOf(mk, 0).xforms)).toBe(450);
   });
 });
 
@@ -192,17 +106,10 @@ describe('the grains effect', () => {
     const { mk, image } = await play(preset);
     await flushFrames(1);
 
-    const state: WebRunState = {
-      preset,
-      rect: RECT,
-      image,
-      direction: -1,
-      press: null,
-      progress: undefined,
-      swap: false,
-    };
-    expect(grainsEffect.sprites(state)).toBe(mesh.count);
-    expect(drawn(drawOf(mk, 0).xforms)).toBe(mesh.count);
+    // 200 by 80 image pixels in 4 px cells: 50 columns by 20 rows.
+    expect(mesh.count).toBe(1000);
+    expect(grainsEffect.sprites(runStateOf(preset, image))).toBe(1000);
+    expect(drawn(drawOf(mk, 0).xforms)).toBe(1000);
   });
 
   test('at rest each sprite is its cell of the capture, drawn where the cell is', async () => {

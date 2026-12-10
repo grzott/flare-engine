@@ -9,12 +9,18 @@ import {
   useState,
 } from 'react';
 import type { Vec2Out } from '../../src/core/conventions';
-import { emerge, fade, flip, press, slide } from '../../src/core/presets';
+import { emerge, fade, flip, press, shatter, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
-import { useFlareContext } from '../../src/runtime/provider-context';
+import {
+  FlareContext,
+  type FlareContextValue,
+  useFlareContext,
+} from '../../src/runtime/provider-context';
 import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { createFakeFxRuntime, type FakeFxRuntime, staticReducedMotion } from '../support/fakes';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();
@@ -360,6 +366,83 @@ test('a removed row hands on the focus one of its descendants holds', () => {
   r.rerender(rows(['b']));
   expect(find(r, 'a')).not.toBeNull();
   expectSameNode(document.activeElement, find(r, 'b-button'));
+});
+
+/** Rows that exit by a snapshot preset, under a fake snapshot runtime whose captures land at once. */
+const snapshotRows = (): { fx: FakeFxRuntime; rows(ids: readonly string[]): ReactNode } => {
+  const fx = createFakeFxRuntime();
+  const ctx: FlareContextValue = {
+    registry: createPresetRegistry(),
+    reducedMotion: staticReducedMotion(false),
+    fx,
+    capture: () =>
+      Promise.resolve({ width: 100, height: 40, pixelRatio: 1, padding: 0, handle: 0 }),
+    overlay: null,
+    hostFactory: null,
+    rtl: false,
+  };
+  const rows = (ids: readonly string[]): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlarePresence>
+        {ids.map((id) => (
+          <FlareDiv key={id} data-testid={id} exit={shatter()}>
+            <button type="button" data-testid={`${id}-button`} />
+          </FlareDiv>
+        ))}
+      </FlarePresence>
+    </FlareContext.Provider>
+  );
+  return { fx, rows };
+};
+
+test('a focused FlareDiv that starts a snapshot exit has handed focus on before the handoff hides it', async () => {
+  const { fx, rows } = snapshotRows();
+  const focusAtHide: (Element | null)[] = [];
+  const run = fx.run;
+  fx.run = (target, preset, o) =>
+    run(
+      {
+        ...target,
+        hideSync() {
+          focusAtHide.push(document.activeElement);
+          target.hideSync();
+        },
+      },
+      preset,
+      o,
+    );
+  const r = mount(rows(['a', 'b']));
+  // An element with no size has nothing to capture, and its exit ends at once.
+  const a = find(r, 'a')!;
+  placeAt(a, 0, 0);
+  find(r, 'a-button')!.focus();
+  expectSameNode(document.activeElement, find(r, 'a-button'));
+
+  r.rerender(rows(['b']));
+  expectSameNode(document.activeElement, find(r, 'b-button'));
+  expectSameNode(find(r, 'a'), a);
+  expect(a.getAttribute('aria-hidden')).toBe('true');
+  expect(a.style.visibility).toBe('');
+  expect(focusAtHide).toEqual([]);
+
+  await settle();
+  expect(fx.runs).toHaveLength(1);
+  act(() => fx.handoff());
+  // The handoff hid the element, and the runtime then let it go.
+  expect(a.style.visibility).toBe('hidden');
+  expectSameNodes(focusAtHide, [find(r, 'b-button')]);
+});
+
+test('with nothing after it that takes focus, a focused exiting FlareDiv hands focus to document.body', () => {
+  const { rows } = snapshotRows();
+  const r = mount(rows(['a', 'b']));
+  placeAt(find(r, 'b')!, 0, 40);
+  find(r, 'b-button')!.focus();
+  expectSameNode(document.activeElement, find(r, 'b-button'));
+
+  r.rerender(rows(['a']));
+  expectSameNode(document.activeElement, document.body);
+  expect(find(r, 'b')!.style.visibility).toBe('');
 });
 
 test('an exit does not take focus from another element', () => {

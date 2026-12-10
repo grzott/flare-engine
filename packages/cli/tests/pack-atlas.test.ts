@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { packAtlas } from '../src/pack-atlas.js';
 
+// libvips' cache keeps the files it wrote open, and on Windows that makes the afterEach rm EBUSY.
+sharp.cache(false);
+
 async function makeSprite(path: string, w: number, h: number, r: number, g: number, b: number) {
   await sharp({
     create: {

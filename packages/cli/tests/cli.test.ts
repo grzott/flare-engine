@@ -14,6 +14,9 @@ import {
   isValidAppName,
 } from '../src/cli.js';
 
+// libvips' cache keeps the files it wrote open, and on Windows that makes the afterEach rm EBUSY.
+sharp.cache(false);
+
 describe('buildProgram', () => {
   test('registers pack-atlas, tiled-to-flare, and new commands', () => {
     const program = buildProgram();

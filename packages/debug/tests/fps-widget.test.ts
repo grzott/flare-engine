@@ -42,6 +42,27 @@ describe('FpsWidget', () => {
     expect(widget.line).toBe('60 FPS | 16.7ms');
   });
 
+  test('showDrawCalls: false alone keeps the entity segment', () => {
+    const widget = createFpsWidget({ showDrawCalls: false });
+    const tracker = createStatsTracker();
+    tracker.updateFromClock(60, 1 / 60, 1 / 60, 1);
+    tracker.setEntityCount(42);
+    tracker.setDrawCalls(8);
+    widget.update(tracker.stats);
+    expect(widget.line).toBe('60 FPS | 16.7ms | e:42');
+  });
+
+  test('showEntities: false alone appends the draw segment with no " | " separator', () => {
+    const widget = createFpsWidget({ showEntities: false });
+    const tracker = createStatsTracker();
+    tracker.updateFromClock(60, 1 / 60, 1 / 60, 1);
+    tracker.setEntityCount(42);
+    tracker.setDrawCalls(8);
+    widget.update(tracker.stats);
+    // Pins what the source emits today; the draw segment only carries a space of its own.
+    expect(widget.line).toBe('60 FPS | 16.7ms d:8');
+  });
+
   test('multi-line breakdown exposes every stat', () => {
     const widget = createFpsWidget();
     const tracker = createStatsTracker();
@@ -52,7 +73,7 @@ describe('FpsWidget', () => {
     expect(widget.lines).toEqual(['FPS: 60', 'dt: 16.7ms', 'frame: 7', 'entities: 3', 'draws: 2']);
   });
 
-  test('lines array is reused across updates (no alloc per frame)', () => {
+  test('lines array identity is stable across updates', () => {
     const widget = createFpsWidget();
     const first = widget.lines;
     const tracker = createStatsTracker();

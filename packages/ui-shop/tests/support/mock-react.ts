@@ -1,3 +1,5 @@
+// `@flare-engine/iap` resolves through its package exports to its built `dist/`, not its `src/`.
+// `turbo test` builds it first; a direct `bun test` here runs against whatever dist is on disk.
 import { mock } from 'bun:test';
 import type { IAPProvider } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';

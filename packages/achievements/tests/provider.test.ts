@@ -7,8 +7,14 @@ describe('NoopAchievementsProvider', () => {
     expect(r).toBeUndefined();
   });
 
-  test('unlock accepts partial progress', async () => {
-    await NoopAchievementsProvider.unlock('marathon', 0.5);
+  test('unlock with partial progress resolves to undefined and retains nothing', async () => {
+    expect(await NoopAchievementsProvider.unlock('marathon', 0.5)).toBeUndefined();
+    expect(await NoopAchievementsProvider.getState('marathon')).toEqual({
+      id: 'marathon',
+      unlocked: false,
+      progress: 0,
+    });
+    expect(await NoopAchievementsProvider.getAll()).toEqual([]);
   });
 
   test('getState returns default false/0 for any id', async () => {

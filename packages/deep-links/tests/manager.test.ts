@@ -40,6 +40,69 @@ describe('DeepLinkManager', () => {
     src.push('/a');
     expect(hits).toBe(1);
   });
+
+  test('a second start() does not subscribe again', async () => {
+    const router = new DeepLinkRouter().register('/a', 'a');
+    const src = createMemorySource();
+    const mgr = new DeepLinkManager({ router, source: src });
+    let hits = 0;
+    mgr.onMatch.add(() => hits++);
+    await mgr.start();
+    await mgr.start();
+    src.push('/a');
+    expect(hits).toBe(1);
+  });
+
+  test('start() after stop() subscribes again, once', async () => {
+    const router = new DeepLinkRouter().register('/a', 'a');
+    const src = createMemorySource();
+    const mgr = new DeepLinkManager({ router, source: src });
+    let hits = 0;
+    mgr.onMatch.add(() => hits++);
+    await mgr.start();
+    mgr.stop();
+    await mgr.start();
+    src.push('/a');
+    expect(hits).toBe(1);
+  });
+
+  test('an initial URL that matches no route emits onUnmatched', async () => {
+    const router = new DeepLinkRouter().register('/known', 'known');
+    const src = createMemorySource('/nope');
+    const mgr = new DeepLinkManager({ router, source: src });
+    const matched: string[] = [];
+    const unmatched: string[] = [];
+    mgr.onMatch.add((m) => matched.push(m.scene));
+    mgr.onUnmatched.add((u) => unmatched.push(u));
+    await mgr.start();
+    expect(unmatched).toEqual(['/nope']);
+    expect(matched).toEqual([]);
+    expect(mgr.current).toBeNull();
+  });
+
+  test('handle() returns the match, or null for an unmatched URL', () => {
+    const router = new DeepLinkRouter().register('/bench/:id', 'bench');
+    const mgr = new DeepLinkManager({ router, source: createMemorySource() });
+    expect(mgr.handle('/bench/7')).toEqual({
+      scene: 'bench',
+      params: { id: '7' },
+      url: '/bench/7',
+    });
+    expect(mgr.handle('/nope')).toBeNull();
+  });
+
+  test('current keeps the last match after an unmatched URL', async () => {
+    const router = new DeepLinkRouter().register('/a', 'a');
+    const src = createMemorySource();
+    const mgr = new DeepLinkManager({ router, source: src });
+    const unmatched: string[] = [];
+    mgr.onUnmatched.add((u) => unmatched.push(u));
+    await mgr.start();
+    src.push('/a');
+    src.push('/nope');
+    expect(unmatched).toEqual(['/nope']);
+    expect(mgr.current?.scene).toBe('a');
+  });
 });
 
 describe('createWebSource', () => {

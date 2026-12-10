@@ -156,7 +156,7 @@ describe('createMemoryAchievements', () => {
     expect(s.unlocked).toBe(true);
   });
 
-  test('progress clamps and non-finite is treated as 0', async () => {
+  test('progress above 1 clamps to 1 and unlocks', async () => {
     const a = createMemoryAchievements({ now: () => 7 });
 
     await a.unlock('over', 2);
@@ -166,9 +166,17 @@ describe('createMemoryAchievements', () => {
       progress: 1,
       unlockedAt: 7,
     });
+  });
+
+  test('progress below 0 clamps to 0', async () => {
+    const a = createMemoryAchievements({ now: () => 7 });
 
     await a.unlock('under', -1);
     expect(await a.getState('under')).toEqual({ id: 'under', unlocked: false, progress: 0 });
+  });
+
+  test('NaN progress is treated as 0', async () => {
+    const a = createMemoryAchievements({ now: () => 7 });
 
     await a.unlock('nan', Number.NaN);
     expect(await a.getState('nan')).toEqual({ id: 'nan', unlocked: false, progress: 0 });
@@ -207,7 +215,7 @@ describe('createStorageAchievements', () => {
 
     const a = createStorageAchievements(store, { now: () => 1000 });
     await a.unlock('persisted');
-    expect(store.sets).toBeGreaterThan(0);
+    expect(store.sets).toBe(1);
 
     const b = createStorageAchievements(store, { now: () => 9999 });
     expect(await b.getState('persisted')).toEqual({

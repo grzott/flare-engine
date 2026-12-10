@@ -276,7 +276,12 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
   });
 });
 
-describe('createDocumentStore — load() never throws on an adapter failure', () => {
+describe('createDocumentStore — adapter failures in load()', () => {
+  const stored = JSON.stringify({
+    version: 1,
+    data: { name: 'precious', count: 9, active: true },
+  });
+
   function failingAdapter(fail: { get?: boolean; set?: boolean }): {
     adapter: StorageAdapter;
     inner: StorageAdapter;
@@ -297,31 +302,54 @@ describe('createDocumentStore — load() never throws on an adapter failure', ()
     return { adapter, inner, setKeys };
   }
 
-  test('adapter.get rejects: returns parse(undefined) → onFirstRun and writes nothing', async () => {
-    const { adapter, inner, setKeys } = failingAdapter({ get: true });
-    const stored = JSON.stringify({
-      version: 1,
-      data: { name: 'precious', count: 9, active: true },
-    });
+  test('adapter.get rejects: load() rejects with that error, caches nothing, writes nothing', async () => {
+    const fail = { get: true };
+    const { adapter, inner, setKeys } = failingAdapter(fail);
     await inner.set('test:doc', stored);
 
     const store = seededStore(adapter);
-    const doc = await store.load();
 
-    expect(doc).toEqual(seeded);
-    expect(store.get()).toEqual(seeded);
+    await expect(store.load()).rejects.toThrow('get failed');
+    expect(() => store.get()).toThrow('called before load()');
     expect(setKeys).toEqual([]);
     expect(await inner.get('test:doc')).toBe(stored);
+
+    fail.get = false;
+    expect(await store.load()).toEqual({ name: 'precious', count: 9, active: true });
+    expect(store.get()).toEqual({ name: 'precious', count: 9, active: true });
   });
 
-  test('adapter.get throws synchronously: same fallback', async () => {
+  test('adapter.get throws synchronously: load() returns a promise that rejects with that error', async () => {
+    const inner = createMemoryAdapter();
+    await inner.set('test:doc', stored);
+    const error = new Error('get threw');
+    let failing = true;
+    const setKeys: string[] = [];
     const adapter: StorageAdapter = {
-      ...createMemoryAdapter(),
-      get() {
-        throw new Error('get threw');
+      ...inner,
+      get(key) {
+        if (failing) throw error;
+        return inner.get(key);
+      },
+      set(key, value) {
+        setKeys.push(key);
+        return inner.set(key, value);
       },
     };
-    expect(await seededStore(adapter).load()).toEqual(seeded);
+
+    const store = seededStore(adapter);
+    // Called outside expect(): a synchronous throw from load() would fail the
+    // test here, before the rejection assertion runs.
+    const pending = store.load();
+
+    await expect(pending).rejects.toBe(error);
+    expect(() => store.get()).toThrow('called before load()');
+    expect(setKeys).toEqual([]);
+    expect(await inner.get('test:doc')).toBe(stored);
+
+    failing = false;
+    expect(await store.load()).toEqual({ name: 'precious', count: 9, active: true });
+    expect(store.get()).toEqual({ name: 'precious', count: 9, active: true });
   });
 
   test('adapter.set rejects on first run: returns the seeded document', async () => {

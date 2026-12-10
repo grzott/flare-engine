@@ -29,6 +29,9 @@ const specifiersOf = (file: string): string[] => {
 const resolveRelative = (from: string, specifier: string): string => {
   const base = join(dirname(from), specifier);
   const candidates = [
+    // Other workspace packages name a TypeScript source by the `.js` it compiles to.
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.js$/, '.tsx'),
     `${base}.ts`,
     `${base}.tsx`,
     join(base, 'index.ts'),
@@ -51,7 +54,25 @@ const sourceFilesUnder = (dir: string): string[] => {
   return found;
 };
 
-/** Every bare specifier reachable from `roots` through relative imports. */
+const PACKAGES = join(SRC, '..', '..');
+const WORKSPACE_SCOPE = '@flare-engine/';
+
+/**
+ * The source entry of a workspace package, which is what an app bundles when an entry of this
+ * package imports it. `null` for any other specifier. Every workspace package lives in the
+ * directory its name ends with, and none of those reached from here has a subpath export.
+ */
+const workspaceEntry = (specifier: string): string | null => {
+  if (!specifier.startsWith(WORKSPACE_SCOPE)) return null;
+  const entry = join(PACKAGES, specifier.slice(WORKSPACE_SCOPE.length), 'src', 'index.ts');
+  if (!existsSync(entry)) throw new Error(`"${specifier}" has no source entry at ${entry}`);
+  return entry;
+};
+
+/**
+ * Every bare specifier reachable from `roots`, through relative imports and through the sources
+ * of the workspace packages they name.
+ */
 const bareImportsOf = (roots: readonly string[]): string[] => {
   const seen = new Set<string>();
   const bare = new Set<string>();
@@ -61,8 +82,13 @@ const bareImportsOf = (roots: readonly string[]): string[] => {
     if (seen.has(file)) continue;
     seen.add(file);
     for (const specifier of specifiersOf(file)) {
-      if (specifier.startsWith('.')) queue.push(resolveRelative(file, specifier));
-      else bare.add(specifier);
+      if (specifier.startsWith('.')) {
+        queue.push(resolveRelative(file, specifier));
+        continue;
+      }
+      bare.add(specifier);
+      const entry = workspaceEntry(specifier);
+      if (entry !== null) queue.push(entry);
     }
   }
   return [...bare].sort();
@@ -274,5 +300,19 @@ describe('the walker itself', () => {
     ].join('\n');
     const found = [...sample.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
     expect(found).toEqual(['pkg-a', 'pkg-b', 'pkg-c', 'pkg-d', 'pkg-e', 'pkg-f']);
+  });
+
+  test('walks on into the workspace packages an entry imports', () => {
+    // No file of ui-fx imports `@flare-engine/render`: `./dom` reaches it through
+    // `@flare-engine/render-web`, and `@flare-engine/ecs` through that.
+    const reached = bareImportsOf([join(SRC, 'dom.ts')]);
+    expect(reached).toContain('@flare-engine/render-web');
+    expect(reached).toContain('@flare-engine/render');
+    expect(reached).toContain('@flare-engine/ecs');
+  });
+
+  test('refuses a workspace package it cannot find', () => {
+    expect(() => workspaceEntry('@flare-engine/no-such-package')).toThrow('has no source entry');
+    expect(workspaceEntry('react')).toBeNull();
   });
 });

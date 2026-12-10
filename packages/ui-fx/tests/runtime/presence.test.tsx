@@ -1,12 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
-import { act, type ReactNode, Suspense, startTransition, use, useEffect, useState } from 'react';
+import { act, type ReactNode, useEffect } from 'react';
 import { FlarePresence, usePresence } from '../../src/runtime/presence';
+import { createDiscardedTransition } from '../support/discarded-transition';
 import {
+  createMounter,
   expectNotSameNode,
   expectSameNode,
   installDom,
   type Rendered,
-  render,
 } from '../support/dom';
 
 installDom();
@@ -35,16 +36,10 @@ const list = (...ids: string[]): ReactNode => (
   </FlarePresence>
 );
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounter();
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   releases.clear();
   mounts.length = 0;
   unmounts.length = 0;
@@ -180,7 +175,7 @@ test('unmounting the presence unmounts a retained child', () => {
   release('a');
 });
 
-test('children without keys and text render in place', () => {
+test('text and unkeyed children render in place', () => {
   const text: ReactNode = 'hello';
   const r = mount(
     <FlarePresence>
@@ -192,47 +187,79 @@ test('children without keys and text render in place', () => {
   expect(ids(r)).toEqual(['a']);
 });
 
-// A transition whose render suspends is thrown away by React, and a later urgent render starts
-// again from what was committed. Nothing the thrown-away render saw may survive it.
-const never = new Promise<void>(() => {});
-
-function Suspends({ when }: { when: boolean }): ReactNode {
-  if (when) use(never);
-  return null;
-}
-
-const driver = {
-  setIds: (_ids: readonly string[]): void => {},
-  tick: (): void => {},
-};
-
-function Transitions({ initial, suspendOn }: { initial: readonly string[]; suspendOn: string }) {
-  const [shownIds, setIds] = useState(initial);
-  const [, setTick] = useState(0);
-  driver.setIds = setIds;
-  driver.tick = () => setTick((n) => n + 1);
-  return (
-    <>
-      {list(...shownIds)}
-      <Suspense fallback={null}>
-        <Suspends when={shownIds.includes(suspendOn) !== initial.includes(suspendOn)} />
-      </Suspense>
-    </>
+test('removed text leaves at once: only an element can be kept', () => {
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? 'hello' : null}
+      <Item key="a" id="a" />
+    </FlarePresence>
   );
-}
+  const r = mount(tree(true));
+  expect(r.container.textContent).toBe('hello');
+
+  r.rerender(tree(false));
+  expect(r.container.textContent).toBe('');
+  expect(ids(r)).toEqual(['a']);
+  expect(mounts).toEqual(['a']);
+});
+
+// `Children.toArray` gives an element without a key one from its place among its siblings, so
+// the presence tells it apart and keeps it as it keeps a keyed child.
+test('a removed element without a key is kept by its place, until its release runs', () => {
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? <Item id="a" /> : null}
+      <Item id="b" />
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+
+  r.rerender(tree(false));
+  expect(ids(r)).toEqual(['a', 'b']);
+  expect(presentOf(r, 'a')).toBe('false');
+  expect(presentOf(r, 'b')).toBe('true');
+  expect(unmounts).toEqual([]);
+
+  release('a');
+  expect(ids(r)).toEqual(['b']);
+  expect(unmounts).toEqual(['a']);
+});
+
+// Only a release lets a removed child go. A child that reads no presence never asks for one, so
+// it stays for as long as the presence does.
+test('a removed child that never calls usePresence stays mounted until the presence unmounts', () => {
+  const tree = (show: boolean): ReactNode => (
+    <FlarePresence>
+      {show ? <div key="plain" data-id="plain" /> : null}
+      <Item key="a" id="a" />
+    </FlarePresence>
+  );
+  const r = mount(tree(true));
+  const plain = r.container.querySelector('[data-id="plain"]');
+
+  r.rerender(tree(false));
+  r.rerender(tree(false));
+  expect(ids(r)).toEqual(['plain', 'a']);
+  expectSameNode(r.container.querySelector('[data-id="plain"]'), plain);
+
+  r.rerender(null);
+  expect(ids(r)).toEqual([]);
+});
+
+const { Transitions, transitionTo, tick } = createDiscardedTransition((shown) => list(...shown));
 
 test('a child a discarded render saw arrive is not mounted', async () => {
   const r = mount(<Transitions initial={['a']} suspendOn="d" />);
-  await act(async () => startTransition(() => driver.setIds(['a', 'd'])));
-  await act(async () => driver.tick());
+  await transitionTo(['a', 'd']);
+  await tick();
   expect(ids(r)).toEqual(['a']);
   expect(mounts).toEqual(['a']);
 });
 
 test('a child a discarded render saw leave stays present', async () => {
   const r = mount(<Transitions initial={['a', 'b']} suspendOn="b" />);
-  await act(async () => startTransition(() => driver.setIds(['a'])));
-  await act(async () => driver.tick());
+  await transitionTo(['a']);
+  await tick();
   expect(ids(r)).toEqual(['a', 'b']);
   expect(presentOf(r, 'b')).toBe('true');
   expect(unmounts).toEqual([]);

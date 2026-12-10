@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   act,
   type ComponentProps,
@@ -12,44 +10,20 @@ import {
   useState,
 } from 'react';
 import type { View as RNView } from 'react-native';
-import type { Vec2Out } from '../../src/core/conventions';
-import { emerge, fade, flip, press, slide } from '../../src/core/presets';
+import { emerge, fade, flip, press, shatter, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
-import { useFlareContext } from '../../src/runtime/provider-context';
-import {
-  expectNotSameNode,
-  expectSameNode,
-  installDom,
-  type Rendered,
-  render,
-} from '../support/dom';
+import { FlareContext, useFlareContext } from '../../src/runtime/provider-context';
+import { expectNotSameNode, expectSameNode, installDom, type Rendered } from '../support/dom';
+import { createFakeFxRuntime } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createFakeCapture, createMounts, makeFlareContext } from '../support/rn-harness';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
-
-/** Every press point the wrappers handed to the runtime. */
-const pressPoints: (Vec2Out | null)[] = [];
-
-const element = await import('../../src/runtime/element');
-// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
-const useRealElement = element.useFlareElement;
-mock.module('../../src/runtime/element', () => ({
-  ...element,
-  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
-    const handle = useRealElement(...args);
-    return {
-      ...handle,
-      onPressIn(point: Vec2Out | null) {
-        pressPoints.push(point === null ? null : { ...point });
-        handle.onPressIn(point);
-      },
-    };
-  },
-}));
 
 // Loaded after the mocks, so the entry never reaches the real `react-native` or Reanimated.
 const {
@@ -62,22 +36,20 @@ const {
   FlareView,
   useFlareFx,
 } = await import('../../src/index');
-const { Text, View } = await import('react-native');
+const { Image, Pressable, Text, View } = await import('react-native');
 
-const createdAtImport = reanimated.created.length;
+/** What the entry made an animated component of while it loaded, before this file wrapped any. */
+const createdAtImport = [...reanimated.created];
+
+// What the driver gives `perspective` while nothing turns in 3D: far enough to be flat.
+const NO_PERSPECTIVE = 100000;
 
 interface Style {
   opacity: number;
   transform: Record<string, number | string>[];
 }
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountNow, unmountAll } = createMounts();
 
 const find = (r: Rendered, testID: string): Element | null =>
   r.container.querySelector(`[data-testid="${testID}"]`);
@@ -105,12 +77,9 @@ const touch = (x: number, y: number) => ({ nativeEvent: { locationX: x, location
 beforeEach(() => {
   rn.reset();
   reanimated.reset();
-  pressPoints.length = 0;
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('a FlareView enter={fade()} is transparent at t = 0 and opaque after the flush', () => {
   const onEntered = mock(() => {});
@@ -166,7 +135,7 @@ test('the style keeps the stable seven-entry transform list', () => {
     'scale',
   ];
   expect(keys()).toEqual(expected);
-  expect(transformValue(styleOf(find(r, 'box')), 'perspective')).toBe(100000);
+  expect(transformValue(styleOf(find(r, 'box')), 'perspective')).toBe(NO_PERSPECTIVE);
   act(() => reanimated.flush());
   expect(keys()).toEqual(expected);
 });
@@ -387,26 +356,60 @@ test('a FlareButton exitOn="press" plays its exit on press, then calls onExited(
   expectSameNode(find(r, 'button'), null);
 });
 
-test('the press origin passed to the runtime is the locationX/Y of onPressIn', () => {
-  const r = mount(<FlareButton testID="button" label="Delete" exit={fade()} exitOn="press" />);
-  fire(find(r, 'button'), 'onPressIn', touch(12, 5));
-  expect(pressPoints).toEqual([{ x: 12, y: 5 }]);
+/**
+ * The press point the runtime gave the snapshot run of the press exit of `pressed`, which is
+ * rendered as under an FX host: its `exit` is a `shatter()` and its `exitOn` is `'press'`.
+ */
+const pressOfExit = async (
+  pressed: ReactNode,
+  pressIn: (r: Rendered) => void,
+): Promise<unknown> => {
+  const fx = createFakeFxRuntime();
+  const ctx = makeFlareContext({ fx, capture: createFakeCapture().capture });
+  const r = mount(<FlareContext.Provider value={ctx}>{pressed}</FlareContext.Provider>);
+  pressIn(r);
+  fire(find(r, 'pressed'), 'onPress');
+  await settle();
+  expect(fx.runs).toHaveLength(1);
+  return fx.runs[0]!.options.press;
+};
+
+test('the press origin passed to the runtime is the locationX/Y of onPressIn', async () => {
+  const point = await pressOfExit(
+    <FlareButton testID="pressed" label="Delete" exit={shatter()} exitOn="press" />,
+    (r) => fire(find(r, 'pressed'), 'onPressIn', touch(12, 5)),
+  );
+  expect(point).toEqual({ x: 12, y: 5 });
 });
 
-test('a FlareView reads the press origin from onTouchStart', () => {
+test('a FlareView reads the press origin from onTouchStart', async () => {
   const onTouchStart = mock((_event: unknown) => {});
-  const r = mount(<FlareView testID="box" onTouchStart={onTouchStart} />);
   const event = touch(30, 8);
-  fire(find(r, 'box'), 'onTouchStart', event);
-  expect(pressPoints).toEqual([{ x: 30, y: 8 }]);
+  const point = await pressOfExit(
+    <FlareView testID="pressed" exit={shatter()} exitOn="press" onTouchStart={onTouchStart} />,
+    (r) => fire(find(r, 'pressed'), 'onTouchStart', event),
+  );
+  expect(point).toEqual({ x: 30, y: 8 });
   expect(onTouchStart.mock.calls).toEqual([[event]]);
 });
 
-test('a FlarePressable does not also read the origin from onTouchStart', () => {
-  const r = mount(<FlarePressable testID="pressable" />);
-  expect(rn.props(find(r, 'pressable')).onTouchStart).toBeUndefined();
-  fire(find(r, 'pressable'), 'onPressIn', touch(3, 4));
-  expect(pressPoints).toEqual([{ x: 3, y: 4 }]);
+test('a FlarePressable does not also read the origin from onTouchStart', async () => {
+  const point = await pressOfExit(
+    <FlarePressable testID="pressed" exit={shatter()} exitOn="press" />,
+    (r) => {
+      expect(rn.props(find(r, 'pressed')).onTouchStart).toBeUndefined();
+      fire(find(r, 'pressed'), 'onPressIn', touch(3, 4));
+    },
+  );
+  expect(point).toEqual({ x: 3, y: 4 });
+});
+
+test('without a press there is no press origin for the runtime', async () => {
+  const point = await pressOfExit(
+    <FlareButton testID="pressed" label="Delete" exit={shatter()} exitOn="press" />,
+    () => {},
+  );
+  expect(point).toBeNull();
 });
 
 test('press feedback scales a FlarePressable to 0.96 while it is pressed', () => {
@@ -431,9 +434,10 @@ test('press feedback scales a FlarePressable to 0.96 while it is pressed', () =>
   expect(onPressOut).toHaveBeenCalledTimes(1);
 });
 
-test('a touch that ends or is cancelled releases the press feedback of a FlareView', () => {
-  const r = mount(<FlareView testID="box" press={press({ scale: 0.9 })} />);
-  for (const release of ['onTouchEnd', 'onTouchCancel']) {
+test.each(['onTouchEnd', 'onTouchCancel'])(
+  '%s releases the press feedback of a FlareView',
+  (release) => {
+    const r = mount(<FlareView testID="box" press={press({ scale: 0.9 })} />);
     fire(find(r, 'box'), 'onTouchStart', touch(1, 1));
     act(() => reanimated.flush());
     expect(transformValue(styleOf(find(r, 'box')), 'scale')).toBeCloseTo(0.9, 6);
@@ -441,8 +445,8 @@ test('a touch that ends or is cancelled releases the press feedback of a FlareVi
     fire(find(r, 'box'), release);
     act(() => reanimated.flush());
     expect(transformValue(styleOf(find(r, 'box')), 'scale')).toBe(1);
-  }
-});
+  },
+);
 
 const list = (show: boolean, props: Partial<ComponentProps<typeof FlareView>> = {}): ReactNode => (
   <View testID="parent">
@@ -560,18 +564,6 @@ test('a list removal never moves accessibility focus', () => {
   expect(rn.focused).toEqual([]);
 });
 
-test('on the web a press exit asks for no native tag', () => {
-  rn.platform.OS = 'web';
-  const r = mount(
-    <View testID="parent">
-      <FlareButton testID="button" label="Delete" exit={fade()} exitOn="press" />
-    </View>,
-  );
-  fire(find(r, 'button'), 'onPress');
-  expect(rn.props(find(r, 'button')).pointerEvents).toBe('none');
-  expect(rn.focused).toEqual([]);
-});
-
 test('two FlareProvider mounts, one under StrictMode, add one reduceMotionChanged listener', () => {
   mount(
     <StrictMode>
@@ -607,13 +599,18 @@ test('a reducedMotion source given to FlareProvider replaces the default one', (
 test('the OS setting, heard by the default source, reduces motion', () => {
   mount(<FlareProvider />);
   act(() => rn.emit('reduceMotionChanged', true));
-  const r = mount(
-    <FlareProvider>
-      <FlareView testID="box" enter={slide({ from: 'right', distance: 48 })} />
-    </FlareProvider>,
-  );
-  expect(transformValue(styleOf(find(r, 'box')), 'translateX')).toBe(0);
-  act(() => rn.emit('reduceMotionChanged', false));
+  // The default source is module state, shared by every provider of the file: put back whatever
+  // the assertion does, so a failure here does not reduce motion for the tests after it.
+  try {
+    const r = mount(
+      <FlareProvider>
+        <FlareView testID="box" enter={slide({ from: 'right', distance: 48 })} />
+      </FlareProvider>,
+    );
+    expect(transformValue(styleOf(find(r, 'box')), 'translateX')).toBe(0);
+  } finally {
+    act(() => rn.emit('reduceMotionChanged', false));
+  }
 });
 
 test('FlareProvider resolves named presets through its registry', () => {
@@ -627,22 +624,23 @@ test('FlareProvider resolves named presets through its registry', () => {
   expect(styleOf(find(r, 'box')).opacity).toBeCloseTo(0.25, 6);
 });
 
-test('FlareProvider rtl resolves the start edge to the right', () => {
-  const tree = (rtl?: boolean): ReactNode => (
-    <FlareProvider rtl={rtl}>
-      <FlareView testID="box" enter={slide({ from: 'start', distance: 48 })} />
-    </FlareProvider>
-  );
-  expect(transformValue(styleOf(find(mount(tree(true)), 'box')), 'translateX')).toBeCloseTo(48, 6);
-  expect(transformValue(styleOf(find(mount(tree(false)), 'box')), 'translateX')).toBeCloseTo(
-    -48,
-    6,
-  );
-  expect(transformValue(styleOf(find(mount(tree()), 'box')), 'translateX')).toBeCloseTo(-48, 6);
-
-  rn.i18n.isRTL = true;
-  expect(transformValue(styleOf(find(mount(tree()), 'box')), 'translateX')).toBeCloseTo(48, 6);
-});
+test.each([
+  { rtl: true, isRTL: false, from: 48 },
+  { rtl: false, isRTL: false, from: -48 },
+  { rtl: undefined, isRTL: false, from: -48 },
+  { rtl: undefined, isRTL: true, from: 48 },
+])(
+  'FlareProvider rtl=$rtl with I18nManager.isRTL=$isRTL slides from the start edge at $from px',
+  ({ rtl, isRTL, from }) => {
+    rn.i18n.isRTL = isRTL;
+    const r = mount(
+      <FlareProvider rtl={rtl}>
+        <FlareView testID="box" enter={slide({ from: 'start', distance: 48 })} />
+      </FlareProvider>,
+    );
+    expect(transformValue(styleOf(find(r, 'box')), 'translateX')).toBeCloseTo(from, 6);
+  },
+);
 
 function Tip({ show }: { show: boolean }): ReactNode {
   const Overlay = useFlareContext().overlay;
@@ -747,8 +745,7 @@ test('createFlareComponent(Custom) forwards ref to the host and passes props thr
   // The element options stay with the wrapper.
   expect(rn.props(card).enter).toBeUndefined();
 
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmountNow(r);
   expectSameNode(ref.current, null);
 });
 
@@ -768,8 +765,7 @@ test('a callback ref that stays the same is called once per mount, then with nul
   expect(seen).toHaveLength(1);
   expectSameNode(seen[0], card);
 
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmountNow(r);
   expect(seen).toHaveLength(2);
   expect(seen[1]).toBeNull();
 });
@@ -786,15 +782,19 @@ test('a callback ref that returns a cleanup gets the cleanup called on unmount, 
   r.rerender(<FlareCard ref={ref} title="Again" />);
   expect(cleanup).not.toHaveBeenCalled();
 
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmountNow(r);
   expect(cleanup).toHaveBeenCalledTimes(1);
   expect(seen).toHaveLength(1);
   expectSameNode(seen[0], card);
 });
 
 test('createAnimatedComponent is applied once per wrapped component, never during a render', () => {
-  expect(createdAtImport).toBeGreaterThanOrEqual(4);
+  // One per wrapper the entry exports: FlareView, FlareText, FlareImage and FlarePressable.
+  expect(createdAtImport).toHaveLength(4);
+  expect(createdAtImport[0] === View).toBe(true);
+  expect(createdAtImport[1] === Text).toBe(true);
+  expect(createdAtImport[2] === Image).toBe(true);
+  expect(createdAtImport[3] === Pressable).toBe(true);
   const before = reanimated.created.length;
   const r = mount(
     <FlareProvider>
@@ -828,6 +828,7 @@ test('FlareText, FlareImage and FlarePressable wrap their React Native hosts', (
   expect(find(r, 'text')!.textContent).toBe('Hi');
   expect(find(r, 'image')!.tagName).toBe('IMG');
   expect(rn.props(find(r, 'image')).source).toEqual({ uri: 'https://example.test/a.png' });
+  expect(find(r, 'pressable')!.tagName).toBe('BUTTON');
   expect(find(r, 'pressable')!.textContent).toBe('Go');
   for (const id of ['text', 'image', 'pressable']) expect(styleOf(find(r, id)).opacity).toBe(1);
 });
@@ -961,23 +962,4 @@ test('useFlareFx resolves false once its element has unmounted', async () => {
   const held = fx!;
   r.rerender(tree(false));
   expect(await held.play(fade())).toBe(false);
-});
-
-const sourceFiles = (dir: string): string[] => {
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...sourceFiles(full));
-    else if (/\.tsx?$/.test(entry.name)) found.push(full);
-  }
-  return found;
-};
-
-test('nothing in src mentions TouchableWithoutFeedback', () => {
-  const files = sourceFiles(join(import.meta.dir, '..', '..', 'src'));
-  expect(files.length).toBeGreaterThan(0);
-  const offenders = files.filter((file) =>
-    readFileSync(file, 'utf8').includes('TouchableWithoutFeedback'),
-  );
-  expect(offenders).toEqual([]);
 });

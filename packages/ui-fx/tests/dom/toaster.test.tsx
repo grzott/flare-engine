@@ -2,14 +2,14 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { flip, slide } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
-import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
+import { FlareContext } from '../../src/runtime/provider-context';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { FlareToasterProps } from '../../src/runtime/toaster';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
-import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { createMounter, expectSameNode, installDom, type Rendered } from '../support/dom';
+import { finishAnimations } from '../support/dom-harness';
+import { installFakeAnimate } from '../support/fake-animate';
 import { advance } from '../support/fake-timers';
-import { staticReducedMotion } from '../support/fakes';
+import { createTestContext, staticReducedMotion } from '../support/fakes';
 
 installDom();
 const waapi = installFakeAnimate();
@@ -18,13 +18,7 @@ const { FlareProvider, FlareToaster, createToastStore, toast } = await import('.
 
 let store: ToastStore;
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounter();
 
 const mountToaster = (props: FlareToasterProps = {}): Rendered =>
   mount(
@@ -52,13 +46,6 @@ const toastOf = (id: string): HTMLElement =>
 
 const exiting = (id: string): boolean => toastOf(id).getAttribute('aria-hidden') === 'true';
 
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
-
 const ids = (): string[] => store.snapshot().map((record) => record.id);
 
 const pointer = (el: Element, type: 'pointerover' | 'pointerout'): void => {
@@ -75,7 +62,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   jest.useRealTimers();
 });
 
@@ -141,7 +128,7 @@ test('exit of the toaster is what a toast exits with, unless it has its own', as
   mountToaster({ exit: flip(), duration: Number.POSITIVE_INFINITY });
   show('a');
   show('b', { exit: slide({ from: 'right' }) });
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(toastOf('a').style.transformOrigin).toBe('');
   waapi.reset();
 
@@ -213,7 +200,7 @@ test('a fourth toast waits until one dismisses', async () => {
   expect(exiting('b')).toBe(true);
   expect(exiting('d')).toBe(false);
 
-  await finish(waapi.liveOn(toastOf('b')));
+  await finishAnimations(waapi.liveOn(toastOf('b')));
   expect(toasts()).toEqual(['a', 'c', 'd']);
 });
 
@@ -228,7 +215,7 @@ test('the exit preset plays before the toast is removed', async () => {
   mountToaster({ duration: Number.POSITIVE_INFINITY });
   show('a');
   const el = toastOf('a');
-  await finish(waapi.liveOn(el));
+  await finishAnimations(waapi.liveOn(el));
   const before = waapi.animations.length;
 
   act(() => store.dismiss('a'));
@@ -237,7 +224,7 @@ test('the exit preset plays before the toast is removed', async () => {
   expect(el.style.pointerEvents).toBe('none');
   expect(waapi.animations.length).toBeGreaterThan(before);
 
-  await finish(waapi.liveOn(el));
+  await finishAnimations(waapi.liveOn(el));
   expect(el.isConnected).toBe(false);
   expectSameNode(document.body.querySelector('[data-flare-toaster]'), null);
 });
@@ -250,7 +237,7 @@ test('dismiss() exits every toast, the waiting ones without showing them', async
   expect(toasts()).toEqual(['a', 'b', 'c']);
   expect(['a', 'b', 'c'].map(exiting)).toEqual([true, true, true]);
 
-  await finish(waapi.animations.filter((a) => !a.calls.includes('cancel')));
+  await finishAnimations(waapi.animations.filter((a) => !a.calls.includes('cancel')));
   expect(toasts()).toEqual([]);
 });
 
@@ -323,7 +310,7 @@ test('without a store the toaster renders the one behind toast()', async () => {
   expect(toasts()).toEqual(['a']);
 
   act(() => toast.dismiss());
-  await finish(waapi.liveOn(toastOf('a')));
+  await finishAnimations(waapi.liveOn(toastOf('a')));
   expect(toasts()).toEqual([]);
 });
 
@@ -332,15 +319,7 @@ test('two toasters, the root one and one inside a modal, render independently', 
   document.body.appendChild(dialog);
   const inner = createToastStore();
   // What a modal gives its content: an overlay inside its own top-layer element.
-  const modal: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx: null,
-    capture: null,
-    overlay: ({ children }) => createPortal(children, dialog),
-    hostFactory: null,
-    rtl: false,
-  };
+  const modal = createTestContext({ overlay: ({ children }) => createPortal(children, dialog) });
   mount(
     <FlareProvider reducedMotion={staticReducedMotion(false)}>
       <FlareToaster store={store} duration={Number.POSITIVE_INFINITY} />
@@ -361,7 +340,7 @@ test('two toasters, the root one and one inside a modal, render independently', 
   act(() => inner.dismiss());
   expect(exiting('b')).toBe(true);
   expect(exiting('a')).toBe(false);
-  await finish(waapi.liveOn(toastOf('b')));
+  await finishAnimations(waapi.liveOn(toastOf('b')));
   expect(toasts(dialog)).toEqual([]);
   expect(toasts(root)).toEqual(['a']);
   dialog.remove();

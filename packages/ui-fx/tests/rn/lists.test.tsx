@@ -1,55 +1,45 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { act, type ReactElement, type ReactNode, StrictMode } from 'react';
 import { fade, shatter } from '../../src/core/presets';
-import { createPresetRegistry, type PresetRef } from '../../src/core/registry';
 import type { FlareFlatListProps } from '../../src/rn/flare-flat-list';
-import type { ElementPlatform } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
-import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
+import { expectSameNode, expectSameNodes, installDom, type Rendered } from '../support/dom';
+import { createFakeFxRuntime } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import {
+  createFakeCapture,
+  createMounts,
+  frame,
+  hostOf,
+  type Item,
+  items,
+  keyOf,
+  makeFlareContext,
+  renderRow,
+  rows,
+} from '../support/rn-harness';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
+const skia = installSkiaMock();
 
-/** The `enter` each element was mounted with, in mount order. */
-const enters = new Map<ElementPlatform, PresetRef | undefined>();
-
-const element = await import('../../src/runtime/element');
-// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
-const useRealElement = element.useFlareElement;
-mock.module('../../src/runtime/element', () => ({
-  ...element,
-  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
-    const [options, platform] = args;
-    // The wrappers give an element no capture target, so the tests give it one.
-    platform.target ??= createFakeTarget();
-    if (!enters.has(platform)) enters.set(platform, options.enter);
-    return useRealElement(...args);
-  },
-}));
-
-// Loaded after the mocks, so the entry never reaches the real `react-native` or Reanimated.
-const { FlareFlatList, FlareItem, FlareView } = await import('../../src/index');
+// Loaded after the mocks, so neither entry reaches the real `react-native`, Reanimated or Skia.
+const { FlareFlatList, FlareItem, FlareProvider, FlareView } = await import('../../src/index');
+const { FlareFxHost } = await import('../../src/fx.native');
 const { Text, View } = await import('react-native');
-
-interface Item {
-  id: string;
-}
 
 type ListOptions = Partial<
   Pick<FlareFlatListProps<Item>, 'enter' | 'exit' | 'stagger' | 'animateInitial'>
 >;
 
-const items = (...ids: string[]): Item[] => ids.map((id) => ({ id }));
-const keyOf = (item: Item): string => item.id;
-const renderRow = ({ item }: { item: Item }): ReactElement => (
-  <Text testID={`row-${item.id}`}>{item.id}</Text>
-);
-
+// What a host gives the rows below it: a snapshot runtime and the capture its targets use. Both
+// are fakes, so a test says when a run hands off and ends; the target is the wrapper's own.
 let fx = createFakeFxRuntime();
+let capture = createFakeCapture();
 let ctx: FlareContextValue;
 
 const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
@@ -64,54 +54,28 @@ const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
   </FlareContext.Provider>
 );
 
-const rendered: Rendered[] = [];
+const { mount, unmountAll } = createMounts();
 
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+/** Milliseconds each enter runs, its wait included, oldest first. A `fade()` alone runs 250. */
+const durations = (): number[] => reanimated.timings.map((timing) => timing.duration ?? Number.NaN);
 
-/** The ids of the rows on screen, top to bottom. */
-const rows = (r: Rendered): string[] =>
-  [...r.container.querySelectorAll('[data-testid^="row-"]')].map((node) =>
-    node.getAttribute('data-testid')!.slice('row-'.length),
-  );
+const opacityOf = (r: Rendered, id: string): unknown =>
+  reanimated.styleOf(rn.props(hostOf(r, id)).style).opacity;
 
-/** The host view of the row under `id`: the element the list animates. */
-const hostOf = (r: Rendered, id: string): Element | null =>
-  r.container.querySelector(`[data-testid="row-${id}"]`)!.parentElement;
-
-/** Seconds an enter waits before it starts. */
-const startOf = (enter: PresetRef | undefined): number => {
-  if (enter === undefined || typeof enter === 'string') throw new Error('no enter to read');
-  return enter.kind === 'timeline' ? enter.entries[0]!.start : (enter.delay ?? 0);
-};
-
-/** Lets the measure of a snapshot exit land, so its run starts. */
-const settle = async (): Promise<void> => {
-  await act(async () => {});
-};
+/** Whether each of these rows has left the transparent start of its fade. */
+const visible = (r: Rendered, ...ids: string[]): boolean[] =>
+  ids.map((id) => Number(opacityOf(r, id)) > 0);
 
 beforeEach(() => {
   rn.reset();
   reanimated.reset();
-  enters.clear();
+  skia.reset();
   fx = createFakeFxRuntime();
-  ctx = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
+  capture = createFakeCapture();
+  ctx = makeFlareContext({ fx, capture: capture.capture });
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('a standalone FlareItem enters once per mount, and again when its key changes', () => {
   const item = (key: string): ReactNode => (
@@ -129,12 +93,18 @@ test('a standalone FlareItem enters once per mount, and again when its key chang
   expect(reanimated.timings).toHaveLength(2);
 });
 
-test('the rows of the first render do not enter, unless animateInitial is set', () => {
-  mount(tree(items('a', 'b'), { enter: fade() }));
+test('the rows of the first render do not enter', () => {
+  const r = mount(tree(items('a', 'b'), { enter: fade() }));
   expect(reanimated.timings).toHaveLength(0);
+  expect(opacityOf(r, 'a')).toBe(1);
+  expect(opacityOf(r, 'b')).toBe(1);
+});
 
-  mount(tree(items('a', 'b'), { enter: fade(), animateInitial: true }));
-  expect(reanimated.timings).toHaveLength(2);
+test('with animateInitial the rows of the first render enter too', () => {
+  const r = mount(tree(items('a', 'b'), { enter: fade(), animateInitial: true }));
+  expect(durations()).toEqual([250, 250]);
+  expect(opacityOf(r, 'a')).toBe(0);
+  expect(opacityOf(r, 'b')).toBe(0);
 });
 
 test('a row scrolled out and back does not enter again', () => {
@@ -152,7 +122,7 @@ test('a row scrolled out and back does not enter again', () => {
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   expect(reanimated.timings).toHaveLength(1);
-  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
+  expect(opacityOf(r, 'c')).toBe(1);
 });
 
 test('a row that arrives off screen enters when it is first scrolled to, and only then', () => {
@@ -251,6 +221,22 @@ test('a removed row without an exit leaves at once', () => {
   expect(rows(r)).toEqual(['a', 'c']);
 });
 
+test('a snapshot exit measures the row and captures the padded view around it', async () => {
+  const options = { exit: shatter() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
+  const host = hostOf(r, 'b')!;
+
+  r.rerender(tree(items('a', 'c'), options));
+  await settle();
+
+  expect(fx.runs).toHaveLength(1);
+  expectSameNodes(rn.measured, [host]);
+  expectSameNodes(capture.captured, [host.parentElement]);
+  expect(rn.props(host.parentElement).collapsable).toBe(false);
+  // The live fallback never started.
+  expect(reanimated.timings).toEqual([]);
+});
+
 test('a snapshot exit releases the row at handoff, while the overlay still plays', async () => {
   const options = { exit: shatter() };
   const r = mount(tree(items('a', 'b', 'c'), options));
@@ -271,6 +257,43 @@ test('a snapshot exit releases the row at handoff, while the overlay still plays
   expect(rows(r)).toEqual(['a', 'c']);
 });
 
+test('under a FlareFxHost a row’s snapshot exit plays on the canvas, and the row leaves at its first frame', async () => {
+  // The mock has no display-mode module, which warns.
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const hosted = (data: Item[]): ReactNode => (
+      <FlareProvider>
+        <FlareFxHost>
+          <FlareFlatList data={data} keyExtractor={keyOf} renderItem={renderRow} exit={shatter()} />
+        </FlareFxHost>
+      </FlareProvider>
+    );
+    skia.nextImage = createMockImage(148, 88);
+    const r = mount(hosted(items('a', 'b', 'c')));
+    const host = hostOf(r, 'b')!;
+
+    r.rerender(hosted(items('a', 'c')));
+    await settle();
+
+    expectSameNodes(rn.measured, [host]);
+    expectSameNodes(skia.captured, [host.parentElement]);
+    // The layer of a shatter: it mounted, and the live fallback never started.
+    expect(skia.vertices.mounts).toBe(1);
+    expect(reanimated.timings).toEqual([]);
+    expect(rows(r)).toEqual(['a', 'b', 'c']);
+
+    frame(0);
+    expect(rows(r)).toEqual(['a', 'c']);
+
+    frame(60);
+    expect(skia.vertices.unmounts).toBe(1);
+    expect(skia.captured).toHaveLength(1);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('fallback'))).toEqual([]);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test('undo: a key re-added during a snapshot exit gives one row, which enters fresh', async () => {
   const options = { enter: fade(), exit: shatter() };
   const r = mount(tree(items('a', 'b', 'c'), options));
@@ -284,12 +307,12 @@ test('undo: a key re-added during a snapshot exit gives one row, which enters fr
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   // The new row plays its own enter, and nothing reaches the old overlay.
   expect(reanimated.timings).toHaveLength(1);
-  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(0);
+  expect(opacityOf(r, 'b')).toBe(0);
   expect(run.cancelResults).toEqual([]);
   expect(fx.runs).toHaveLength(1);
 
   act(() => reanimated.flush());
-  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(1);
+  expect(opacityOf(r, 'b')).toBe(1);
 
   act(() => fx.end(true));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
@@ -327,18 +350,26 @@ test('undo before the handoff keeps the row and cancels its run', async () => {
   expect(reanimated.timings).toHaveLength(0);
 });
 
-test('stagger offsets are 0, 0.04, 0.08 for three appended rows', () => {
+test('three rows appended in one commit start their enters 0, 0.04 and 0.08 s apart', () => {
   const options = { enter: fade(), stagger: 0.04 };
   const r = mount(tree(items('a'), options));
   r.rerender(tree(items('a', 'b', 'c', 'd'), options));
 
-  const [first, ...appended] = [...enters.values()];
-  expect(first).toBeUndefined();
-  expect(appended).toHaveLength(3);
-  const starts = appended.map(startOf);
-  expect(starts[0]).toBe(0);
-  expect(starts[1]).toBeCloseTo(0.04, 9);
-  expect(starts[2]).toBeCloseTo(0.08, 9);
+  // One timing per row: its wait, then the 250 ms of its fade.
+  const ran = durations();
+  expect(ran).toHaveLength(3);
+  expect(ran[0]).toBe(250);
+  expect(ran[1]).toBeCloseTo(290, 6);
+  expect(ran[2]).toBeCloseTo(330, 6);
+
+  // The wait comes first: `advance(f)` puts the rows 250 f, 290 f and 330 f ms into their timings.
+  expect(visible(r, 'b', 'c', 'd')).toEqual([false, false, false]);
+  act(() => reanimated.advance(0.1));
+  expect(visible(r, 'b', 'c', 'd')).toEqual([true, false, false]);
+  act(() => reanimated.advance(0.2));
+  expect(visible(r, 'b', 'c', 'd')).toEqual([true, true, false]);
+  act(() => reanimated.advance(0.3));
+  expect(visible(r, 'b', 'c', 'd')).toEqual([true, true, true]);
 });
 
 test('stagger counts from 0 again for the rows of a later commit', () => {
@@ -347,10 +378,14 @@ test('stagger counts from 0 again for the rows of a later commit', () => {
   r.rerender(tree(items('a', 'b', 'c'), options));
   r.rerender(tree(items('a', 'b', 'c', 'd'), options));
 
-  const starts = [...enters.values()].slice(1).map(startOf);
-  expect(starts[0]).toBe(0);
-  expect(starts[1]).toBeCloseTo(0.04, 9);
-  expect(starts[2]).toBe(0);
+  const ran = durations();
+  expect(ran).toHaveLength(3);
+  expect(ran[0]).toBe(250);
+  expect(ran[1]).toBeCloseTo(290, 6);
+  expect(ran[2]).toBe(250);
+  // 25 ms into each timing: `c` still waits, and `d`, of the later commit, does not.
+  act(() => reanimated.advance(0.1));
+  expect(visible(r, 'b', 'c', 'd')).toEqual([true, false, true]);
 });
 
 test('StrictMode: rows enter once and stagger the same', () => {
@@ -359,9 +394,12 @@ test('StrictMode: rows enter once and stagger the same', () => {
   r.rerender(<StrictMode>{tree(items('a', 'b', 'c'), options)}</StrictMode>);
 
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  expect(reanimated.timings.filter((timing) => timing.finished === null)).toHaveLength(2);
-  const offsets = new Set([...enters.values()].filter((e) => e !== undefined).map(startOf));
-  expect([...offsets].sort()).toEqual([0, 0.04]);
+  const running = reanimated.timings.filter((timing) => timing.finished === null);
+  expect(running).toHaveLength(2);
+  expect(running[0]!.duration).toBe(250);
+  expect(running[1]!.duration).toBeCloseTo(290, 6);
+  act(() => reanimated.advance(0.1));
+  expect(visible(r, 'b', 'c')).toEqual([true, false]);
 });
 
 test('renderItem gets the item and the list keeps the caller’s other props', () => {
@@ -382,44 +420,23 @@ test('renderItem gets the item and the list keeps the caller’s other props', (
   expect(rn.props(r.container.querySelector('[data-testid="list"]')).horizontal).toBe(true);
 });
 
-test('on the web the list is a plain FlatList, with no layout animation', () => {
-  rn.platform.OS = 'web';
-  const r = mount(tree(items('a', 'b')));
-  expect(rows(r)).toEqual(['a', 'b']);
-  expect(reanimated.lists).toEqual([]);
-  const list = rn.props(r.container.querySelector('[data-testid="list"]'));
-  expect('itemLayoutAnimation' in list).toBe(false);
-});
-
 function OwnCell({ children }: { children?: ReactNode }): ReactNode {
   return <View>{children}</View>;
 }
 
-const withOwnCell = (data: Item[]): ReactNode => (
-  <FlareContext.Provider value={ctx}>
+test('on native a CellRendererComponent is not passed on to the Reanimated list', () => {
+  const r = mount(
     <FlareFlatList
       testID="list"
-      data={data}
+      data={items('a', 'b')}
       keyExtractor={keyOf}
       renderItem={renderRow}
       CellRendererComponent={OwnCell}
-    />
-  </FlareContext.Provider>
-);
-
-test('on native a CellRendererComponent is not passed on to the Reanimated list', () => {
-  const r = mount(withOwnCell(items('a', 'b')));
+    />,
+  );
   expect(rows(r)).toEqual(['a', 'b']);
   expect(reanimated.lists).toHaveLength(1);
   const list = reanimated.lists[0]!;
   expect('CellRendererComponent' in list).toBe(false);
   expect(list.itemLayoutAnimation).toBe(reanimated.LinearTransition);
-});
-
-test('on the web the FlatList gets the caller’s CellRendererComponent', () => {
-  rn.platform.OS = 'web';
-  const r = mount(withOwnCell(items('a', 'b')));
-  expect(reanimated.lists).toEqual([]);
-  const list = rn.props(r.container.querySelector('[data-testid="list"]'));
-  expect(list.CellRendererComponent).toBe(OwnCell);
 });

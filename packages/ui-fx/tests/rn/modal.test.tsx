@@ -1,21 +1,16 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { act, type ReactNode, StrictMode, useLayoutEffect, useState } from 'react';
+import { act, type ReactNode, StrictMode, useState } from 'react';
 import { fade, shatter, slide } from '../../src/core/presets';
-import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
-import { ContextProbe, done, firstFrame } from '../fx/native/support';
-import {
-  expectNotSameNode,
-  expectSameNode,
-  installDom,
-  type Rendered,
-  render,
-} from '../support/dom';
+import { done, firstFrame } from '../fx/native/support';
+import { ContextProbe } from '../support/context-probe';
+import { expectNotSameNode, expectSameNode, installDom } from '../support/dom';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import { createMounts, markLayerEffects } from '../support/rn-harness';
 import { settle } from '../support/run';
 
 installDom();
@@ -30,14 +25,9 @@ const { FlareModal, FlareProvider, FlareToaster, createToastStore } = await impo
 const { NativeFxHost } = await import('../../src/fx/native/host');
 const { View } = await import('react-native');
 
-const rendered: Rendered[] = [];
 const still = staticReducedMotion(false);
 
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 type Props = Partial<FlareModalProps>;
 
@@ -97,9 +87,7 @@ beforeEach(() => {
   skia.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('a visible modal is a transparent Modal with no animation of its own, around a backdrop and its children', () => {
   mount(tree());
@@ -338,15 +326,7 @@ test('the modal keeps the registry, reduced motion and direction of the provider
 });
 
 test('a shatter exit inside the modal draws on the nested host, not the root host', async () => {
-  const layers: EffectLayerProps[] = [];
-  // Every preset draws with a layer that leaves a mark in the canvas it is mounted in.
-  function MarkLayer(props: EffectLayerProps): ReactNode {
-    useLayoutEffect(() => {
-      layers.push(props);
-    }, [props]);
-    return <i data-fx-layer="" />;
-  }
-  const effects: NativeEffects = () => ({ sprites: () => 0, Layer: MarkLayer });
+  const { layers, effects } = markLayerEffects();
   const hosted = (props: Props): ReactNode => (
     <FlareProvider reducedMotion={still}>
       <NativeFxHost effects={effects}>{modal({ exit: shatter(), ...props })}</NativeFxHost>

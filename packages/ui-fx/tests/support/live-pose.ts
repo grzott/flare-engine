@@ -1,4 +1,9 @@
-import { LIVE_POSE_STRIDE, type LivePose } from '../../src/core/live';
+import {
+  type CompiledLive,
+  LIVE_POSE_STRIDE,
+  type LivePose,
+  livePoseAtInto,
+} from '../../src/core/live';
 
 /** A pose with every channel at 0, so a test sees each channel the evaluator writes. */
 export const zeroLivePose = (): LivePose => ({
@@ -23,6 +28,17 @@ export const restLivePose = (): LivePose => ({
   brightness: 1,
   shadowEdge: 1,
 });
+
+/**
+ * The pose of `c` at `t` seconds, as a new object. `pressT`, 0..1, blends the pose of a press
+ * preset in.
+ */
+export const livePoseAt = (c: CompiledLive, t: number, direction: 1 | -1, pressT = 0): LivePose =>
+  livePoseAtInto(c, t, direction, pressT, zeroLivePose());
+
+/** The pose `c` ends on: at rest when it enters, in its away state when it exits. */
+export const liveEndPose = (c: CompiledLive, direction: 1 | -1): LivePose =>
+  livePoseAt(c, c.duration, direction);
 
 /**
  * The columns of a row `sampleLivePosesInto` writes, which are the `LivePose` fields in order.

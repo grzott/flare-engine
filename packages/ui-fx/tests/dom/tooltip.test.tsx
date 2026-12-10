@@ -2,13 +2,13 @@ import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { type Placement, placeFloatingInto, type RectLike } from '../../src/core/placement';
-import { createPresetRegistry } from '../../src/core/registry';
-import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
+import { FlareContext } from '../../src/runtime/provider-context';
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
-import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { createMounter, expectSameNode, installDom } from '../support/dom';
+import { finishAnimations } from '../support/dom-harness';
+import { installFakeAnimate } from '../support/fake-animate';
 import { advance } from '../support/fake-timers';
-import { staticReducedMotion } from '../support/fakes';
+import { createTestContext, staticReducedMotion } from '../support/fakes';
 
 installDom();
 const waapi = installFakeAnimate();
@@ -30,13 +30,7 @@ Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: E
   return new DOMRect(0, 0, 0, 0);
 };
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounter();
 
 const tree = (props: Partial<FlareTooltipProps> = {}): ReactNode => (
   <FlareProvider reducedMotion={staticReducedMotion(false)}>
@@ -68,13 +62,6 @@ const pointer = (type: string): void =>
 
 const click = (): void => fire(trigger(), new MouseEvent('click', { bubbles: true }));
 
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
-
 const viewport = (): RectLike => ({
   x: 0,
   y: 0,
@@ -100,7 +87,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   jest.useRealTimers();
 });
 
@@ -232,7 +219,7 @@ test('Escape closes it, and it is removed once its exit has played', async () =>
   mount(tree({ trigger: 'press' }));
   click();
   const el = bubble();
-  await finish(waapi.liveOn(el));
+  await finishAnimations(waapi.liveOn(el));
   const before = waapi.animations.length;
 
   fire(document, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -240,7 +227,7 @@ test('Escape closes it, and it is removed once its exit has played', async () =>
   expect(exiting()).toBe(true);
   expect(waapi.animations.length).toBeGreaterThan(before);
 
-  await finish(waapi.liveOn(el));
+  await finishAnimations(waapi.liveOn(el));
   expectSameNode(slot(), null);
 });
 
@@ -263,7 +250,7 @@ test('the bubble is a tooltip that describes the anchor’s element while it sho
   expect(trigger().getAttribute('aria-describedby')).toBe(bubble().id);
 
   click();
-  await finish(waapi.liveOn(bubble()));
+  await finishAnimations(waapi.liveOn(bubble()));
   expect(trigger().hasAttribute('aria-describedby')).toBe(false);
 });
 
@@ -283,7 +270,7 @@ test('a child that is described already keeps its own description beside the bub
   expect(trigger().parentElement!.hasAttribute('aria-describedby')).toBe(false);
 
   click();
-  await finish(waapi.liveOn(bubble()));
+  await finishAnimations(waapi.liveOn(bubble()));
   expect(trigger().getAttribute('aria-describedby')).toBe('hint');
 });
 
@@ -321,15 +308,7 @@ test('an anchor inside a modal uses the modal’s own overlay', () => {
   const dialog = document.createElement('dialog');
   document.body.appendChild(dialog);
   // What a modal gives its content: an overlay inside its own top-layer element.
-  const modal: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx: null,
-    capture: null,
-    overlay: ({ children }) => createPortal(children, dialog),
-    hostFactory: null,
-    rtl: false,
-  };
+  const modal = createTestContext({ overlay: ({ children }) => createPortal(children, dialog) });
   mount(
     <FlareProvider reducedMotion={staticReducedMotion(false)}>
       <FlareContext.Provider value={modal}>

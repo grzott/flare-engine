@@ -61,6 +61,34 @@ export const render = (el: ReactNode): Rendered => {
   };
 };
 
+export interface Mounter {
+  /** Renders `el` into a new container, and remembers it for `unmountAll`. */
+  mount(el: ReactNode): Rendered;
+  /** Unmounts `r` now and forgets it. Every other root stays for `unmountAll`. */
+  unmount(r: Rendered): void;
+  /** Unmounts every root still mounted. Call it from the file's `afterEach`. */
+  unmountAll(): void;
+}
+
+/** The roots one test file mounts, so that none outlives the test that mounted it. */
+export const createMounter = (): Mounter => {
+  const mounted = new Set<Rendered>();
+  const unmount = (r: Rendered): void => {
+    if (mounted.delete(r)) r.unmount();
+  };
+  return {
+    mount(el) {
+      const r = render(el);
+      mounted.add(r);
+      return r;
+    },
+    unmount,
+    unmountAll() {
+      for (const r of [...mounted]) unmount(r);
+    },
+  };
+};
+
 const MAX_NAME_CHARS = 60;
 const MAX_MARKUP_CHARS = 200;
 

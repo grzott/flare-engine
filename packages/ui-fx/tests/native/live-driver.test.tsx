@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, type ReactNode } from 'react';
 import { defineLivePreset } from '../../src/core/custom';
-import { type CompiledLive, compileLive, type LivePose, livePoseAtInto } from '../../src/core/live';
+import { type CompiledLive, compileLive } from '../../src/core/live';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import type { LiveDriver } from '../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../support/dom';
+import { createMounter, installDom } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 
@@ -23,20 +23,6 @@ interface Style {
   filter?: { brightness: number }[];
 }
 
-const restPose = (): LivePose => ({
-  tx: 0,
-  ty: 0,
-  rotationDeg: 0,
-  rotateXDeg: 0,
-  rotateYDeg: 0,
-  perspective: 0,
-  scale: 1,
-  opacity: 1,
-  brightness: 1,
-  shadowEdge: 1,
-  shadowOpacity: 0,
-});
-
 const TRANSFORM_KEYS = [
   'perspective',
   'translateX',
@@ -50,15 +36,13 @@ const TRANSFORM_KEYS = [
 const compiled = (preset: Parameters<typeof compileLive>[0]): CompiledLive =>
   compileLive(preset, 100, 40, false);
 
-const rendered: Rendered[] = [];
+const mounter = createMounter();
 
 beforeEach(() => {
   reanimated.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(mounter.unmountAll);
 
 interface Harness {
   driver: LiveDriver;
@@ -68,28 +52,29 @@ interface Harness {
   style(): Style;
   /** The style of the shadow overlay, evaluated now. */
   shadowStyle(): { opacity: number };
-  rerender(): void;
+  /** Renders again, with the arguments the hook was mounted with unless others are given. */
+  rerender(hiddenUntilPlay?: boolean, resetKey?: string): void;
 }
 
-function mount(hiddenUntilPlay?: boolean): Harness {
+function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
   const drivers: LiveDriver[] = [];
   let styleProp: unknown = null;
   let shadowProp: unknown = null;
-  function Probe(): ReactNode {
-    const { driver, style, shadowStyle } = useNativeLiveDriver(hiddenUntilPlay);
+  function Probe({ hide, reset }: { hide?: boolean; reset?: string }): ReactNode {
+    const { driver, style, shadowStyle } = useNativeLiveDriver(hide, reset);
     drivers.push(driver);
     styleProp = style;
     shadowProp = shadowStyle;
     return null;
   }
-  const r = render(<Probe />);
-  rendered.push(r);
+  const r = mounter.mount(<Probe hide={hiddenUntilPlay} reset={resetKey} />);
   return {
     driver: drivers[0]!,
     drivers,
     style: () => reanimated.styleOf(styleProp) as unknown as Style,
     shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as { opacity: number },
-    rerender: () => r.rerender(<Probe />),
+    rerender: (hide = hiddenUntilPlay, reset = resetKey) =>
+      r.rerender(<Probe hide={hide} reset={reset} />),
   };
 }
 
@@ -172,16 +157,22 @@ test('t runs from 0 to the duration, linearly, over duration × 1000 ms', () => 
   expect(timing.easing).toBe(reanimated.linear);
 });
 
-test('the transform list keeps its seven entries across frames and presets', () => {
+test.each([
+  { plays: 'a fade, then a slide', enters: fade(), exits: slide({ from: 'right' }) },
+  { plays: 'a flip, then a fade', enters: flip(), exits: fade() },
+])('the transform list keeps its seven entries in every frame of $plays', ({ enters, exits }) => {
   const h = mount();
   expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
 
-  act(() => h.driver.play(compiled(fade()), 1, { onEnd() {} }));
+  act(() => h.driver.play(compiled(enters), 1, { onEnd() {} }));
   expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
   act(() => reanimated.advance(0.5));
   expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
+  act(() => reanimated.flush());
+  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
 
-  act(() => h.driver.play(compiled(slide({ from: 'right' })), -1, { onEnd() {} }));
+  act(() => h.driver.play(compiled(exits), -1, { onEnd() {} }));
+  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
   act(() => reanimated.advance(0.5));
   expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
   act(() => reanimated.flush());
@@ -194,21 +185,6 @@ test('a preset without 3D gets perspective 100000', () => {
   expect(c.uses3d).toBe(false);
   act(() => h.driver.play(c, 1, { onEnd() {} }));
   expect(transformValue(h.style(), 'perspective')).toBe(100000);
-});
-
-test('a flip and a fade both keep the seven-entry transform list', () => {
-  const h = mount();
-  act(() => h.driver.play(compiled(flip()), 1, { onEnd() {} }));
-  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
-  act(() => reanimated.advance(0.5));
-  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
-  act(() => reanimated.flush());
-  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
-
-  act(() => h.driver.play(compiled(fade()), -1, { onEnd() {} }));
-  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
-  act(() => reanimated.flush());
-  expect(keysOf(h.style())).toEqual(TRANSFORM_KEYS);
 });
 
 test('an entering flip starts edge-on and invisible at its perspective, and ends flat', () => {
@@ -279,33 +255,21 @@ test('the style evaluates the pose of a custom live preset', () => {
   expect(h.style().opacity).toBe(1);
 });
 
-const sourceFiles = (dir: string): string[] => {
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...sourceFiles(full));
-    else if (/\.tsx?$/.test(entry.name)) found.push(full);
-  }
-  return found;
-};
-
 test('the shadow of a live emerge follows the pose: its opacity, and the brightness of the element', () => {
   const h = mount();
   const c = compiled(emerge({ duration: 0.4, easing: 'linear', shadow: { opacity: 0.5, lag: 0 } }));
-  const pose = restPose();
   act(() => h.driver.play(c, 1, { onEnd() {} }));
 
-  livePoseAtInto(c, 0, 1, 0, pose);
-  expect(pose.shadowOpacity).toBeCloseTo(0.5, 6);
-  expect(h.shadowStyle()).toEqual({ opacity: pose.shadowOpacity });
-  expect(h.style().filter).toEqual([{ brightness: pose.brightness }]);
+  // The shadow starts at its opacity of 0.5, which darkens the element to half its brightness.
+  expect(Object.keys(h.shadowStyle())).toEqual(['opacity']);
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.5, 6);
+  expect(h.style().filter).toHaveLength(1);
+  expect(Object.keys(h.style().filter![0]!)).toEqual(['brightness']);
   expect(h.style().filter![0]!.brightness).toBeCloseTo(0.5, 6);
 
+  // A quarter of the way, on a linear easing: a quarter of the shadow is gone.
   act(() => reanimated.advance(0.25));
-  livePoseAtInto(c, 0.1, 1, 0, pose);
-  expect(h.shadowStyle().opacity).toBeCloseTo(pose.shadowOpacity, 5);
   expect(h.shadowStyle().opacity).toBeCloseTo(0.375, 5);
-  expect(h.style().filter![0]!.brightness).toBeCloseTo(pose.brightness, 5);
   expect(h.style().filter![0]!.brightness).toBeCloseTo(0.625, 5);
 
   act(() => reanimated.flush());
@@ -357,7 +321,7 @@ test('only a live emerge sets a filter, and without one the shadow is transparen
   expect('filter' in h.style()).toBe(false);
 });
 
-test('a live emerge never sets experimental_backgroundImage, in any frame or in the source', () => {
+test('a live emerge never sets experimental_backgroundImage, in any frame', () => {
   const h = mount();
   const keys = new Set<string>();
   const collect = (): void => {
@@ -373,7 +337,20 @@ test('a live emerge never sets experimental_backgroundImage, in any frame or in 
     collect();
   }
   expect([...keys].sort()).toEqual(['filter', 'opacity', 'transform']);
+});
 
+const sourceFiles = (dir: string): string[] => {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...sourceFiles(full));
+    else if (/\.tsx?$/.test(entry.name)) found.push(full);
+  }
+  return found;
+};
+
+// A scan of the text, so a comment that names the property counts as well as code that sets it.
+test('no source file of the native driver or the RN wrappers names backgroundImage', () => {
   const src = join(import.meta.dir, '..', '..', 'src');
   const files = [...sourceFiles(join(src, 'native')), ...sourceFiles(join(src, 'rn'))];
   expect(files.length).toBeGreaterThan(0);
@@ -484,6 +461,22 @@ test('reverse retraces the pose from where it is, and ends the play unfinished',
   expect(onEnd).toHaveBeenCalledTimes(1);
 });
 
+test('reverse leaves a scrubbed play alone: no timing starts, and it does not end', () => {
+  const h = mount();
+  const progress = { value: 0.5 };
+  const onEnd = mock((_finished: boolean) => {});
+  act(() => h.driver.play(compiled(fade({ easing: 'linear' })), -1, { progress, onEnd }));
+  expect(h.style().opacity).toBeCloseTo(0.5, 5);
+
+  act(() => h.driver.reverse());
+  expect(onEnd).not.toHaveBeenCalled();
+  expect(reanimated.timings).toEqual([]);
+
+  // The play still follows the progress.
+  progress.value = 1;
+  expect(h.style().opacity).toBe(0);
+});
+
 test('cancel holds the current pose and ends with finished false, once', () => {
   const h = mount();
   const onEnd = mock((_finished: boolean) => {});
@@ -535,47 +528,54 @@ test('dispose stops the timing without calling onEnd', () => {
   expect(onEnd).not.toHaveBeenCalled();
 });
 
-test('a new reset key puts the driver back as it was made, and the play it ends gets no onEnd', () => {
-  let driver: LiveDriver | null = null;
-  let styleProp: unknown = null;
-  function Probe({ hide, resetKey }: { hide: boolean; resetKey: string }): ReactNode {
-    const live = useNativeLiveDriver(hide, resetKey);
-    driver = live.driver;
-    styleProp = live.style;
-    return null;
-  }
-  const style = (): Style => reanimated.styleOf(styleProp) as unknown as Style;
-  const r = render(<Probe hide={false} resetKey="a" />);
-  rendered.push(r);
-  const made = driver!;
-
+/** A driver under reset key "a", half way through an exiting fade with a press held half down. */
+const midPlay = (): { h: Harness; onEnd: ReturnType<typeof mock<(finished: boolean) => void>> } => {
+  const h = mount(false, 'a');
   const onEnd = mock((_finished: boolean) => {});
-  act(() => made.play(compiled(fade({ duration: 0.4, easing: 'linear' })), -1, { onEnd }));
-  act(() => made.setPressed(true, compiled(press({ scale: 0.9 }))));
+  act(() => h.driver.play(compiled(fade({ duration: 0.4, easing: 'linear' })), -1, { onEnd }));
+  act(() => h.driver.setPressed(true, compiled(press({ scale: 0.5 }))));
   act(() => reanimated.advance(0.5));
-  made.hidden.value = 1;
+  return { h, onEnd };
+};
 
-  // The same key, whatever else changes, resets nothing.
-  r.rerender(<Probe hide={true} resetKey="a" />);
-  expect(made.hidden.value).toBe(1);
-  made.hidden.value = 0;
-  expect(style().opacity).toBeCloseTo(0.5, 5);
-  made.hidden.value = 1;
+test('the same reset key, whatever else changes, resets nothing', () => {
+  const { h, onEnd } = midPlay();
+  h.rerender(true, 'a');
 
-  r.rerender(<Probe hide={false} resetKey="b" />);
-  expect(driver as LiveDriver | null).toBe(made);
-  expect(made.hidden.value).toBe(0);
-  expect(style().opacity).toBe(1);
-  expect(transformValue(style(), 'scale')).toBe(1);
-  act(() => reanimated.flush());
-  expect(style().opacity).toBe(1);
+  // A reset with this render's hiddenUntilPlay would have hidden the element at rest.
+  expect(h.driver.hidden.value).toBe(0);
+  expect(h.style().opacity).toBeCloseTo(0.5, 5);
+  expect(transformValue(h.style(), 'scale')).toBeCloseTo(0.75, 5);
   expect(onEnd).not.toHaveBeenCalled();
+  act(() => reanimated.flush());
+  expect(onEnd.mock.calls).toEqual([[true]]);
+});
 
-  r.rerender(<Probe hide={true} resetKey="c" />);
-  expect(style().opacity).toBe(0);
-  act(() => made.play(compiled(slide({ from: 'bottom', distance: 30 })), 1, { onEnd() {} }));
-  expect(style().opacity).toBe(1);
-  expect(made.hidden.value).toBe(0);
+test('a new reset key puts the driver at rest, shown, and the play it ends gets no onEnd', () => {
+  const { h, onEnd } = midPlay();
+  h.driver.hidden.value = 1;
+  h.rerender(false, 'b');
+
+  expect(h.drivers.at(-1)).toBe(h.driver);
+  expect(h.driver.hidden.value).toBe(0);
+  expect(h.style().opacity).toBe(1);
+  expect(transformValue(h.style(), 'scale')).toBe(1);
+  act(() => reanimated.flush());
+  expect(h.style().opacity).toBe(1);
+  expect(onEnd).not.toHaveBeenCalled();
+});
+
+test('a new reset key takes the hiddenUntilPlay of its render: hidden until the next play', () => {
+  const h = mount(false, 'a');
+  expect(h.style().opacity).toBe(1);
+
+  h.rerender(true, 'b');
+  expect(h.driver.hidden.value).toBe(1);
+  expect(h.style().opacity).toBe(0);
+
+  act(() => h.driver.play(compiled(slide({ from: 'bottom', distance: 30 })), 1, { onEnd() {} }));
+  expect(h.style().opacity).toBe(1);
+  expect(h.driver.hidden.value).toBe(0);
 });
 
 test('the driver is the same object on every render', () => {

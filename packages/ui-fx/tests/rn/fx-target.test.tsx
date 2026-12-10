@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
-import { ContextProbe } from '../fx/native/support';
-import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
+import { ContextProbe } from '../support/context-probe';
+import { expectSameNode, expectSameNodes, installDom, type Rendered } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import { createMounts, frame, silenceWarnings } from '../support/rn-harness';
 import { settle } from '../support/run';
 
 installDom();
@@ -19,25 +20,13 @@ const skia = installSkiaMock();
 const { FlareProvider, FlareView, useFlareFx } = await import('../../src/index');
 const { CAPTURE_PADDING, FlareFxHost } = await import('../../src/fx.native');
 
-const warn = spyOn(console, 'warn').mockImplementation(() => {});
+// The mock has no display-mode module, which warns at every handoff.
+const warn = silenceWarnings();
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 const find = (r: Rendered, testID: string): Element | null =>
   r.container.querySelector(`[data-testid="${testID}"]`);
-
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
 
 beforeEach(() => {
   rn.reset();
@@ -46,9 +35,7 @@ beforeEach(() => {
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 type Wrap = (children: ReactNode) => ReactNode;
 
@@ -101,14 +88,11 @@ test('without a host a wrapper renders its host view and nothing around it', () 
 });
 
 test('a FlareProvider alone adds no view around a wrapper either', () => {
-  const bare = mount(<FlareView testID="box" />);
   const provided = mount(underProvider(<FlareView testID="box" />));
 
-  expect(find(provided, 'box')?.parentElement?.tagName).toBe(
-    find(bare, 'box')?.parentElement?.tagName,
-  );
-  expect(rn.props(find(provided, 'box')).collapsable).toBeUndefined();
-  expect(() => rn.props(find(provided, 'box')?.parentElement ?? null)).toThrow();
+  // The provider's overlay layer follows the wrapper; nothing is around it.
+  expectSameNode(find(provided, 'box')?.parentElement, provided.container);
+  expectSameNode(provided.container.firstElementChild, find(provided, 'box'));
 });
 
 test('under a host a wrapper sits in a view Fabric may not flatten, padded by the capture padding', () => {

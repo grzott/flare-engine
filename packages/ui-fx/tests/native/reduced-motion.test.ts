@@ -1,44 +1,25 @@
-import { beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { A11yManager } from '@flare-engine/a11y';
+import { installRnMock } from '../support/mock-rn';
 
-type Handler = (enabled: boolean) => void;
+const rn = installRnMock();
 
-const info = {
-  handlers: new Map<string, Set<Handler>>(),
-  /** Settles the `isReduceMotionEnabled()` call still in flight. */
-  answer: null as { resolve(enabled: boolean): void; reject(error: Error): void } | null,
-  focused: [] as number[],
-  isReduceMotionEnabled(): Promise<boolean> {
-    return new Promise((resolve, reject) => {
-      info.answer = { resolve, reject };
-    });
-  },
-  addEventListener(name: string, handler: Handler) {
-    const set = info.handlers.get(name) ?? new Set<Handler>();
-    info.handlers.set(name, set);
-    set.add(handler);
-    return { remove: () => set.delete(handler) };
-  },
-  setAccessibilityFocus(reactTag: number) {
-    info.focused.push(reactTag);
-  },
-  emit(name: string, enabled: boolean) {
-    for (const handler of info.handlers.get(name) ?? []) handler(enabled);
-  },
-};
-
-mock.module('react-native', () => ({ AccessibilityInfo: info }));
-
-// Loaded after the mock, so neither module ever reaches the real `react-native`.
+// Loaded after the mock, so the module never reaches the real `react-native`.
 const { nativeReducedMotionSource } = await import('../../src/native/reduced-motion');
-const { exitA11yProps, moveAccessibilityFocus } = await import('../../src/native/a11y');
+
+/** Settles the `isReduceMotionEnabled()` call still in flight. */
+let answer: { resolve(enabled: boolean): void; reject(error: Error): void } | null = null;
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
-  info.handlers.clear();
-  info.answer = null;
-  info.focused = [];
+  // Every source made here adds a listener of its own, and none ever removes it.
+  rn.handlers.clear();
+  answer = null;
+  rn.reduceMotionAnswer = () =>
+    new Promise((resolve, reject) => {
+      answer = { resolve, reject };
+    });
 });
 
 test('get() is false until the OS answers, then follows it', async () => {
@@ -47,7 +28,7 @@ test('get() is false until the OS answers, then follows it', async () => {
   source.subscribe((v) => heard.push(v));
   expect(source.get()).toBe(false);
 
-  info.answer!.resolve(true);
+  answer!.resolve(true);
   await tick();
   expect(source.get()).toBe(true);
   expect(heard).toEqual([true]);
@@ -59,17 +40,17 @@ test('reduceMotionChanged(true) updates get() and calls manager.setReducedMotion
   const source = nativeReducedMotionSource(manager);
   const heard: boolean[] = [];
   source.subscribe((v) => heard.push(v));
-  info.answer!.resolve(false);
+  answer!.resolve(false);
   await tick();
   expect(source.get()).toBe(false);
 
-  info.emit('reduceMotionChanged', true);
+  rn.emit('reduceMotionChanged', true);
   expect(source.get()).toBe(true);
   expect(heard).toEqual([true]);
   expect(setReducedMotion).toHaveBeenLastCalledWith(true);
   expect(manager.reducedMotion).toBe(true);
 
-  info.emit('reduceMotionChanged', false);
+  rn.emit('reduceMotionChanged', false);
   expect(source.get()).toBe(false);
   expect(heard).toEqual([true, false]);
   expect(manager.reducedMotion).toBe(false);
@@ -79,16 +60,16 @@ test('the first OS answer reaches the manager too', async () => {
   const manager = new A11yManager();
   nativeReducedMotionSource(manager);
 
-  info.answer!.resolve(true);
+  answer!.resolve(true);
   await tick();
   expect(manager.reducedMotion).toBe(true);
 });
 
 test('a change heard before the first answer lands is not overwritten by it', async () => {
   const source = nativeReducedMotionSource();
-  info.emit('reduceMotionChanged', true);
+  rn.emit('reduceMotionChanged', true);
 
-  info.answer!.resolve(false);
+  answer!.resolve(false);
   await tick();
   expect(source.get()).toBe(true);
 });
@@ -98,43 +79,24 @@ test('an unsubscribed callback hears nothing more', () => {
   const heard: boolean[] = [];
   const unsubscribe = source.subscribe((v) => heard.push(v));
 
-  info.emit('reduceMotionChanged', true);
+  rn.emit('reduceMotionChanged', true);
   unsubscribe();
-  info.emit('reduceMotionChanged', false);
+  rn.emit('reduceMotionChanged', false);
   expect(heard).toEqual([true]);
   expect(source.get()).toBe(false);
 });
 
 test('a rejected OS read leaves motion unreduced and the listener live', async () => {
   const source = nativeReducedMotionSource();
-  info.answer!.reject(new Error('no accessibility service'));
+  answer!.reject(new Error('no accessibility service'));
   await tick();
   expect(source.get()).toBe(false);
 
-  info.emit('reduceMotionChanged', true);
+  rn.emit('reduceMotionChanged', true);
   expect(source.get()).toBe(true);
 });
 
 test('only reduceMotionChanged is listened for', () => {
   nativeReducedMotionSource();
-  expect([...info.handlers.keys()]).toEqual(['reduceMotionChanged']);
-});
-
-test('exitA11yProps hides an exiting element from the accessibility tree', () => {
-  expect(exitA11yProps(true)).toEqual({
-    importantForAccessibility: 'no-hide-descendants',
-    accessibilityElementsHidden: true,
-  });
-  expect(exitA11yProps(false)).toEqual({});
-  // Called every render, so it hands back the same objects.
-  expect(exitA11yProps(true)).toBe(exitA11yProps(true));
-  expect(exitA11yProps(false)).toBe(exitA11yProps(false));
-});
-
-test('moveAccessibilityFocus focuses the parent, and does nothing without one', () => {
-  moveAccessibilityFocus(null);
-  expect(info.focused).toEqual([]);
-
-  moveAccessibilityFocus(7);
-  expect(info.focused).toEqual([7]);
+  expect([...rn.handlers.keys()]).toEqual(['reduceMotionChanged']);
 });

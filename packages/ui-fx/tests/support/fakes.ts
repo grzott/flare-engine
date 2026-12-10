@@ -1,6 +1,7 @@
 import type { CompiledLive } from '../../src/core/live';
 import type { RectLike } from '../../src/core/placement';
 import type { SnapshotPreset } from '../../src/core/presets';
+import { createPresetRegistry } from '../../src/core/registry';
 import type {
   FxImage,
   FxRunOptions,
@@ -10,6 +11,7 @@ import type {
   ProgressSource,
   ReducedMotionSource,
 } from '../../src/runtime/contracts';
+import type { FlareContextValue } from '../../src/runtime/provider-context';
 
 export interface FakePlay {
   c: CompiledLive;
@@ -228,4 +230,20 @@ export const createFakeFxRuntime = (): FakeFxRuntime => {
 export const staticReducedMotion = (reduced: boolean): ReducedMotionSource => ({
   get: () => reduced,
   subscribe: () => () => {},
+});
+
+/**
+ * A context value as an element finds it under no provider and no FX host: an empty registry,
+ * motion never reduced, no snapshot runtime, no capture, no overlay, left to right. `over`
+ * replaces the fields a test is about.
+ */
+export const createTestContext = (over: Partial<FlareContextValue> = {}): FlareContextValue => ({
+  registry: createPresetRegistry(),
+  reducedMotion: staticReducedMotion(false),
+  fx: null,
+  capture: null,
+  overlay: null,
+  hostFactory: null,
+  rtl: false,
+  ...over,
 });

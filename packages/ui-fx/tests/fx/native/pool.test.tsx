@@ -2,37 +2,35 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { disintegrate } from '../../../src/core/presets';
 import type { NativeEffects } from '../../../src/fx/native/host';
 import type { FxRuntime } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { installSkiaMock } from '../../support/mock-skia';
 import { settle, start } from '../../support/run';
-import { ContextProbe, cancel, done, firstFrame, freshHost, layerEffects, layers } from './support';
+import {
+  atlasProp,
+  sprites as atlasSprites,
+  transforms as atlasTransforms,
+  cancel,
+  displayMode,
+  done,
+  firstFrame,
+  freshHost,
+  layerEffects,
+  layers,
+  mountHost,
+  unmountAll,
+} from './support';
 
 installDom();
 installRnMock();
 installReanimatedMock();
 const skia = installSkiaMock();
+displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
 const { createSpritePool, SPRITE_POOL_CAPACITY } = await import('../../../src/fx/native/pool');
 let { NativeFxHost } = await import('../../../src/fx/native/host');
-
-interface Xform {
-  scos: number;
-  ssin: number;
-  tx: number;
-  ty: number;
-}
-
-interface SrcRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-const rendered: Rendered[] = [];
 
 beforeEach(async () => {
   // The host remembers that it warned of a full pool for the life of the process, so each test
@@ -41,36 +39,10 @@ beforeEach(async () => {
   skia.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-  layers.length = 0;
-});
+afterEach(unmountAll);
 
-function mount(effects: NativeEffects): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <NativeFxHost effects={effects}>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </NativeFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
-
-/** An animated prop of the mounted `<Atlas>`, evaluated now. */
-const atlasProp = (name: string): unknown => {
-  const props = skia.atlas.props;
-  if (props === null) throw new Error('no <Atlas> was rendered');
-  return (props[name] as { value: unknown }).value;
-};
-const atlasTransforms = (): Xform[] => atlasProp('transforms') as Xform[];
-const atlasSprites = (): SrcRect[] => atlasProp('sprites') as SrcRect[];
+const mount = (effects: NativeEffects): FxRuntime =>
+  mountHost(<NativeFxHost effects={effects} />).fx;
 
 describe('createSpritePool', () => {
   test('starts with every sprite idle, at zero scale', () => {
@@ -256,7 +228,7 @@ describe('the host pool', () => {
 
   test('the atlas draws from the capture of the run that claimed, and lets go of it after', async () => {
     const fx = mount(layerEffects(10));
-    const image = (): unknown => atlasProp('image');
+    const image = (): unknown => atlasProp<unknown>('image');
     expect(image()).toBeNull();
 
     const { target } = start(fx, disintegrate());

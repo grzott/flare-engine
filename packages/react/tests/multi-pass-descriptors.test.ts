@@ -1,16 +1,10 @@
-import { describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import type {
   CompiledPassLike,
   PostFxChainLike,
   PostFxRuntimeLike,
   SkiaModuleLike,
 } from '../src/skia-bridge.js';
-
-// Resolve @flare-engine/render to its frame-renderer source so this file does
-// not depend on a built or stale dist.
-const realRender = await import('../../render/src/frame-renderer.js');
-mock.module('@flare-engine/render', () => ({ ...realRender }));
-
 import { createSkiaFrameRenderer } from '../src/skia-bridge.js';
 
 // ---------------------------------------------------------------------------

@@ -33,7 +33,14 @@
     },
     "@flare-engine/benchmarks#test": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**", "tests/**", "package.json", "tsconfig.json", "results/**"]
+      "inputs": [
+        "src/**",
+        "tests/**",
+        "package.json",
+        "tsconfig.json",
+        "results/**",
+        "$TURBO_ROOT$/docs/references/benchmarks.md"
+      ]
     },
     "@flare-engine/benchmarks#bench:promote": {
       "dependsOn": ["^build"],

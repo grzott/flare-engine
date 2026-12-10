@@ -71,15 +71,28 @@ describe('createGame', () => {
     }
   });
 
-  it('uses provided assetLoader', () => {
-    let called = false;
-    const loader = async () => {
-      called = true;
-      return null;
-    };
-    const game = createGame({ assetLoader: loader });
-    // Load a single entry to confirm the loader is wired
-    game.assets.load([{ key: 'test', type: 'json', path: 'test.json' }]);
-    expect(called).toBe(true);
+  it('uses provided assetLoader', async () => {
+    const sentinel = { loadedBy: 'test-loader' };
+    const requested: string[] = [];
+    const game = createGame({
+      assetLoader: async (entry) => {
+        requested.push(entry.path);
+        return sentinel;
+      },
+    });
+
+    await game.assets.load([{ key: 'test', type: 'json', path: 'test.json' }]);
+
+    expect(requested).toEqual(['test.json']);
+    expect(game.assets.get('test')).toBe(sentinel);
+  });
+
+  it('defaults to a loader that resolves every entry to null', async () => {
+    const game = createGame();
+
+    await game.assets.load([{ key: 'test', type: 'json', path: 'test.json' }]);
+
+    expect(game.assets.has('test')).toBe(true);
+    expect(game.assets.get('test')).toBeNull();
   });
 });

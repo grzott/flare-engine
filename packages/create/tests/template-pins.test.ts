@@ -1,13 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TEMPLATE_IDS } from './support/template-ids';
 
 interface TemplateManifest {
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
 }
-
-const TEMPLATE_IDS = ['blank', 'shmup', 'topdown'] as const;
 
 const EXPO_COMPANIONS = ['expo', 'expo-status-bar', '@expo/metro-runtime'] as const;
 

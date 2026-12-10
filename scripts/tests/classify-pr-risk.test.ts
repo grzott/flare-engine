@@ -3,12 +3,21 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ChangedFile, ClassifyInput, RiskPolicy } from '../classify-pr-risk.mjs';
+import type { ChangedFile, ClassifyInput, RiskPolicy, RiskVerdict } from '../classify-pr-risk.mjs';
 import { classifyPrRisk, collectInput, isMajorBump } from '../classify-pr-risk.mjs';
 
-const policy: RiskPolicy = JSON.parse(
+const livePolicy: RiskPolicy = JSON.parse(
   readFileSync(join(import.meta.dir, '..', '..', '.github', 'risk-policy.json'), 'utf8'),
 );
+
+// The mechanism tests run on this fixture, so an edit to the live policy cannot break or
+// satisfy them. What the live policy holds is pinned by the table at the end of this file.
+const policy: RiskPolicy = {
+  heldGlobs: ['**/.claude/**', '**/CLAUDE.md'],
+  manifestGlobs: ['**/package.json', 'bun.lock'],
+  dependencyBots: ['dependabot[bot]'],
+  exportScopeGlobs: ['packages/*/src/**'],
+};
 
 function file(
   path: string,
@@ -360,6 +369,67 @@ describe('collectInput — a real diff between two commits', () => {
         'manifest fields changed in packages/a/package.json',
       ]),
     );
+  });
+});
+
+describe('the live risk policy', () => {
+  // One row per held glob, with a root and a nested path where the glob spans directories.
+  const HELD: [glob: string, paths: string[]][] = [
+    ['**/.claude/**', ['.claude/settings.json', 'packages/x/.claude/agents/a.md']],
+    ['**/AGENTS.md', ['AGENTS.md', 'packages/x/AGENTS.md']],
+    ['**/CLAUDE.md', ['CLAUDE.md', 'packages/x/CLAUDE.md']],
+    ['.github/**', ['.github/risk-policy.json', '.github/workflows/ci.yml']],
+    ['.husky/**', ['.husky/pre-commit']],
+    ['docs/design/adr-*.md', ['docs/design/adr-0007-scaffolder-rename.md']],
+    ['.changeset/config.json', ['.changeset/config.json']],
+    ['LICENSE', ['LICENSE']],
+    ['**/LICENSE', ['packages/x/LICENSE']],
+    ['NOTICE', ['NOTICE']],
+    ['**/NOTICE', ['packages/x/NOTICE']],
+    ['TRADEMARK.md', ['TRADEMARK.md']],
+    ['README.md', ['README.md']],
+    ['SECURITY.md', ['SECURITY.md']],
+    ['**/CHANGELOG.md', ['CHANGELOG.md', 'packages/x/CHANGELOG.md']],
+    ['biome.json', ['biome.json']],
+    ['tsconfig.json', ['tsconfig.json']],
+    ['turbo.json', ['turbo.json']],
+    ['.perf-baseline.json', ['.perf-baseline.json']],
+    ['scripts/check-*.mjs', ['scripts/check-deps-tiers.mjs']],
+    ['scripts/classify-pr-risk.mjs', ['scripts/classify-pr-risk.mjs']],
+    ['scripts/risk-gate.mjs', ['scripts/risk-gate.mjs']],
+    ['scripts/audit-tarballs.mjs', ['scripts/audit-tarballs.mjs']],
+    ['scripts/scan-history.mjs', ['scripts/scan-history.mjs']],
+    ['scripts/runner/**', ['scripts/runner/loop.sh']],
+  ];
+
+  it.each(HELD.flatMap(([glob, paths]) => paths.map((path) => [path, glob])))(
+    'holds %s (%s)',
+    (path, glob) => {
+      const change = input({ files: [file(path, 'M')] });
+      const held: RiskVerdict = { risk: 'held', reasons: [`held path ${path}`] };
+      expect(classifyPrRisk(change, livePolicy)).toEqual(held);
+      // Globs overlap (`LICENSE` and `**/LICENSE`), so also show this row's glob holds it alone.
+      expect(classifyPrRisk(change, { ...livePolicy, heldGlobs: [glob] })).toEqual(held);
+    },
+  );
+
+  it('has a row above for every held glob, so a new glob cannot go unpinned', () => {
+    expect(HELD.map(([glob]) => glob).sort()).toEqual([...livePolicy.heldGlobs].sort());
+  });
+
+  it.each([
+    'packages/math/src/vec2.ts',
+    'packages/math/tests/vec2.test.ts',
+    'docs/design/architecture.md',
+    'docs/plans/roadmap.md',
+    'packages/x/README.md',
+    'scripts/tests/check-deps-tiers.test.ts',
+    'scripts/sync-labels.mjs',
+  ])('leaves %s to the checks', (path) => {
+    expect(classifyPrRisk(input({ files: [file(path, 'M')] }), livePolicy)).toEqual({
+      risk: 'auto',
+      reasons: [],
+    });
   });
 });
 

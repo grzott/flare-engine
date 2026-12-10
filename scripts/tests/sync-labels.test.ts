@@ -9,10 +9,13 @@ describe('planLabelChanges', () => {
     expect(planLabelChanges([], [ready])).toEqual({ create: [ready], update: [] });
   });
 
-  it('updates a label whose color or description differs', () => {
+  it('updates a label whose color differs', () => {
     const recolored = { ...ready, color: 'ffffff' };
-    const reworded = { ...ready, description: 'old words' };
     expect(planLabelChanges([recolored], [ready])).toEqual({ create: [], update: [ready] });
+  });
+
+  it('updates a label whose description differs', () => {
+    const reworded = { ...ready, description: 'old words' };
     expect(planLabelChanges([reworded], [ready])).toEqual({ create: [], update: [ready] });
   });
 

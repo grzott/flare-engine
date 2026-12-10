@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { filesUnder } from '../support/source-scan';
 
 const PKG = join(import.meta.dir, '..', '..');
 const SRC = join(PKG, 'src');
@@ -103,16 +104,6 @@ const workletsIn = (text: string): string[] =>
 /** The name of every worklet function in `files`, sorted, one entry per function. */
 const workletsOf = (files: readonly string[]): string[] =>
   files.flatMap((file) => workletsIn(readFileSync(file, 'utf8'))).sort();
-
-const filesUnder = (dir: string, extension: RegExp): string[] => {
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...filesUnder(full, extension));
-    else if (extension.test(entry.name)) found.push(full);
-  }
-  return found;
-};
 
 const sourceFiles = (): string[] => filesUnder(SRC, /\.tsx?$/);
 const esmFiles = (): string[] => filesUnder(DIST, /\.mjs$/);

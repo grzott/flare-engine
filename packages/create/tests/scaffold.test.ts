@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -74,27 +74,31 @@ describe('detectPackageManager', () => {
     expect(detectPackageManager('bun')).toBe('bun');
   });
 
-  test('falls back to bun when nothing is detected', () => {
+  function withUserAgent<T>(value: string, fn: () => T): T {
     const prev = process.env.npm_config_user_agent;
-    process.env.npm_config_user_agent = '';
+    process.env.npm_config_user_agent = value;
     try {
-      expect(detectPackageManager(undefined)).toBe('bun');
+      return fn();
     } finally {
       if (prev === undefined) delete process.env.npm_config_user_agent;
       else process.env.npm_config_user_agent = prev;
     }
+  }
+
+  test('falls back to bun when nothing is detected', () => {
+    expect(withUserAgent('', () => detectPackageManager(undefined))).toBe('bun');
   });
 
-  test('reads npm_config_user_agent', () => {
-    const prev = process.env.npm_config_user_agent;
-    process.env.npm_config_user_agent = 'pnpm/8.0.0 node/20';
-    try {
-      expect(detectPackageManager(undefined)).toBe('pnpm');
-    } finally {
-      if (prev === undefined) delete process.env.npm_config_user_agent;
-      else process.env.npm_config_user_agent = prev;
-    }
-  });
+  for (const [agent, expected] of [
+    ['bun/1.3.0 npm/? node/v24.3.0', 'bun'],
+    ['npm/10.8.2 node/v20.17.0', 'npm'],
+    ['yarn/4.5.0 npm/? node/v20.17.0', 'npm'],
+    ['pnpm/8.0.0 node/20', 'pnpm'],
+  ] as const) {
+    test(`reads npm_config_user_agent "${agent}" as ${expected}`, () => {
+      expect(withUserAgent(agent, () => detectPackageManager(undefined))).toBe(expected);
+    });
+  }
 });
 
 describe('isValidAppName', () => {
@@ -186,25 +190,48 @@ describe('scaffoldApp', () => {
     ).rejects.toThrow(/invalid app name/);
   });
 
-  test('scaffolds topdown and shmup templates', async () => {
-    for (const id of ['topdown', 'shmup'] as const) {
-      const base = await tmp();
-      const target = join(base, id);
-      const r = await scaffoldApp({
-        name: id,
-        template: id,
-        targetDir: target,
-        skipInstall: true,
-        templatesDir: TEMPLATES_DIR,
-      });
-      expect(r.template).toBe(id);
-      const app = await readFile(join(target, 'src', 'App.tsx'), 'utf8');
-      if (id === 'topdown') {
-        expect(app).toContain('camera.follow');
-        expect(app).toContain('TilemapRenderer');
-      }
-      if (id === 'shmup') expect(app).toContain('setupShmup');
-    }
+  async function scaffoldTemplate(id: TemplateId): Promise<{ app: string; flareDeps: string[] }> {
+    const target = join(await tmp(), id);
+    const r = await scaffoldApp({
+      name: id,
+      template: id,
+      targetDir: target,
+      skipInstall: true,
+      templatesDir: TEMPLATES_DIR,
+    });
+    expect(r.template).toBe(id);
+    const pkg = JSON.parse(await readFile(join(target, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    return {
+      app: await readFile(join(target, 'src', 'App.tsx'), 'utf8'),
+      flareDeps: Object.keys(pkg.dependencies)
+        .filter((name) => name.startsWith('@flare-engine/'))
+        .sort(),
+    };
+  }
+
+  test('scaffolds the topdown template with its engine dependencies', async () => {
+    const { app, flareDeps } = await scaffoldTemplate('topdown');
+    expect(flareDeps).toEqual([
+      '@flare-engine/engine',
+      '@flare-engine/physics',
+      '@flare-engine/react',
+      '@flare-engine/tilemap',
+    ]);
+    expect(app).toContain('camera.follow');
+    expect(app).toContain('TilemapRenderer');
+  });
+
+  test('scaffolds the shmup template with its engine dependencies', async () => {
+    const { app, flareDeps } = await scaffoldTemplate('shmup');
+    expect(flareDeps).toEqual([
+      '@flare-engine/ecs',
+      '@flare-engine/engine',
+      '@flare-engine/react',
+      '@flare-engine/render',
+    ]);
+    expect(app).toContain('setupShmup');
   });
 
   test('throws on unknown template', async () => {
@@ -241,7 +268,7 @@ describe('scaffoldApp', () => {
     ).rejects.toThrow(/already exists/);
   });
 
-  test('copies dotfiles like .gitignore', async () => {
+  test('renames the packed gitignore to .gitignore', async () => {
     const base = await tmp();
     const target = join(base, 'with-dotfiles');
     await scaffoldApp({
@@ -253,6 +280,7 @@ describe('scaffoldApp', () => {
     });
     const info = await stat(join(target, '.gitignore'));
     expect(info.isFile()).toBe(true);
+    expect(existsSync(join(target, 'gitignore'))).toBe(false);
   });
 });
 

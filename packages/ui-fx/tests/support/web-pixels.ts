@@ -3,13 +3,11 @@
  * to draw a shader over that capture on a CPU surface as the web effects do, and readers for the
  * bytes that come back.
  */
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import type { CanvasKit, Image as CKImage, RuntimeEffect } from 'canvaskit-wasm';
 
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
+// Wherever the package manager put `canvaskit-wasm`: hoisted to the repo root, or not.
+const WASM_PATH = createRequire(import.meta.url).resolve('canvaskit-wasm/bin/full/canvaskit.wasm');
 
 /** The element's size in layout pixels. */
 export const W = 100;

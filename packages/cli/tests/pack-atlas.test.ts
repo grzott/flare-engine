@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -18,8 +18,15 @@ async function makeSprite(path: string, w: number, h: number, r: number, g: numb
     .toFile(path);
 }
 
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
 async function setup(): Promise<{ inDir: string; outDir: string }> {
   const base = await mkdtemp(join(tmpdir(), 'flare-cli-pack-'));
+  tempDirs.push(base);
   const inDir = join(base, 'in');
   const outDir = join(base, 'out');
   await mkdir(inDir, { recursive: true });

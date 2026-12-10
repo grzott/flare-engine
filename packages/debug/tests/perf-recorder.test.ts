@@ -104,12 +104,19 @@ describe('createPerfRecorder — percentile correctness', () => {
     expect(s?.mean).toBeCloseTo(4.5, 4);
   });
 
-  test('p50 on uniform 10ms samples returns ~10ms', () => {
-    // Use a ring of exactly 4 samples all at the same value via a sync tick
+  test('every percentile of four uniform 10ms samples is exactly 10ms', () => {
+    const s = recordSamples(4, [10, 10, 10, 10]);
+    expect(s?.count).toBe(4);
+    expect(s?.min).toBe(10);
+    expect(s?.p50).toBe(10);
+    expect(s?.p95).toBe(10);
+    expect(s?.p99).toBe(10);
+    expect(s?.max).toBe(10);
+    expect(s?.mean).toBe(10);
+  });
+
+  test('percentiles are finite, non-negative and ordered on real-clock samples', () => {
     const rec = createPerfRecorder({ label: 'test', ringSize: 4 });
-    // Simulate 4 section samples: each begin/end pair records elapsed time.
-    // Because we can't freeze performance.now(), we inject by calling beginSection
-    // then endSection immediately — elapsed will be ~0ms. Instead test structure.
     for (let i = 0; i < 4; i++) {
       rec.beginSection('s');
       rec.endSection('s');
@@ -127,22 +134,6 @@ describe('createPerfRecorder — percentile correctness', () => {
     expect((s?.p50 ?? 0) <= (s?.p95 ?? 0)).toBe(true);
     expect((s?.p95 ?? 0) <= (s?.p99 ?? 0)).toBe(true);
     expect((s?.p99 ?? 0) <= (s?.max ?? 0)).toBe(true);
-  });
-
-  test('percentile ordering invariant holds for any filled ring', () => {
-    const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
-    for (let i = 0; i < 10; i++) {
-      rec.beginSection('work');
-      rec.endSection('work');
-    }
-    const report = rec.flush();
-    const s = report.sections.find((x) => x.name === 'work');
-    expect(s).toBeDefined();
-    if (!s) return;
-    expect(s.min <= s.p50).toBe(true);
-    expect(s.p50 <= s.p95).toBe(true);
-    expect(s.p95 <= s.p99).toBe(true);
-    expect(s.p99 <= s.max).toBe(true);
   });
 });
 

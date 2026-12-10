@@ -1,11 +1,5 @@
-import { describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import type { SkImageLike } from '@flare-engine/assets';
-
-// Resolve @flare-engine/render to its frame-renderer source so this file does
-// not depend on a built or stale dist.
-const realRender = await import('../../render/src/frame-renderer.js');
-mock.module('@flare-engine/render', () => ({ ...realRender }));
-
 import type { SkOffscreenSurfaceLike } from '../src/index.js';
 import {
   type RenderShapesOpts,

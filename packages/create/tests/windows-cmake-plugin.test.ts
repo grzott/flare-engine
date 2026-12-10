@@ -11,6 +11,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TEMPLATE_IDS } from './support/template-ids';
 
 interface RegResult {
   error?: Error;
@@ -44,7 +45,6 @@ interface WindowsCmakePlugin {
   applyWindowsCmake(options: ApplyOptions): { cmakeDir: string; installed: boolean } | null;
 }
 
-const TEMPLATE_IDS = ['blank', 'shmup', 'topdown'] as const;
 const PLUGIN_REF = './plugins/with-windows-cmake';
 const TEMPLATES_DIR = join(__dirname, '..', 'templates');
 const pluginPath = (id: string): string =>
@@ -255,8 +255,7 @@ describe('applyWindowsCmake', () => {
     const result = plugin.applyWindowsCmake(options());
     const cmakeDir = `${forward(sdk)}/cmake/3.31.6`;
     expect(result).toEqual({ cmakeDir, installed: false });
-    expect(readFileSync(propsPath, 'utf8')).toBe(`cmake.dir=${cmakeDir}
-`);
+    expect(readFileSync(propsPath, 'utf8')).toBe(`cmake.dir=${cmakeDir}\n`);
     expect(warnings).toHaveLength(1);
   });
 

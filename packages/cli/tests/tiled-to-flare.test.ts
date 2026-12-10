@@ -1,13 +1,21 @@
-import { describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseTiled } from '@flare-engine/tilemap';
 import { convertTiled } from '../src/tiled-to-flare.js';
 
+const tempDirs: string[] = [];
+
 async function tmp(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'flare-cli-tiled-'));
+  const dir = await mkdtemp(join(tmpdir(), 'flare-cli-tiled-'));
+  tempDirs.push(dir);
+  return dir;
 }
+
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
 
 const BASE_TMJ = {
   width: 4,
@@ -97,6 +105,26 @@ describe('convertTiled', () => {
     await readFile(r.outPath, 'utf8');
   });
 
+  test('default out path strips a .json extension too', async () => {
+    const dir = await tmp();
+    const inPath = join(dir, 'map.json');
+    await writeFile(inPath, JSON.stringify(BASE_TMJ));
+
+    const r = await convertTiled({ input: inPath });
+    expect(r.outPath).toBe(join(dir, 'map.flare.json'));
+    await readFile(r.outPath, 'utf8');
+  });
+
+  test('default out path keeps an extension that is neither .tmj nor .json', async () => {
+    const dir = await tmp();
+    const inPath = join(dir, 'map.tiled');
+    await writeFile(inPath, JSON.stringify(BASE_TMJ));
+
+    const r = await convertTiled({ input: inPath });
+    expect(r.outPath).toBe(join(dir, 'map.tiled.flare.json'));
+    await readFile(r.outPath, 'utf8');
+  });
+
   test('flattens group layers', async () => {
     const dir = await tmp();
     const inPath = join(dir, 'grouped.tmj');
@@ -122,6 +150,9 @@ describe('convertTiled', () => {
     const r = await convertTiled({ input: inPath, out: join(dir, 'out.json') });
     expect(r.layers.length).toBe(1);
     expect(r.layers[0]?.name).toBe('nested');
+    // The nested layer omits both fields, so these are the converter's defaults.
+    expect(r.layers[0]?.visible).toBe(true);
+    expect(r.layers[0]?.opacity).toBe(1);
   });
 
   test('resolves external tilesets when embedTilesets=true', async () => {

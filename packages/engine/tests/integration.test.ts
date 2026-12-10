@@ -15,6 +15,7 @@ import {
 import { createSpriteSheet } from '@flare-engine/assets';
 import { GameLoop } from '@flare-engine/core';
 import {
+  createMovementSystem,
   defineComponent,
   defineSystem,
   World as ECSWorld,
@@ -49,27 +50,35 @@ const Anim = defineComponent('Anim', () => createSpriteAnimator(_animSheet));
 // ─── 1. ECS + Physics ────────────────────────────────────────────────────────
 
 describe('ECS + Physics: entity positions drive collision world', () => {
-  it('collision fires when ECS positions overlap', () => {
+  /** Registers a body at the entity's ECS Position, so that value is the collider's only source. */
+  function addBodyAtPosition(world: World, cworld: CollisionWorld, id: number): void {
+    const pos = world.get(id, Position);
+    if (pos === undefined) throw new Error(`entity ${id} has no Position`);
+    cworld.add(id, AABB(20, 20), pos.x, pos.y);
+  }
+
+  it('collision starts only for the bodies whose ECS positions overlap', () => {
     const world = new World();
     const cworld = new CollisionWorld();
 
     const e1 = world.spawn();
     const e2 = world.spawn();
+    const far = world.spawn();
 
-    world.add(e1, Position, { x: 0, y: 0 });
-    world.add(e2, Position, { x: 5, y: 0 });
+    world.add(e1, Position, { x: 100, y: 40 });
+    world.add(e2, Position, { x: 105, y: 40 });
+    world.add(far, Position, { x: 300, y: 40 });
 
-    cworld.add(e1, AABB(20, 20), 0, 0);
-    cworld.add(e2, AABB(20, 20), 5, 0);
+    for (const id of [e1, e2, far]) addBodyAtPosition(world, cworld, id);
 
     const starts: CollisionPair[] = [];
     cworld.onCollisionStart.add((p) => starts.push(p));
 
     cworld.step();
-    expect(starts.length).toBe(1);
+    expect(starts.map((p) => [p.entityA, p.entityB].sort((a, b) => a - b))).toEqual([[e1, e2]]);
   });
 
-  it('collision end fires when ECS entity destroyed', () => {
+  it('collision end fires when the body of a destroyed ECS entity is reaped', () => {
     const world = new World();
     const cworld = new CollisionWorld();
 
@@ -78,18 +87,24 @@ describe('ECS + Physics: entity positions drive collision world', () => {
 
     world.add(e1, Position, { x: 0, y: 0 });
     world.add(e2, Position, { x: 5, y: 0 });
-    cworld.add(e1, AABB(20, 20), 0, 0);
-    cworld.add(e2, AABB(20, 20), 5, 0);
+    for (const id of [e1, e2]) addBodyAtPosition(world, cworld, id);
 
     cworld.step(); // start collision
 
     const ends: CollisionPair[] = [];
     cworld.onCollisionEnd.add((p) => ends.push(p));
 
-    // Destroying ECS entity and removing from physics should fire exit signal
-    world.destroy(e2);
-    cworld.remove(e2);
+    // The ECS world decides which bodies leave: only an entity it no longer
+    // holds is removed from the collision world.
+    const reap = () => {
+      for (const id of [e1, e2]) if (!world.exists(id)) cworld.remove(id);
+    };
 
+    reap();
+    expect(ends.length).toBe(0);
+
+    world.destroy(e2);
+    reap();
     expect(ends.length).toBe(1);
   });
 
@@ -136,16 +151,21 @@ describe('ECS + Animation: SpriteAnimator ticks via world', () => {
     const e = world.spawn();
     world.add(e, Anim);
 
+    const animSystem = defineSystem(world.query(Anim), (query, dt, w) => {
+      for (const id of query.entities) updateAnimator(w.get(id, Anim)!, dt);
+    });
+    world.addSystem(animSystem.worldFn);
+
     const animState = world.get(e, Anim)!;
     playAnimation(animState, 'walk');
     expect(animState.frameIndex).toBe(0);
 
     // Advance past one frame duration
-    updateAnimator(animState, 0.15);
+    world.step(0.15);
     expect(animState.frameIndex).toBe(1);
 
     // Advance two more frames
-    updateAnimator(animState, 0.2);
+    world.step(0.2);
     expect(animState.frameIndex).toBe(0); // looped back
   });
 });
@@ -154,24 +174,32 @@ describe('ECS + Animation: SpriteAnimator ticks via world', () => {
 
 describe('TweenManager + GameLoop: values update each frame', () => {
   it('tween reaches target when loop steps enough dt', () => {
+    const loop = new GameLoop({ maxDt: 1 });
     const mgr = createTweenManager();
     const tw = tween(0, 100, 1.0); // 0 → 100 over 1 second
     mgr.tweens.push(tw);
+    loop.onUpdate.add((dt) => updateTweens(mgr, dt));
 
-    // Step past duration (floating point: 10 × 0.1 ≠ 1.0 exactly)
-    updateTweens(mgr, 0.5);
-    updateTweens(mgr, 0.6); // total 1.1s > 1.0s duration
+    loop.step(0.5);
+    expect(tw.done).toBe(false);
 
+    // Step past duration: total 1.1s > 1.0s, and the value stops at the target.
+    loop.step(0.6);
     expect(tw.done).toBe(true);
     expect(tw.value).toBe(100);
   });
 
   it('tween auto-removed from manager after completion', () => {
+    const loop = new GameLoop({ maxDt: 1 });
     const mgr = createTweenManager();
     const tw = tween(0, 1, 0.5);
     mgr.tweens.push(tw);
+    loop.onUpdate.add((dt) => updateTweens(mgr, dt));
 
-    updateTweens(mgr, 1.0); // complete in one step
+    loop.step(0.25);
+    expect(mgr.tweens.length).toBe(1);
+
+    loop.step(1.0); // complete in one step
     expect(mgr.tweens.length).toBe(0);
   });
 
@@ -294,14 +322,16 @@ describe('Full loop: GameLoop drives ECS + physics + tweens in one frame', () =>
       collisionFired = true;
     });
 
+    // The movement system is the only thing that moves e1, so world.step matters.
+    world.addSystem(createMovementSystem(world).worldFn);
+
     // Wire into loop
+    let fixedSteps = 0;
     loop.onFixedUpdate.add((fixedDt) => {
-      // Move e1 by velocity
-      const pos = world.get(e1, Position)!;
-      const vel = world.get(e1, Velocity)!;
-      pos.x += vel.x * fixedDt;
-      cworld.setPosition(e1, pos.x, pos.y);
+      fixedSteps++;
       world.step(fixedDt);
+      const pos = world.get(e1, Position)!;
+      cworld.setPosition(e1, pos.x, pos.y);
       cworld.step(); // physics runs every fixed step
     });
     loop.onUpdate.add((dt) => {
@@ -311,8 +341,10 @@ describe('Full loop: GameLoop drives ECS + physics + tweens in one frame', () =>
     // Run 60 frames worth of fixed steps via a single 1s step
     loop.step(1.0);
 
+    // 1 s at fixedDt 1/60 is 60 steps; accumulator rounding may leave the last one pending.
+    expect([59, 60]).toContain(fixedSteps);
     const finalPos = world.get(e1, Position)!;
-    expect(finalPos.x).toBeGreaterThan(40); // moved significantly
+    expect(finalPos.x).toBeCloseTo((fixedSteps * 100) / 60, 6);
     expect(collisionFired).toBe(true); // collided with e2
     expect(valueTween.done).toBe(true); // tween completed
   });

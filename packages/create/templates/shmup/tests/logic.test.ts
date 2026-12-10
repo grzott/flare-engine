@@ -159,6 +159,29 @@ describe('spawnEnemy', () => {
     for (const _ of state.enemyQuery) count++;
     expect(count).toBe(MAX_ENEMIES);
   });
+
+  test('enemies culled at the bottom bound return their Positions to the enemy pool', () => {
+    const world = new World();
+    const { bounds, stateRef } = setupShmup(world);
+    const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
+    stateRef.current = state;
+
+    bounds.minX = -1000; bounds.maxX = 1000;
+    bounds.minY = -1000; bounds.maxY = 100;
+
+    for (let i = 0; i < 3; i++) spawnEnemy(world, state, 100, FAKE_SPRITE);
+    expect(state.enemyPool.length).toBe(MAX_ENEMIES - 3);
+
+    // 80 px/s downward from y = -16: one second leaves them at 64, still inside.
+    world.step(1);
+    expect(positionsOf(world, state.enemyQuery).length).toBe(3);
+
+    // A second step puts them at 144, past maxY = 100.
+    world.step(1);
+    expect(positionsOf(world, state.enemyQuery)).toEqual([]);
+    expect(state.enemyPool.length).toBe(MAX_ENEMIES);
+    expect(state.bulletPool.length).toBe(MAX_BULLETS);
+  });
 });
 
 // ─── Collision and score ──────────────────────────────────────────────────────
@@ -205,6 +228,33 @@ describe('stepShmup collision', () => {
     expect(eCount).toBe(0);
 
     // Positions returned to pools — zero leak.
+    expect(state.bulletPool.length).toBe(MAX_BULLETS);
+    expect(state.enemyPool.length).toBe(MAX_ENEMIES);
+  });
+
+  test('two bullets on one enemy count one kill and return both bullet Positions', () => {
+    const world = new World();
+    const { stateRef } = setupShmup(world);
+    const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
+    stateRef.current = state;
+
+    fireBullet(world, state, 100, 100, FAKE_SPRITE);
+    fireBullet(world, state, 100, 100, FAKE_SPRITE);
+    spawnEnemy(world, state, 100, FAKE_SPRITE);
+
+    const enemyId = state.enemyQuery.entities[0];
+    if (enemyId === undefined) throw new Error('expected one enemy');
+    const ePos = world.get(enemyId, Position);
+    if (ePos === undefined) throw new Error('expected the enemy to have a Position');
+    ePos.y = 100;
+
+    // dt = 0.001 keeps both timers idle, so only collision detection runs.
+    const kills = stepShmup(world, state, 0.001, 0, 900);
+
+    expect(kills).toBe(1);
+    expect(state.score).toBe(1);
+    expect(positionsOf(world, state.bulletQuery)).toEqual([]);
+    expect(positionsOf(world, state.enemyQuery)).toEqual([]);
     expect(state.bulletPool.length).toBe(MAX_BULLETS);
     expect(state.enemyPool.length).toBe(MAX_ENEMIES);
   });

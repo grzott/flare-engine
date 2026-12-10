@@ -1415,7 +1415,7 @@ Each wavefront is an analytic Gaussian-enveloped wave packet (not a raw PDE): un
 | API | Description |
 | --- | --- |
 | `createScalarField(width, height, cell, edge?)` | Returns `ScalarField` backed by two ping-pong `Float32Array`s (zero alloc after construction). `edge` = `'toroidal'` (default, wrapping — tiling fields) or `'clamp'` (edge-clamped — bounded playfields). |
-| `ScalarField` | `w/h/cols/rows/cell`; `sample(x,y)` bilinear; `gradient(x,y,out)` central-difference ∇; `deposit(x,y,amount)` additive splat; `erode(x,y,radiusPx,mul)` radial multiply; `step(diffuseRate,decayRate,maxVal)`; `meanValue(stride)`; `maxValue(stride)`; `localMean(x,y,radiusPx)`; `toRGBA(out,norm,low,mid,hi,knot)`; `resize(w,h)`. |
+| `ScalarField` | `w/h/cols/rows/cell`; `sample(x,y)` bilinear; `gradient(x,y,out)` central-difference ∇; `deposit(x,y,amount)` additive splat; `erode(x,y,radiusPx,mul)` radial multiply; `step(diffuseRate,decayRate,maxVal)`; `meanValue(stride)`; `maxValue(stride)`; `localMean(x,y,radiusPx)` disc mean; `toRGBA(out,norm,low,mid,hi,knot)`; `resize(w,h)`. |
 
 `step` runs a separable 3×3 box-blur diffuse (ping-pong, lerped by `diffuseRate`) then multiplicative `decayRate`, clamping every cell to `maxVal` (`Infinity` = no clamp — the runaway-source stability guard). Pure diffuse (`decayRate=1`) conserves total mass. `gradient` writes the field slope into `out` — read its negation for chemotaxis / obstacle steering (build a second field as an occupancy map and follow `−gradient`). `toRGBA` packs a palette-binned low→mid→hi→knot ramp with brightness folded into rgb so dim cells add nothing under additive blend.
 

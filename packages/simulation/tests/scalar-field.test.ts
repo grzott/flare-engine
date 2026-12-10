@@ -63,6 +63,27 @@ describe('ScalarField', () => {
     expect(f.localMean(22, 22, 8)).toBe(0);
   });
 
+  test('localMean averages the disc of cells, not the square around it', () => {
+    // Query cell (5, 5), centre (22, 22); a one-cell radius covers that cell and its 4 neighbours.
+    const corner = createScalarField(40, 40, 4);
+    corner.deposit(26, 26, 1); // cell (6, 6), diagonal to the query cell
+    expect(corner.localMean(22, 22, 4)).toBe(0);
+
+    const centre = createScalarField(40, 40, 4);
+    centre.deposit(22, 22, 1);
+    expect(centre.localMean(22, 22, 4)).toBe(1 / 5);
+
+    const side = createScalarField(40, 40, 4);
+    side.deposit(26, 22, 1); // cell (6, 5), right of the query cell
+    expect(side.localMean(22, 22, 4)).toBe(1 / 5);
+
+    // A two-cell radius covers 13 cells: (±2, ±1) and (±1, ±2) fall outside, (±1, ±1) inside.
+    expect(corner.localMean(22, 22, 8)).toBe(1 / 13);
+    const outside = createScalarField(40, 40, 4);
+    outside.deposit(30, 26, 1); // cell (7, 6), offset (2, 1)
+    expect(outside.localMean(22, 22, 8)).toBe(0);
+  });
+
   test('toRGBA maps low → mid → hi → knot by value and scales rgb by brightness', () => {
     const f = createScalarField(32, 4, 4); // one row of 8 cells
     const values = [0, 2, 4, 5, 7, 8, 16, -4];

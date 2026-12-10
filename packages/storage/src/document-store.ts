@@ -33,10 +33,16 @@ export interface DocumentStore<T> {
    * (the stored version is newer than this store's, or a migration throws),
    * returns parse(undefined) (then onFirstRun) for this call only and does
    * **not** persist — the stored document is left untouched so a build that
-   * can read it recovers the original data. `load()` never throws: if the
-   * adapter's read fails it returns the same fallback, again without
-   * persisting, and if the adapter's write fails it returns the fallback it
-   * could not persist. A `parse` or `onFirstRun` that throws still rejects.
+   * can read it recovers the original data. That protection covers `load()`
+   * only: the fallback is cached, so a later `save()` replaces the stored,
+   * newer document.
+   *
+   * `load()` never throws except when the adapter's read fails: then it
+   * rejects with the adapter's error and caches nothing (`get()` still
+   * throws, and `load()` can be called again), so the game decides whether to
+   * retry, warn, or play without saving. If the adapter's write fails,
+   * `load()` returns the fallback it could not persist. A `parse` or
+   * `onFirstRun` that throws still rejects.
    */
   load(): Promise<T>;
   /**
@@ -111,16 +117,9 @@ export function createDocumentStore<T>(options: DocumentStoreOptions<T>): Docume
 
   return {
     async load() {
-      let raw: string | null;
-      try {
-        raw = await adapter.get(key);
-      } catch {
-        // A failed read says nothing about what is stored, so do not write
-        // over it.
-        const doc = seedFirstRun();
-        cached = doc;
-        return doc;
-      }
+      // Not caught: a failed read says nothing about what is stored, and a
+      // cached fallback would let a later save() replace it.
+      const raw = await adapter.get(key);
       if (raw === null) {
         const doc = seedFirstRun();
         await tryPersistRaw(doc);

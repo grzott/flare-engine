@@ -2,11 +2,14 @@
 '@flare-engine/storage': patch
 ---
 
-**Fixed:** `DocumentStore.load()` no longer rejects when the adapter fails, as its documentation
-already said. If `adapter.get` fails, it returns `parse(undefined)` then `onFirstRun` for that call
-and writes nothing. If `adapter.set` fails on first run or over a malformed document, it returns
-that same document unpersisted. The adapter's error is not reported. `save()` and `importJSON()`
-still reject on a failed write, and a `parse` or `onFirstRun` that throws still rejects `load()`.
+**Fixed:** `DocumentStore.load()` no longer rejects when the adapter's write fails. If `adapter.set`
+fails on first run or over a malformed document, `load()` returns the `parse(undefined)` then
+`onFirstRun` document unpersisted, and the write error is not reported. A failed read is unchanged:
+if `adapter.get` rejects or throws, `load()` rejects with that error, writes nothing and caches
+nothing, so `get()` still throws and `load()` can be called again. The documentation used to say
+`load()` never throws; it now names the failed read as the one adapter failure that rejects.
+`save()` and `importJSON()` still reject on a failed write, and a `parse` or `onFirstRun` that
+throws still rejects `load()`.
 
 **Fixed:** `s.number()` rejects `Infinity` and `-Infinity`. JSON writes both as `null`, so a value
 the schema accepted was saved as one it then refused to load. `createStorage().saveSlot` therefore

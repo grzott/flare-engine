@@ -4,10 +4,6 @@ import type { FxRun } from '../../../src/runtime/contracts';
 import { type FlareContextValue, useFlareContext } from '../../../src/runtime/provider-context';
 import { forgetSource } from '../../support/fresh';
 
-// Both platforms use these, so they live in `tests/support/run`. They stay exported from here
-// for the files that still import them from this module.
-export { type Started, settle, start } from '../../support/run';
-
 /**
  * The native host, loaded anew together with the modules of `src` named in `also`, as
  * `'fx/native/layers/dust'`. The host and those modules keep a compiled shader, or what they have

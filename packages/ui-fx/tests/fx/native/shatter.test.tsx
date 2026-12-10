@@ -16,7 +16,8 @@ import { createFakeTarget, type FakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { ContextProbe, settle } from './support';
+import { settle } from '../../support/run';
+import { ContextProbe } from './support';
 
 installDom();
 installRnMock();

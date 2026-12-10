@@ -1,8 +1,13 @@
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage, Surface } from 'canvaskit-wasm';
 import { uniformReflection } from './sksl-uniforms';
 
-/** `result` is what the call returned, for the calls that record it: `makeShaderWithChildren`. */
-export type CallRecord = { method: string; args: unknown[]; result?: unknown };
+/**
+ * One call. `makeShaderWithChildren` also records `result`, what it returned, and `given`, the
+ * arguments themselves: its `args` holds a copy of each `Float32Array`, made at the call, since an
+ * effect packs every frame's uniforms into one buffer. Every other call's `args` are the arguments
+ * themselves.
+ */
+export type CallRecord = { method: string; args: unknown[]; result?: unknown; given?: unknown[] };
 
 /** A stand-in for a CanvasKit `Paint`. */
 export interface MockKitPaint {
@@ -238,7 +243,12 @@ export function makeMockKit(): MockKit {
           delete: () => {},
           makeShaderWithChildren: (...args: unknown[]) => {
             const shader = makeShader({ sksl, args });
-            calls.push({ method: 'makeShaderWithChildren', args, result: shader });
+            calls.push({
+              method: 'makeShaderWithChildren',
+              args: args.map((arg) => (arg instanceof Float32Array ? arg.slice() : arg)),
+              result: shader,
+              given: args,
+            });
             return shader;
           },
         };

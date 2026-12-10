@@ -7,7 +7,7 @@ import { EMERGE_SKSL, IRIS_SKSL } from '../../src/core/sksl';
 import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
-import { ContextProbe, settle, start } from '../fx/native/support';
+import { ContextProbe } from '../fx/native/support';
 import {
   expectSameNode,
   expectSameNodes,
@@ -17,8 +17,9 @@ import {
   type Rendered,
   render,
 } from '../support/dom';
-import { forgetSource } from '../support/fresh';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { settle, start } from '../support/run';
+import { freshWebRuntime } from '../support/web-run';
 
 installDom();
 
@@ -52,11 +53,8 @@ const canvases = (): HTMLCanvasElement[] => [...document.body.querySelectorAll('
 beforeEach(async () => {
   // The runtime warns of each kind of failure once per process and has no reset. Every test gets
   // a runtime module that has warned of nothing, so a warning count is the test's own.
-  forgetSource('web/fx-runtime', 'fx/web/host');
+  await freshWebRuntime('fx/web/host');
   ({ FlareFxHost, WebFxHost } = await import('../../src/fx/web/host'));
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
   loadedKit = makeMockKit();
   loadCanvasKit.mockClear();
   warn.mockClear();

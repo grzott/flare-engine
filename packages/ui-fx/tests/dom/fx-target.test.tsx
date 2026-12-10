@@ -4,10 +4,11 @@ import { presetDuration, shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
-import { ContextProbe, settle } from '../fx/native/support';
+import { ContextProbe } from '../fx/native/support';
 import { expectSameNode, flushFrames, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();

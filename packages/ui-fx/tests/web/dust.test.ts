@@ -28,6 +28,7 @@ import {
   RECT,
   stage as stageWith,
   runStateOf as stateOf,
+  uniformBufferOf,
   uniformSlot,
   uniformsOf,
   type WebStage,
@@ -153,7 +154,7 @@ describe('the dust effect', () => {
     const { mk } = await play(dust());
     await flushFrames(3);
 
-    expect(uniformsOf(mk, 2)).toBe(uniformsOf(mk, 1));
+    expect(uniformBufferOf(mk, 2)).toBe(uniformBufferOf(mk, 1));
     expect(callOf(mk, 'drawRect', 2).args[0]).toBe(callOf(mk, 'drawRect', 1).args[0]);
     expect(callOf(mk, 'drawRect', 2).args[1]).toBe(callOf(mk, 'drawRect', 1).args[1]);
     expect(mk.callsOf('makeShaderOptions')).toHaveLength(1);
@@ -491,7 +492,7 @@ describe('the shader emerge effect', () => {
     const { mk } = await play(shader(), { on: emergeStage() });
     await flushFrames(3);
 
-    expect(uniformsOf(mk, 2)).toBe(uniformsOf(mk, 1));
+    expect(uniformBufferOf(mk, 2)).toBe(uniformBufferOf(mk, 1));
     expect(callOf(mk, 'drawRect', 2).args[0]).toBe(callOf(mk, 'drawRect', 1).args[0]);
     expect(callOf(mk, 'drawRect', 2).args[1]).toBe(callOf(mk, 'drawRect', 1).args[1]);
     expect(mk.callsOf('makeShaderOptions')).toHaveLength(1);

@@ -3,11 +3,12 @@ import { act, type ReactNode } from 'react';
 import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
-import { ContextProbe, settle } from '../fx/native/support';
+import { ContextProbe } from '../fx/native/support';
 import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();

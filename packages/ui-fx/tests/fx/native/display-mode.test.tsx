@@ -5,17 +5,8 @@ import { installDom, type Rendered, render } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { installSkiaMock } from '../../support/mock-skia';
-import {
-  ContextProbe,
-  cancel,
-  done,
-  firstFrame,
-  freshHost,
-  layerEffects,
-  layers,
-  settle,
-  start,
-} from './support';
+import { settle, start } from '../../support/run';
+import { ContextProbe, cancel, done, firstFrame, freshHost, layerEffects, layers } from './support';
 
 installDom();
 const rn = installRnMock();

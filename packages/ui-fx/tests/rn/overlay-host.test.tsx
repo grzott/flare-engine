@@ -5,12 +5,13 @@ import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
 import type { SafeAreaInsets } from '../../src/native/safe-area';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { ToastStore } from '../../src/runtime/toast-store';
-import { ContextProbe, done, firstFrame, settle } from '../fx/native/support';
+import { ContextProbe, done, firstFrame } from '../fx/native/support';
 import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();

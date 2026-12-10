@@ -17,10 +17,10 @@ import {
   type FlareContextValue,
   useFlareContext,
 } from '../../src/runtime/provider-context';
-import { settle } from '../fx/native/support';
 import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { createFakeFxRuntime, type FakeFxRuntime, staticReducedMotion } from '../support/fakes';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();

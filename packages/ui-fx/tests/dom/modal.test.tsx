@@ -4,7 +4,6 @@ import { fade, flip, presetDuration, shatter } from '../../src/core/presets';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { WebRasterizer } from '../../src/web/capture';
-import { settle } from '../fx/native/support';
 import {
   expectNotSameNode,
   expectSameNode,
@@ -17,6 +16,7 @@ import {
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { staticReducedMotion } from '../support/fakes';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();

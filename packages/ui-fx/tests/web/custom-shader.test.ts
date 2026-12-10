@@ -16,6 +16,7 @@ import {
   RECT,
   runStateOf,
   stage as stageWith,
+  uniformBufferOf,
   uniformsOf,
   type WebStage,
 } from '../support/web-run';
@@ -202,7 +203,7 @@ describe('the shader effect', () => {
     const { mk } = await play(shaderEffect({ sksl: PLAIN_SKSL }));
     await flushFrames(3);
 
-    expect(uniformsOf(mk, 2)).toBe(uniformsOf(mk, 1));
+    expect(uniformBufferOf(mk, 2)).toBe(uniformBufferOf(mk, 1));
     expect(callOf(mk, 'drawRect', 2).args[0]).toBe(callOf(mk, 'drawRect', 1).args[0]);
     expect(mk.callsOf('drawAtlas')).toHaveLength(0);
     // Only the capture's shader outlives a frame.
@@ -216,7 +217,7 @@ describe('the shader effect', () => {
     await play(preset, { on, direction: 1 });
     await flushFrames(1);
 
-    expect(uniformsOf(on.mk, 0)).not.toBe(uniformsOf(on.mk, 1));
+    expect(uniformBufferOf(on.mk, 0)).not.toBe(uniformBufferOf(on.mk, 1));
     expect(uniformsOf(on.mk, 0)[0]).toBe(0);
     expect(uniformsOf(on.mk, 1)[0]).toBe(1);
   });

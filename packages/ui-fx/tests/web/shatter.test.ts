@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { Vec2Out } from '../../src/core/conventions';
 import { generateFracture } from '../../src/core/fracture/generate';
 import { packShardsInto } from '../../src/core/fracture/pack';
 import type { FractureMesh, ShardPacking } from '../../src/core/fracture/types';
@@ -9,102 +8,42 @@ import { presetDuration, type SnapshotPreset, shatter } from '../../src/core/pre
 import { shardXformInto } from '../../src/fx/fragments';
 import { bakeShardAtlas } from '../../src/fx/web/bake';
 import { shatterEffect } from '../../src/fx/web/effects/shatter';
-import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
 import { CAPTURE_MAX_PX } from '../../src/runtime/element';
-import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
-import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { forgetSource } from '../support/fresh';
-import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { makeMockKit } from '../support/mock-kit';
+import {
+  captureOf as capture,
+  closeStages,
+  drawn,
+  atlasOf as drawOf,
+  freshWebRuntime,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playWith,
+  RECT,
+  stage,
+} from '../support/web-run';
 
 installDom();
 
-let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
-
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
 /** The element in image pixels. */
 const WIDTH_PX = RECT.width * PIXEL_RATIO;
 const HEIGHT_PX = RECT.height * PIXEL_RATIO;
 
-const runtimes: (FxRuntime & { dispose(): void })[] = [];
-
 beforeEach(async () => {
-  // The runtime remembers what it has warned of for the life of the process, so each test takes
-  // a new one: it has warned of nothing, whatever ran before.
-  forgetSource('web/fx-runtime');
-  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
+  await freshWebRuntime();
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const fx of runtimes.splice(0)) fx.dispose();
-  for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
-});
-
-/** A capture of `rect` at pixel ratio 2, reaching 8 layout pixels beyond it. */
-const capture = (rect: RectLike = RECT): FxImage => ({
-  width: (rect.width + 2 * PADDING) * PIXEL_RATIO,
-  height: (rect.height + 2 * PADDING) * PIXEL_RATIO,
-  pixelRatio: PIXEL_RATIO,
-  padding: PADDING,
-  handle: document.createElement('canvas'),
-});
-
-interface Played {
-  mk: MockKit;
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
+afterEach(closeStages);
 
 /** Starts a run of `preset` that draws with the shatter effect, up to its first frame request. */
-async function play(
-  preset: SnapshotPreset,
-  o: {
-    direction?: 1 | -1;
-    progress?: ProgressSource;
-    mk?: MockKit;
-    /** The press point in element pixels. */
-    press?: Vec2Out;
-    rect?: RectLike;
-  } = {},
-): Promise<Played> {
-  const mk = o.mk ?? makeMockKit();
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
-  const fx = createWebFxRuntime({
-    kit: () => Promise.resolve(mk.kit),
-    canvas,
-    effects: () => shatterEffect,
-  });
-  runtimes.push(fx);
-  const rect = o.rect ?? RECT;
-  const image = capture(rect);
-  const target: FakeTarget = { ...createFakeTarget({ rect }) };
-  target.capture = () => Promise.resolve(image);
-  target.hideSync = () => {
-    target.hideSyncs++;
-  };
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: o.press ?? null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { mk, target, image, events };
-}
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playWith(shatterEffect, preset, o);
 
 /** The mesh a run of `preset` on `RECT` breaks into, without a press point. */
 const meshOf = (preset: { fragment: Parameters<typeof generateFracture>[0] }): FractureMesh =>
@@ -120,28 +59,6 @@ const packingOf = (mesh: FractureMesh): ShardPacking =>
     scale: 1,
     rects: new Float32Array(mesh.count * 4),
   });
-
-interface AtlasDraw {
-  atlas: unknown;
-  srcs: Float32Array;
-  xforms: Float32Array;
-  blend: unknown;
-  colors: Uint32Array;
-}
-
-/** The arguments of the `n`th `drawAtlas` call. */
-const drawOf = (mk: MockKit, n: number): AtlasDraw => {
-  const call = mk.callsOf('drawAtlas')[n];
-  if (call === undefined) throw new Error(`there was no drawAtlas call ${n}`);
-  const [atlas, srcs, xforms, , blend, colors] = call.args;
-  return {
-    atlas,
-    srcs: srcs as Float32Array,
-    xforms: xforms as Float32Array,
-    blend,
-    colors: colors as Uint32Array,
-  };
-};
 
 /** Every sprite of `xforms` sits unturned on its piece's place in the capture's box. */
 function expectAtHome(
@@ -293,11 +210,7 @@ describe('the shatter effect', () => {
     const { srcs, xforms } = drawOf(mk, 0);
     expect(xforms.length).toBeGreaterThanOrEqual(mesh.count * 4);
     expect(srcs).toHaveLength(xforms.length);
-    let drawn = 0;
-    for (let i = 0; i < xforms.length / 4; i++) {
-      if (xforms[i * 4] !== 0 || xforms[i * 4 + 1] !== 0) drawn++;
-    }
-    expect(drawn).toBe(mesh.count);
+    expect(drawn(xforms)).toBe(mesh.count);
     for (let o = mesh.count * 4; o < xforms.length; o++) expect(xforms[o]).toBe(0);
   });
 
@@ -567,7 +480,7 @@ describe('the shatter effect', () => {
   test('a bake that cannot be made falls back, with one warning', async () => {
     const mk = makeMockKit();
     mk.failOffscreen = true;
-    const { events, target } = await play(shatter(), { mk });
+    const { events, target } = await play(shatter(), { on: stage(shatterEffect, mk) });
 
     expect(events).toEqual(['fallback']);
     expect(target.hidden.value).toBe(0);

@@ -16,6 +16,7 @@ import { createFakeTarget } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
+import { settle, start } from '../../support/run';
 import {
   ContextProbe,
   cancel,
@@ -25,8 +26,6 @@ import {
   freshHost,
   layerEffects,
   layers,
-  settle,
-  start,
 } from './support';
 
 installDom();

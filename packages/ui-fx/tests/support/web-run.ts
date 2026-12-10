@@ -164,11 +164,21 @@ export const callOf = (mk: MockKit, method: string, n: number): CallRecord => {
   return call;
 };
 
-/** The uniforms the `n`th frame's shader was made with. */
+/**
+ * The uniforms the `n`th frame's shader was made with: a copy the mock kit took at the call, so it
+ * holds that frame's values whatever was drawn since.
+ */
 export const uniformsOf = (mk: MockKit, n: number): Float32Array =>
   callOf(mk, 'makeShaderWithChildren', n).args[0] as Float32Array;
 
-/** `u_progress` on the `n`th frame. The buffer is reused, so read it before the next frame. */
+/** The buffer the `n`th frame's shader was given its uniforms in, which holds the latest frame's. */
+export const uniformBufferOf = (mk: MockKit, n: number): Float32Array => {
+  const given = callOf(mk, 'makeShaderWithChildren', n).given?.[0];
+  if (!(given instanceof Float32Array)) throw new Error(`frame ${n} was given no uniform buffer`);
+  return given;
+};
+
+/** `u_progress` on the `n`th frame. */
 export const progressOf = (mk: MockKit, n: number): number => uniformsOf(mk, n)[0]!;
 
 /**

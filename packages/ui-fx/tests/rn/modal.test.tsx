@@ -4,7 +4,7 @@ import { fade, shatter, slide } from '../../src/core/presets';
 import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
 import type { FlareModalProps } from '../../src/runtime/modal';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
-import { ContextProbe, done, firstFrame, settle } from '../fx/native/support';
+import { ContextProbe, done, firstFrame } from '../fx/native/support';
 import {
   expectNotSameNode,
   expectSameNode,
@@ -16,6 +16,7 @@ import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();

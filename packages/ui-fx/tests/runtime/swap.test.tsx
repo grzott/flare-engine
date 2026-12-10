@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { act, type ReactNode, useLayoutEffect, useState } from 'react';
-import { type CompiledLive, type LivePose, livePoseAtInto } from '../../src/core/live';
 import { dust, fade, flip, iris, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { parallel } from '../../src/core/timeline';
@@ -12,20 +11,21 @@ import {
 } from '../../src/runtime/element';
 import { FlarePresence } from '../../src/runtime/presence';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
+import { createMounter, installDom, type Rendered } from '../support/dom';
 import {
   createFakeDriver,
   createFakeFxRuntime,
   createFakeTarget,
+  createTestContext,
   type FakeDriver,
   type FakeFxRuntime,
   type FakeTarget,
   staticReducedMotion,
 } from '../support/fakes';
+import { liveEndPose, livePoseAt } from '../support/live-pose';
+import { settleAll } from '../support/run';
 
 installDom();
-
-spyOn(console, 'warn').mockImplementation(() => {});
 
 interface Harness {
   driver: FakeDriver;
@@ -45,11 +45,9 @@ interface Harness {
   rendered: Rendered;
 }
 
-const rendered: Rendered[] = [];
+const { mount, unmountAll } = createMounter();
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 function harness(
   o: {
@@ -63,16 +61,7 @@ function harness(
   const target = createFakeTarget(o.target);
   const fx = createFakeFxRuntime();
   const log: string[] = [];
-  const ctx: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-    ...o.ctx,
-  };
+  const ctx = createTestContext({ fx, ...o.ctx });
   const platform: ElementPlatform = {
     driver: o.driver === false ? null : driver,
     target,
@@ -126,8 +115,7 @@ function harness(
     );
   }
 
-  const r = render(<App />);
-  rendered.push(r);
+  const r = mount(<App />);
   log.length = 0;
 
   return {
@@ -151,12 +139,6 @@ function harness(
     hide: () => setShown(false),
   };
 }
-
-/** Lets pending promises (a measure, a capture) resolve and flushes the React work they cause. */
-const settle = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
 
 /** Starts a swap and records what it resolves with. */
 function swap(
@@ -182,25 +164,6 @@ const endLive = (h: Harness, finished: boolean): Promise<void> =>
     h.driver.end(finished);
   });
 
-const POSE: LivePose = {
-  tx: 0,
-  ty: 0,
-  rotationDeg: 0,
-  rotateXDeg: 0,
-  rotateYDeg: 0,
-  perspective: 0,
-  scale: 1,
-  opacity: 1,
-  brightness: 1,
-  shadowEdge: 1,
-  shadowOpacity: 0,
-};
-
-const poseAt = (c: CompiledLive, t: number, direction: 1 | -1): LivePose => {
-  livePoseAtInto(c, t, direction, 0, POSE);
-  return { ...POSE };
-};
-
 const playOf = (h: Harness, n: number) => {
   const play = h.driver.plays[n];
   if (play === undefined) throw new Error(`there was no play ${n}`);
@@ -211,7 +174,7 @@ describe('swap with a snapshot preset', () => {
   test('iris: capture, the first frame, update, commit, then the progress starts', async () => {
     const h = harness();
     const swapped = swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     expect(h.log).toEqual(['capture']);
     expect(h.content()).toBe('old');
 
@@ -219,13 +182,13 @@ describe('swap with a snapshot preset', () => {
       h.log.push('frame');
       h.fx.handoff();
     });
-    await settle();
+    await settleAll();
     expect(h.log).toEqual(['capture', 'frame', 'update:new', 'commit:new', 'resume']);
     expect(h.content()).toBe('new');
     expect(swapped.result).toBeNull();
 
     await act(async () => h.fx.end(true));
-    await settle();
+    await settleAll();
     expect(h.log.at(-1)).toBe('resolved:true');
     expect(swapped.result).toBe(true);
   });
@@ -233,11 +196,11 @@ describe('swap with a snapshot preset', () => {
   test('update is never called before the first frame of the overlay', async () => {
     const h = harness({ target: { deferCapture: true } });
     swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     expect(h.log).toEqual(['capture']);
     h.target.landCaptures();
-    await settle();
-    await settle();
+    await settleAll();
+    await settleAll();
     // Captured and mounted, with no frame drawn yet.
     expect(h.fx.runs[0]?.mounted).toBe(true);
     expect(h.log).toEqual(['capture']);
@@ -248,13 +211,13 @@ describe('swap with a snapshot preset', () => {
   test('the run is a swap that plays as an exit, and the live view is never hidden', async () => {
     const h = harness();
     swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     const run = h.fx.runs[0];
     expect(run?.options.swap).toBe(true);
     expect(run?.options.direction).toBe(-1);
     expect(run?.preset.kind).toBe('iris');
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     expect(h.target.hidden.value).toBe(0);
     expect(h.target.hideSyncs).toBe(0);
     expect(h.handle().phase).toBe('present');
@@ -269,22 +232,22 @@ describe('swap with a snapshot preset', () => {
   test('any snapshot preset swaps the same way', async () => {
     const h = harness();
     const swapped = swap(h, 'new', dust());
-    await settle();
+    await settleAll();
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     expect(h.fx.runs[0]?.preset.kind).toBe('dust');
     expect(h.log).toEqual(['capture', 'update:new', 'commit:new', 'resume']);
     await act(async () => h.fx.end(true));
-    await settle();
+    await settleAll();
     expect(swapped.result).toBe(true);
   });
 
   test('a capture failure calls update at once and resolves false', async () => {
     const h = harness();
     const swapped = swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     await act(async () => h.fx.fallback());
-    await settle();
+    await settleAll();
     // The swap resolves as soon as the change is asked for: it does not wait for the commit.
     expect(withoutCommits(h)).toEqual(['capture', 'update:new', 'resolved:false']);
     expect(h.content()).toBe('new');
@@ -296,7 +259,7 @@ describe('swap with a snapshot preset', () => {
   test('an element that does not measure calls update at once and resolves false', async () => {
     const h = harness({ target: { rect: null } });
     const swapped = swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     expect(withoutCommits(h)).toEqual(['update:new', 'resolved:false']);
     expect(h.content()).toBe('new');
     expect(swapped.result).toBe(false);
@@ -306,34 +269,41 @@ describe('swap with a snapshot preset', () => {
   test('a run that ends unfinished resolves false, with the update applied once', async () => {
     const h = harness();
     const swapped = swap(h, 'new', iris());
-    await settle();
+    await settleAll();
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     await act(async () => h.fx.end(false));
-    await settle();
+    await settleAll();
     expect(swapped.result).toBe(false);
     expect(h.log.filter((entry) => entry.startsWith('update'))).toEqual(['update:new']);
   });
 
   test('without an FX host the live fallback swaps instead', async () => {
-    const h = harness({ ctx: { fx: null } });
-    const swapped = swap(h, 'new', iris());
-    await settle();
-    expect(h.log).toEqual(['exit']);
-    await endLive(h, true);
-    expect(h.log).toEqual(['exit', 'update:new', 'commit:new', 'enter']);
-    await endLive(h, true);
-    await settle();
-    expect(swapped.result).toBe(true);
+    // The one test of this file that asks for a snapshot with no runtime, which the element
+    // warns of once per process. element.test.tsx is where that warning is checked.
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const h = harness({ ctx: { fx: null } });
+      const swapped = swap(h, 'new', iris());
+      await settleAll();
+      expect(h.log).toEqual(['exit']);
+      await endLive(h, true);
+      expect(h.log).toEqual(['exit', 'update:new', 'commit:new', 'enter']);
+      await endLive(h, true);
+      await settleAll();
+      expect(swapped.result).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test('under reduced motion the live fallback swaps instead', async () => {
     const h = harness({ ctx: { reducedMotion: staticReducedMotion(true) } });
     swap(h, 'new', iris({ fallback: fade({ opacity: 0.5 }) }));
-    await settle();
+    await settleAll();
     expect(h.fx.runs).toHaveLength(0);
     expect(h.log).toEqual(['exit']);
-    expect(poseAt(playOf(h, 0).c, 5, -1).opacity).toBeCloseTo(0.5, 6);
+    expect(liveEndPose(playOf(h, 0).c, -1).opacity).toBeCloseTo(0.5, 6);
   });
 
   test('an update that takes the element away still lets the overlay play', async () => {
@@ -342,10 +312,10 @@ describe('swap with a snapshot preset', () => {
     h.handle()
       .swap(() => h.hide(), iris())
       .then((finished) => results.push(finished));
-    await settle();
+    await settleAll();
     expect(h.fx.runs[0]?.resumes).toBe(0);
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     expect(h.content()).toBeNull();
     // Nothing is left to commit, and the overlay must not stay on its first frame for good.
     expect(h.fx.runs[0]?.resumes).toBeGreaterThan(0);
@@ -357,7 +327,7 @@ describe('swap with a live preset', () => {
   test('flip: the exit ends, then update, then the enter', async () => {
     const h = harness();
     const swapped = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     expect(h.log).toEqual(['exit']);
     expect(h.content()).toBe('old');
 
@@ -367,7 +337,7 @@ describe('swap with a live preset', () => {
     expect(swapped.result).toBeNull();
 
     await endLive(h, true);
-    await settle();
+    await settleAll();
     expect(h.log.at(-1)).toBe('resolved:true');
     expect(h.fx.runs).toHaveLength(0);
   });
@@ -375,17 +345,17 @@ describe('swap with a live preset', () => {
   test('flip turns one way: 90 at the exit end, -90 on the first enter frame, 0 at rest', async () => {
     const h = harness();
     swap(h, 'new', flip({ angle: 90 }));
-    await settle();
+    await settleAll();
     const exit = playOf(h, 0);
     expect(exit.direction).toBe(-1);
-    expect(poseAt(exit.c, 0, -1).rotateYDeg).toBeCloseTo(0, 6);
-    expect(poseAt(exit.c, exit.c.duration, -1).rotateYDeg).toBe(90);
+    expect(livePoseAt(exit.c, 0, -1).rotateYDeg).toBeCloseTo(0, 6);
+    expect(livePoseAt(exit.c, exit.c.duration, -1).rotateYDeg).toBe(90);
 
     await endLive(h, true);
     const enter = playOf(h, 1);
     expect(enter.direction).toBe(1);
-    expect(poseAt(enter.c, 0, 1).rotateYDeg).toBe(-90);
-    const rest = poseAt(enter.c, enter.c.duration, 1);
+    expect(livePoseAt(enter.c, 0, 1).rotateYDeg).toBe(-90);
+    const rest = liveEndPose(enter.c, 1);
     expect(rest.rotateYDeg).toBeCloseTo(0, 6);
     expect(rest.rotateXDeg).toBeCloseTo(0, 6);
     expect(rest.opacity).toBe(1);
@@ -394,45 +364,45 @@ describe('swap with a live preset', () => {
   test("flip with axis 'x' turns one way on rotateXDeg", async () => {
     const h = harness();
     swap(h, 'new', flip({ angle: 90, axis: 'x' }));
-    await settle();
+    await settleAll();
     const exit = playOf(h, 0);
-    expect(poseAt(exit.c, exit.c.duration, -1).rotateXDeg).toBe(90);
-    expect(poseAt(exit.c, exit.c.duration, -1).rotateYDeg).toBeCloseTo(0, 6);
+    expect(livePoseAt(exit.c, exit.c.duration, -1).rotateXDeg).toBe(90);
+    expect(livePoseAt(exit.c, exit.c.duration, -1).rotateYDeg).toBeCloseTo(0, 6);
 
     await endLive(h, true);
     const enter = playOf(h, 1);
-    expect(poseAt(enter.c, 0, 1).rotateXDeg).toBe(-90);
-    expect(poseAt(enter.c, 0, 1).rotateYDeg).toBeCloseTo(0, 6);
-    expect(poseAt(enter.c, enter.c.duration, 1).rotateXDeg).toBeCloseTo(0, 6);
+    expect(livePoseAt(enter.c, 0, 1).rotateXDeg).toBe(-90);
+    expect(livePoseAt(enter.c, 0, 1).rotateYDeg).toBeCloseTo(0, 6);
+    expect(livePoseAt(enter.c, enter.c.duration, 1).rotateXDeg).toBeCloseTo(0, 6);
   });
 
   test('with fadeAtEdge the content changes while the element is invisible', async () => {
     const h = harness();
     swap(h, 'new', flip({ angle: 90 }));
-    await settle();
+    await settleAll();
     const exit = playOf(h, 0);
-    expect(poseAt(exit.c, exit.c.duration, -1).opacity).toBeCloseTo(0, 6);
+    expect(livePoseAt(exit.c, exit.c.duration, -1).opacity).toBeCloseTo(0, 6);
     await endLive(h, true);
-    expect(poseAt(playOf(h, 1).c, 0, 1).opacity).toBeCloseTo(0, 6);
+    expect(livePoseAt(playOf(h, 1).c, 0, 1).opacity).toBeCloseTo(0, 6);
   });
 
   test('a negative angle is negated too', async () => {
     const h = harness();
     swap(h, 'new', flip({ angle: -60 }));
-    await settle();
-    expect(poseAt(playOf(h, 0).c, 5, -1).rotateYDeg).toBeCloseTo(-60, 5);
+    await settleAll();
+    expect(liveEndPose(playOf(h, 0).c, -1).rotateYDeg).toBeCloseTo(-60, 5);
     await endLive(h, true);
-    expect(poseAt(playOf(h, 1).c, 0, 1).rotateYDeg).toBeCloseTo(60, 5);
+    expect(livePoseAt(playOf(h, 1).c, 0, 1).rotateYDeg).toBeCloseTo(60, 5);
   });
 
   test('every flip entry of a timeline is negated for the enter, and nothing else is', async () => {
     const h = harness();
     swap(h, 'new', parallel(flip({ angle: 90 }), fade({ opacity: 0.5 })));
-    await settle();
+    await settleAll();
     const exit = playOf(h, 0);
-    expect(poseAt(exit.c, 5, -1).rotateYDeg).toBeCloseTo(90, 5);
+    expect(liveEndPose(exit.c, -1).rotateYDeg).toBeCloseTo(90, 5);
     await endLive(h, true);
-    const start = poseAt(playOf(h, 1).c, 0, 1);
+    const start = livePoseAt(playOf(h, 1).c, 0, 1);
     expect(start.rotateYDeg).toBeCloseTo(-90, 5);
     expect(start.perspective).toBe(800);
   });
@@ -440,27 +410,27 @@ describe('swap with a live preset', () => {
   test('a flip played outside a swap is unchanged', async () => {
     const h = harness();
     h.handle().play(flip({ angle: 90 }));
-    await settle();
-    expect(poseAt(playOf(h, 0).c, 5, -1).rotateYDeg).toBeCloseTo(90, 5);
+    await settleAll();
+    expect(liveEndPose(playOf(h, 0).c, -1).rotateYDeg).toBeCloseTo(90, 5);
     expect(h.driver.plays).toHaveLength(1);
   });
 
   test('another live preset plays the same both ways', async () => {
     const h = harness();
     swap(h, 'new', slide({ from: 'left', distance: 20 }));
-    await settle();
-    const away = poseAt(playOf(h, 0).c, 5, -1).tx;
+    await settleAll();
+    const away = liveEndPose(playOf(h, 0).c, -1).tx;
     await endLive(h, true);
-    expect(poseAt(playOf(h, 1).c, 0, 1).tx).toBeCloseTo(away, 5);
+    expect(livePoseAt(playOf(h, 1).c, 0, 1).tx).toBeCloseTo(away, 5);
     expect(away).toBeCloseTo(-20, 5);
   });
 
   test('an exit that does not finish calls update at once and resolves false', async () => {
     const h = harness();
     const swapped = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     await endLive(h, false);
-    await settle();
+    await settleAll();
     expect(withoutCommits(h)).toEqual(['exit', 'update:new', 'resolved:false']);
     expect(h.content()).toBe('new');
     expect(h.driver.plays).toHaveLength(1);
@@ -470,7 +440,7 @@ describe('swap with a live preset', () => {
   test('without a driver, update is called at once', async () => {
     const h = harness({ driver: false });
     const swapped = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     expect(h.content()).toBe('new');
     expect(swapped.result).toBe(true);
   });
@@ -480,7 +450,7 @@ describe('swap with a live preset', () => {
     registry.register('turn', flip());
     const h = harness({ ctx: { registry } });
     swap(h, 'new', 'turn');
-    await settle();
+    await settleAll();
     expect(h.log).toEqual(['exit']);
   });
 });
@@ -490,19 +460,19 @@ describe('swap, queueing and the element life', () => {
     const h = harness();
     const first = swap(h, 'second', flip());
     const second = swap(h, 'third', flip());
-    await settle();
+    await settleAll();
     expect(h.driver.plays).toHaveLength(1);
 
     await endLive(h, true);
     expect(h.content()).toBe('second');
     expect(h.driver.plays).toHaveLength(2);
-    await settle();
+    await settleAll();
     // The first swap's enter is still playing: the second has not started.
     expect(h.driver.plays).toHaveLength(2);
     expect(second.result).toBeNull();
 
     await endLive(h, true);
-    await settle();
+    await settleAll();
     expect(first.result).toBe(true);
     expect(h.driver.plays).toHaveLength(3);
     expect(playOf(h, 2).direction).toBe(-1);
@@ -511,7 +481,7 @@ describe('swap, queueing and the element life', () => {
     await endLive(h, true);
     expect(h.content()).toBe('third');
     await endLive(h, true);
-    await settle();
+    await settleAll();
     expect(second.result).toBe(true);
     expect(h.log.filter((entry) => entry.startsWith('update'))).toEqual([
       'update:second',
@@ -523,18 +493,18 @@ describe('swap, queueing and the element life', () => {
     const h = harness();
     swap(h, 'second', iris());
     const second = swap(h, 'third', iris());
-    await settle();
+    await settleAll();
     expect(h.fx.runs).toHaveLength(1);
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     expect(h.fx.runs).toHaveLength(1);
     await act(async () => h.fx.end(true));
-    await settle();
+    await settleAll();
     expect(h.fx.runs).toHaveLength(2);
     await act(async () => h.fx.handoff());
-    await settle();
+    await settleAll();
     await act(async () => h.fx.end(true));
-    await settle();
+    await settleAll();
     expect(second.result).toBe(true);
     expect(h.content()).toBe('third');
   });
@@ -542,11 +512,11 @@ describe('swap, queueing and the element life', () => {
   test('a play started during a swap ends it, with the update applied', async () => {
     const h = harness();
     const swapped = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     await act(async () => {
       h.handle().play(fade());
     });
-    await settle();
+    await settleAll();
     expect(swapped.result).toBe(false);
     expect(h.content()).toBe('new');
     // The swap's own exit reports late, and is ignored.
@@ -563,9 +533,9 @@ describe('swap, queueing and the element life', () => {
     h.handle()
       .swap(() => updates.push('applied'), flip())
       .then((finished) => results.push(finished));
-    await settle();
+    await settleAll();
     h.remove();
-    await settle();
+    await settleAll();
     expect(updates).toEqual(['applied']);
     expect(results).toEqual([false]);
   });
@@ -574,7 +544,7 @@ describe('swap, queueing and the element life', () => {
     const h = harness({ options: { exit: fade() } });
     h.remove();
     const swapped = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     expect(h.log).toContain('update:new');
     expect(swapped.result).toBe(false);
     // Only the exit plays.
@@ -590,7 +560,7 @@ describe('swap, queueing and the element life', () => {
         rejected = true;
       });
     const next = swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     expect(rejected).toBe(true);
     expect(h.log).not.toContain('update:never');
     expect(h.driver.plays).toHaveLength(1);
@@ -598,7 +568,7 @@ describe('swap, queueing and the element life', () => {
     expect(h.content()).toBe('old');
     await endLive(h, true);
     await endLive(h, true);
-    await settle();
+    await settleAll();
     expect(next.result).toBe(true);
     expect(h.log.filter((entry) => entry.startsWith('update'))).toEqual(['update:new']);
     expect(h.content()).toBe('new');
@@ -610,10 +580,10 @@ describe('swap, queueing and the element life', () => {
       options: { onFx: (e) => events.push(`${e.phase}:${e.cause}:${e.finished}`) },
     });
     swap(h, 'new', flip());
-    await settle();
+    await settleAll();
     await endLive(h, true);
     await endLive(h, true);
-    await settle();
+    await settleAll();
     expect(events).toEqual(['start:play:false', 'end:play:true']);
   });
 });

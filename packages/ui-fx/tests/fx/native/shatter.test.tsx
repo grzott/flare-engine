@@ -1,31 +1,42 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { act } from 'react';
 import { generateFracture } from '../../../src/core/fracture/generate';
 import type { FractureMesh } from '../../../src/core/fracture/types';
 import type { FragmentPose } from '../../../src/core/motion/pose';
 import {
   disintegrate,
-  emerge,
+  dust,
   presetDuration,
   type SnapshotPreset,
   shatter,
 } from '../../../src/core/presets';
-import type { FxImage, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
-import { createFakeTarget, type FakeTarget } from '../../support/fakes';
+import type { FxRuntime } from '../../../src/runtime/contracts';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
-import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { settle } from '../../support/run';
-import { ContextProbe } from './support';
+import { installSkiaMock } from '../../support/mock-skia';
+import {
+  atlasProp,
+  displayMode,
+  frame,
+  mountHost,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playOn,
+  propOf,
+  RECT,
+  unmountAll,
+} from './support';
 
 installDom();
 installRnMock();
 const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
+displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-const { FlareFxHost } = await import('../../../src/fx/native/host');
+const { FlareFxHost, NativeFxHost } = await import('../../../src/fx/native/host');
 const { fragmentEffect, shardVertexInto } = await import('../../../src/fx/native/layers/shatter');
 
 interface Point {
@@ -33,103 +44,24 @@ interface Point {
   y: number;
 }
 
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
-
-const rendered: Rendered[] = [];
-
 beforeEach(() => {
   skia.reset();
   reanimated.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
-function mount(): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <FlareFxHost>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </FlareFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
+const mount = (): FxRuntime => mountHost(<FlareFxHost />).fx;
 
-/** A capture of `RECT` at pixel ratio 2, reaching 8 layout pixels beyond it. */
-const capture = (): FxImage => {
-  const width = (RECT.width + 2 * PADDING) * PIXEL_RATIO;
-  const height = (RECT.height + 2 * PADDING) * PIXEL_RATIO;
-  return {
-    width,
-    height,
-    pixelRatio: PIXEL_RATIO,
-    padding: PADDING,
-    handle: createMockImage(width, height),
-  };
-};
+/** Starts a run of `preset` on a new public host, or on `o.fx`, and waits for its layer to mount. */
+const play = (preset: SnapshotPreset, o: PlayOptions & { fx?: FxRuntime } = {}): Promise<Played> =>
+  playOn(o.fx ?? mount(), preset, o);
 
-interface Played {
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
-
-/** Starts a run of `preset` on the public host, and waits for its layer to mount. */
-async function play(
-  preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource; fx?: FxRuntime } = {},
-): Promise<Played> {
-  const fx = o.fx ?? mount();
-  const image = capture();
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { target, image, events };
-}
-
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
-
-/** An animated or plain prop of the latest `<Vertices>`, evaluated now. */
-const prop = <T,>(name: string): T => {
-  const props = skia.vertices.props;
-  if (props === null) throw new Error('no <Vertices> was rendered');
-  const value = props[name];
-  return (
-    typeof value === 'object' && value !== null && 'value' in value ? value.value : value
-  ) as T;
-};
+/** A prop of the latest `<Vertices>`, read now. */
+const prop = <T,>(name: string): T => propOf<T>(skia.vertices.props, name);
 
 /** The capture the pool's `<Atlas>` draws from: `null` unless a run holds pool sprites. */
-const poolImage = (): unknown => {
-  const props = skia.atlas.props;
-  if (props === null) throw new Error('no <Atlas> was rendered');
-  return (props.image as { value: unknown }).value;
-};
+const poolImage = (): unknown => atlasProp<unknown>('image');
 
 const positions = (): Point[] => prop<Point[]>('vertices');
 const colors = (): Float32Array[] => prop<Float32Array[]>('colors');
@@ -219,8 +151,12 @@ describe('routing by the mesh', () => {
     expect(skia.vertices.mounts).toBe(0);
   });
 
-  test('on the public host a rectangular run draws from the pool, off the capture', async () => {
-    for (const preset of [shatter({ fragment: { pattern: 'grid' } }), disintegrate()]) {
+  test.each([
+    ["shatter({ pattern: 'grid' })", shatter({ fragment: { pattern: 'grid' } })],
+    ['disintegrate()', disintegrate()],
+  ])(
+    'on the public host a run of %s draws from the pool, off the capture',
+    async (_name, preset) => {
       const { events, target, image } = await play(preset);
       expect(poolImage()).toBe(image.handle);
 
@@ -228,15 +164,20 @@ describe('routing by the mesh', () => {
       expect(events).toEqual(['handoff']);
       expect(target.hidden.value).toBe(1);
       expect(skia.vertices.mounts).toBe(0);
-    }
-  });
+    },
+  );
 
-  test('a preset that is not a fragment preset still falls back', async () => {
-    // Its own shader does not compile, and the fragment effect does not stand in for it.
-    skia.failEffect = true;
-    const { events } = await play(emerge({ variant: 'shader' }));
-    expect(events).toEqual(['fallback']);
+  test('given a preset that is no fragment preset, it claims no sprite and ends the run unfinished', async () => {
+    // The public host never asks it to: this host gives every preset the fragment effect.
+    const { fx } = mountHost(<NativeFxHost effects={() => fragmentEffect} />);
+    const preset = dust();
+    const { events, target, image } = await playOn(fx, preset);
+
+    expect(fragmentEffect.sprites(preset, RECT, image)).toBe(0);
+    expect(events).toEqual(['end:false']);
+    expect(target.hidden.value).toBe(0);
     expect(skia.vertices.mounts).toBe(0);
+    expect(poolImage()).toBeNull();
   });
 });
 

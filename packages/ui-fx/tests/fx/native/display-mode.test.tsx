@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { shatter } from '../../../src/core/presets';
 import type { FxRuntime } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { installSkiaMock } from '../../support/mock-skia';
 import { settle, start } from '../../support/run';
-import { ContextProbe, cancel, done, firstFrame, freshHost, layerEffects, layers } from './support';
+import {
+  cancel,
+  displayMode,
+  done,
+  firstFrame,
+  freshHost,
+  layerEffects,
+  layers,
+  mountHost,
+  unmountAll,
+} from './support';
 
 installDom();
 const rn = installRnMock();
@@ -18,20 +28,7 @@ let { acquireFastDisplayMode } = await import('../../../src/fx/native/display-mo
 let { NativeFxHost } = await import('../../../src/fx/native/host');
 
 /** The calls the native module got, in order. */
-let calls: string[] = [];
-
-const installModule = (): void => {
-  Reflect.set(globalThis, 'expo', {
-    modules: {
-      FlareUiFxDisplayMode: {
-        setFastest: () => calls.push('set'),
-        clear: () => calls.push('clear'),
-      },
-    },
-  });
-};
-
-const rendered: Rendered[] = [];
+const { calls } = displayMode;
 
 beforeEach(async () => {
   // The module counts its holders, and remembers that it warned, for the life of the process, so
@@ -40,32 +37,16 @@ beforeEach(async () => {
   ({ NativeFxHost } = await freshHost('fx/native/display-mode'));
   ({ acquireFastDisplayMode } = await import('../../../src/fx/native/display-mode'));
   rn.reset();
-  calls = [];
-  installModule();
+  calls.length = 0;
+  displayMode.install();
 });
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-  layers.length = 0;
-  Reflect.deleteProperty(globalThis, 'expo');
+  unmountAll();
+  displayMode.remove();
 });
 
-function mount(): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <NativeFxHost effects={layerEffects()}>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </NativeFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
+const mount = (): FxRuntime => mountHost(<NativeFxHost effects={layerEffects()} />).fx;
 
 describe('acquireFastDisplayMode', () => {
   test('the first acquire sets the mode and the last release clears it', () => {
@@ -117,9 +98,9 @@ describe('acquireFastDisplayMode', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
       rn.platform.OS = os;
-      Reflect.deleteProperty(globalThis, 'expo');
+      displayMode.remove();
       acquireFastDisplayMode()();
-      installModule();
+      displayMode.install();
       acquireFastDisplayMode()();
 
       expect(calls).toEqual([]);
@@ -132,7 +113,7 @@ describe('acquireFastDisplayMode', () => {
   test('a missing module neither throws nor warns more than once', () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      Reflect.deleteProperty(globalThis, 'expo');
+      displayMode.remove();
       acquireFastDisplayMode()();
       Reflect.set(globalThis, 'expo', { modules: {} });
       const release = acquireFastDisplayMode();
@@ -186,7 +167,7 @@ describe('the host', () => {
     firstFrame(layers[0]!);
     expect(calls).toEqual(['set']);
 
-    for (const r of rendered.splice(0)) r.unmount();
+    unmountAll();
     expect(calls).toEqual(['set', 'clear']);
   });
 });

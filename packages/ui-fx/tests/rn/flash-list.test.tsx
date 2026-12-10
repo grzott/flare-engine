@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import {
   act,
   type ReactElement,
@@ -10,53 +10,45 @@ import {
   useState,
 } from 'react';
 import { fade, shatter } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
 import type { FlareFlashListProps } from '../../src/rn/flare-flash-list';
 import { RecycleKeyContext } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
-import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
+import { expectSameNodes, installDom, type Rendered } from '../support/dom';
+import { createFakeFxRuntime } from '../support/fakes';
 import { installFlashListMock } from '../support/mock-flash-list';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import {
+  createFakeCapture,
+  createMounts,
+  hostOf,
+  type Item,
+  items,
+  keyOf,
+  makeFlareContext,
+  renderRow,
+  rows,
+} from '../support/rn-harness';
+import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
 const flashList = await installFlashListMock();
 
-const element = await import('../../src/runtime/element');
-// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
-const useRealElement = element.useFlareElement;
-mock.module('../../src/runtime/element', () => ({
-  ...element,
-  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
-    // The wrappers give an element no capture target, so the tests give it one.
-    args[1].target ??= createFakeTarget();
-    return useRealElement(...args);
-  },
-}));
-
 // Loaded after the mocks, so the entry never reaches the real `react-native` or FlashList.
 const { FlareFlashList } = await import('../../src/flash-list');
 const { FlareView } = await import('../../src/index');
 const { Text } = await import('react-native');
 
-interface Item {
-  id: string;
-}
-
 type ListOptions = Partial<
-  Pick<FlareFlashListProps<Item>, 'enter' | 'exit' | 'stagger' | 'animateInitial' | 'ref'>
+  Pick<FlareFlashListProps<Item>, 'enter' | 'exit' | 'stagger' | 'animateInitial' | 'renderItem'>
 >;
 
-const items = (...ids: string[]): Item[] => ids.map((id) => ({ id }));
-const keyOf = (item: Item): string => item.id;
-const renderRow = ({ item }: { item: Item }): ReactElement => (
-  <Text testID={`row-${item.id}`}>{item.id}</Text>
-);
-
+// What a host gives the rows below it: a snapshot runtime and the capture its targets use. Both
+// are fakes, so a test says when a run hands off and ends; the target is the wrapper's own.
 let fx = createFakeFxRuntime();
+let capture = createFakeCapture();
 let ctx: FlareContextValue;
 
 const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
@@ -71,46 +63,25 @@ const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
   </FlareContext.Provider>
 );
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
-
-/** The ids of the rows on screen, top to bottom. */
-const rows = (r: Rendered): string[] =>
-  [...r.container.querySelectorAll('[data-testid^="row-"]')].map((node) =>
-    node.getAttribute('data-testid')!.slice('row-'.length),
-  );
-
-/** The host view of the row under `id`: the element the list animates. */
-const hostOf = (r: Rendered, id: string): Element | null =>
-  r.container.querySelector(`[data-testid="row-${id}"]`)!.parentElement;
+const { mount, unmountNow, unmountAll } = createMounts();
 
 /** The ids of the rows the list last gave FlashList, without the instance suffix of a row id. */
 const listed = (): string[] => flashList.renders.at(-1)!.keys.map((key) => key.split(':')[0]!);
+
+/** How many times the content `renderCounted` gives a row has mounted in this test. */
+let rowMounts = 0;
 
 beforeEach(() => {
   rn.reset();
   reanimated.reset();
   flashList.reset();
+  rowMounts = 0;
   fx = createFakeFxRuntime();
-  ctx = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
+  capture = createFakeCapture();
+  ctx = makeFlareContext({ fx, capture: capture.capture });
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('a recycled cell receiving a new key resets its phase to enter, not exit', () => {
   const options = { enter: fade(), exit: fade() };
@@ -167,15 +138,14 @@ test('a recycled cell enters for a new row, and not for one that has been on scr
 /** Milliseconds each enter runs, its wait included, oldest first. A `fade()` alone runs 250. */
 const durations = (): number[] => reanimated.timings.map((timing) => timing.duration ?? Number.NaN);
 
-/** Lets the measure of a snapshot exit land, so its run starts. */
-const settle = async (): Promise<void> => {
-  await act(async () => {});
-};
-
-test('the rows of the first render do not enter, unless animateInitial is set', () => {
-  mount(tree(items('a', 'b'), { enter: fade() }));
+test('the rows of the first render do not enter', () => {
+  const r = mount(tree(items('a', 'b'), { enter: fade() }));
   expect(reanimated.timings).toHaveLength(0);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'b')).style).opacity).toBe(1);
+});
 
+test('with animateInitial the rows of the first render enter too', () => {
   const r = mount(tree(items('a', 'b'), { enter: fade(), animateInitial: true }));
   expect(durations()).toEqual([250, 250]);
   expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(0);
@@ -210,6 +180,22 @@ test('a recycled cell given a new row in a later commit waits from 0 again', () 
   expect(ran[1]).toBeCloseTo(290, 6);
   expect(ran[2]).toBe(250);
   expect(reanimated.styleOf(rn.props(hostOf(r, 'd')).style).opacity).toBe(0);
+});
+
+test('a snapshot exit measures the row and captures the padded view around it', async () => {
+  const options = { exit: shatter() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
+  const host = hostOf(r, 'b')!;
+
+  r.rerender(tree(items('a', 'c'), options));
+  await settle();
+
+  expect(fx.runs).toHaveLength(1);
+  expectSameNodes(rn.measured, [host]);
+  expectSameNodes(capture.captured, [host.parentElement]);
+  expect(rn.props(host.parentElement).collapsable).toBe(false);
+  // The live fallback never started.
+  expect(reanimated.timings).toEqual([]);
 });
 
 test('a snapshot exit releases the row at handoff, while the overlay still plays', async () => {
@@ -266,8 +252,6 @@ test('a key that comes back after the release is a new row, which enters', async
   expect(fx.runs[0]!.cancelResults).toEqual([]);
 });
 
-let rowMounts = 0;
-
 function CountedRow({ id }: { id: string }): ReactNode {
   useEffect(() => {
     rowMounts++;
@@ -277,30 +261,17 @@ function CountedRow({ id }: { id: string }): ReactNode {
 
 const renderCounted = ({ item }: { item: Item }): ReactElement => <CountedRow id={item.id} />;
 
-const countedTree = (data: Item[], options: ListOptions = {}): ReactNode => (
-  <FlareContext.Provider value={ctx}>
-    <FlareFlashList
-      testID="list"
-      data={data}
-      keyExtractor={keyOf}
-      renderItem={renderCounted}
-      {...options}
-    />
-  </FlareContext.Provider>
-);
-
 /** Scrolls the one cell on screen to the row at `index`. */
 const scrollTo = (r: Rendered, index: number, data: Item[], options: ListOptions): void => {
   rn.listWindow = { first: index, last: index };
-  r.rerender(countedTree(data, options));
+  r.rerender(tree(data, options));
 };
 
 test('the content of a cell stays mounted while the cell is recycled through other rows', () => {
-  const options = { enter: fade(), exit: fade() };
+  const options = { enter: fade(), exit: fade(), renderItem: renderCounted };
   const data = items('a', 'b', 'c');
-  rowMounts = 0;
   rn.listWindow = { first: 0, last: 0 };
-  const r = mount(countedTree(data, options));
+  const r = mount(tree(data, options));
   expect(rows(r)).toEqual(['a']);
   const host = hostOf(r, 'a');
 
@@ -317,12 +288,11 @@ test('the content of a cell stays mounted while the cell is recycled through oth
 });
 
 test('a recycled cell that keeps its content plays the enter of a new row once', () => {
-  const options = { enter: fade() };
+  const options = { enter: fade(), renderItem: renderCounted };
   const data = items('a', 'b', 'c');
-  rowMounts = 0;
   rn.listWindow = { first: 0, last: 0 };
-  const r = mount(countedTree(items('a', 'b'), options));
-  r.rerender(countedTree(data, options));
+  const r = mount(tree(items('a', 'b'), options));
+  r.rerender(tree(data, options));
   expect(reanimated.timings).toHaveLength(0);
 
   scrollTo(r, 2, data, options);
@@ -343,12 +313,11 @@ test('a recycled cell that keeps its content plays the enter of a new row once',
 });
 
 test('a row that has been on screen is at rest in a cell whose last row was still entering', () => {
-  const options = { enter: fade() };
+  const options = { enter: fade(), renderItem: renderCounted };
   const data = items('a', 'b', 'c');
-  rowMounts = 0;
   rn.listWindow = { first: 0, last: 0 };
-  const r = mount(countedTree(items('a', 'b'), options));
-  r.rerender(countedTree(data, options));
+  const r = mount(tree(items('a', 'b'), options));
+  r.rerender(tree(data, options));
 
   scrollTo(r, 2, data, options);
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
@@ -445,7 +414,7 @@ test('prepareForLayoutAnimationRender is called exactly once per removal', () =>
   expect(flashList.prepareCalls).toBe(2);
 });
 
-test('the call comes before FlashList renders without the row', () => {
+test('prepareForLayoutAnimationRender is called before FlashList renders without the row', () => {
   const options = { exit: fade() };
   const r = mount(tree(items('a', 'b', 'c'), options));
   r.rerender(tree(items('a', 'c'), options));
@@ -464,16 +433,21 @@ test('a removal without an exit is prepared once too', () => {
   expect(flashList.renders.at(-1)!.prepared).toBe(true);
 });
 
-test('an insert is prepared once, and a changed item or a new order is not', () => {
+test('an insert is prepared once', () => {
   const options = { enter: fade() };
   const r = mount(tree(items('a', 'b'), options));
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(flashList.prepareCalls).toBe(1);
   expect(flashList.renders.at(-1)!.prepared).toBe(true);
+});
 
+test('the same rows with new items, in a new order, are not prepared', () => {
+  const options = { enter: fade() };
+  const r = mount(tree(items('a', 'b', 'c'), options));
   r.rerender(tree(items('c', 'a', 'b'), options));
   expect(rows(r)).toEqual(['c', 'a', 'b']);
-  expect(flashList.prepareCalls).toBe(1);
+  expect(flashList.prepareCalls).toBe(0);
+  expect(flashList.renders.at(-1)!.prepared).toBe(false);
 });
 
 test('the caller’s ref gets the FlashList handle, and the other props pass through', () => {
@@ -499,7 +473,6 @@ test('the caller’s ref gets the FlashList handle, and the other props pass thr
   expect(handles).toHaveLength(1);
   expect(handles[0]).toHaveProperty('prepareForLayoutAnimationRender');
 
-  r.unmount();
-  rendered.length = 0;
+  unmountNow(r);
   expect(handles.at(-1)).toBeNull();
 });

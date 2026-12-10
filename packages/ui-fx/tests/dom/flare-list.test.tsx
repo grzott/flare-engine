@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode, StrictMode } from 'react';
 import { fade, shatter } from '../../src/core/presets';
-import { createPresetRegistry, type PresetRef } from '../../src/core/registry';
 import type { FlareListProps } from '../../src/dom/flare-list';
-import type { ElementPlatform } from '../../src/runtime/element';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import {
+  createMounter,
   expectNotSameNode,
   expectSameNode,
   installDom,
   type Rendered,
-  render,
 } from '../support/dom';
+import { finishAnimations } from '../support/dom-harness';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
-import { createFakeFxRuntime, createFakeTarget, staticReducedMotion } from '../support/fakes';
+import { createFakeFxRuntime, createTestContext } from '../support/fakes';
+import { settle } from '../support/run';
 
 installDom();
 const waapi = installFakeAnimate();
@@ -25,23 +25,6 @@ Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: E
   const siblings = this.parentElement === null ? [] : [...this.parentElement.children];
   return new DOMRect(0, Math.max(0, siblings.indexOf(this)) * ROW_HEIGHT, 100, ROW_HEIGHT);
 };
-
-/** The `enter` each element was mounted with, in mount order. */
-const enters = new Map<ElementPlatform, PresetRef | undefined>();
-
-const element = await import('../../src/runtime/element');
-// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
-const useRealElement = element.useFlareElement;
-mock.module('../../src/runtime/element', () => ({
-  ...element,
-  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
-    const [options, platform] = args;
-    // The wrappers give an element no capture target, so the tests give it one.
-    platform.target ??= createFakeTarget();
-    if (!enters.has(platform)) enters.set(platform, options.enter);
-    return useRealElement(...args);
-  },
-}));
 
 const { FlareList, FlareSpan } = await import('../../src/dom');
 
@@ -66,13 +49,7 @@ const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
   </FlareContext.Provider>
 );
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounter();
 
 /** The ids of the rows in the document, top to bottom. */
 const rows = (r: Rendered): string[] =>
@@ -86,42 +63,34 @@ const rowOf = (r: Rendered, id: string): HTMLElement =>
 const reflowsOn = (el: Element): FakeAnimation[] =>
   waapi.liveOn(el).filter((a) => a.options.easing === 'ease-out');
 
-/** Seconds an enter waits before it starts. */
-const startOf = (enter: PresetRef | undefined): number => {
-  if (enter === undefined || typeof enter === 'string') throw new Error('no enter to read');
-  return enter.kind === 'timeline' ? enter.entries[0]!.start : (enter.delay ?? 0);
+/**
+ * How many keyframes of the enter fade of `el`, sampled 60 times a second, are still fully
+ * transparent: the frames it waits through, and the one it starts on.
+ */
+const transparentFrames = (el: Element): number => {
+  const [, paint] = waapi.liveOn(el);
+  if (paint === undefined) throw new Error('the row plays no enter');
+  return paint.keyframes.filter((frame) => frame.opacity === 0).length;
 };
 
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
+/** The whole milliseconds the enter of `el` lasts, its wait included. */
+const enterMs = (el: Element): number => Math.round(Number(waapi.liveOn(el)[0]?.options.duration));
 
-/** Lets the measure of a snapshot exit land, so its run starts. */
-const settle = async (): Promise<void> => {
-  await act(async () => {});
-};
+const FADE_MS = 200;
+const STAGGERED = { enter: fade({ duration: FADE_MS / 1000 }), stagger: 0.04 };
 
 beforeEach(() => {
   waapi.reset();
-  enters.clear();
   fx = createFakeFxRuntime();
-  ctx = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
+  // A capture function is what a FlareFxHost adds, and what makes a wrapper build its own target.
+  ctx = createTestContext({
     fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
+    capture: () =>
+      Promise.resolve({ width: 100, height: 40, pixelRatio: 1, padding: 0, handle: 0 }),
+  });
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('the list is a <ul> of <li> rows, each holding what render returns', () => {
   const r = mount(tree(items('a', 'b')));
@@ -132,14 +101,14 @@ test('the list is a <ul> of <li> rows, each holding what render returns', () => 
   expect(rowOf(r, 'a').textContent).toBe('a');
 });
 
-test('as names the container: anything but a list element gets <div> rows', () => {
-  const ordered = mount(tree(items('a'), { as: 'ol' }));
-  expect(ordered.container.firstElementChild!.tagName).toBe('OL');
-  expect(rowOf(ordered, 'a').tagName).toBe('LI');
-
-  const section = mount(tree(items('a'), { as: 'section' }));
-  expect(section.container.firstElementChild!.tagName).toBe('SECTION');
-  expect(rowOf(section, 'a').tagName).toBe('DIV');
+test.each([
+  { as: 'ol', container: 'OL', row: 'LI' },
+  { as: 'menu', container: 'MENU', row: 'LI' },
+  { as: 'section', container: 'SECTION', row: 'DIV' },
+] as const)('as="$as" gives a <$as> of $row rows', ({ as, container, row }) => {
+  const r = mount(tree(items('a'), { as }));
+  expect(r.container.firstElementChild!.tagName).toBe(container);
+  expect(rowOf(r, 'a').tagName).toBe(row);
 });
 
 test('the rows of the first render do not enter, unless animateInitial is set', () => {
@@ -173,7 +142,7 @@ test('a removed row stays rendered until its exit releases it, then the rows bel
   expect(b.getAttribute('aria-hidden')).toBe('true');
   expect(reflowsOn(c)).toHaveLength(0);
 
-  await finish(waapi.liveOn(b));
+  await finishAnimations(waapi.liveOn(b));
   expect(rows(r)).toEqual(['a', 'c']);
   expect(b.isConnected).toBe(false);
 
@@ -204,7 +173,7 @@ test('a row holding a Flare component with no exit stays until its own exit ends
   expect(rows(r)).toEqual(['a', 'b']);
   expect(b.getAttribute('aria-hidden')).toBe('true');
 
-  await finish(waapi.liveOn(b));
+  await finishAnimations(waapi.liveOn(b));
   expect(rows(r)).toEqual(['a']);
 });
 
@@ -231,7 +200,7 @@ test('a Flare component inside a removed row does not play its own exit', async 
   expect(inner.getAttribute('aria-hidden')).toBeNull();
   expect(waapi.liveOn(b).length).toBeGreaterThan(0);
 
-  await finish(waapi.liveOn(b));
+  await finishAnimations(waapi.liveOn(b));
   expect(rows(r)).toEqual(['a']);
   expect(inner.isConnected).toBe(false);
   expect(onExited).not.toHaveBeenCalled();
@@ -245,9 +214,26 @@ test('a removed row without an exit leaves at once, and the rows below reflow', 
   expect(reflowsOn(c)).toHaveLength(1);
 });
 
+test('rows that leave in one commit are measured once, so the row below moves up past both', () => {
+  const r = mount(tree(items('a', 'b', 'c', 'd')));
+  const d = rowOf(r, 'd');
+  r.rerender(tree(items('a', 'd')));
+  expect(rows(r)).toEqual(['a', 'd']);
+
+  // Two rows of 40 px left above it. A measure taken again after the first had gone would say 40.
+  const [reflow] = reflowsOn(d);
+  expect(reflow!.keyframes).toEqual([
+    { transform: 'translate(0px, 80px)' },
+    { transform: 'translate(0px, 0px)' },
+  ]);
+  expect(reflowsOn(d)).toHaveLength(1);
+  expect(reflowsOn(rowOf(r, 'a'))).toHaveLength(0);
+});
+
 test('a snapshot exit releases at handoff, so the next row’s FLIP starts in the same frame', async () => {
   const options = { exit: shatter() };
   const r = mount(tree(items('a', 'b', 'c'), options));
+  const b = rowOf(r, 'b');
   const c = rowOf(r, 'c');
 
   r.rerender(tree(items('a', 'c'), options));
@@ -255,9 +241,12 @@ test('a snapshot exit releases at handoff, so the next row’s FLIP starts in th
   expect(fx.runs).toHaveLength(1);
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   expect(waapi.animations).toHaveLength(0);
+  expect(b.style.visibility).toBe('');
 
   // No frame passes and the run has not ended: the row is gone and the next one already moves.
   act(() => fx.handoff());
+  // The runtime hid the row through the target the row's own wrapper built, then let it go.
+  expect(b.style.visibility).toBe('hidden');
   expect(rows(r)).toEqual(['a', 'c']);
   const [reflow] = reflowsOn(c);
   expect(reflow!.keyframes[0]).toEqual({ transform: `translate(0px, ${ROW_HEIGHT}px)` });
@@ -324,30 +313,25 @@ test('undo before the handoff keeps the row and cancels its run', async () => {
   expect(waapi.animations).toHaveLength(0);
 });
 
-test('stagger offsets are 0, 0.04, 0.08 for three appended rows', () => {
-  const options = { enter: fade(), stagger: 0.04 };
-  const r = mount(tree(items('a'), options));
-  r.rerender(tree(items('a', 'b', 'c', 'd'), options));
+test('with a stagger of 0.04 s, three appended rows start their enter 0, 0.04 and 0.08 s in', () => {
+  const r = mount(tree(items('a'), STAGGERED));
+  r.rerender(tree(items('a', 'b', 'c', 'd'), STAGGERED));
+  const [b, c, d] = ['b', 'c', 'd'].map((id) => rowOf(r, id));
 
-  const [first, ...appended] = [...enters.values()];
-  expect(first).toBeUndefined();
-  expect(appended).toHaveLength(3);
-  const starts = appended.map(startOf);
-  expect(starts[0]).toBe(0);
-  expect(starts[1]).toBeCloseTo(0.04, 9);
-  expect(starts[2]).toBeCloseTo(0.08, 9);
+  expect(waapi.liveOn(rowOf(r, 'a'))).toHaveLength(0);
+  expect([b, c, d].map((row) => enterMs(row!))).toEqual([FADE_MS, FADE_MS + 40, FADE_MS + 80]);
+  // Frames are 1/60 s apart: a wait of 0.04 s covers frames 0 to 2, and one of 0.08 s 0 to 4.
+  expect([b, c, d].map((row) => transparentFrames(row!))).toEqual([1, 3, 5]);
 });
 
 test('stagger counts from 0 again for the rows of a later commit', () => {
-  const options = { enter: fade(), stagger: 0.04 };
-  const r = mount(tree(items('a'), options));
-  r.rerender(tree(items('a', 'b', 'c'), options));
-  r.rerender(tree(items('a', 'b', 'c', 'd'), options));
+  const r = mount(tree(items('a'), STAGGERED));
+  r.rerender(tree(items('a', 'b', 'c'), STAGGERED));
+  r.rerender(tree(items('a', 'b', 'c', 'd'), STAGGERED));
+  const [b, c, d] = ['b', 'c', 'd'].map((id) => rowOf(r, id));
 
-  const starts = [...enters.values()].slice(1).map(startOf);
-  expect(starts[0]).toBe(0);
-  expect(starts[1]).toBeCloseTo(0.04, 9);
-  expect(starts[2]).toBe(0);
+  expect([b, c, d].map((row) => enterMs(row!))).toEqual([FADE_MS, FADE_MS + 40, FADE_MS]);
+  expect([b, c, d].map((row) => transparentFrames(row!))).toEqual([1, 3, 1]);
 });
 
 test('StrictMode: a removed row still exits, releases and lets the rest reflow', async () => {
@@ -360,7 +344,7 @@ test('StrictMode: a removed row still exits, releases and lets the rest reflow',
 
   r.rerender(<StrictMode>{tree(items('a', 'c'), options)}</StrictMode>);
   expect(rows(r)).toEqual(['a', 'b', 'c']);
-  await finish(waapi.liveOn(b));
+  await finishAnimations(waapi.liveOn(b));
   expect(rows(r)).toEqual(['a', 'c']);
   expect(reflowsOn(c)).toHaveLength(1);
 });

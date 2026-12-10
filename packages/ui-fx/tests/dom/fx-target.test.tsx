@@ -4,9 +4,10 @@ import { presetDuration, shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
-import { ContextProbe } from '../fx/native/support';
-import { expectSameNode, flushFrames, installDom, type Rendered, render } from '../support/dom';
-import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { ContextProbe } from '../support/context-probe';
+import { createMounter, expectSameNode, flushFrames, installDom } from '../support/dom';
+import { find, finishAnimations, forbidNativeModules } from '../support/dom-harness';
+import { installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 import { settle } from '../support/run';
 
@@ -14,13 +15,7 @@ installDom();
 const waapi = installFakeAnimate();
 
 /** Every module `./dom` must never load that was asked for anyway. */
-const forbiddenLoads: string[] = [];
-for (const name of ['react-native', 'react-native-reanimated', '@shopify/react-native-skia']) {
-  mock.module(name, () => {
-    forbiddenLoads.push(name);
-    throw new Error(`./dom loaded ${name}`);
-  });
-}
+const forbiddenLoads = forbidNativeModules();
 
 // happy-dom lays nothing out: every element is 100 by 40 at (10, 20).
 Element.prototype.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
@@ -35,23 +30,7 @@ const raster = { width: 200, height: 80 } as HTMLCanvasElement;
 const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster));
 
 let kit: MockKit = makeMockKit();
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
-
-const find = (r: Rendered, id: string): HTMLElement | null =>
-  r.container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
+const { mount, unmountAll } = createMounter();
 
 beforeEach(() => {
   Reflect.set(globalThis, 'innerWidth', 400);
@@ -65,7 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   setWebRasterizer(null);
 });
 
@@ -157,7 +136,7 @@ test('without a host the same exit plays its live fallback, and nothing is captu
   expect(waapi.animations).toHaveLength(2);
   expect(find(r, 'row')).not.toBeNull();
 
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expectSameNode(find(r, 'row'), null);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
@@ -173,7 +152,7 @@ test('with no rasterizer set the exit falls back to the live preset', async () =
   expect(kit.callsOf('drawAtlas')).toEqual([]);
   expect(waapi.animations).toHaveLength(2);
 
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(onExited.mock.calls).toEqual([[true]]);
 });
 

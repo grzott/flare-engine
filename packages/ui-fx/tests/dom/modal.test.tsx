@@ -5,15 +5,15 @@ import type { FlareModalProps } from '../../src/runtime/modal';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { WebRasterizer } from '../../src/web/capture';
 import {
+  createMounter,
   expectNotSameNode,
   expectSameNode,
   expectSameNodes,
   flushFrames,
   installDom,
-  type Rendered,
-  render,
 } from '../support/dom';
-import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
+import { finishAnimations, forbidNativeModules } from '../support/dom-harness';
+import { installFakeAnimate } from '../support/fake-animate';
 import { staticReducedMotion } from '../support/fakes';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 import { settle } from '../support/run';
@@ -22,13 +22,7 @@ installDom();
 const waapi = installFakeAnimate();
 
 /** Every module `./dom` must never load that was asked for anyway. */
-const forbiddenLoads: string[] = [];
-for (const name of ['react-native', 'react-native-reanimated', '@shopify/react-native-skia']) {
-  mock.module(name, () => {
-    forbiddenLoads.push(name);
-    throw new Error(`./dom loaded ${name}`);
-  });
-}
+const forbiddenLoads = forbidNativeModules();
 
 // happy-dom lays nothing out: every element is 100 by 40 at (10, 20).
 Element.prototype.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
@@ -66,14 +60,8 @@ const raster = { width: 200, height: 80 } as HTMLCanvasElement;
 const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster));
 
 let kit: MockKit = makeMockKit();
-const rendered: Rendered[] = [];
+const { mount, unmountAll } = createMounter();
 const still = staticReducedMotion(false);
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
 
 type Props = Partial<FlareModalProps>;
 
@@ -98,16 +86,9 @@ const backdrop = (): HTMLElement => dialog()!.firstElementChild as HTMLElement;
 
 const exiting = (el: Element): boolean => el.getAttribute('aria-hidden') === 'true';
 
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
-
 /** Runs every animation that is still playing to its end. */
 const finishAll = (): Promise<void> =>
-  finish(waapi.animations.filter((a) => !a.calls.includes('cancel')));
+  finishAnimations(waapi.animations.filter((a) => !a.calls.includes('cancel')));
 
 /** What Escape does to an open dialog. */
 const cancel = (): Event => {
@@ -129,18 +110,21 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   setWebRasterizer(null);
 });
 
 test('a visible modal is a dialog shown with showModal(), in place, around a backdrop and its children', () => {
   const showModal = spyOn(HTMLDialogElement.prototype, 'showModal');
-  const r = mount(tree());
+  try {
+    const r = mount(tree());
+    expectSameNode(dialog()!.parentElement, r.container);
+    expect(showModal).toHaveBeenCalledTimes(1);
+  } finally {
+    showModal.mockRestore();
+  }
 
   const el = dialog()!;
-  expectSameNode(el.parentElement, r.container);
-  expect(showModal).toHaveBeenCalledTimes(1);
-  showModal.mockRestore();
   expect(el.open).toBe(true);
   expect(el.style.background).toBe('transparent');
   expect(backdrop().style.backgroundColor.replaceAll(' ', '')).toBe('rgba(0,0,0,0.6)');
@@ -178,7 +162,7 @@ test('visible=false keeps the modal mounted until the exit ends', async () => {
   expect(waapi.animations.length).toBeGreaterThan(before);
 
   // The backdrop alone does not end it.
-  await finish(waapi.liveOn(backdrop()));
+  await finishAnimations(waapi.liveOn(backdrop()));
   expect(el.isConnected).toBe(true);
 
   await finishAll();
@@ -410,12 +394,12 @@ test('a shatter exit inside the modal draws on the nested host, whose canvas is 
   const r = mount(hosted({}));
   await finishAll();
   const el = dialog()!;
-  const canvases = [...document.body.querySelectorAll('canvas')];
-  expect(canvases).toHaveLength(2);
-  const root = canvases.find((canvas) => canvas.parentElement === document.body)!;
-  const nested = canvases.find((canvas) => canvas.parentElement === el)!;
-  expect(root).toBeDefined();
-  expect(nested).toBeDefined();
+  // In document order: the nested host's canvas, inside the dialog, then the root host's.
+  const [nested, root, ...others] = document.body.querySelectorAll('canvas');
+  expectSameNodes(others, []);
+  expectSameNode(nested?.parentElement, el);
+  expectSameNode(root?.parentElement, document.body);
+  if (nested === undefined || root === undefined) throw new Error('a host has no canvas');
   expect(nested.style.position).toBe('fixed');
   expect(nested.style.pointerEvents).toBe('none');
   const card = content();
@@ -430,7 +414,7 @@ test('a shatter exit inside the modal draws on the nested host, whose canvas is 
   // The only surface made is the nested canvas's: the root host drew nothing.
   expectSameNodes(kit.surfaces, [nested]);
   // The modal outlives the handoff: its host is what draws the shards.
-  await finish(waapi.liveOn(backdrop()));
+  await finishAnimations(waapi.liveOn(backdrop()));
   expect(el.isConnected).toBe(true);
   expect(nested.isConnected).toBe(true);
 

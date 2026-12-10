@@ -40,6 +40,11 @@ export const rn = {
   windowRect: { x: 10, y: 20, width: 100, height: 40 },
   /** The node of every `measureInWindow` call. */
   measured: [] as Element[],
+  /**
+   * What `AccessibilityInfo.isReduceMotionEnabled()` answers: `false` at once, unless a test puts
+   * another answer here, one it settles itself or one that rejects.
+   */
+  reduceMotionAnswer: (): Promise<boolean> => Promise.resolve(false),
   /** How many `reduceMotionChanged` listeners are registered. */
   reduceMotionListeners(): number {
     return rn.handlers.get('reduceMotionChanged')?.size ?? 0;
@@ -182,13 +187,13 @@ const reactNativeModule = {
   View: MockView,
   Text: host('span'),
   Image: host('img'),
-  Pressable: host('div'),
+  Pressable: host('button'),
   Platform: rn.platform,
   I18nManager: rn.i18n,
   PixelRatio: { get: (): number => rn.pixelRatio },
   findNodeHandle: (node: object | null): number | null => (node === null ? null : rn.tagOf(node)),
   AccessibilityInfo: {
-    isReduceMotionEnabled: (): Promise<boolean> => Promise.resolve(false),
+    isReduceMotionEnabled: (): Promise<boolean> => rn.reduceMotionAnswer(),
     addEventListener(name: string, handler: Handler) {
       const set = rn.handlers.get(name) ?? new Set<Handler>();
       rn.handlers.set(name, set);
@@ -205,7 +210,8 @@ const reactNativeModule = {
 /**
  * Replaces `react-native`. Call it before importing the module under test.
  *
- * `View`, `Text`, `Image` and `Pressable` render a `div`, `span`, `img` and `div`. The DOM node
+ * `View`, `Text`, `Image` and `Pressable` render a `div`, `span`, `img` and `button`, so a test
+ * can tell by its tag which host a wrapper was built from. The DOM node
  * takes only `testID` (as `data-testid`); every other prop, `style` and the event handlers
  * included, is read back with `rn.props(node)`. Each node answers `measureInWindow` with
  * `rn.windowRect`. `FlatList` renders a `div` around its rows, with

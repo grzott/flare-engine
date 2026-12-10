@@ -8,18 +8,14 @@ import {
   StrictMode,
   useState,
 } from 'react';
-import type { Vec2Out } from '../../src/core/conventions';
 import { emerge, fade, flip, press, shatter, slide } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
-import {
-  FlareContext,
-  type FlareContextValue,
-  useFlareContext,
-} from '../../src/runtime/provider-context';
-import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
-import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
-import { createFakeFxRuntime, type FakeFxRuntime, staticReducedMotion } from '../support/fakes';
+import { FlareContext, useFlareContext } from '../../src/runtime/provider-context';
+import { createMounter, expectSameNode, expectSameNodes, installDom } from '../support/dom';
+import { find, finishAnimations, forbidNativeModules } from '../support/dom-harness';
+import { installFakeAnimate } from '../support/fake-animate';
+import { createFakeFxRuntime, createTestContext, type FakeFxRuntime } from '../support/fakes';
 import { settle } from '../support/run';
 
 installDom();
@@ -28,13 +24,7 @@ const waapi = installFakeAnimate();
 Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { registerProperty() {} } });
 
 /** Every module `./dom` must never load that was asked for anyway. */
-const forbiddenLoads: string[] = [];
-for (const name of ['react-native', 'react-native-reanimated']) {
-  mock.module(name, () => {
-    forbiddenLoads.push(name);
-    throw new Error(`./dom loaded ${name}`);
-  });
-}
+const forbiddenLoads = forbidNativeModules();
 
 /** The query of every `matchMedia` call. */
 const mediaQueries: string[] = [];
@@ -64,26 +54,6 @@ const setPrefersReducedMotion = (matches: boolean): void => {
   });
 };
 
-/** Every press point the wrappers handed to the runtime. */
-const pressPoints: (Vec2Out | null)[] = [];
-
-const element = await import('../../src/runtime/element');
-// Taken before the mock: bun patches the loaded module, so `element.useFlareElement` becomes the spy.
-const useRealElement = element.useFlareElement;
-mock.module('../../src/runtime/element', () => ({
-  ...element,
-  useFlareElement: (...args: Parameters<typeof useRealElement>) => {
-    const handle = useRealElement(...args);
-    return {
-      ...handle,
-      onPressIn(point: Vec2Out | null) {
-        pressPoints.push(point === null ? null : { ...point });
-        handle.onPressIn(point);
-      },
-    };
-  },
-}));
-
 const {
   createFlareComponent,
   FlareButton,
@@ -95,23 +65,7 @@ const {
   useFlareFx,
 } = await import('../../src/dom');
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
-
-const find = (r: Rendered, id: string): HTMLElement | null =>
-  r.container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-
-/** Runs the animations to their end and lets the driver hear of it. */
-const finish = async (animations: FakeAnimation[]): Promise<void> => {
-  await act(async () => {
-    for (const animation of animations) animation.finish();
-  });
-};
+const { mount, unmount, unmountAll } = createMounter();
 
 const pointer = (node: Element | null, type: string, x = 0, y = 0): void => {
   act(() => {
@@ -134,16 +88,17 @@ const placeAt = (node: HTMLElement, left: number, top: number): void => {
 
 beforeEach(() => {
   waapi.reset();
-  pressPoints.length = 0;
 });
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   // A test that failed while the query matched must not calm the ones after it.
   if (media.matches) setPrefersReducedMotion(false);
+  // Checked after every test, so each one shows that what it rendered loaded none of them.
+  expect(forbiddenLoads).toEqual([]);
 });
 
-test('importing ./dom loads neither react-native nor Reanimated', () => {
+test('importing ./dom loads neither react-native, Reanimated nor Skia', () => {
   expect(forbiddenLoads).toEqual([]);
 });
 
@@ -162,29 +117,23 @@ test('an entered FlareDiv calls onEntered once both animations end', async () =>
   const onEntered = mock(() => {});
   mount(<FlareDiv enter={fade()} onEntered={onEntered} />);
   expect(onEntered).not.toHaveBeenCalled();
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(onEntered).toHaveBeenCalledTimes(1);
-});
-
-test('a FlareButton exitOn="press" passes the pointerdown point, in element pixels, to the runtime', () => {
-  const r = mount(<FlareButton data-testid="button" exit={fade()} exitOn="press" />);
-  const button = find(r, 'button')!;
-  expect(button.tagName).toBe('BUTTON');
-  placeAt(button, 100, 50);
-  pointer(button, 'pointerdown', 110, 55);
-  expect(pressPoints).toEqual([{ x: 10, y: 5 }]);
 });
 
 test('a pointerdown on a child is still measured from the host', () => {
   const r = mount(
-    <FlareDiv data-testid="box">
+    <FlareDiv data-testid="box" exit={flip({ origin: 'press' })} exitOn="press">
       <span data-testid="inner" />
     </FlareDiv>,
   );
-  placeAt(find(r, 'box')!, 20, 30);
+  const box = find(r, 'box')!;
+  placeAt(box, 20, 30);
   placeAt(find(r, 'inner')!, 60, 40);
   pointer(find(r, 'inner'), 'pointerdown', 70, 45);
-  expect(pressPoints).toEqual([{ x: 50, y: 15 }]);
+  click(find(r, 'inner'));
+  // The exit turns about the press point: (70, 45) seen from the host's corner at (20, 30).
+  expect(box.style.transformOrigin).toBe('50px 15px');
 });
 
 test('a FlareButton exitOn="press" plays its exit on click, then is released', async () => {
@@ -207,7 +156,7 @@ test('a FlareButton exitOn="press" plays its exit on click, then is released', a
   expect(find(r, 'button')!.style.pointerEvents).toBe('none');
   expect(find(r, 'button')!.getAttribute('aria-hidden')).toBe('true');
 
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(onExited.mock.calls).toEqual([[true]]);
   expectSameNode(find(r, 'button'), null);
 });
@@ -247,6 +196,7 @@ test("a flip with origin 'press' turns about the pointerdown point, in element p
     <FlareButton data-testid="button" exit={flip({ origin: 'press' })} exitOn="press" />,
   );
   const button = find(r, 'button')!;
+  expect(button.tagName).toBe('BUTTON');
   placeAt(button, 100, 50);
   pointer(button, 'pointerdown', 112, 55);
   expect(button.style.transformOrigin).toBe('');
@@ -286,9 +236,9 @@ test('an exiting FlareDiv has pointer-events: none until it re-presents (C40)', 
 test('an exiting FlareDiv has pointer-events: none until it is released (C40)', async () => {
   const r = mount(list(true));
   r.rerender(list(false));
-  await finish([waapi.animations[0]!]);
+  await finishAnimations([waapi.animations[0]!]);
   expect(find(r, 'row')!.style.pointerEvents).toBe('none');
-  await finish([waapi.animations[1]!]);
+  await finishAnimations([waapi.animations[1]!]);
   expectSameNode(find(r, 'row'), null);
 });
 
@@ -314,9 +264,9 @@ test('an exiting FlareDiv has aria-hidden="true" until it re-presents', () => {
 test('an exiting FlareDiv has aria-hidden="true" until it is released', async () => {
   const r = mount(list(true));
   r.rerender(list(false));
-  await finish([waapi.animations[0]!]);
+  await finishAnimations([waapi.animations[0]!]);
   expect(find(r, 'row')!.getAttribute('aria-hidden')).toBe('true');
-  await finish([waapi.animations[1]!]);
+  await finishAnimations([waapi.animations[1]!]);
   expectSameNode(find(r, 'row'), null);
 });
 
@@ -371,16 +321,11 @@ test('a removed row hands on the focus one of its descendants holds', () => {
 /** Rows that exit by a snapshot preset, under a fake snapshot runtime whose captures land at once. */
 const snapshotRows = (): { fx: FakeFxRuntime; rows(ids: readonly string[]): ReactNode } => {
   const fx = createFakeFxRuntime();
-  const ctx: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
+  const ctx = createTestContext({
     fx,
     capture: () =>
       Promise.resolve({ width: 100, height: 40, pixelRatio: 1, padding: 0, handle: 0 }),
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
+  });
   const rows = (ids: readonly string[]): ReactNode => (
     <FlareContext.Provider value={ctx}>
       <FlarePresence>
@@ -486,8 +431,7 @@ test('createFlareComponent forwards a callback ref too, and runs its cleanup', (
     />,
   );
   expectSameNodes(seen, [find(r, 'section')]);
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmount(r);
   expect(cleanup).toHaveBeenCalledTimes(1);
 });
 
@@ -580,8 +524,7 @@ test('unmounting removes the animations from the host', () => {
   const r = mount(<FlareDiv data-testid="box" enter={fade()} />);
   const box = find(r, 'box');
   expect(waapi.liveOn(box)).toHaveLength(2);
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmount(r);
   expect(waapi.liveOn(box)).toHaveLength(0);
 });
 
@@ -707,7 +650,7 @@ test('useFlareFx plays a preset on the element its ref is on', async () => {
   });
   expect(waapi.liveOn(find(r, 'box'))).toHaveLength(2);
   expect(waapi.animations[1]!.keyframes.at(-1)!.opacity).toBeCloseTo(0.5, 6);
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(await played!).toBe(true);
 
   // No snapshot runtime is mounted, so there is nothing to capture for.
@@ -800,43 +743,68 @@ test('the overlay comes with a played emerge and goes with the next preset that 
   expect(waapi.liveOn(overlay)).toHaveLength(0);
 });
 
-test('the children of the host stay mounted when the overlay comes and goes', () => {
+test('the one child of the host stays mounted when the overlay comes and goes', () => {
   let mounts = 0;
   function Child(): ReactNode {
     useState(() => mounts++);
     return <i />;
   }
   let fx: ReturnType<typeof useFlareFx<HTMLDivElement>> | null = null;
-  function Owner({ many }: { many: boolean }): ReactNode {
+  function Owner(): ReactNode {
     fx = useFlareFx<HTMLDivElement>();
-    return many ? (
-      <FlareDiv data-testid="box" ref={fx.ref}>
-        <Child />
-        <b />
-        <Child />
-      </FlareDiv>
-    ) : (
+    return (
       <FlareDiv data-testid="box" ref={fx.ref}>
         <Child />
       </FlareDiv>
     );
   }
-  for (const many of [true, false]) {
-    mounts = 0;
-    const r = mount(<Owner many={many} />);
-    const expected = many ? 2 : 1;
-    expect(mounts).toBe(expected);
-    act(() => {
-      fx!.play(emerge());
-    });
-    expect(shadowOf(find(r, 'box'))).not.toBeNull();
-    expect(find(r, 'box')!.querySelectorAll(':scope > i')).toHaveLength(expected);
-    act(() => {
-      fx!.play(fade());
-    });
-    expectSameNode(shadowOf(find(r, 'box')), null);
-    expect(mounts).toBe(expected);
+  const r = mount(<Owner />);
+  expect(mounts).toBe(1);
+
+  act(() => {
+    fx!.play(emerge());
+  });
+  expect(shadowOf(find(r, 'box'))).not.toBeNull();
+  expect(find(r, 'box')!.querySelectorAll(':scope > i')).toHaveLength(1);
+
+  act(() => {
+    fx!.play(fade());
+  });
+  expectSameNode(shadowOf(find(r, 'box')), null);
+  expect(mounts).toBe(1);
+});
+
+test('several children of the host stay mounted when the overlay comes and goes', () => {
+  let mounts = 0;
+  function Child(): ReactNode {
+    useState(() => mounts++);
+    return <i />;
   }
+  let fx: ReturnType<typeof useFlareFx<HTMLDivElement>> | null = null;
+  function Owner(): ReactNode {
+    fx = useFlareFx<HTMLDivElement>();
+    return (
+      <FlareDiv data-testid="box" ref={fx.ref}>
+        <Child />
+        <b />
+        <Child />
+      </FlareDiv>
+    );
+  }
+  const r = mount(<Owner />);
+  expect(mounts).toBe(2);
+
+  act(() => {
+    fx!.play(emerge());
+  });
+  expect(shadowOf(find(r, 'box'))).not.toBeNull();
+  expect(find(r, 'box')!.querySelectorAll(':scope > i')).toHaveLength(2);
+
+  act(() => {
+    fx!.play(fade());
+  });
+  expectSameNode(shadowOf(find(r, 'box')), null);
+  expect(mounts).toBe(2);
 });
 
 test('a host that takes no children, an <img>, emerges without an overlay', () => {
@@ -893,8 +861,7 @@ test('under StrictMode the overlay is drawn once, by the driver that is left', (
 test('unmounting an emerged element removes the animation of its overlay too', () => {
   const r = mount(<FlareDiv data-testid="box" enter={emerge()} />);
   const overlay = shadowOf(find(r, 'box'))!;
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmount(r);
   expect(waapi.liveOn(overlay)).toHaveLength(0);
 });
 
@@ -935,14 +902,14 @@ test('useFlareFx swaps content: the preset plays out, update runs, and it plays 
   const out = waapi.animations.at(-1)!;
   expect(out.keyframes.at(-1)!.opacity).toBeCloseTo(0.5, 6);
 
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(find(r, 'box')!.textContent).toBe('new');
   const back = waapi.animations.at(-1)!;
   expect(back === out).toBe(false);
   expect(back.keyframes[0]!.opacity).toBeCloseTo(0.5, 6);
   expect(back.keyframes.at(-1)!.opacity).toBe(1);
 
-  await finish(waapi.animations);
+  await finishAnimations(waapi.animations);
   expect(await swapped!).toBe(true);
 });
 
@@ -968,8 +935,4 @@ test('useFlareFx resolves false once its element has unmounted', async () => {
   const held = fx!;
   r.rerender(tree(false));
   expect(await held.play(fade())).toBe(false);
-});
-
-test('nothing ./dom loaded while it rendered was react-native or Reanimated', () => {
-  expect(forbiddenLoads).toEqual([]);
 });

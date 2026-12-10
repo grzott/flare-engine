@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createMounts } from '../support/rn-harness';
 
 installDom();
 const rn = installRnMock();
@@ -13,13 +14,7 @@ const { FlarePresence, FlareView, usePresence } = await import('../../src/index'
 const { fade } = await import('../../src/core');
 const { View } = await import('react-native');
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 const find = (r: Rendered, testID: string): Element | null =>
   r.container.querySelector(`[data-testid="${testID}"]`);
@@ -29,9 +24,7 @@ beforeEach(() => {
   reanimated.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('a keyed FlareView removed from a FlarePresence stays mounted until its exit ends', () => {
   const onExited = mock((_finished: boolean) => {});

@@ -1,23 +1,32 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 'bun:test';
 import { shaderEffect } from '../../../src/core/custom';
-import type { RectLike } from '../../../src/core/placement';
 import { dust, type SnapshotPreset } from '../../../src/core/presets';
-import type { FxImage, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
-import { createFakeTarget, type FakeTarget } from '../../support/fakes';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
-import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { settle } from '../../support/run';
-import { ContextProbe, freshHost } from './support';
+import { installSkiaMock } from '../../support/mock-skia';
+import {
+  captureOf,
+  displayMode,
+  frame,
+  freshHost,
+  mountHost,
+  offsetOf,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playOn,
+  propOf,
+  RECT,
+  unmountAll,
+} from './support';
 
 installDom();
 installRnMock();
 const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
-
-const warn = spyOn(console, 'warn').mockImplementation(() => {});
+displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
 let { FlareFxHost } = await import('../../../src/fx/native/host');
@@ -26,10 +35,6 @@ let { compileCustomShader, customShaderEffect } = await import(
 );
 
 type Uniforms = Record<string, number | number[]>;
-
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
 
 // The tint is declared between the two uniforms the engine writes, and the gain after them.
 const TINT_SKSL = `uniform shader image; uniform float u_progress; uniform half4 u_tint;
@@ -42,8 +47,6 @@ half4 main(float2 xy) { return image.eval(xy) * half(1.0 - u_progress); }`;
 const NO_PROGRESS_SKSL = `uniform shader image; uniform float2 u_size;
 half4 main(float2 xy) { return image.eval(xy); }`;
 
-const rendered: Rendered[] = [];
-
 beforeEach(async () => {
   // The layer keeps every SkSL text it compiled, and the module under it every text it warned
   // of, for the life of the process, so each test takes new ones: they have compiled and warned
@@ -54,92 +57,15 @@ beforeEach(async () => {
   ));
   skia.reset();
   reanimated.reset();
-  warn.mockClear();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
-function mount(): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <FlareFxHost>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </FlareFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
+/** Starts a run of `preset` on a new public host, and waits for its layer to mount. */
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playOn(mountHost(<FlareFxHost />).fx, preset, o);
 
-/** A capture of `rect` at `pixelRatio`, reaching 8 layout pixels beyond it. */
-const capture = (rect: RectLike, pixelRatio: number): FxImage => {
-  const width = (rect.width + 2 * PADDING) * pixelRatio;
-  const height = (rect.height + 2 * PADDING) * pixelRatio;
-  return { width, height, pixelRatio, padding: PADDING, handle: createMockImage(width, height) };
-};
-
-interface Played {
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
-
-/** Starts a run of `preset` on the public host, and waits for its layer to mount. */
-async function play(
-  preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource } = {},
-): Promise<Played> {
-  const fx = mount();
-  const image = capture(RECT, PIXEL_RATIO);
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { target, image, events };
-}
-
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
-
-/** A prop of the latest node of one kind, evaluated now. */
-const propOf = <T,>(props: Record<string, unknown> | null, name: string): T => {
-  if (props === null) throw new Error(`nothing was rendered to read ${name} from`);
-  const value = props[name];
-  return (
-    typeof value === 'object' && value !== null && 'value' in value ? value.value : value
-  ) as T;
-};
 const uniforms = (): Uniforms => propOf<Uniforms>(skia.shader.props, 'uniforms');
-
-/** The offset a list of `translateX` and `translateY` transforms adds up to. */
-const offsetOf = (transform: Record<string, number>[]): { x: number; y: number } => {
-  const at = { x: 0, y: 0 };
-  for (const step of transform) {
-    at.x += step.translateX ?? 0;
-    at.y += step.translateY ?? 0;
-  }
-  return at;
-};
 
 describe('the uniforms of a shader effect', () => {
   test('are given by name in declaration order: u_progress, u_tint, u_size, u_gain', async () => {
@@ -239,18 +165,23 @@ half4 main(float2 xy) { return image.eval(xy + u_points[1]) * half(u_stops[3]); 
 
 describe('the shader effect layer', () => {
   test('compiles the SkSL once per preset, and fills its rect through <Shader>', async () => {
-    const preset = shaderEffect({ sksl: PLAIN_SKSL });
-    await play(preset);
-    frame(0);
-    await play(preset);
-    frame(1);
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const preset = shaderEffect({ sksl: PLAIN_SKSL });
+      await play(preset);
+      frame(0);
+      await play(preset);
+      frame(1);
 
-    expect(skia.effects).toEqual([PLAIN_SKSL]);
-    expect(skia.rect.mounts).toBe(2);
-    expect(skia.shader.mounts).toBe(2);
-    expect(propOf<unknown>(skia.shader.props, 'source')).toEqual({ source: PLAIN_SKSL });
-    expect(skia.runtimeShader.mounts).toBe(0);
-    expect(warn).not.toHaveBeenCalled();
+      expect(skia.effects).toEqual([PLAIN_SKSL]);
+      expect(skia.rect.mounts).toBe(2);
+      expect(skia.shader.mounts).toBe(2);
+      expect(propOf<unknown>(skia.shader.props, 'source')).toEqual({ source: PLAIN_SKSL });
+      expect(skia.runtimeShader.mounts).toBe(0);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("the shader measures from the element's corner, over a rect grown by spread", async () => {
@@ -337,13 +268,23 @@ describe('the shader effect layer', () => {
 
   test('claims no pool sprite, and draws nothing for another preset', () => {
     const preset = shaderEffect({ sksl: PLAIN_SKSL });
-    const image = capture(RECT, PIXEL_RATIO);
-    expect(customShaderEffect(preset)?.sprites(preset, RECT, image)).toBe(0);
+    expect(customShaderEffect(preset)?.sprites(preset, RECT, captureOf())).toBe(0);
     expect(customShaderEffect(dust())).toBeNull();
   });
 });
 
 describe('SkSL that breaks the contract', () => {
+  // Every such SkSL is warned of once, which these tests count: recorded, and kept off the output.
+  let warn: Mock<typeof console.warn>;
+
+  beforeEach(() => {
+    warn = spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
   test('missing u_progress: the contract error is thrown on the first run, and the fallback plays', async () => {
     const preset = shaderEffect({ sksl: NO_PROGRESS_SKSL });
     // Making the preset compiles nothing.

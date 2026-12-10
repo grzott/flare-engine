@@ -3,11 +3,12 @@ import { act, type ReactNode } from 'react';
 import { placeFloatingInto, type RectLike } from '../../src/core/placement';
 import { fade } from '../../src/core/presets';
 import { type FlareTooltipProps, TOOLTIP_PLACEMENT } from '../../src/runtime/tooltip';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom } from '../support/dom';
 import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createMounts, layOutElements } from '../support/rn-harness';
 
 installDom();
 const rn = installRnMock();
@@ -26,27 +27,21 @@ let anchorRect: RectLike;
 
 const holds = (node: Element, selector: string): boolean => node.querySelector(selector) !== null;
 
-// happy-dom lays nothing out, so the three boxes the tooltip measures are given here.
-Element.prototype.getBoundingClientRect = function getBoundingClientRect(this: Element): DOMRect {
-  if (holds(this, ':scope > [data-testid="trigger"]')) {
+// The three boxes the tooltip measures: the anchor, the bubble and the overlay layer.
+layOutElements((element) => {
+  if (holds(element, ':scope > [data-testid="trigger"]')) {
     return new DOMRect(anchorRect.x, anchorRect.y, anchorRect.width, anchorRect.height);
   }
-  if (holds(this, ':scope > * > [data-testid="tip"]')) {
+  if (holds(element, ':scope > * > [data-testid="tip"]')) {
     return new DOMRect(0, 0, BUBBLE.width, BUBBLE.height);
   }
-  if (holds(this, ':scope > * > * > [data-testid="tip"]')) {
+  if (holds(element, ':scope > * > * > [data-testid="tip"]')) {
     return new DOMRect(LAYER.x, LAYER.y, LAYER.width, LAYER.height);
   }
   return new DOMRect(0, 0, 0, 0);
-};
+});
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 const still = staticReducedMotion(false);
 
@@ -92,7 +87,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   jest.useRealTimers();
 });
 
@@ -179,17 +174,17 @@ test('a press toggles it under trigger="press" only', () => {
   expect(exiting()).toBe(true);
 });
 
-test('hover and focus open it when they are the trigger', () => {
-  const r = mount(tree({ trigger: 'focus' }));
+test('under trigger="focus" a focus opens it and a blur closes it, and a hover does nothing', () => {
+  mount(tree({ trigger: 'focus' }));
   fire('onPointerEnter');
   expectSameNode(tip(), null);
   fire('onFocus');
   expect(tip()).not.toBeNull();
   fire('onBlur');
   expect(exiting()).toBe(true);
-  r.unmount();
-  rendered.length = 0;
+});
 
+test('under trigger="hover" a hover opens it after openDelay', () => {
   mount(tree({ trigger: 'hover', openDelay: 0.3 }));
   fire('onPointerEnter');
   advance(299);
@@ -368,18 +363,18 @@ test('without a provider the bubble is drawn in place', () => {
   expect(r.container.contains(tip())).toBe(true);
 });
 
-test('an anchor inside a modal uses the modal’s own overlay', () => {
+test('a tooltip under a nested FlareProvider draws in that provider’s overlay', () => {
   const r = mount(
     <FlareProvider reducedMotion={still}>
-      <View testID="modal">
+      <View testID="nested">
         <FlareProvider reducedMotion={still}>{tooltip({ trigger: 'press' })}</FlareProvider>
       </View>
     </FlareProvider>,
   );
-  const modal = r.container.querySelector('[data-testid="modal"]')!;
+  const nested = r.container.querySelector('[data-testid="nested"]')!;
   const rootOverlay = r.container.lastElementChild!;
 
   fire('onTouchEnd');
-  expect(modal.lastElementChild!.contains(tip())).toBe(true);
+  expect(nested.lastElementChild!.contains(tip())).toBe(true);
   expect(rootOverlay.contains(tip())).toBe(false);
 });

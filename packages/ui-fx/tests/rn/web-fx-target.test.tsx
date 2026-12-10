@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { ReactNode } from 'react';
 import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
-import { useFlareContext } from '../../src/runtime/provider-context';
 import type { WebRasterizer } from '../../src/web/capture';
 import {
   expectSameNode,
@@ -10,12 +9,12 @@ import {
   flushFrames,
   installDom,
   type Rendered,
-  render,
 } from '../support/dom';
 import { installFakeAnimate } from '../support/fake-animate';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createMounts, layOutElements, Sent } from '../support/rn-harness';
 import { settle } from '../support/run';
 
 installDom();
@@ -26,8 +25,8 @@ installReanimatedMock();
 // react-native-web: the wrappers read the platform once, when they are created at import.
 rn.platform.OS = 'web';
 
-// happy-dom lays nothing out: every element is 100 by 40 at (10, 20).
-Element.prototype.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
+// Every element is 100 by 40 at (10, 20).
+layOutElements(() => new DOMRect(10, 20, 100, 40));
 
 const { FlareProvider, FlareView } = await import('../../src/index');
 // What `./fx` resolves to under react-native-web.
@@ -38,7 +37,8 @@ const raster = { width: 200, height: 80 } as HTMLCanvasElement;
 const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster));
 
 let kit: MockKit = makeMockKit();
-const rendered: Rendered[] = [];
+
+const { mount, unmountAll } = createMounts();
 
 const find = (r: Rendered, testID: string): HTMLElement | null =>
   r.container.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   setWebRasterizer(null);
 });
 
@@ -69,8 +69,7 @@ const list = (show: boolean): ReactNode => (
 );
 
 test('on the web a host adds no padded view: the element itself is captured, and hidden at handoff', async () => {
-  const r = render(list(true));
-  rendered.push(r);
+  const r = mount(list(true));
   const row = find(r, 'row')!;
   // The parent is not a host component of the wrapper's making.
   expect(() => rn.props(row.parentElement)).toThrow();
@@ -90,12 +89,6 @@ test('on the web a host adds no padded view: the element itself is captured, and
   expect(waapi.animations).toHaveLength(0);
 });
 
-/** Sends `children` through the overlay of the context it is rendered under. */
-function Sent({ children }: { children: ReactNode }): ReactNode {
-  const { overlay: Overlay } = useFlareContext();
-  return Overlay === null ? children : <Overlay>{children}</Overlay>;
-}
-
 test('on the web an element sent through the overlay is captured and drawn by the host', async () => {
   const sent = (show: boolean): ReactNode => (
     <FlareProvider>
@@ -108,8 +101,7 @@ test('on the web an element sent through the overlay is captured and drawn by th
       </FlareFxHost>
     </FlareProvider>
   );
-  const r = render(sent(true));
-  rendered.push(r);
+  const r = mount(sent(true));
   const row = find(r, 'row')!;
   // In the provider's overlay layer, its last child.
   expect(r.container.lastElementChild!.contains(row)).toBe(true);

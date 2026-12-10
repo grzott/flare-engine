@@ -3,10 +3,19 @@ import { act, type ComponentProps, type ReactNode, StrictMode } from 'react';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import type { PresetRef } from '../../src/core/registry';
 import { FlarePresence } from '../../src/runtime/presence';
-import { expectSameNode, installDom, type Rendered, render } from '../support/dom';
+import { expectSameNode, installDom, type Rendered } from '../support/dom';
 import { type FakeAnimation, installFakeAnimate } from '../support/fake-animate';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import {
+  createMounts,
+  hostOf,
+  type Item,
+  items,
+  keyOf,
+  renderRow,
+  rows,
+} from '../support/rn-harness';
 
 installDom();
 const waapi = installFakeAnimate();
@@ -18,17 +27,16 @@ const reanimated = installReanimatedMock();
 // react-native-web: the wrappers read the platform once, when they are created at import.
 rn.platform.OS = 'web';
 
-const { createFlareComponent, FlareButton, FlareView } = await import('../../src/index');
+const { createFlareComponent, FlareButton, FlareFlatList, FlareView } = await import(
+  '../../src/index'
+);
 const { RecycleKeyContext } = await import('../../src/runtime/element');
 const { View } = await import('react-native');
 
-const rendered: Rendered[] = [];
+const { mount, unmountNow, unmountAll } = createMounts();
 
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+// The web driver samples a pose 60 times a second, and once more at the end.
+const framesOf = (seconds: number): number => seconds * 60 + 1;
 
 const find = (r: Rendered, testID: string): Element | null =>
   r.container.querySelector(`[data-testid="${testID}"]`);
@@ -53,11 +61,12 @@ const touch = (x: number, y: number) => ({ nativeEvent: { locationX: x, location
 beforeEach(() => {
   waapi.reset();
   reanimated.reset();
+  rn.reset();
+  // `rn.reset()` puts the platform back to Android.
+  rn.platform.OS = 'web';
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('on the web a FlareView enters through the web driver, never through useAnimatedStyle', async () => {
   const onEntered = mock(() => {});
@@ -72,7 +81,7 @@ test('on the web a FlareView enters through the web driver, never through useAni
   const [transform, paint] = waapi.animations;
   expectSameNode(transform!.target, box);
   expectSameNode(paint!.target, box);
-  expect(transform!.keyframes).toHaveLength(16);
+  expect(transform!.keyframes).toHaveLength(framesOf(0.25));
   expect(transform!.options.composite).toBe('add');
   expect(paint!.options.composite).toBe('replace');
   expect(paint!.keyframes[0]!.opacity).toBe(0);
@@ -193,6 +202,17 @@ test('a FlareButton exitOn="press" exits on the web driver and is released at it
   expectSameNode(find(r, 'button'), null);
 });
 
+test('on the web a press exit asks for no native tag', () => {
+  const r = mount(
+    <View testID="parent">
+      <FlareButton testID="button" label="Delete" exit={fade()} exitOn="press" />
+    </View>,
+  );
+  fire(find(r, 'button'), 'onPress');
+  expect(rn.props(find(r, 'button')).pointerEvents).toBe('none');
+  expect(rn.focused).toEqual([]);
+});
+
 test('press feedback is an added scale animation on the host', () => {
   const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
   fire(find(r, 'box'), 'onTouchStart', touch(1, 1));
@@ -224,8 +244,7 @@ test('unmounting removes the animations from the host', () => {
   const r = mount(<FlareView testID="box" enter={fade()} />);
   const box = find(r, 'box');
   expect(waapi.liveOn(box)).toHaveLength(2);
-  r.unmount();
-  rendered.splice(rendered.indexOf(r), 1);
+  unmountNow(r);
   expect(waapi.liveOn(box)).toHaveLength(0);
 });
 
@@ -269,4 +288,52 @@ test('createFlareComponent(Custom) animates the host its ref reaches', () => {
   expect(waapi.liveOn(find(r, 'card'))).toHaveLength(2);
   expect(reanimated.created).toEqual([]);
   expect(reanimated.styleRenders).toBe(0);
+});
+
+type ListOptions = Partial<
+  Pick<ComponentProps<typeof FlareFlatList<Item>>, 'enter' | 'CellRendererComponent'>
+>;
+
+const flatList = (data: Item[], options: ListOptions = {}): ReactNode => (
+  <FlareFlatList
+    testID="list"
+    data={data}
+    keyExtractor={keyOf}
+    renderItem={renderRow}
+    {...options}
+  />
+);
+
+test('on the web the list is a plain FlatList, with no layout animation', () => {
+  const r = mount(flatList(items('a', 'b')));
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(reanimated.lists).toEqual([]);
+  const list = rn.props(find(r, 'list'));
+  expect('itemLayoutAnimation' in list).toBe(false);
+});
+
+test('on the web a row added to the list enters through the web driver', () => {
+  const options = { enter: fade() };
+  const r = mount(flatList(items('a'), options));
+  expect(waapi.animations).toHaveLength(0);
+
+  r.rerender(flatList(items('a', 'b'), options));
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(waapi.liveOn(hostOf(r, 'a'))).toHaveLength(0);
+  const live = waapi.liveOn(hostOf(r, 'b'));
+  expect(live).toHaveLength(2);
+  expect(live[1]!.keyframes[0]!.opacity).toBe(0);
+  expect(reanimated.timings).toEqual([]);
+  expect(reanimated.styleRenders).toBe(0);
+});
+
+function OwnCell({ children }: { children?: ReactNode }): ReactNode {
+  return <View>{children}</View>;
+}
+
+test('on the web the FlatList gets the caller’s CellRendererComponent', () => {
+  const r = mount(flatList(items('a', 'b'), { CellRendererComponent: OwnCell }));
+  expect(reanimated.lists).toEqual([]);
+  const list = rn.props(find(r, 'list'));
+  expect(list.CellRendererComponent).toBe(OwnCell);
 });

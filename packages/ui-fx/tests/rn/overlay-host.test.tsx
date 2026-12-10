@@ -1,74 +1,55 @@
-import { afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import { act, createContext, type ReactNode, useLayoutEffect, useState } from 'react';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { act, type ReactNode, useLayoutEffect, useState } from 'react';
 import { shatter } from '../../src/core/presets';
-import type { EffectLayerProps, NativeEffects } from '../../src/fx/native/host';
-import type { SafeAreaInsets } from '../../src/native/safe-area';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { ToastStore } from '../../src/runtime/toast-store';
-import { ContextProbe, done, firstFrame } from '../fx/native/support';
-import { expectSameNode, expectSameNodes, installDom, type Rendered, render } from '../support/dom';
+import { done, firstFrame } from '../fx/native/support';
+import { ContextProbe } from '../support/context-probe';
+import { expectSameNode, expectSameNodes, installDom } from '../support/dom';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
+import {
+  createMounts,
+  frame,
+  installSafeAreaMock,
+  loadSafeAreaBeforeAll,
+  markLayerEffects,
+  Sent,
+  silenceWarnings,
+} from '../support/rn-harness';
 import { settle } from '../support/run';
 
 installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
-
-// What the toaster reads of react-native-safe-area-context: the context its provider fills.
-const SafeAreaInsetsContext = createContext<SafeAreaInsets | null>(null);
-mock.module('react-native-safe-area-context', () => ({ SafeAreaInsetsContext }));
+installSafeAreaMock();
 
 // Loaded after the mocks, so neither entry reaches the real `react-native`, Reanimated or Skia.
 const { FlareModal, FlareProvider, FlareToaster, FlareTooltip, createToastStore } = await import(
   '../../src/index'
 );
-const { useFlareContext } = await import('../../src/runtime/provider-context');
 const { FlareFxHost } = await import('../../src/fx.native');
 const { NativeFxHost } = await import('../../src/fx/native/host');
 const { View } = await import('react-native');
 
-const warn = spyOn(console, 'warn').mockImplementation(() => {});
+// The mock has no display-mode module, which warns at every handoff.
+const warn = silenceWarnings();
 
 const still = staticReducedMotion(false);
-const rendered: Rendered[] = [];
 let store: ToastStore;
 
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 const find = (testID: string): Element | null =>
   document.body.querySelector(`[data-testid="${testID}"]`);
 
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
-
 const fallbackWarnings = (): unknown[][] =>
   warn.mock.calls.filter(([message]) => String(message).includes('fallback'));
 
-/** Sends `children` through the overlay of the context it is rendered under. */
-function Sent({ children }: { children: ReactNode }): ReactNode {
-  const { overlay: Overlay } = useFlareContext();
-  return Overlay === null ? children : <Overlay>{children}</Overlay>;
-}
-
-// The first toaster to mount loads react-native-safe-area-context, and every toaster renders
-// again when it arrives. Done here, so that no test has that render land outside an `act`.
-beforeAll(async () => {
-  const r = render(<FlareToaster store={createToastStore()} />);
-  await act(async () => {});
-  r.unmount();
-});
+loadSafeAreaBeforeAll(() => <FlareToaster store={createToastStore()} />);
 
 beforeEach(() => {
   rn.reset();
@@ -78,9 +59,7 @@ beforeEach(() => {
   store = createToastStore();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('what is sent through the overlay under a FlareFxHost sees the host, in the provider’s layer', () => {
   let inline: FlareContextValue | null = null;
@@ -147,6 +126,8 @@ test('a host that renders again keeps the overlay content mounted, and its new v
   // A new nested-host factory, and so a new host value again.
   r.rerender(tree(true, { zOrderOnTop: true }));
   const last = sent as FlareContextValue | null;
+  expect(typeof first?.hostFactory).toBe('function');
+  expect(typeof last?.hostFactory).toBe('function');
   expect(last?.hostFactory).not.toBe(first?.hostFactory);
   expect(last?.overlay).toBe(first?.overlay ?? null);
   expect(mounts).toBe(1);
@@ -270,15 +251,7 @@ test('under a host a tooltip’s shatter exit is captured once and plays on the 
 });
 
 test('a toast inside a modal under a host plays its shatter exit on the modal’s nested host', async () => {
-  const layers: EffectLayerProps[] = [];
-  // Every preset draws with a layer that leaves a mark in the canvas it is mounted in.
-  function MarkLayer(props: EffectLayerProps): ReactNode {
-    useLayoutEffect(() => {
-      layers.push(props);
-    }, [props]);
-    return <i data-fx-layer="" />;
-  }
-  const effects: NativeEffects = () => ({ sprites: () => 0, Layer: MarkLayer });
+  const { layers, effects } = markLayerEffects();
   skia.nextImage = createMockImage(148, 88);
   function App(): ReactNode {
     const [visible] = useState(true);

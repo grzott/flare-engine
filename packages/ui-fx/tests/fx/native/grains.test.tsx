@@ -9,141 +9,57 @@ import {
   type SnapshotPreset,
   shatter,
 } from '../../../src/core/presets';
-import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
-import { createFakeTarget, type FakeTarget } from '../../support/fakes';
+import type { FxRuntime } from '../../../src/runtime/contracts';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
-import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { settle } from '../../support/run';
-import { ContextProbe } from './support';
+import { installSkiaMock } from '../../support/mock-skia';
+import {
+  atlasProp,
+  colors,
+  displayMode,
+  drawn,
+  frame,
+  freshHost,
+  mountHost,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playOn,
+  RECT,
+  sprites,
+  transforms,
+  unmountAll,
+  type Xform,
+} from './support';
 
 installDom();
 installRnMock();
 const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
-
-const warn = spyOn(console, 'warn').mockImplementation(() => {});
+displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-const { FlareFxHost } = await import('../../../src/fx/native/host');
+let { FlareFxHost } = await import('../../../src/fx/native/host');
 const { SPRITE_POOL_CAPACITY } = await import('../../../src/fx/native/pool');
 const { fragmentEffect } = await import('../../../src/fx/native/layers/shatter');
 
-interface Xform {
-  scos: number;
-  ssin: number;
-  tx: number;
-  ty: number;
-}
-
-interface SrcRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
-
-const rendered: Rendered[] = [];
-
-beforeEach(() => {
+beforeEach(async () => {
+  // The host remembers that it warned of a full pool for the life of the process, so each test
+  // takes a new one: it has warned of nothing, whatever ran before.
+  ({ FlareFxHost } = await freshHost());
   skia.reset();
   reanimated.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
-function mount(): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <FlareFxHost>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </FlareFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
+const mount = (): FxRuntime => mountHost(<FlareFxHost />).fx;
 
-/** A capture of `rect` at `pixelRatio`, reaching 8 layout pixels beyond it. */
-const capture = (rect: RectLike, pixelRatio: number): FxImage => {
-  const width = (rect.width + 2 * PADDING) * pixelRatio;
-  const height = (rect.height + 2 * PADDING) * pixelRatio;
-  return { width, height, pixelRatio, padding: PADDING, handle: createMockImage(width, height) };
-};
-
-interface Played {
-  target: FakeTarget;
-  image: FxImage;
-  run: FxRun;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
-
-/** Starts a run of `preset` on the public host, and waits for its layer to mount. */
-async function play(
-  preset: SnapshotPreset,
-  o: {
-    direction?: 1 | -1;
-    progress?: ProgressSource;
-    fx?: FxRuntime;
-    rect?: RectLike;
-    pixelRatio?: number;
-    hidden?: { value: number };
-  } = {},
-): Promise<Played> {
-  const fx = o.fx ?? mount();
-  const rect = o.rect ?? RECT;
-  const image = capture(rect, o.pixelRatio ?? PIXEL_RATIO);
-  const target: FakeTarget = { ...createFakeTarget({ rect }) };
-  target.capture = () => Promise.resolve(image);
-  if (o.hidden !== undefined) target.hidden = o.hidden;
-  const events: string[] = [];
-  const run = fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { target, image, run, events };
-}
-
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
-
-/** A prop of the pool's `<Atlas>`, the only one there is, evaluated now. */
-const atlasProp = <T,>(name: string): T => {
-  const props = skia.atlas.props;
-  if (props === null) throw new Error('no <Atlas> was rendered');
-  const value = props[name];
-  return (
-    typeof value === 'object' && value !== null && 'value' in value ? value.value : value
-  ) as T;
-};
-const transforms = (): Xform[] => atlasProp<Xform[]>('transforms');
-const sprites = (): SrcRect[] => atlasProp<SrcRect[]>('sprites');
-const colors = (): Float32Array[] => atlasProp<Float32Array[]>('colors');
-
-/** How many pool sprites draw: the others sit at zero scale. */
-const drawn = (): number => transforms().filter((t) => t.scos !== 0 || t.ssin !== 0).length;
+/** Starts a run of `preset` on a new public host, or on `o.fx`, and waits for its layer to mount. */
+const play = (preset: SnapshotPreset, o: PlayOptions & { fx?: FxRuntime } = {}): Promise<Played> =>
+  playOn(o.fx ?? mount(), preset, o);
 
 /** The cells a run of `preset` cuts `rect` into: the mesh is sized in image pixels. */
 const meshOf = (
@@ -401,11 +317,14 @@ describe('a 3,000-cell run', () => {
   // 60 by 50 cells of 4 px.
   const BOX = { x: 0, y: 0, width: 240, height: 200 };
 
+  const preset = disintegrate();
+  const playBox = (fx: FxRuntime): Promise<Played> =>
+    play(preset, { fx, rect: BOX, pixelRatio: 1 });
+
   test('claims 3,000 pool sprites, mounts no <Atlas> of its own, and frees them after onEnd', async () => {
     const fx = mount();
     expect(skia.atlas.mounts).toBe(1);
-    const preset = disintegrate();
-    const first = await play(preset, { fx, rect: BOX, pixelRatio: 1 });
+    const first = await playBox(fx);
     expect(fragmentEffect.sprites(preset, BOX, first.image)).toBe(3000);
 
     frame(0);
@@ -413,18 +332,37 @@ describe('a 3,000-cell run', () => {
     expect(skia.atlas.mounts).toBe(1);
     expect(skia.vertices.mounts).toBe(0);
 
-    // A second run of 3,000 does not fit beside the first.
-    const crowded = await play(preset, { fx, rect: BOX, pixelRatio: 1 });
-    expect(crowded.events).toEqual(['fallback']);
-    expect(warn.mock.calls.some((call) => String(call[0]).includes('4096 sprites'))).toBe(true);
-
     frame(presetDuration(preset));
     expect(first.events).toEqual(['handoff', 'end:true']);
     expect(drawn()).toBe(0);
     expect(atlasProp<unknown>('image')).toBeNull();
     for (const tint of colors()) expect([...tint]).toEqual([1, 1, 1, 1]);
+  });
 
-    const next = await play(preset, { fx, rect: BOX, pixelRatio: 1 });
+  test('a second run of 3,000 does not fit beside the first: it falls back, with one warning', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fx = mount();
+      const first = await playBox(fx);
+      const crowded = await playBox(fx);
+
+      expect(first.events).toEqual([]);
+      expect(crowded.events).toEqual(['fallback']);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('4096 sprites');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('a run after the first has ended draws from the same 3,000 sprites, on the same <Atlas>', async () => {
+    const fx = mount();
+    const first = await playBox(fx);
+    frame(0);
+    frame(presetDuration(preset));
+    expect(first.events).toEqual(['handoff', 'end:true']);
+
+    const next = await playBox(fx);
     frame(20);
     expect(next.events).toEqual(['handoff']);
     expect(drawn()).toBe(3000);

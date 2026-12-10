@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { act, type ReactElement, type ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
 import { fade } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
 import type { FlareLegendListProps } from '../../src/rn/flare-legend-list';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
-import { installDom, type Rendered, render } from '../support/dom';
-import { createFakeFxRuntime, staticReducedMotion } from '../support/fakes';
+import { installDom } from '../support/dom';
 import { installLegendListMock } from '../support/mock-legend-list';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import {
+  createMounts,
+  hostOf,
+  type Item,
+  items,
+  keyOf,
+  makeFlareContext,
+  renderRow,
+  rows,
+} from '../support/rn-harness';
 
 installDom();
 const rn = installRnMock();
@@ -19,22 +27,12 @@ const legendList = installLegendListMock();
 const { FlareLegendList } = await import('../../src/legend-list');
 const { Text } = await import('react-native');
 
-interface Item {
-  id: string;
-}
-
 type ListOptions = Partial<
   Pick<
     FlareLegendListProps<Item>,
-    'enter' | 'exit' | 'stagger' | 'animateInitial' | 'itemLayoutAnimation'
+    'enter' | 'exit' | 'stagger' | 'animateInitial' | 'itemLayoutAnimation' | 'recycleItems'
   >
 >;
-
-const items = (...ids: string[]): Item[] => ids.map((id) => ({ id }));
-const keyOf = (item: Item): string => item.id;
-const renderRow = ({ item }: { item: Item }): ReactElement => (
-  <Text testID={`row-${item.id}`}>{item.id}</Text>
-);
 
 let ctx: FlareContextValue;
 
@@ -44,42 +42,16 @@ const tree = (data: Item[], options: ListOptions = {}): ReactNode => (
   </FlareContext.Provider>
 );
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
-
-/** The ids of the rows on screen, top to bottom. */
-const rows = (r: Rendered): string[] =>
-  [...r.container.querySelectorAll('[data-testid^="row-"]')].map((node) =>
-    node.getAttribute('data-testid')!.slice('row-'.length),
-  );
-
-/** The host view of the row under `id`: the element the list animates. */
-const hostOf = (r: Rendered, id: string): Element | null =>
-  r.container.querySelector(`[data-testid="row-${id}"]`)!.parentElement;
+const { mount, unmountAll } = createMounts();
 
 beforeEach(() => {
   rn.reset();
   reanimated.reset();
   legendList.reset();
-  ctx = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx: createFakeFxRuntime(),
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-  };
+  ctx = makeFlareContext();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 test('the list is an AnimatedLegendList with LinearTransition as its item layout animation', () => {
   const r = mount(tree(items('a', 'b')));
@@ -88,10 +60,12 @@ test('the list is an AnimatedLegendList with LinearTransition as its item layout
   expect(reanimated.lists).toEqual([]);
 });
 
-test('the caller’s itemLayoutAnimation replaces LinearTransition', () => {
+test('an itemLayoutAnimation of undefined leaves LinearTransition in place', () => {
   mount(tree(items('a'), { itemLayoutAnimation: undefined }));
   expect(legendList.lists.at(-1)!.itemLayoutAnimation).toBe(reanimated.LinearTransition);
+});
 
+test('the caller’s itemLayoutAnimation replaces LinearTransition', () => {
   const own = () => ({ initialValues: {}, animations: {} });
   mount(tree(items('a'), { itemLayoutAnimation: own }));
   expect(legendList.lists.at(-1)!.itemLayoutAnimation).toBe(own);
@@ -141,6 +115,38 @@ test('a row scrolled out and back does not enter again', () => {
   r.rerender(tree(items('a', 'b', 'c'), options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   expect(reanimated.timings).toHaveLength(1);
+});
+
+test('with recycleItems a container given a new row plays its enter, and one given a seen row is at rest', () => {
+  const options = { enter: fade(), recycleItems: true };
+  const data = items('a', 'b', 'c');
+  // One container on screen.
+  rn.listWindow = { first: 0, last: 0 };
+  const r = mount(tree(items('a', 'b'), options));
+  r.rerender(tree(data, options));
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.timings).toHaveLength(0);
+
+  // The container held a row of the first render, which does not enter. The new row does.
+  rn.listWindow = { first: 2, last: 2 };
+  r.rerender(tree(data, options));
+  expect(rows(r)).toEqual(['c']);
+  expect(reanimated.timings).toHaveLength(1);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
+
+  // Given a row that has been on screen while the last one still enters, it is at rest.
+  rn.listWindow = { first: 0, last: 0 };
+  r.rerender(tree(data, options));
+  expect(rows(r)).toEqual(['a']);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+  act(() => reanimated.flush());
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
+
+  rn.listWindow = { first: 2, last: 2 };
+  r.rerender(tree(data, options));
+  expect(rows(r)).toEqual(['c']);
+  expect(reanimated.timings).toHaveLength(1);
+  expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
 });
 
 test('a removed row stays rendered until its exit releases it', () => {

@@ -1,22 +1,19 @@
-import { afterEach, beforeAll, beforeEach, expect, jest, mock, test } from 'bun:test';
-import { act, createContext, type ReactNode } from 'react';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
+import { act, type ReactNode } from 'react';
 import { fade } from '../../src/core/presets';
-import type { SafeAreaInsets } from '../../src/native/safe-area';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { FlareToasterProps } from '../../src/runtime/toaster';
-import { installDom, type Rendered, render } from '../support/dom';
+import { installDom, type Rendered } from '../support/dom';
 import { advance } from '../support/fake-timers';
 import { staticReducedMotion } from '../support/fakes';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { createMounts, installSafeAreaMock, loadSafeAreaBeforeAll } from '../support/rn-harness';
 
 installDom();
 const rn = installRnMock();
 const reanimated = installReanimatedMock();
-
-// What the toaster reads of react-native-safe-area-context: the context its provider fills.
-const SafeAreaInsetsContext = createContext<SafeAreaInsets | null>(null);
-mock.module('react-native-safe-area-context', () => ({ SafeAreaInsetsContext }));
+const SafeAreaInsetsContext = installSafeAreaMock();
 
 // Loaded after the mocks, so the entry never reaches the real `react-native` or Reanimated.
 const { FlareProvider, FlareToaster, createToastStore, toast } = await import('../../src/index');
@@ -24,13 +21,7 @@ const { Text, View } = await import('react-native');
 
 let store: ToastStore;
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounts();
 
 const still = staticReducedMotion(false);
 
@@ -81,13 +72,7 @@ const touch = (id: string, handler: 'onTouchStart' | 'onTouchEnd' | 'onTouchCanc
 
 const ids = (): string[] => store.snapshot().map((record) => record.id);
 
-// The first toaster to mount loads react-native-safe-area-context, and every toaster renders
-// again when it arrives. Done here, so that no test has that render land outside an `act`.
-beforeAll(async () => {
-  const r = render(<FlareToaster store={createToastStore()} />);
-  await act(async () => {});
-  r.unmount();
-});
+loadSafeAreaBeforeAll(() => <FlareToaster store={createToastStore()} />);
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -98,7 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Unmounted on the fake clock: the cleanup clears handles that clock gave out.
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   jest.useRealTimers();
 });
 
@@ -371,25 +356,25 @@ test('without a store the toaster renders the one behind toast()', () => {
   expect(toasts()).toEqual([]);
 });
 
-test('two toasters, the root one and one inside a modal, render independently', () => {
+test('a toaster under a nested FlareProvider draws in that provider’s overlay, apart from the root one', () => {
   const inner = createToastStore();
   const r = mount(
     <FlareProvider reducedMotion={still}>
       <FlareToaster store={store} duration={Number.POSITIVE_INFINITY} />
-      <View testID="modal">
+      <View testID="nested">
         <FlareProvider reducedMotion={still}>
           <FlareToaster store={inner} duration={Number.POSITIVE_INFINITY} position="top" />
         </FlareProvider>
       </View>
     </FlareProvider>,
   );
-  const modal = r.container.querySelector('[data-testid="modal"]')!;
+  const nested = r.container.querySelector('[data-testid="nested"]')!;
   const rootOverlay = r.container.lastElementChild!;
 
   show('a');
   show('b', {}, inner);
   expect(toasts(rootOverlay)).toEqual(['a']);
-  expect(toasts(modal)).toEqual(['b']);
+  expect(toasts(nested)).toEqual(['b']);
   expect(slotStyle('a').bottom).toBe(16);
   expect(slotStyle('b').top).toBe(16);
 
@@ -397,6 +382,6 @@ test('two toasters, the root one and one inside a modal, render independently', 
   expect(exiting('b')).toBe(true);
   expect(exiting('a')).toBe(false);
   act(() => reanimated.flush());
-  expect(toasts(modal)).toEqual([]);
+  expect(toasts(nested)).toEqual([]);
   expect(toasts(rootOverlay)).toEqual(['a']);
 });

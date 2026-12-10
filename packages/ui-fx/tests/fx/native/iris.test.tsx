@@ -1,42 +1,38 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
-import { shaderEffect } from '../../../src/core/custom';
-import type { RectLike } from '../../../src/core/placement';
-import { disintegrate, dust, iris, type SnapshotPreset, shatter } from '../../../src/core/presets';
-import {
-  IRIS_SKSL,
-  IRIS_UNIFORM_FLOATS,
-  IRIS_UNIFORM_SIZES,
-  IRIS_UNIFORMS,
-  packIrisUniformsInto,
-} from '../../../src/core/sksl';
-import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
-import { installDom, type Rendered, render } from '../../support/dom';
-import { createFakeTarget, type FakeTarget } from '../../support/fakes';
+import { iris, type SnapshotPreset } from '../../../src/core/presets';
+import { IRIS_SKSL, IRIS_UNIFORMS } from '../../../src/core/sksl';
+import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
-import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { settle } from '../../support/run';
-import { ContextProbe, freshHost } from './support';
+import { installSkiaMock } from '../../support/mock-skia';
+import {
+  displayMode,
+  frame,
+  freshHost,
+  mountHost,
+  offsetOf,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playOn,
+  propOf,
+  RECT,
+  unmountAll,
+} from './support';
 
 installDom();
 installRnMock();
 const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
-
-spyOn(console, 'warn').mockImplementation(() => {});
+displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
 let { FlareFxHost } = await import('../../../src/fx/native/host');
 let { irisEffect } = await import('../../../src/fx/native/layers/iris');
 
 type Uniforms = Record<(typeof IRIS_UNIFORMS)[number], number | number[]>;
-
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
-
-const rendered: Rendered[] = [];
 
 beforeEach(async () => {
   // The layer keeps its compiled shader for the life of the process, so each test takes a new
@@ -47,114 +43,34 @@ beforeEach(async () => {
   reanimated.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
-function mount(): FxRuntime {
-  let fx: FxRuntime | null = null;
-  rendered.push(
-    render(
-      <FlareFxHost>
-        <ContextProbe
-          onContext={(ctx) => {
-            fx = ctx.fx;
-          }}
-        />
-      </FlareFxHost>,
-    ),
-  );
-  if (fx === null) throw new Error('the host provided no runtime');
-  return fx;
-}
+/** Starts a run of `preset` on a new public host, and waits for its layer to mount. */
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playOn(mountHost(<FlareFxHost />).fx, preset, o);
 
-/** A capture of `rect` at `pixelRatio`, reaching 8 layout pixels beyond it. */
-const capture = (rect: RectLike, pixelRatio: number): FxImage => {
-  const width = (rect.width + 2 * PADDING) * pixelRatio;
-  const height = (rect.height + 2 * PADDING) * pixelRatio;
-  return { width, height, pixelRatio, padding: PADDING, handle: createMockImage(width, height) };
-};
-
-interface Played {
-  target: FakeTarget;
-  image: FxImage;
-  run: FxRun;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
-
-/** Starts a run of `preset` on the public host, and waits for its layer to mount. */
-async function play(
-  preset: SnapshotPreset,
-  o: {
-    direction?: 1 | -1;
-    progress?: ProgressSource;
-    press?: { x: number; y: number };
-    swap?: boolean;
-  } = {},
-): Promise<Played> {
-  const fx = mount();
-  const image = capture(RECT, PIXEL_RATIO);
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  const events: string[] = [];
-  const run = fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: o.press ?? null,
-    progress: o.progress,
-    swap: o.swap,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { target, image, run, events };
-}
-
-/** One UI frame at `seconds` on the frame clock. */
-const frame = (seconds: number): void => {
-  act(() => {
-    reanimated.frame(seconds * 1000);
-  });
-};
-
-/** A prop of the latest node of one kind, evaluated now. */
-const propOf = <T,>(props: Record<string, unknown> | null, name: string): T => {
-  if (props === null) throw new Error(`nothing was rendered to read ${name} from`);
-  const value = props[name];
-  return (
-    typeof value === 'object' && value !== null && 'value' in value ? value.value : value
-  ) as T;
-};
 const uniforms = (): Uniforms => propOf<Uniforms>(skia.shader.props, 'uniforms');
 const progress = (): number => uniforms().u_progress as number;
-
-/** The offset a list of `translateX` and `translateY` transforms adds up to. */
-const offsetOf = (transform: Record<string, number>[]): { x: number; y: number } => {
-  const at = { x: 0, y: 0 };
-  for (const step of transform) {
-    at.x += step.translateX ?? 0;
-    at.y += step.translateY ?? 0;
-  }
-  return at;
-};
 
 const linear = (o: Parameters<typeof iris>[0] = {}) =>
   iris({ easing: 'linear', duration: 1, ...o });
 
 describe('SkSL that does not compile', () => {
-  test('plays the live fallback, and mounts nothing', async () => {
-    skia.failEffect = true;
-    expect(irisEffect()).toBeNull();
-    expect(skia.effects).toEqual([IRIS_SKSL]);
-    const { events, target } = await play(iris());
+  test.each(['throw', 'null'] as const)(
+    'plays the live fallback, and mounts nothing: the compiler answers with a %s',
+    async (failure) => {
+      skia.failEffect = failure;
+      expect(irisEffect()).toBeNull();
+      expect(skia.effects).toEqual([IRIS_SKSL]);
+      const { events, target } = await play(iris());
 
-    expect(skia.effects).toContain(IRIS_SKSL);
-    expect(events).toEqual(['fallback']);
-    expect(target.hidden.value).toBe(0);
-    expect(skia.rect.mounts).toBe(0);
-    expect(skia.shader.mounts).toBe(0);
-  });
+      expect(skia.effects).toContain(IRIS_SKSL);
+      expect(events).toEqual(['fallback']);
+      expect(target.hidden.value).toBe(0);
+      expect(skia.rect.mounts).toBe(0);
+      expect(skia.shader.mounts).toBe(0);
+    },
+  );
 });
 
 describe('the iris layer', () => {
@@ -207,33 +123,24 @@ describe('the iris layer', () => {
 
   test('gives the shader every uniform of IRIS_UNIFORMS, by name', async () => {
     const preset = linear({ feather: 4, shape: 'diamond', ring: { width: 3, color: '#ff0000' } });
-    const press = { x: 30, y: 10 };
-    await play(preset, { press, direction: 1 });
+    await play(preset, { press: { x: 30, y: 10 }, direction: 1 });
     frame(0);
 
     const given = uniforms();
     expect(Object.keys(given)).toEqual([...IRIS_UNIFORMS]);
-    const packed = packIrisUniformsInto(
-      preset,
-      0,
-      RECT.width,
-      RECT.height,
-      PADDING,
-      press,
-      false,
-      new Float32Array(IRIS_UNIFORM_FLOATS),
-    );
-    let o = 0;
-    for (let i = 0; i < IRIS_UNIFORMS.length; i++) {
-      const size = IRIS_UNIFORM_SIZES[i]!;
-      const value = given[IRIS_UNIFORMS[i]!];
-      const floats = typeof value === 'number' ? [value] : value;
-      expect(floats).toEqual([...packed.subarray(o, o + size)]);
-      o += size;
-    }
-    expect(given.u_origin).toEqual([PADDING + 30, PADDING + 10]);
-    expect(given.u_shape).toBe(2);
-    expect(given.u_ringColor).toEqual([1, 0, 0, 1]);
+    expect(given).toEqual({
+      u_progress: 0,
+      // The press point, in the capture: the padding is to its left and above it.
+      u_origin: [38, 18],
+      // A diamond measures |x| + |y|. The 116 by 56 capture's farthest corner from the origin is
+      // its bottom right one, 78 to the right and 38 down.
+      u_maxR: 116,
+      u_feather: 4,
+      u_shape: 2,
+      u_hole: 0,
+      u_ringWidth: 3,
+      u_ringColor: [1, 0, 0, 1],
+    });
   });
 
   test('without a press point the origin is the centre of the element', async () => {
@@ -352,53 +259,5 @@ describe('an iris swap', () => {
     act(() => run.resume());
     frame(0.5);
     expect(progress()).toBeCloseTo(0.5, 5);
-  });
-});
-
-describe('a swap with another snapshot preset', () => {
-  test('dust is held at its start until it is resumed, and never hides its target', async () => {
-    const { run, target } = await play(dust({ duration: 1, easing: 'linear' }), { swap: true });
-    frame(0);
-    frame(2);
-    expect(progress()).toBe(0);
-    expect(target.hidden.value).toBe(0);
-    act(() => run.resume());
-    frame(2.5);
-    expect(progress()).toBeCloseTo(0.5, 5);
-    expect(target.hidden.value).toBe(0);
-  });
-
-  test('a shader effect is held at its start until it is resumed', async () => {
-    const preset = shaderEffect({
-      sksl: 'uniform shader image; uniform float u_progress; uniform float2 u_size; half4 main(float2 xy) { return image.eval(xy); }',
-      duration: 1,
-      easing: 'linear',
-    });
-    const { run, target } = await play(preset, { swap: true });
-    frame(0);
-    frame(2);
-    expect(progress()).toBe(0);
-    act(() => run.resume());
-    frame(2.5);
-    expect(progress()).toBeCloseTo(0.5, 5);
-    expect(target.hidden.value).toBe(0);
-  });
-
-  test.each([
-    ['shards', shatter()],
-    ['grains', disintegrate()],
-  ])('%s are held too: the run lasts its length from the resume', async (_name, preset) => {
-    const { run, target, events } = await play(preset, { swap: true });
-    frame(0);
-    // Long past the run's length.
-    frame(50);
-    expect(events).toEqual(['handoff']);
-    act(() => run.resume());
-    frame(50.1);
-    expect(events).toEqual(['handoff']);
-    expect(target.hidden.value).toBe(0);
-    frame(60);
-    await settle();
-    expect(events).toEqual(['handoff', 'end:true']);
   });
 });

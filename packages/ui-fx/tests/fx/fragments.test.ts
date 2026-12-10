@@ -31,6 +31,8 @@ describe('isFragmentPreset', () => {
 });
 
 describe('fragmentMesh', () => {
+  const PATTERNS = ['radial-glass', 'triangles', 'jittered-grid', 'grid'] as const;
+
   test('without a press point, a press focus is the centre', () => {
     const preset = shatter();
     const mesh = fragmentMesh(preset, 100, 40, null, 1);
@@ -51,28 +53,24 @@ describe('fragmentMesh', () => {
     expect(mesh.vertices).toEqual(generateFracture(preset.fragment, 100, 40).vertices);
   });
 
-  test('asks for no more than maxFragments pieces', () => {
-    for (const pattern of ['radial-glass', 'triangles', 'jittered-grid', 'grid'] as const) {
-      // Radial glass has 8 pieces at the least, whatever the count.
-      for (const maxFragments of [8, 13, 20]) {
-        const preset = shatter({ fragment: { pattern, count: 40 }, maxFragments });
-        const mesh = fragmentMesh(preset, 100, 40, null, 1);
-        expect(mesh.count).toBeGreaterThan(0);
-        expect(mesh.count).toBeLessThanOrEqual(maxFragments);
-      }
-    }
+  describe.each(PATTERNS)('%s', (pattern) => {
+    // Radial glass has 8 pieces at the least, whatever the count.
+    test.each([8, 13, 20])('asks for no more than maxFragments pieces: %i', (maxFragments) => {
+      const preset = shatter({ fragment: { pattern, count: 40 }, maxFragments });
+      const mesh = fragmentMesh(preset, 100, 40, null, 1);
+      expect(mesh.count).toBeGreaterThan(0);
+      expect(mesh.count).toBeLessThanOrEqual(maxFragments);
+    });
+
+    test('does not read the pixel ratio: only cells do', () => {
+      const preset = shatter({ fragment: { pattern } });
+      expect(fragmentMesh(preset, 100, 40, null, 3)).toBe(fragmentMesh(preset, 100, 40, null, 1));
+    });
   });
 
   test('gives the same mesh for the same run, from its cache', () => {
     const preset = shatter();
     expect(fragmentMesh(preset, 100, 40, null, 1)).toBe(fragmentMesh(preset, 100, 40, null, 1));
-  });
-
-  test('only cells read the pixel ratio', () => {
-    for (const pattern of ['radial-glass', 'triangles', 'jittered-grid', 'grid'] as const) {
-      const preset = shatter({ fragment: { pattern } });
-      expect(fragmentMesh(preset, 100, 40, null, 3)).toBe(fragmentMesh(preset, 100, 40, null, 1));
-    }
   });
 
   test('cells are cell pixels of the capture', () => {
@@ -96,13 +94,14 @@ describe('fragmentMesh', () => {
     );
   });
 
-  test('cells grow until there are no more than maxFragments', () => {
-    for (const maxFragments of [1, 7, 500, 2999]) {
+  test.each([1, 7, 500, 2999])(
+    'cells grow until there are no more than maxFragments: %i',
+    (maxFragments) => {
       const mesh = fragmentMesh(disintegrate({ maxFragments }), 360, 64, null, 3);
       expect(mesh.count).toBeGreaterThan(0);
       expect(mesh.count).toBeLessThanOrEqual(maxFragments);
-    }
-  });
+    },
+  );
 });
 
 describe('grainCells', () => {
@@ -135,6 +134,22 @@ describe('grainCells', () => {
       const width = (mesh.bounds[i * 4 + 2]! - mesh.bounds[i * 4]!) * rect.width;
       expect(rects[i * 4 + 2]).toBeCloseTo(width * image.pixelRatio, 3);
       expect(rects[i * 4]).toBeCloseTo((8 + mesh.bounds[i * 4]! * rect.width) * 2, 3);
+    }
+
+    const whole = shatter({ fragment: { pattern: 'grid', count: 4, gap: 0 } });
+    const tiled = grainCells(
+      fragmentMesh(whole, rect.width, rect.height, null, image.pixelRatio),
+      rect,
+      image,
+    ).rects;
+    expect(tiled).toHaveLength(rects.length);
+    // Half the gap comes off every side: 1 layout pixel, which is 2 image pixels at 2x.
+    for (let i = 0; i < mesh.count; i++) {
+      const o = i * 4;
+      expect(rects[o]! - tiled[o]!).toBeCloseTo(2, 3);
+      expect(rects[o + 1]! - tiled[o + 1]!).toBeCloseTo(2, 3);
+      expect(tiled[o + 2]! - rects[o + 2]!).toBeCloseTo(4, 3);
+      expect(tiled[o + 3]! - rects[o + 3]!).toBeCloseTo(4, 3);
     }
   });
 });
@@ -172,7 +187,14 @@ describe('createFragmentRun', () => {
     const unknown = shatter({ physics: { collide: 'walls' as never } });
     const run = createFragmentRun(unknown, mesh, 100, 40, -1, null);
     expect(run.phys[COLLIDE]).toBe(0);
-    expect(fragmentPoseInto(run.state, 0, 0.5, run.phys, newPose()).x).not.toBeNaN();
+    // The same poses as a run of the default, which collides with nothing.
+    const closed = createFragmentRun(shatter(), mesh, 100, 40, -1, null);
+    expect(closed.phys[COLLIDE]).toBe(0);
+    for (let i = 0; i < mesh.count; i++) {
+      expect(fragmentPoseInto(run.state, i, 0.5, run.phys, newPose())).toEqual(
+        fragmentPoseInto(closed.state, i, 0.5, closed.phys, newPose()),
+      );
+    }
   });
 
   test('a colliding run carries its collision block and keeps every piece above the floor', () => {
@@ -187,12 +209,10 @@ describe('createFragmentRun', () => {
       for (let t = 0; t <= run.duration; t += 1 / 60) {
         expect(fragmentPoseInto(run.state, i, t, run.phys, out).y).toBeLessThanOrEqual(40);
       }
+      // A piece on the floor is at the element's height exactly: the clamp writes the wall itself.
       if (out.y === 40) landed++;
     }
     expect(landed).toBeGreaterThan(0);
-    expect(createFragmentRun(shatter(), mesh, 100, 40, -1, null).state).toHaveLength(
-      mesh.count * FRAG_STRIDE,
-    );
   });
 
   test("'bounds' keeps every piece of an enter inside the element until it is home", () => {

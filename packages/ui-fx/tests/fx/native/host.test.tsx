@@ -1,94 +1,59 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createRef, StrictMode } from 'react';
 import type { View } from 'react-native';
-import { emerge, shatter } from '../../../src/core/presets';
-import { EMERGE_SKSL } from '../../../src/core/sksl';
-import type { FxRuntime } from '../../../src/runtime/contracts';
-import type { FlareContextValue } from '../../../src/runtime/provider-context';
-import {
-  expectSameNode,
-  expectSameNodes,
-  installDom,
-  type Rendered,
-  render,
-} from '../../support/dom';
-import { createFakeTarget } from '../../support/fakes';
+import { shatter } from '../../../src/core/presets';
+import { FlareContext, type FlareContextValue } from '../../../src/runtime/provider-context';
+import { ContextProbe } from '../../support/context-probe';
+import { expectSameNode, expectSameNodes, installDom } from '../../support/dom';
+import { createFakeTarget, createTestContext, staticReducedMotion } from '../../support/fakes';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
 import { settle, start } from '../../support/run';
 import {
-  ContextProbe,
   cancel,
+  displayMode,
   done,
   drawFirstFrame,
   firstFrame,
-  freshHost,
   layerEffects,
   layers,
+  type MountedHost,
+  mountHost,
+  mountTree,
+  unmountAll,
+  unmountNow,
 } from './support';
 
 installDom();
 const rn = installRnMock();
 installReanimatedMock();
 const skia = installSkiaMock();
+displayMode.install();
 
 // Loaded after the mocks, so the host never reaches the real Skia.
-const { CAPTURE_PADDING, FxCaptureRoot } = await import('../../../src/fx/native/host');
-let { FlareFxHost, handOff, NativeFxHost } = await import('../../../src/fx/native/host');
+const { CAPTURE_PADDING, FlareFxHost, FxCaptureRoot, handOff, NativeFxHost } = await import(
+  '../../../src/fx/native/host'
+);
 const { captureView } = await import('../../../src/fx/native/capture');
 
-const rendered: Rendered[] = [];
-
-beforeEach(async () => {
-  // The emerge layer keeps its compiled shader for the life of the process, so each test takes a
-  // new one: it has compiled nothing, whatever ran before.
-  ({ FlareFxHost, handOff, NativeFxHost } = await freshHost('fx/native/layers/emerge'));
+beforeEach(() => {
   rn.reset();
   skia.reset();
 });
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-  layers.length = 0;
-});
+afterEach(unmountAll);
 
-interface Mounted {
-  fx: FxRuntime;
-  ctx(): FlareContextValue;
-  view: Rendered;
-}
-
-function mount(o: { strict?: boolean } = {}): Mounted {
-  let seen: FlareContextValue | null = null;
-  const tree = (
-    <NativeFxHost effects={layerEffects()}>
-      <ContextProbe
-        onContext={(ctx) => {
-          seen = ctx;
-        }}
-      />
-    </NativeFxHost>
-  );
-  const view = render(o.strict === true ? <StrictMode>{tree}</StrictMode> : tree);
-  rendered.push(view);
-  const ctx = (): FlareContextValue => {
-    if (seen === null) throw new Error('the probe never rendered');
-    return seen;
-  };
-  const fx = ctx().fx;
-  if (fx === null) throw new Error('the host provided no runtime');
-  return { fx, ctx, view };
-}
+/** A host whose every preset draws with a layer that records itself in `layers`. */
+const mount = (): MountedHost => mountHost(<NativeFxHost effects={layerEffects()} />);
 
 describe('FlareFxHost', () => {
   test('renders its children and one absolute-fill canvas that takes no touches', () => {
-    const view = render(
+    const view = mountTree(
       <FlareFxHost>
         <span data-testid="app" />
       </FlareFxHost>,
     );
-    rendered.push(view);
 
     expect(view.container.querySelector('[data-testid="app"]')).not.toBeNull();
     expect(view.container.querySelectorAll('[data-skia="canvas"]')).toHaveLength(1);
@@ -106,12 +71,32 @@ describe('FlareFxHost', () => {
   });
 
   test('provides the runtime and the nested-host factory, and keeps the rest of the context', () => {
-    const { ctx } = mount();
+    // No field the host leaves alone is at its default, so a host that reset one would show.
+    const parent = createTestContext({ reducedMotion: staticReducedMotion(true), rtl: true });
+    const { ctx } = mountHost(<NativeFxHost effects={layerEffects()} />, (host) => (
+      <FlareContext.Provider value={parent}>{host}</FlareContext.Provider>
+    ));
 
     expect(typeof ctx().fx?.run).toBe('function');
     expect(typeof ctx().hostFactory).toBe('function');
     expect(ctx().overlay).toBeNull();
-    expect(ctx().rtl).toBe(false);
+    expect(ctx().rtl).toBe(true);
+    expect(ctx().registry).toBe(parent.registry);
+    expect(ctx().reducedMotion).toBe(parent.reducedMotion);
+  });
+
+  test('provides a capture of the view behind a ref, which carries the capture padding', async () => {
+    const { capture } = mount().ctx();
+    if (capture === null) throw new Error('the host provided no capture');
+    const ref = { current: {} };
+    skia.nextImage = createMockImage(148, 88);
+
+    const image = await capture(ref, 2048);
+
+    expect(skia.captured).toHaveLength(1);
+    expect(skia.captured[0]).toBe(ref.current);
+    expect(image?.handle).toBe(skia.nextImage);
+    expect(image?.padding).toBe(CAPTURE_PADDING);
   });
 
   test('the runtime is the same object on every render', () => {
@@ -131,8 +116,7 @@ describe('FlareFxHost', () => {
     const { ctx } = mount();
     const factory = ctx().hostFactory;
     if (factory === null) throw new Error('no factory');
-    const nested = render(factory());
-    rendered.push(nested);
+    mountTree(factory());
 
     expect(skia.canvas.mounts).toBe(2);
   });
@@ -142,7 +126,7 @@ describe('FlareFxHost', () => {
     const factory = ctx().hostFactory;
     if (factory === null) throw new Error('no factory');
     let inner: FlareContextValue | null = null;
-    const nested = render(
+    const nested = mountTree(
       factory(
         <ContextProbe
           onContext={(seen) => {
@@ -151,7 +135,6 @@ describe('FlareFxHost', () => {
         />,
       ),
     );
-    rendered.push(nested);
     const within = inner as FlareContextValue | null;
 
     expect(within?.fx).not.toBeNull();
@@ -165,36 +148,9 @@ describe('FlareFxHost', () => {
     expect(skia.canvas.props !== null && 'android' in skia.canvas.props).toBe(false);
 
     const android = { surfaceType: 'SurfaceView', zOrderOnTop: true } as const;
-    rendered.push(render(<FlareFxHost android={android}>{null}</FlareFxHost>));
+    mountTree(<FlareFxHost android={android}>{null}</FlareFxHost>);
     expect(skia.canvas.props?.android).toEqual(android);
   });
-
-  test.each(['throw', 'null'] as const)(
-    'with no effect for a preset, the run falls back: SkSL the compiler answers with a %s',
-    async (failure) => {
-      // Every snapshot preset has an effect, unless its shader does not compile.
-      skia.failEffect = failure;
-      let fx: FxRuntime | null = null;
-      rendered.push(
-        render(
-          <FlareFxHost>
-            <ContextProbe
-              onContext={(ctx) => {
-                fx = ctx.fx;
-              }}
-            />
-          </FlareFxHost>,
-        ),
-      );
-      if (fx === null) throw new Error('no runtime');
-      const { events } = start(fx, emerge({ variant: 'shader' }));
-      await settle();
-
-      expect(skia.effects).toEqual([EMERGE_SKSL]);
-      expect(events).toEqual(['fallback']);
-      expect(skia.shader.mounts).toBe(0);
-    },
-  );
 });
 
 describe('a run', () => {
@@ -266,8 +222,7 @@ describe('a run', () => {
     const { target, events } = start(fx, shatter(), { deferCapture: true });
     await settle();
 
-    rendered.splice(rendered.indexOf(view), 1);
-    view.unmount();
+    unmountNow(view);
     target.landCaptures();
     await settle();
 
@@ -311,6 +266,65 @@ describe('a run', () => {
 
     expect(target.captures).toEqual([]);
     expect(events).toEqual(['fallback']);
+  });
+
+  test.each([
+    ['width', { x: 0, y: 0, width: 0, height: 40 }],
+    ['height', { x: 0, y: 0, width: 100, height: 0 }],
+  ])('a target of no %s is never captured and falls back', async (_side, rect) => {
+    const { fx } = mount();
+    const target = createFakeTarget({ rect });
+    const { events } = start(fx, shatter(), { target });
+    await settle();
+
+    expect(target.measures).toBe(1);
+    expect(target.captures).toEqual([]);
+    expect(layers).toHaveLength(0);
+    expect(events).toEqual(['fallback']);
+  });
+
+  test('a capture that rejects falls back once, and leaves the host nothing to end', async () => {
+    const { fx, view } = mount();
+    const target = createFakeTarget();
+    target.capture = (maxPx) => {
+      target.captures.push(maxPx);
+      return Promise.reject(new Error('the capture failed'));
+    };
+    const { events } = start(fx, shatter(), { target });
+    await settle();
+
+    expect(target.captures).toEqual([2048]);
+    expect(layers).toHaveLength(0);
+    expect(events).toEqual(['fallback']);
+
+    // A run the host still held would end unfinished here.
+    unmountNow(view);
+    expect(events).toEqual(['fallback']);
+  });
+
+  test('a measure that rejects is never captured, and falls back the same way', async () => {
+    const { fx, view } = mount();
+    const target = createFakeTarget();
+    target.measure = () => Promise.reject(new Error('the view is gone'));
+    const { events } = start(fx, shatter(), { target });
+    await settle();
+
+    expect(target.captures).toEqual([]);
+    expect(layers).toHaveLength(0);
+    expect(events).toEqual(['fallback']);
+
+    unmountNow(view);
+    expect(events).toEqual(['fallback']);
+  });
+
+  test('with no effect for a preset, the run is captured and then falls back', async () => {
+    const { fx } = mountHost(<NativeFxHost effects={() => null} />);
+    const { target, events } = start(fx, shatter());
+    await settle();
+
+    expect(target.captures).toEqual([2048]);
+    expect(events).toEqual(['fallback']);
+    expect(target.hidden.value).toBe(0);
   });
 
   test('a cancel between the UI-thread hide and onHandoff undoes the hide and ends the run', async () => {
@@ -368,8 +382,7 @@ describe('a run', () => {
     firstFrame(layers[0]!);
     expect(target.hidden.value).toBe(1);
 
-    rendered.splice(rendered.indexOf(view), 1);
-    view.unmount();
+    unmountNow(view);
     expect(events).toEqual(['handoff', 'end:false']);
     // The element is on its way out: showing it again would flash it.
     expect(target.hidden.value).toBe(1);
@@ -384,8 +397,7 @@ describe('a run', () => {
     expect(target.hidden.value).toBe(1);
     expect(events).toEqual(['handoff']);
 
-    rendered.splice(rendered.indexOf(view), 1);
-    view.unmount();
+    unmountNow(view);
     // Only the overlay's last frame would have revealed the element, and that frame never comes.
     expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['handoff', 'end:false']);
@@ -397,14 +409,15 @@ describe('a run', () => {
     await settle();
     drawFirstFrame(layers[0]!);
 
-    rendered.splice(rendered.indexOf(view), 1);
-    view.unmount();
+    unmountNow(view);
     expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['end:false']);
   });
 
   test('runs under StrictMode', async () => {
-    const { fx } = mount({ strict: true });
+    const { fx } = mountHost(<NativeFxHost effects={layerEffects()} />, (host) => (
+      <StrictMode>{host}</StrictMode>
+    ));
     const { events } = start(fx, shatter());
     await settle();
     expect(layers).toHaveLength(1);
@@ -499,12 +512,11 @@ describe('captureView', () => {
 describe('FxCaptureRoot', () => {
   test('is a view Fabric may not flatten, larger than its child by the padding on every side', () => {
     const ref = createRef<View>();
-    const view = render(
+    const view = mountTree(
       <FxCaptureRoot ref={ref} padding={24}>
         <span data-testid="element" />
       </FxCaptureRoot>,
     );
-    rendered.push(view);
 
     const root = view.container.firstElementChild;
     expectSameNode(ref.current, root);
@@ -517,20 +529,18 @@ describe('FxCaptureRoot', () => {
   });
 
   test('pads by 24 px unless told otherwise', () => {
-    const view = render(<FxCaptureRoot ref={createRef<View>()}>{null}</FxCaptureRoot>);
-    rendered.push(view);
+    const view = mountTree(<FxCaptureRoot ref={createRef<View>()}>{null}</FxCaptureRoot>);
     expect(CAPTURE_PADDING).toBe(24);
     expect(rn.props(view.container.firstElementChild).style).toEqual({ padding: 24, margin: -24 });
   });
 
   test('a capture through it is of the padded root, and carries the padding', async () => {
     const ref = createRef<View>();
-    const view = render(
+    const view = mountTree(
       <FxCaptureRoot ref={ref} padding={16}>
         <span />
       </FxCaptureRoot>,
     );
-    rendered.push(view);
     skia.nextImage = createMockImage(132, 72);
 
     const image = await captureView(ref, 2048, 16);

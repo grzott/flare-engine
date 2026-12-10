@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
 import { fade, slide } from '../../src/core/presets';
 import type { ToastStore } from '../../src/runtime/toast-store';
 
@@ -19,6 +19,19 @@ const { createToastStore, getDefaultToastStore, toast } = await import(
   '../../src/runtime/toast-store'
 );
 const touchedByImport = [...touched];
+
+beforeEach(() => {
+  touched.length = 0;
+});
+
+// After every test, so each one shows that what it did with a store read none of them (C19).
+afterEach(() => {
+  expect(touched).toEqual([]);
+});
+
+afterAll(() => {
+  for (const name of BROWSER_GLOBALS) Reflect.deleteProperty(globalThis, name);
+});
 
 const ids = (store: ToastStore): string[] => store.snapshot().map((record) => record.id);
 
@@ -201,10 +214,4 @@ test('toast() and toast.dismiss() drive one lazily created default store', () =>
   toast('More');
   toast.dismiss();
   expect(store.snapshot()).toEqual([]);
-});
-
-// Kept last: it reads the counter after every test above has used the stores.
-test('using a store does not touch window either (C19)', () => {
-  expect(touched).toEqual([]);
-  for (const name of BROWSER_GLOBALS) Reflect.deleteProperty(globalThis, name);
 });

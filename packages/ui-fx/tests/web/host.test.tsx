@@ -7,7 +7,7 @@ import { EMERGE_SKSL, IRIS_SKSL } from '../../src/core/sksl';
 import type { FxRuntime } from '../../src/runtime/contracts';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import type { WebEffects } from '../../src/web/fx-runtime';
-import { ContextProbe } from '../fx/native/support';
+import { ContextProbe } from '../support/context-probe';
 import {
   expectSameNode,
   expectSameNodes,

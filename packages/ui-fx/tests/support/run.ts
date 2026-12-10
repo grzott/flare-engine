@@ -3,10 +3,27 @@ import type { SnapshotPreset } from '../../src/core/presets';
 import type { FxRun, FxRuntime, FxTarget } from '../../src/runtime/contracts';
 import { createFakeTarget, type FakeTarget } from './fakes';
 
+/**
+ * Microtask turns `settle` waits. A native run awaits `measure()`, then `capture()`, then lands
+ * (`capture` in `src/fx/native/host.tsx`), and a target's own capture may chain a few promises
+ * more. Eight covers that chain with room to spare, and still runs under a fake clock.
+ */
+const SETTLE_TICKS = 8;
+
 /** Lets the promises a run waits on settle, and flushes the renders they cause. */
 export const settle = async (): Promise<void> => {
   await act(async () => {
-    for (let i = 0; i < 8; i++) await Promise.resolve();
+    for (let i = 0; i < SETTLE_TICKS; i++) await Promise.resolve();
+  });
+};
+
+/**
+ * Lets every promise already pending resolve, however long its chain, and flushes the renders
+ * they cause. It waits for a task, which a fake clock never runs: use `settle` under one.
+ */
+export const settleAll = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
 

@@ -1,16 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
-import {
-  act,
-  type ReactNode,
-  StrictMode,
-  Suspense,
-  startTransition,
-  use,
-  useLayoutEffect,
-  useState,
-} from 'react';
+import { act, type ReactNode, StrictMode, useLayoutEffect } from 'react';
 import { type PresenceEntry, useFlarePresenceList } from '../../src/runtime/list-presence';
-import { installDom, type Rendered, render } from '../support/dom';
+import { createDiscardedTransition } from '../support/discarded-transition';
+import { createMounter, installDom, type Rendered } from '../support/dom';
 
 installDom();
 
@@ -42,16 +34,10 @@ const rows = (...ids: string[]): Row[] => ids.map((id) => ({ id, label: id.toUpp
 
 const list = (...ids: string[]): ReactNode => <Harness data={rows(...ids)} />;
 
-const rendered: Rendered[] = [];
-
-const mount = (el: ReactNode): Rendered => {
-  const r = render(el);
-  rendered.push(r);
-  return r;
-};
+const { mount, unmountAll } = createMounter();
 
 afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
+  unmountAll();
   renders.length = 0;
 });
 
@@ -233,51 +219,25 @@ test('entries and the array keep their identity while nothing changes', () => {
   expect(latest()[1]).toBe(before[1]);
 });
 
-// A transition whose render suspends is thrown away by React, and a later urgent render starts
-// again from what was committed. Nothing the thrown-away render saw may survive it.
-const never = new Promise<void>(() => {});
-
-function Suspends({ when }: { when: boolean }) {
-  if (when) use(never);
-  return null;
-}
-
-function Transitions({ initial, suspendOn }: { initial: readonly string[]; suspendOn: string }) {
-  const [ids, setIds] = useState(initial);
-  const [, setTick] = useState(0);
-  driver.setIds = setIds;
-  driver.tick = () => setTick((n) => n + 1);
-  const suspend = ids.includes(suspendOn) !== initial.includes(suspendOn);
-  return (
-    <>
-      <Harness data={rows(...ids)} />
-      <Suspense fallback={null}>
-        <Suspends when={suspend} />
-      </Suspense>
-    </>
-  );
-}
-
-const driver = {
-  setIds: (_ids: readonly string[]): void => {},
-  tick: (): void => {},
-};
+const { Transitions, transitionTo, tick } = createDiscardedTransition((ids) => (
+  <Harness data={rows(...ids)} />
+));
 
 test('a row a discarded render saw arrive is not left behind', async () => {
   const r = mount(<Transitions initial={['a']} suspendOn="d" />);
-  await act(async () => startTransition(() => driver.setIds(['a', 'd'])));
+  await transitionTo(['a', 'd']);
   expect(shown(r)).toEqual(['a:idle']);
 
-  await act(async () => driver.tick());
+  await tick();
   expect(shown(r)).toEqual(['a:idle']);
 });
 
 test('a row a discarded render saw leave stays idle', async () => {
   const r = mount(<Transitions initial={['a', 'b']} suspendOn="b" />);
-  await act(async () => startTransition(() => driver.setIds(['a'])));
+  await transitionTo(['a']);
   expect(shown(r)).toEqual(['a:idle', 'b:idle']);
 
-  await act(async () => driver.tick());
+  await tick();
   expect(shown(r)).toEqual(['a:idle', 'b:idle']);
 });
 

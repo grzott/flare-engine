@@ -1,7 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import { disintegrate, dust, fade, press, shatter } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
 import { delay, sequence } from '../../src/core/timeline';
 import {
   type ElementPlatform,
@@ -12,31 +11,39 @@ import {
 import { FlarePresence } from '../../src/runtime/presence';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import {
+  createMounter,
   expectNotSameNode,
   expectSameNode,
   installDom,
   type Rendered,
-  render,
 } from '../support/dom';
 import {
   createFakeDriver,
   createFakeFxRuntime,
   createFakeTarget,
+  createTestContext,
   type FakeDriver,
   type FakeFxRuntime,
   type FakeTarget,
   staticReducedMotion,
 } from '../support/fakes';
+import { forgetSource } from '../support/fresh';
+import { liveEndPose, livePoseAt, restLivePose } from '../support/live-pose';
+import { settleAll } from '../support/run';
 
 installDom();
+
+type ElementHook = typeof useFlareElement;
 
 interface BoxProps extends FlareElementOptions {
   platform: ElementPlatform;
   probe(handle: FlareElementHandle): void;
+  /** The hook under test: the module's own, or that of a copy of the module imported anew. */
+  useElement: ElementHook;
 }
 
-function Box({ platform, probe, ...options }: BoxProps): ReactNode {
-  const handle = useFlareElement(options, platform);
+function Box({ platform, probe, useElement, ...options }: BoxProps): ReactNode {
+  const handle = useElement(options, platform);
   probe(handle);
   return <div data-box="" data-phase={handle.phase} data-hold={String(handle.holdSpace)} />;
 }
@@ -56,29 +63,19 @@ interface Harness {
   mount(options?: FlareElementOptions): Rendered;
 }
 
-const rendered: Rendered[] = [];
+const { mount, unmountAll } = createMounter();
 
-afterEach(() => {
-  for (const r of rendered.splice(0)) r.unmount();
-});
+afterEach(unmountAll);
 
 function harness(
   over: Partial<FlareContextValue> = {},
   targetOptions?: Parameters<typeof createFakeTarget>[0],
+  useElement: ElementHook = useFlareElement,
 ): Harness {
   const driver = createFakeDriver();
   const target = createFakeTarget(targetOptions);
   const fx = createFakeFxRuntime();
-  const ctx: FlareContextValue = {
-    registry: createPresetRegistry(),
-    reducedMotion: staticReducedMotion(false),
-    fx,
-    capture: null,
-    overlay: null,
-    hostFactory: null,
-    rtl: false,
-    ...over,
-  };
+  const ctx = createTestContext({ fx, ...over });
   const platform: ElementPlatform = { driver, target, size: () => ({ w: 100, h: 40 }) };
   let latest: FlareElementHandle | null = null;
   const h: Harness = {
@@ -101,6 +98,7 @@ function harness(
               <Box
                 key="a"
                 platform={elementPlatform}
+                useElement={useElement}
                 probe={(handle) => {
                   latest = handle;
                   h.phases.push(handle.phase);
@@ -114,20 +112,10 @@ function harness(
         </FlareContext.Provider>
       );
     },
-    mount(options) {
-      const r = render(h.tree(true, options));
-      rendered.push(r);
-      return r;
-    },
+    mount: (options) => mount(h.tree(true, options)),
   };
   return h;
 }
-
-/** Lets pending promises (a measure, a capture) resolve and flushes the React work they cause. */
-const settle = (): Promise<void> =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
 
 const boxes = (r: Rendered): Element[] => [...r.container.querySelectorAll('[data-box]')];
 const phaseOf = (r: Rendered): string | null => boxes(r)[0]?.getAttribute('data-phase') ?? null;
@@ -189,7 +177,7 @@ test('snapshot exit releases at handoff, onExited at end', async () => {
   const r = h.mount(options);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.fx.runs[0]!.options.direction).toBe(-1);
   expect(h.driver.plays).toHaveLength(0);
@@ -210,7 +198,7 @@ test('holdSpace keeps placeholder until end', async () => {
   expect(boxes(r)[0]!.getAttribute('data-hold')).toBe('false');
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   act(() => h.fx.handoff());
   expect(boxes(r)).toHaveLength(1);
   expect(boxes(r)[0]!.getAttribute('data-hold')).toBe('true');
@@ -229,7 +217,7 @@ test('holdSpace: a key that returns after handoff is shown again at the end', as
   const r = h.mount(options);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   act(() => h.fx.handoff());
   r.rerender(h.tree(true, options));
   expect(h.fx.runs[0]!.cancelled).toBe(false);
@@ -250,7 +238,7 @@ test('cancel before handoff restores element', async () => {
   const node = boxes(r)[0];
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   r.rerender(h.tree(true, options));
 
   expect(h.fx.runs).toHaveLength(1);
@@ -270,7 +258,7 @@ test('same key returns after handoff enters fresh', async () => {
   const first = boxes(r)[0];
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   act(() => h.fx.handoff());
   expect(boxes(r)).toHaveLength(0);
 
@@ -294,7 +282,7 @@ test('a key back between the runtime handoff and onHandoff is held, then shown a
   const options = { exit: shatter() };
   const r = h.mount(options);
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   const run = h.fx.runs[0]!;
   // A native runtime hands off on the UI thread; its onHandoff reaches JS a moment later.
   run.handedOff = true;
@@ -311,17 +299,17 @@ test('a key back between the runtime handoff and onHandoff is held, then shown a
 
   r.rerender(h.tree(false, options));
   expect(phaseOf(r)).toBe('exiting');
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(2);
 });
 
-test('capture resolves after unmount: nothing drawn, no throw', async () => {
+test('capture resolves after unmount: the run is cancelled, and its late end is ignored', async () => {
   const h = harness({}, { deferCapture: true });
   const options = { exit: shatter() };
   const r = h.mount(options);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.target.captures).toHaveLength(1);
 
@@ -330,10 +318,10 @@ test('capture resolves after unmount: nothing drawn, no throw', async () => {
   expect(h.onExited.mock.calls).toEqual([[true]]);
   expect(h.fx.runs[0]!.cancelResults).toEqual([true]);
 
+  // The cancelled run answers `onEnd(false)` once its capture lands. The element hears nothing
+  // more of it, and does not show a target it never hid.
   h.target.landCaptures();
-  await settle();
-  expect(h.fx.runs[0]!.mounted).toBe(false);
-  expect(h.fx.runs[0]!.handedOff).toBe(false);
+  await settleAll();
   expect(h.target.hidden.value).toBe(0);
   expect(h.target.hideSyncs).toBe(0);
   expect(h.onExited).toHaveBeenCalledTimes(1);
@@ -348,7 +336,7 @@ test('ancestor unmount during the measure starts no run', async () => {
   r.rerender(null);
   expect(h.onExited.mock.calls).toEqual([[true]]);
 
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(0);
   expect(h.target.captures).toHaveLength(0);
   expect(h.onExited).toHaveBeenCalledTimes(1);
@@ -369,14 +357,15 @@ test('ancestor unmount ends a live exit at once', () => {
   expect(h.onExited).toHaveBeenCalledTimes(1);
 });
 
-test('ancestor unmount after handoff leaves the overlay running', async () => {
-  for (const holdSpace of [false, true]) {
+test.each([false, true])(
+  'ancestor unmount after handoff leaves the overlay running (holdSpace %p)',
+  async (holdSpace) => {
     const h = harness();
     const options = { exit: shatter(), holdSpace };
     const r = h.mount(options);
 
     r.rerender(h.tree(false, options));
-    await settle();
+    await settleAll();
     act(() => h.fx.handoff());
     r.rerender(null);
     expect(h.fx.runs[0]!.cancelResults).toEqual([]);
@@ -384,8 +373,8 @@ test('ancestor unmount after handoff leaves the overlay running', async () => {
 
     act(() => h.fx.end(true));
     expect(h.onExited.mock.calls).toEqual([[true]]);
-  }
-});
+  },
+);
 
 test('phase is exiting from the removing render until release', async () => {
   const h = harness();
@@ -397,7 +386,7 @@ test('phase is exiting from the removing render until release', async () => {
   r.rerender(h.tree(false, options));
   // The very first render without the child already reports it, before any effect has run.
   expect(h.phases[before]).toBe('exiting');
-  await settle();
+  await settleAll();
   expect(h.phases.slice(before).every((phase) => phase === 'exiting')).toBe(true);
   expect(phaseOf(r)).toBe('exiting');
 
@@ -423,7 +412,7 @@ test('phase is exiting before the snapshot handoff hides the target', async () =
   expect(phaseOf(r)).toBe('exiting');
   expect(h.target.hidden.value).toBe(0);
 
-  await settle();
+  await settleAll();
   expect(h.fx.runs[0]!.mounted).toBe(true);
   expect(h.handle().phase).toBe('exiting');
   expect(h.target.hidden.value).toBe(0);
@@ -445,79 +434,101 @@ test('phase returns to present when the element re-presents', () => {
   expect(phaseOf(r)).toBe('present');
 });
 
-test('zero-size or null measure exits immediately', async () => {
-  for (const rect of [
-    null,
-    { x: 0, y: 0, width: 0, height: 20 },
-    { x: 0, y: 0, width: 20, height: 0 },
-  ]) {
-    const h = harness({}, { rect });
+test.each([
+  { measure: 'null', rect: null },
+  { measure: 'a zero width', rect: { x: 0, y: 0, width: 0, height: 20 } },
+  { measure: 'a zero height', rect: { x: 0, y: 0, width: 20, height: 0 } },
+])('a measure of $measure exits immediately', async ({ rect }) => {
+  const h = harness({}, { rect });
+  const options = { exit: shatter() };
+  const r = h.mount(options);
+
+  r.rerender(h.tree(false, options));
+  await settleAll();
+  expect(h.fx.runs).toHaveLength(0);
+  expect(h.target.captures).toHaveLength(0);
+  expect(h.driver.plays).toHaveLength(0);
+  expect(boxes(r)).toHaveLength(0);
+  expect(h.onExited.mock.calls).toEqual([[true]]);
+});
+
+test('no fx runtime → live fallback', () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const h = harness({ fx: null });
     const options = { exit: shatter() };
     const r = h.mount(options);
 
     r.rerender(h.tree(false, options));
-    await settle();
-    expect(h.fx.runs).toHaveLength(0);
+    expect(h.driver.plays).toHaveLength(1);
+    expect(h.driver.plays[0]!.direction).toBe(-1);
+    // The default fallback, fade({ opacity: 0, duration: 0.15 }): it ends transparent, in place.
+    expect(h.driver.plays[0]!.c.duration).toBeCloseTo(0.15, 6);
+    expect(liveEndPose(h.driver.plays[0]!.c, -1)).toEqual({ ...restLivePose(), opacity: 0 });
     expect(h.target.captures).toHaveLength(0);
-    expect(h.driver.plays).toHaveLength(0);
+    expect(boxes(r)).toHaveLength(1);
+
+    act(() => h.driver.end(true));
     expect(boxes(r)).toHaveLength(0);
     expect(h.onExited.mock.calls).toEqual([[true]]);
-  }
-});
-
-test('no fx runtime → live fallback + one warning', () => {
-  const warn = spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    for (let i = 0; i < 2; i++) {
-      const h = harness({ fx: null });
-      const options = { exit: shatter() };
-      const r = h.mount(options);
-
-      r.rerender(h.tree(false, options));
-      expect(h.driver.plays).toHaveLength(1);
-      expect(h.driver.plays[0]!.direction).toBe(-1);
-      // The default fallback, fade({ opacity: 0, duration: 0.15 }).
-      expect(h.driver.plays[0]!.c.kind).toBe(0);
-      expect(h.driver.plays[0]!.c.duration).toBeCloseTo(0.15, 6);
-      expect(h.target.captures).toHaveLength(0);
-      expect(boxes(r)).toHaveLength(1);
-
-      act(() => h.driver.end(true));
-      expect(boxes(r)).toHaveLength(0);
-      expect(h.onExited.mock.calls).toEqual([[true]]);
-    }
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]![0])).toContain('FlareFxHost');
   } finally {
     warn.mockRestore();
   }
 });
 
-test('reduced motion system=true → fallback; never → snapshot', async () => {
-  const reduced = harness({ reducedMotion: staticReducedMotion(true) });
-  const fallbackOptions = { exit: shatter({ fallback: fade({ opacity: 0.5, duration: 0.2 }) }) };
-  const r = reduced.mount(fallbackOptions);
-  r.rerender(reduced.tree(false, fallbackOptions));
-  await settle();
-  expect(reduced.fx.runs).toHaveLength(0);
-  expect(reduced.driver.plays).toHaveLength(1);
-  expect(reduced.driver.plays[0]!.c.duration).toBeCloseTo(0.2, 6);
+test('no fx runtime → one warning in the life of the module, however many elements fall back', async () => {
+  // The module warns once per process and has no reset, so this test takes a copy of its own.
+  forgetSource('runtime/element');
+  const fresh = await import('../../src/runtime/element');
+  expect(fresh.useFlareElement).not.toBe(useFlareElement);
 
-  const never = harness({ reducedMotion: staticReducedMotion(true) });
-  const neverOptions: FlareElementOptions = { exit: shatter(), reduceMotion: 'never' };
-  const r2 = never.mount(neverOptions);
-  r2.rerender(never.tree(false, neverOptions));
-  await settle();
-  expect(never.fx.runs).toHaveLength(1);
-  expect(never.driver.plays).toHaveLength(0);
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const options = { exit: shatter() };
+    const first = harness({ fx: null }, undefined, fresh.useFlareElement);
+    first.mount(options).rerender(first.tree(false, options));
+    expect(first.driver.plays).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain('FlareFxHost');
 
-  const always = harness();
-  const alwaysOptions: FlareElementOptions = { exit: shatter(), reduceMotion: 'always' };
-  const r3 = always.mount(alwaysOptions);
-  r3.rerender(always.tree(false, alwaysOptions));
-  await settle();
-  expect(always.fx.runs).toHaveLength(0);
-  expect(always.driver.plays).toHaveLength(1);
+    const second = harness({ fx: null }, undefined, fresh.useFlareElement);
+    second.mount(options).rerender(second.tree(false, options));
+    expect(second.driver.plays).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test('reduced motion from the system → the live fallback, and no run', async () => {
+  const h = harness({ reducedMotion: staticReducedMotion(true) });
+  const options = { exit: shatter({ fallback: fade({ opacity: 0.5, duration: 0.2 }) }) };
+  const r = h.mount(options);
+  r.rerender(h.tree(false, options));
+  await settleAll();
+  expect(h.fx.runs).toHaveLength(0);
+  expect(h.driver.plays).toHaveLength(1);
+  expect(h.driver.plays[0]!.c.duration).toBeCloseTo(0.2, 6);
+});
+
+test("reduceMotion 'never' → the snapshot runs, though the system reduces motion", async () => {
+  const h = harness({ reducedMotion: staticReducedMotion(true) });
+  const options: FlareElementOptions = { exit: shatter(), reduceMotion: 'never' };
+  const r = h.mount(options);
+  r.rerender(h.tree(false, options));
+  await settleAll();
+  expect(h.fx.runs).toHaveLength(1);
+  expect(h.driver.plays).toHaveLength(0);
+});
+
+test("reduceMotion 'always' → the live fallback, though the system does not reduce motion", async () => {
+  const h = harness();
+  const options: FlareElementOptions = { exit: shatter(), reduceMotion: 'always' };
+  const r = h.mount(options);
+  r.rerender(h.tree(false, options));
+  await settleAll();
+  expect(h.fx.runs).toHaveLength(0);
+  expect(h.driver.plays).toHaveLength(1);
 });
 
 test('external progress is passed to driver and fx', async () => {
@@ -528,19 +539,25 @@ test('external progress is passed to driver and fx', async () => {
   expect(h.driver.plays[0]!.progress).toBe(progress);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.fx.runs[0]!.options.progress).toBe(progress);
 });
 
 test('exitOn press plays exit then onExited', () => {
   const h = harness();
-  const options: FlareElementOptions = { exit: fade(), press: press(), exitOn: 'press' };
+  const options: FlareElementOptions = {
+    exit: fade(),
+    press: press({ scale: 0.5 }),
+    exitOn: 'press',
+  };
   const r = h.mount(options);
 
   act(() => h.handle().onPressIn({ x: 10, y: 5 }));
   expect(h.driver.presses).toHaveLength(1);
   expect(h.driver.presses[0]!.pressed).toBe(true);
-  expect(h.driver.presses[0]!.c?.kind).toBe(3);
+  // The pose handed over is the press preset's: held down, it scales the element and no more.
+  const pressed = h.driver.presses[0]!.c!;
+  expect(livePoseAt(pressed, pressed.duration, 1, 1)).toEqual({ ...restLivePose(), scale: 0.5 });
   act(() => h.handle().onPressOut());
   expect(h.driver.presses[1]).toEqual({ pressed: false, c: null });
   expect(h.driver.plays).toHaveLength(0);
@@ -575,7 +592,7 @@ test('a snapshot press exit inside FlarePresence unmounts once the caller drops 
   const r = h.mount(options);
   act(() => h.handle().onPressIn({ x: 1, y: 1 }));
   act(() => h.handle().onPress());
-  await settle();
+  await settleAll();
   act(() => h.fx.handoff());
   act(() => h.fx.end(true));
   expect(h.onExited.mock.calls).toEqual([[true]]);
@@ -590,7 +607,7 @@ test('timeline: live entries then fx.run at the snapshot start', async () => {
   const r = h.mount(options);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.driver.plays).toHaveLength(1);
   expect(h.driver.plays[0]!.direction).toBe(-1);
   expect(h.driver.plays[0]!.c.duration).toBeCloseTo(0.06, 6);
@@ -598,7 +615,7 @@ test('timeline: live entries then fx.run at the snapshot start', async () => {
   expect(h.target.captures).toHaveLength(0);
 
   act(() => h.driver.end(true));
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.fx.runs[0]!.preset.kind).toBe('disintegrate');
   expect(boxes(r)).toHaveLength(1);
@@ -616,7 +633,8 @@ test('timeline: a gap before the snapshot step is held by the driver', () => {
   };
   const r = h.mount(options);
   r.rerender(h.tree(false, options));
-  // Both fades are over by 0.1 s, the snapshot step starts at 0.16 s.
+  // The fade ends at 0.06 s; the driver holds its last pose until the snapshot step starts at
+  // 0.16 s.
   expect(h.driver.plays[0]!.c.duration).toBeCloseTo(0.16, 6);
 });
 
@@ -648,7 +666,7 @@ test('re-adding during a timeline lead-in reverses and starts no run', async () 
   expect(h.onExited.mock.calls).toEqual([[false]]);
 
   act(() => h.driver.end(true));
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(0);
   expect(boxes(r)).toHaveLength(1);
 });
@@ -659,7 +677,7 @@ test('onFallback mid-capture plays the live fallback', async () => {
   const r = h.mount(options);
 
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.driver.plays).toHaveLength(0);
 
   act(() => h.fx.fallback());
@@ -680,14 +698,14 @@ test('exitOn press captures at press-in and reuses it on release', async () => {
   const r = h.mount(options);
 
   act(() => h.handle().onPressIn({ x: 10, y: 5 }));
-  await settle();
+  await settleAll();
   expect(h.target.captures).toEqual([2048]);
   expect(h.fx.runs).toHaveLength(0);
 
   // React Native reports the press-out before the press itself.
   act(() => h.handle().onPressOut());
   act(() => h.handle().onPress());
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.fx.runs[0]!.image).toBe(h.target.images[0]!);
   expect(h.fx.runs[0]!.options.press).toEqual({ x: 10, y: 5 });
@@ -709,14 +727,14 @@ test('exitOn press: a release before the capture lands waits for it', async () =
 
   act(() => h.handle().onPressIn(null));
   act(() => h.handle().onPress());
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.fx.runs[0]!.mounted).toBe(false);
   expect(h.target.hidden.value).toBe(0);
   expect(boxes(r)).toHaveLength(1);
 
   h.target.landCaptures();
-  await settle();
+  await settleAll();
   expect(h.fx.runs[0]!.mounted).toBe(true);
   expect(h.fx.runs[0]!.image).toBe(h.target.images[0]!);
   expect(h.target.captures).toHaveLength(1);
@@ -728,7 +746,7 @@ test('cancelled press discards the prepared capture', async () => {
   const r = h.mount(options);
 
   act(() => h.handle().onPressIn({ x: 10, y: 5 }));
-  await settle();
+  await settleAll();
   act(() => h.handle().onPressOut());
   expect(h.target.captures).toHaveLength(1);
   expect(h.fx.runs).toHaveLength(0);
@@ -736,7 +754,7 @@ test('cancelled press discards the prepared capture', async () => {
 
   // A later exit that no press started takes its own capture, and no press point.
   r.rerender(h.tree(false, options));
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.target.captures).toHaveLength(2);
   expect(h.fx.runs[0]!.image).toBe(h.target.images[1]!);
@@ -762,13 +780,13 @@ test('prepare() holds a capture for the next play()', async () => {
         results.push(value);
       });
   });
-  await settle();
+  await settleAll();
   expect(h.fx.runs).toHaveLength(1);
   expect(h.target.captures).toHaveLength(1);
 
   act(() => h.fx.handoff());
   act(() => h.fx.end(true));
-  await settle();
+  await settleAll();
   expect(results).toEqual([true]);
   expect(h.onExited).not.toHaveBeenCalled();
 });

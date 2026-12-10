@@ -6,154 +6,52 @@ import {
   DUST_UNIFORMS,
   EMERGE_SKSL,
   EMERGE_UNIFORM_FLOATS,
+  EMERGE_UNIFORM_SIZES,
   EMERGE_UNIFORMS,
-  packDustUniformsInto,
-  packEmergeUniformsInto,
 } from '../../src/core/sksl';
 import { dustEffect } from '../../src/fx/web/effects/dust';
 import { emergeEffect } from '../../src/fx/web/effects/emerge';
-import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import type { WebEffect, WebRunState } from '../../src/web/fx-runtime';
-import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
-import { createFakeTarget, type FakeTarget } from '../support/fakes';
-import { forgetSource } from '../support/fresh';
-import { type CallRecord, lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
+import { lastRectShader, type MockKit, makeMockKit } from '../support/mock-kit';
+import {
+  atlasOf,
+  callOf,
+  closeStages,
+  drawn,
+  freshWebRuntime,
+  PADDING,
+  PIXEL_RATIO,
+  type Played,
+  type PlayOptions,
+  playWith,
+  progressOf,
+  RECT,
+  stage as stageWith,
+  runStateOf as stateOf,
+  uniformSlot,
+  uniformsOf,
+  type WebStage,
+} from '../support/web-run';
 
 installDom();
 
-let { createWebFxRuntime } = await import('../../src/web/fx-runtime');
-
 const warn = spyOn(console, 'warn').mockImplementation(() => {});
 
-const RECT = { x: 10, y: 20, width: 100, height: 40 };
-const PADDING = 8;
-const PIXEL_RATIO = 2;
-
-const runtimes: (FxRuntime & { dispose(): void })[] = [];
-
 beforeEach(async () => {
-  // The runtime remembers what it has warned of for the life of the process, so each test takes
-  // a new one: it has warned of nothing, whatever ran before.
-  forgetSource('web/fx-runtime');
-  ({ createWebFxRuntime } = await import('../../src/web/fx-runtime'));
-  Reflect.set(globalThis, 'innerWidth', 400);
-  Reflect.set(globalThis, 'innerHeight', 300);
-  Reflect.set(globalThis, 'devicePixelRatio', 2);
+  await freshWebRuntime();
   warn.mockClear();
 });
 
-afterEach(() => {
-  for (const fx of runtimes.splice(0)) fx.dispose();
-  for (const canvas of [...document.body.querySelectorAll('canvas')]) canvas.remove();
-});
+afterEach(closeStages);
 
-/** A capture of the element at 2x, reaching 8 layout pixels beyond it. */
-const capture = (): FxImage => ({
-  width: (RECT.width + 2 * PADDING) * PIXEL_RATIO,
-  height: (RECT.height + 2 * PADDING) * PIXEL_RATIO,
-  pixelRatio: PIXEL_RATIO,
-  padding: PADDING,
-  handle: document.createElement('canvas'),
-});
-
-interface Stage {
-  mk: MockKit;
-  fx: FxRuntime;
-}
-
-function stage(mk: MockKit = makeMockKit(), effect: WebEffect = dustEffect): Stage {
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
-  const fx = createWebFxRuntime({
-    kit: () => Promise.resolve(mk.kit),
-    canvas,
-    effects: () => effect,
-  });
-  runtimes.push(fx);
-  return { mk, fx };
-}
-
-interface Played {
-  mk: MockKit;
-  target: FakeTarget;
-  image: FxImage;
-  /** `'handoff'`, `'end:true'`, `'end:false'` and `'fallback'`, in call order. */
-  events: string[];
-}
+const stage = (mk?: MockKit): WebStage => stageWith(dustEffect, mk);
 
 /** Starts a run of `preset` that draws with the dust effect, up to its first frame request. */
-async function play(
-  preset: SnapshotPreset,
-  o: { direction?: 1 | -1; progress?: ProgressSource; on?: Stage } = {},
-): Promise<Played> {
-  const { mk, fx } = o.on ?? stage();
-  const image = capture();
-  const target: FakeTarget = { ...createFakeTarget({ rect: RECT }) };
-  target.capture = () => Promise.resolve(image);
-  target.hideSync = () => {
-    target.hideSyncs++;
-  };
-  const events: string[] = [];
-  fx.run(target, preset, {
-    direction: o.direction ?? -1,
-    press: null,
-    progress: o.progress,
-    onHandoff: () => events.push('handoff'),
-    onEnd: (finished) => events.push(`end:${finished}`),
-    onFallback: () => events.push('fallback'),
-  });
-  await settle();
-  return { mk, target, image, events };
-}
+const play = (preset: SnapshotPreset, o: PlayOptions = {}): Promise<Played> =>
+  playWith(dustEffect, preset, o);
 
-/** The `n`th call of `method`. */
-const callOf = (mk: MockKit, method: string, n: number): CallRecord => {
-  const call = mk.callsOf(method)[n];
-  if (call === undefined) throw new Error(`there was no ${method} call ${n}`);
-  return call;
-};
-
-/** The uniforms the `n`th frame's shader was made with. */
-const uniformsOf = (mk: MockKit, n: number): Float32Array =>
-  callOf(mk, 'makeShaderWithChildren', n).args[0] as Float32Array;
-
-/** `u_progress` on the `n`th frame. The buffer is reused, so read it before the next frame. */
-const progressOf = (mk: MockKit, n: number): number => uniformsOf(mk, n)[0]!;
-
-interface AtlasDraw {
-  srcs: Float32Array;
-  xforms: Float32Array;
-  blend: unknown;
-  colors: Uint32Array;
-}
-
-const atlasOf = (mk: MockKit, n: number): AtlasDraw => {
-  const [, srcs, xforms, , blend, colors] = callOf(mk, 'drawAtlas', n).args;
-  return {
-    srcs: srcs as Float32Array,
-    xforms: xforms as Float32Array,
-    blend,
-    colors: colors as Uint32Array,
-  };
-};
-
-/** How many sprites of `xforms` draw: the others sit at zero scale. */
-const drawn = (xforms: Float32Array): number => {
-  let count = 0;
-  for (let o = 0; o < xforms.length; o += 4) if (xforms[o] !== 0 || xforms[o + 1] !== 0) count++;
-  return count;
-};
-
-const stateOf = (preset: SnapshotPreset, image: FxImage): WebRunState => ({
-  preset,
-  rect: RECT,
-  image,
-  direction: -1,
-  press: null,
-  progress: undefined,
-  swap: false,
-});
+/** A 360 by 64 element, which at 3x is 12,960 cells of 4 px: more than the 3,000 a run draws. */
+const CARD = { x: 0, y: 100, width: 360, height: 64 };
 
 describe('the dust effect', () => {
   test('compiles DUST_SKSL through RuntimeEffect.Make, which returns an effect', async () => {
@@ -199,30 +97,38 @@ describe('the dust effect', () => {
   });
 
   test('fills the rect with the shader, made from the packed uniforms', async () => {
-    const preset = dust({ sweepAngle: 37, edgeColor: '#ff0000', spread: 32, seed: 7 });
+    const preset = dust({
+      sweepAngle: 90,
+      softness: 0.2,
+      noiseScale: 3,
+      noiseAmount: 0.5,
+      edgeWidth: 0.1,
+      edgeColor: '#ff0000',
+      spread: 32,
+      seed: 7,
+      duration: 2,
+      easing: 'linear',
+    });
     const { mk } = await play(preset);
-    await flushFrames(1);
+    await flushFrames(30);
     const first = lastRectShader(mk);
     await flushFrames(1);
 
-    const given = uniformsOf(mk, 1);
+    // The 31st frame is half a second into the two.
+    const given = uniformsOf(mk, 30);
     expect(given).toBeInstanceOf(Float32Array);
     expect(given).toHaveLength(DUST_UNIFORM_FLOATS);
     expect(DUST_UNIFORMS[0]).toBe('u_progress');
-    const expected = packDustUniformsInto(
-      preset,
-      1 / 60 / presetDuration(preset),
-      RECT.width,
-      RECT.height,
-      new Float32Array(DUST_UNIFORM_FLOATS),
-    );
+    // u_progress; u_dir, which at 90° is +x; the softness, the noise's scale and amount and the
+    // edge's width; the edge's colour; the element's size; the spread and the seed.
+    const expected = [0.25, 1, 0, 0.2, 3, 0.5, 0.1, 1, 0, 0, 1, 100, 40, 32, 7];
     for (let i = 0; i < DUST_UNIFORM_FLOATS; i++) expect(given[i]).toBeCloseTo(expected[i]!, 5);
 
     // The paint of the rect holds the shader of that frame, not the one of the frame before.
     const shader = lastRectShader(mk);
     expect(shader).toMatchObject({ sksl: DUST_SKSL });
     expect(shader === first).toBe(false);
-    expect(mk.callsOf('drawRect')).toHaveLength(2);
+    expect(mk.callsOf('drawRect')).toHaveLength(31);
   });
 
   test('gives the shader the capture as its one child, cut off at its edges', async () => {
@@ -353,12 +259,12 @@ describe('grains at the front', () => {
     const { mk, image } = await play(preset);
     await flushFrames(1);
 
-    const count = dustEffect.sprites(stateOf(preset, image));
-    expect(count).toBeGreaterThan(0);
-    expect(count).toBeLessThanOrEqual(200);
+    // The element is 200 by 80 image pixels. 4 px cells would be 1,000 of them, and 9 px cells
+    // 23 by 9, which is 207: the cell grows to 10 px, 20 columns by 8 rows.
+    expect(dustEffect.sprites(stateOf(preset, image))).toBe(160);
     expect(mk.callsOf('drawAtlas')).toHaveLength(1);
     const { xforms, blend } = atlasOf(mk, 0);
-    expect(drawn(xforms)).toBe(count);
+    expect(drawn(xforms)).toBe(160);
     expect(blend).toBe(mk.kit.BlendMode.Modulate);
     const order = mk.calls.map((call) => call.method);
     expect(order.indexOf('drawRect')).toBeLessThan(order.indexOf('drawAtlas'));
@@ -428,15 +334,25 @@ describe('grains at the front', () => {
     expect(third.colors).toBe(second.colors);
   });
 
-  test('grainsAtFront is a budget: at most 3,000 cells, however many are asked for', async () => {
+  test('grainsAtFront is a budget: an element of fewer cells draws one grain per 4 px cell', async () => {
     const preset = dust({ grainsAtFront: 100000 });
     const { mk, image } = await play(preset);
     await flushFrames(1);
 
-    const count = dustEffect.sprites(stateOf(preset, image));
-    expect(count).toBeGreaterThan(200);
-    expect(count).toBeLessThanOrEqual(3000);
-    expect(drawn(atlasOf(mk, 0).xforms)).toBe(count);
+    // 200 by 80 image pixels: 50 columns by 20 rows.
+    expect(dustEffect.sprites(stateOf(preset, image))).toBe(1000);
+    expect(drawn(atlasOf(mk, 0).xforms)).toBe(1000);
+  });
+
+  test('at most 3,000 cells are drawn, however many are asked for', async () => {
+    const preset = dust({ grainsAtFront: 100000 });
+    const { mk, image } = await play(preset, { rect: CARD, pixelRatio: 3 });
+    await flushFrames(1);
+
+    // 1080 by 192 image pixels. 8 px cells would be 135 by 24, which is 3,240: the cell grows to
+    // 9 px, 120 columns by 22 rows.
+    expect(dustEffect.sprites(stateOf(preset, image, CARD))).toBe(2640);
+    expect(drawn(atlasOf(mk, 0).xforms)).toBe(2640);
   });
 });
 
@@ -462,7 +378,7 @@ describe('an enter', () => {
 
 describe('the shader emerge effect', () => {
   /** A stage whose every run draws with the emerge effect. */
-  const emergeStage = (mk: MockKit = makeMockKit()): Stage => stage(mk, emergeEffect);
+  const emergeStage = (mk?: MockKit): WebStage => stageWith(emergeEffect, mk);
   const shader = (o: Parameters<typeof emerge>[0] = {}) => emerge({ ...o, variant: 'shader' });
 
   test('compiles EMERGE_SKSL through RuntimeEffect.Make, which returns an effect', async () => {
@@ -518,29 +434,39 @@ describe('the shader emerge effect', () => {
 
   test('fills the rect with the shader, made from the packed uniforms', async () => {
     const preset = shader({
-      angle: 37,
+      angle: 90,
+      softness: 0.2,
       falloff: 'exp',
-      shadow: { color: '#ff0000', length: 100 },
+      distance: 10,
+      shadow: { color: '#ff0000', opacity: 0.5, lag: 0.25, blur: 4, length: 100 },
       sheen: { width: 0.2, intensity: 0.5, color: '#fff', delay: 0.1 },
+      duration: 2,
+      easing: 'linear',
     });
     const { mk } = await play(preset, { on: emergeStage() });
-    await flushFrames(2);
+    await flushFrames(31);
 
-    const given = uniformsOf(mk, 1);
+    const given = uniformsOf(mk, 30);
     expect(given).toBeInstanceOf(Float32Array);
     expect(given).toHaveLength(EMERGE_UNIFORM_FLOATS);
     expect(EMERGE_UNIFORMS[0]).toBe('u_progress');
-    // An exit: one frame in, the element has that much left to sink.
-    const expected = packEmergeUniformsInto(
-      preset,
-      1 - 1 / 60 / presetDuration(preset),
-      RECT.width,
-      RECT.height,
-      new Float32Array(EMERGE_UNIFORM_FLOATS),
-    );
+    const expected = [
+      // An exit: half a second into the two, the element has three quarters left to sink.
+      0.75,
+      // u_dir, which at 90° is +x; the softness; the falloff, where 2 is 'exp'; the distance.
+      ...[1, 0, 0.2, 2, 10],
+      // The shadow's colour, opacity, lag and blur, then its length and its taps.
+      ...[1, 0, 0, 1, 0.5, 0.25, 4, 100, 24],
+      // The sheen's width, intensity, colour and delay.
+      ...[0.2, 0.5, 1, 1, 1, 1, 0.1],
+      // The element's size.
+      ...[100, 40],
+    ];
+    expect(expected).toHaveLength(EMERGE_UNIFORM_FLOATS);
     for (let i = 0; i < EMERGE_UNIFORM_FLOATS; i++) expect(given[i]).toBeCloseTo(expected[i]!, 5);
-    // The long shadow's tap count is capped.
-    expect(given[14]).toBe(24);
+    // The long shadow's tap count is capped: at one per 2 pixels its 100 pixels would take 50.
+    const taps = uniformSlot(EMERGE_UNIFORMS, EMERGE_UNIFORM_SIZES, 'u_longShadow') + 1;
+    expect(given[taps]).toBe(24);
   });
 
   test('gives the shader the capture as its one child, cut off at its edges', async () => {

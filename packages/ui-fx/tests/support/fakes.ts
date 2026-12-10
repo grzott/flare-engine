@@ -77,8 +77,12 @@ export interface FakeTarget extends FxTarget {
   landCaptures(): void;
 }
 
+/**
+ * A target that measures as `rect` and records what a run asks of it. Every capture resolves a
+ * new 100 by 40 image, or `image` when one is given.
+ */
 export const createFakeTarget = (
-  o: { rect?: RectLike | null; deferCapture?: boolean } = {},
+  o: { rect?: RectLike | null; deferCapture?: boolean; image?: FxImage } = {},
 ): FakeTarget => {
   const rect = o.rect === undefined ? { x: 10, y: 20, width: 100, height: 40 } : o.rect;
   const inFlight: (() => void)[] = [];
@@ -93,7 +97,7 @@ export const createFakeTarget = (
       return Promise.resolve(rect);
     },
     capture(maxPx) {
-      const image: FxImage = {
+      const image: FxImage = o.image ?? {
         width: 100,
         height: 40,
         pixelRatio: 1,

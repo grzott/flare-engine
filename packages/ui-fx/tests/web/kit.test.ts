@@ -30,10 +30,16 @@ test('globalThis.CanvasKit comes next, and loadCanvasKit is not called', async (
   expect(loadCanvasKit).not.toHaveBeenCalled();
 });
 
-test('a global that is no CanvasKit is passed over', async () => {
-  Reflect.set(globalThis, 'CanvasKit', 'not a kit');
+test.each<[string, unknown]>([
+  ['a string', 'not a kit'],
+  ['null', null],
+  ['an object with no MakeWebGLCanvasSurface', {}],
+  ['an object whose MakeWebGLCanvasSurface is no function', { MakeWebGLCanvasSurface: 1 }],
+])('a global that is no CanvasKit (%s) is passed over', async (_name, global) => {
+  Reflect.set(globalThis, 'CanvasKit', global);
 
   expect(await resolveCanvasKit({ wasmUrl: '/canvaskit.wasm' })).toBe(loaded);
+  expect(loadCanvasKit.mock.calls).toEqual([['/canvaskit.wasm']]);
 });
 
 test('with neither, loadCanvasKit loads from wasmUrl', async () => {

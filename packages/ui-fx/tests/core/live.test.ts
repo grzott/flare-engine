@@ -10,26 +10,19 @@ import {
 import { buildArcTable } from '../../src/core/path/arc-table';
 import { dust, emerge, fade, flip, type LivePreset, press, slide } from '../../src/core/presets';
 import { liveEntries, parallel, sequence } from '../../src/core/timeline';
-import { compileTiming, timingAt } from '../../src/core/timing';
+import {
+  zeroLivePose as newPose,
+  ROW_OPACITY,
+  ROW_PERSPECTIVE,
+  ROW_ROTATE_Y,
+  ROW_ROTATION,
+  ROW_TY,
+} from '../support/live-pose';
 
 const W = 200;
 const H = 100;
 const ENTER = 1;
 const EXIT = -1;
-
-const newPose = (): LivePose => ({
-  tx: 0,
-  ty: 0,
-  rotationDeg: 0,
-  rotateXDeg: 0,
-  rotateYDeg: 0,
-  perspective: 0,
-  scale: 0,
-  opacity: 0,
-  brightness: 0,
-  shadowEdge: 0,
-  shadowOpacity: 0,
-});
 
 const REST_ROW = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0];
 
@@ -122,7 +115,7 @@ describe('livePoseAtInto, one preset', () => {
     expect(pose.ty).toBe(12);
   });
 
-  test('a delay holds the away state until it has passed', () => {
+  test('a delayed fade holds its away opacity until the delay has passed', () => {
     const preset = fade({ delay: 0.1 });
     expect(poseAt(preset, 0.1, ENTER).opacity).toBe(0);
     expect(poseAt(preset, 0.225, ENTER).opacity).toBeCloseTo(0.5, 6);
@@ -152,26 +145,23 @@ describe('livePoseAtInto, a slide along a path', () => {
   });
 
   test('it travels at constant speed along the arc', () => {
-    const preset = slide({ path: TURN, easing: 'linear', duration: 0.4 });
-    const table = buildArcTable(TURN);
-    const samples = compileTiming({ duration: 0.4 }, 0.4).samples;
-    // 0.1 s is a sample of the 120 Hz timing table, so the pose there is the path pose itself.
-    const eased = timingAt(samples, 0, 0.4, 0.1);
-    const cubic = TURN.cubic;
-    // Walk the lookup table for the point `eased` of the way along.
-    const want = eased * table.total;
-    let k = 0;
-    while (table.lut[k + 1]! < want) k++;
-    const u = (k + (want - table.lut[k]!) / (table.lut[k + 1]! - table.lut[k]!)) / 32;
-    const v = 1 - u;
-    const at = (i: number): number =>
-      v * v * v * cubic[i]! +
-      3 * v * v * u * cubic[i + 2]! +
-      3 * v * u * u * cubic[i + 4]! +
-      u * u * u * cubic[i + 6]!;
-    const pose = poseAt(preset, 0.1, ENTER);
-    expect(pose.tx).toBeCloseTo(at(0) - 100, 3);
-    expect(pose.ty).toBeCloseTo(at(1) - 100, 3);
+    const compiled = compileLive(
+      slide({ path: TURN, easing: 'linear', duration: 0.4 }),
+      W,
+      H,
+      false,
+    );
+    // 48 equal steps of time, each one a sample of the 120 Hz timing table.
+    const points = Array.from({ length: 49 }, (_, k) =>
+      livePoseAtInto(compiled, k / 120, ENTER, 0, newPose()),
+    );
+    const chords = points
+      .slice(1)
+      .map((point, k) => Math.hypot(point.tx - points[k]!.tx, point.ty - points[k]!.ty));
+    // Stepping the curve's own parameter evenly would make the longest step a fifth longer than
+    // the shortest: the curve is slowest through its bend.
+    expect(Math.max(...chords) / Math.min(...chords)).toBeLessThan(1.02);
+    expect(Math.min(...chords)).toBeGreaterThan(3);
   });
 
   test('start and end pick the stretch of the path that is travelled', () => {
@@ -217,29 +207,32 @@ describe('livePoseAtInto, a slide along a path', () => {
     expect(rowOf(poseAt(preset, 0.35, ENTER)).slice(0, 3)).toEqual([0, 0, 0]);
   });
 
-  test('an overshooting easing never flips the rotation between samples', () => {
-    for (const path of [TURN, BACKWARDS]) {
-      const compiled = compileLive(
-        slide({ path, autoRotate: true, easing: OVERSHOOT }),
-        W,
-        H,
-        false,
-      );
-      const rows = new Float32Array(64 * LIVE_POSE_STRIDE);
-      for (const direction of [ENTER, EXIT] as const) {
-        const count = sampleLivePosesInto(compiled, direction, 120, rows);
-        let overshot = false;
-        for (let i = 1; i < count; i++) {
-          const before = rows[(i - 1) * LIVE_POSE_STRIDE + 2]!;
-          const after = rows[i * LIVE_POSE_STRIDE + 2]!;
-          expect(Math.abs(after - before)).toBeLessThan(90);
-          if (direction === ENTER && path === TURN && rows[i * LIVE_POSE_STRIDE + 1]! > 0.5) {
-            overshot = true;
-          }
-        }
-        if (direction === ENTER && path === TURN) expect(overshot).toBe(true);
-      }
-    }
+  /** Column `column` of every row of `slide({ path, autoRotate: true })` under OVERSHOOT at 120 fps. */
+  const overshootColumn = (path: typeof TURN, direction: 1 | -1, column: number): number[] => {
+    const compiled = compileLive(slide({ path, autoRotate: true, easing: OVERSHOOT }), W, H, false);
+    const rows = new Float32Array(64 * LIVE_POSE_STRIDE);
+    const count = sampleLivePosesInto(compiled, direction, 120, rows);
+    return Array.from({ length: count }, (_, i) => rows[i * LIVE_POSE_STRIDE + column]!);
+  };
+
+  test.each([
+    ['entering along a quarter turn', TURN, ENTER],
+    ['exiting along a quarter turn', TURN, EXIT],
+    ['entering across ±180°', BACKWARDS, ENTER],
+    ['exiting across ±180°', BACKWARDS, EXIT],
+  ] as const)(
+    'an overshooting easing never flips the rotation between samples, %s',
+    (_case, path, direction) => {
+      const rotations = overshootColumn(path, direction, ROW_ROTATION);
+      const steps = rotations.slice(1).map((rotation, i) => Math.abs(rotation - rotations[i]!));
+      expect(steps.length).toBeGreaterThan(40);
+      expect(Math.max(...steps)).toBeLessThan(90);
+    },
+  );
+
+  test('the overshooting easing does carry an entering slide past the end of its path', () => {
+    // The path ends heading down, so past its end the element is below its rest position.
+    expect(Math.max(...overshootColumn(TURN, ENTER, ROW_TY))).toBeGreaterThan(0.5);
   });
 
   test('a tangent that crosses ±180° turns the short way', () => {
@@ -404,7 +397,7 @@ describe('livePoseAtInto, flip', () => {
     }
   });
 
-  test('a delay holds the away state until it has passed', () => {
+  test('a delayed flip holds its away rotation until the delay has passed', () => {
     const preset = linear({ delay: 0.1 });
     expect(poseAt(preset, 0.1, ENTER).rotateYDeg).toBe(90);
     expect(poseAt(preset, 0.3, ENTER).rotateYDeg).toBeCloseTo(45, 4);
@@ -671,8 +664,8 @@ describe('sampleLivePosesInto', () => {
     const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
     expect(sampleLivePosesInto(compiled, ENTER, 60, rows)).toBe(16);
     expect([...rows.subarray(15 * LIVE_POSE_STRIDE)]).toEqual(REST_ROW);
-    expect(rows[7]).toBe(0);
-    expect(rows[3 * LIVE_POSE_STRIDE + 7]).toBeCloseTo(0.2, 6);
+    expect(rows[ROW_OPACITY]).toBe(0);
+    expect(rows[3 * LIVE_POSE_STRIDE + ROW_OPACITY]).toBeCloseTo(0.2, 6);
   });
 
   test('rows hold the pose fields in order', () => {
@@ -694,9 +687,9 @@ describe('sampleLivePosesInto', () => {
     const rows = new Float32Array(32 * LIVE_POSE_STRIDE);
     const count = sampleLivePosesInto(compiled, ENTER, 60, rows);
     expect(count).toBe(28);
-    expect(rows[4]).toBe(90);
-    expect(rows[5]).toBe(800);
-    expect(rows[7]).toBeCloseTo(0, 6);
+    expect(rows[ROW_ROTATE_Y]).toBe(90);
+    expect(rows[ROW_PERSPECTIVE]).toBe(800);
+    expect(rows[ROW_OPACITY]).toBeCloseTo(0, 6);
     expect([...rows.subarray(27 * LIVE_POSE_STRIDE, 28 * LIVE_POSE_STRIDE)]).toEqual([
       0, 0, 0, 0, 0, 800, 1, 1, 1, 1, 0,
     ]);
@@ -713,16 +706,20 @@ describe('sampleLivePosesInto', () => {
     const compiled = compileLive(fade({ duration: 0 }), W, H, false);
     const rows = new Float32Array(LIVE_POSE_STRIDE);
     expect(sampleLivePosesInto(compiled, EXIT, 60, rows)).toBe(1);
-    expect(rows[7]).toBe(0);
+    expect(rows[ROW_OPACITY]).toBe(0);
   });
 
-  test('an out too short for the rows, or a frame rate not above 0, is refused', () => {
+  // A 0.25 s fade at 60 fps is 16 rows.
+  test.each([
+    ['an out one row short', 60, 15, 'out needs 176 numbers for 16 rows, got 165'],
+    ['a frame rate of 0', 0, 16, 'fps must be a finite number above 0, got 0'],
+    ['a NaN frame rate', Number.NaN, 16, 'fps must be a finite number above 0, got NaN'],
+  ])('%s is refused', (_refused, fps, rowsOfOut, message) => {
     const compiled = compileLive(fade(), W, H, false);
-    expect(() =>
-      sampleLivePosesInto(compiled, ENTER, 60, new Float32Array(15 * LIVE_POSE_STRIDE)),
-    ).toThrow(RangeError);
-    const rows = new Float32Array(16 * LIVE_POSE_STRIDE);
-    expect(() => sampleLivePosesInto(compiled, ENTER, 0, rows)).toThrow(RangeError);
-    expect(() => sampleLivePosesInto(compiled, ENTER, Number.NaN, rows)).toThrow(RangeError);
+    const out = new Float32Array(rowsOfOut * LIVE_POSE_STRIDE);
+    expect(() => sampleLivePosesInto(compiled, ENTER, fps, out)).toThrow(RangeError);
+    expect(() => sampleLivePosesInto(compiled, ENTER, fps, out)).toThrow(
+      `sampleLivePosesInto: ${message}`,
+    );
   });
 });

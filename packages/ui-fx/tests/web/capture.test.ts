@@ -122,20 +122,37 @@ test('in production neither a missing nor a failing rasterizer warns', async () 
   expect(warn).not.toHaveBeenCalled();
 });
 
-test('a rasterizer with nothing to give resolves null', async () => {
+test('a rasterizer that resolves null resolves null', async () => {
   setWebRasterizer(() => Promise.resolve(null));
   expect(await captureView(element(100, 40), 2048)).toBeNull();
+});
 
+test('a rasterizer whose result has no size resolves null', async () => {
   setWebRasterizer(() => Promise.resolve(raster(0, 0)));
   expect(await captureView(element(100, 40), 2048)).toBeNull();
 });
 
-test('an element with no size is never rasterized', async () => {
+test.each([
+  ['no width', 0, 40],
+  ['no height', 100, 0],
+])('an element with %s is never rasterized', async (_name, width, height) => {
   const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster(1, 1)));
   setWebRasterizer(rasterizer);
 
-  expect(await captureView(element(0, 40), 2048)).toBeNull();
+  expect(await captureView(element(width, height), 2048)).toBeNull();
   expect(rasterizer).not.toHaveBeenCalled();
+});
+
+test('where the screen reports no pixel ratio, the rasterizer is asked for 1', async () => {
+  Reflect.deleteProperty(globalThis, 'devicePixelRatio');
+  expect(typeof devicePixelRatio).toBe('undefined');
+  const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster(100, 40)));
+  setWebRasterizer(rasterizer);
+
+  const image = await captureView(element(100, 40), 2048);
+
+  expect(rasterizer.mock.calls[0]?.[1]).toBe(1);
+  expect(image?.pixelRatio).toBe(1);
 });
 
 test('a 1080×1920 element at pixel ratio 3 is rasterized at a lower ratio, 2048 px on its longer side', async () => {

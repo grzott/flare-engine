@@ -4,11 +4,11 @@ import { shatter } from '../../src/core/presets';
 import type { FxImage, FxRuntime } from '../../src/runtime/contracts';
 import type { AtlasPool } from '../../src/web/atlas';
 import type { WebEffect, WebEffects, WebRunState } from '../../src/web/fx-runtime';
-import { settle, start } from '../fx/native/support';
 import { expectSameNodes, flushFrames, installDom, pendingFrameCount } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
 import { forgetSource } from '../support/fresh';
 import { type MockKit, makeMockKit } from '../support/mock-kit';
+import { settle, start } from '../support/run';
 
 installDom();
 
@@ -190,7 +190,7 @@ describe('a run', () => {
     expect(effect.times[2]).toBeCloseTo(2 / 60, 10);
   });
 
-  test('frames 2 and 3 reach drawAtlas with the same typed arrays, so a frame allocates none', async () => {
+  test('frames 1, 2 and 3 reach drawAtlas with the same typed arrays, and 2 and 3 with the same image and paint', async () => {
     const { fx, mk } = mount();
     start(fx, shatter());
     await settle();
@@ -545,31 +545,33 @@ describe('when capture or CanvasKit fails', () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain('A capture could not be uploaded or baked.');
   });
 
-  test('an effect that throws on its first frame falls back; later, the run ends unfinished', async () => {
+  test('an effect that throws on its first frame falls back, with one warning', async () => {
     const early = spriteEffect();
     early.frame = () => {
       throw new Error('bad frame');
     };
-    const a = mount(early);
-    const first = start(a.fx, shatter());
+    const { fx } = mount(early);
+    const { events, target } = start(fx, shatter());
     await settle();
     await flushFrames(1);
-    expect(first.events).toEqual(['fallback']);
-    expect(first.target.hidden.value).toBe(0);
+    expect(events).toEqual(['fallback']);
+    expect(target.hidden.value).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain('An effect threw while drawing.');
+  });
 
+  test('an effect that throws on its second frame ends the run unfinished', async () => {
     const late = spriteEffect();
     const write = late.frame;
     late.frame = (run, pool, time) => {
       if (late.times.length === 1) throw new Error('bad frame');
       return write(run, pool, time);
     };
-    const b = mount(late);
-    const second = start(b.fx, shatter());
+    const { fx } = mount(late);
+    const { events } = start(fx, shatter());
     await settle();
     await flushFrames(2);
-    expect(second.events).toEqual(['handoff', 'end:false']);
+    expect(events).toEqual(['handoff', 'end:false']);
     expect(pendingFrameCount()).toBe(0);
   });
 });

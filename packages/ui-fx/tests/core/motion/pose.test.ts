@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { generateFracture } from '../../../src/core/fracture/generate';
-import { initFragmentsInto, packPhysicsInto } from '../../../src/core/motion/init';
 import {
   A0,
+  ADRAG,
   DELAY,
+  DEPTH,
   DRAG,
+  FADE_START,
   FRAG_STRIDE,
   GX,
   GY,
@@ -12,7 +13,8 @@ import {
   HY,
   LIFE,
   OMEGA0,
-  PHYS_LEN,
+  OP0,
+  OP1,
   REVERSE_MODE,
   TOTAL,
   VX,
@@ -22,17 +24,20 @@ import {
 import { fragmentPoseInto } from '../../../src/core/motion/pose';
 import { type ShatterPreset, shatter } from '../../../src/core/presets';
 import { springStepAt } from '../../../src/core/timing';
-import { newPose, physOf, stateOf } from '../../support/motion';
+import {
+  type BuiltFragments,
+  buildFragments,
+  newPose,
+  physOf,
+  physWith,
+  pieceWith,
+  stateOf,
+} from '../../support/motion';
 
 const W = 320;
 const H = 200;
 
-const built = (p: ShatterPreset): { state: Float32Array; phys: Float32Array; count: number } => {
-  const mesh = generateFracture(p.fragment, W, H);
-  const state = new Float32Array(mesh.count * FRAG_STRIDE);
-  const count = initFragmentsInto(mesh, p, W, H, null, state);
-  return { state, phys: packPhysicsInto(p, new Float32Array(PHYS_LEN)), count };
-};
+const built = (p: ShatterPreset): BuiltFragments => buildFragments(p, { w: W, h: H });
 
 // hx hy vx vy a0 omega delay life mass vz src cx
 const PIECE = [100, 50, 240, -120, 0.25, 3, 0.2, 0.8, 1, 0.5, 0, 0];
@@ -169,13 +174,13 @@ describe('fragmentPoseInto, forward', () => {
     const state = stateOf(PIECE);
     const dragged = fragmentPoseInto(state, 0, 0.7, physOf(PHYS), newPose());
     expect(dragged.rotation).toBeCloseTo(0.25 + (3 * (1 - Math.exp(-0.8 * 0.5))) / 0.8, 6);
-    const free = physOf(PHYS.map((value, slot) => (slot === 3 ? 0 : value)));
+    const free = physWith(PHYS, { [ADRAG]: 0 });
     expect(fragmentPoseInto(state, 0, 0.7, free, newPose()).rotation).toBeCloseTo(1.75, 6);
   });
 
   test('alpha holds op0 until fadeStart, then smoothsteps to op1', () => {
     const state = stateOf(PIECE);
-    const phys = physOf(PHYS.map((value, slot) => (slot === 5 ? 0.9 : slot === 6 ? 0.1 : value)));
+    const phys = physWith(PHYS, { [OP0]: 0.9, [OP1]: 0.1 });
     const alphaAt = (u: number): number =>
       fragmentPoseInto(state, 0, 0.2 + u * 0.8, phys, newPose()).alpha;
     expect(alphaAt(0.3)).toBeCloseTo(0.9, 6);
@@ -187,7 +192,7 @@ describe('fragmentPoseInto, forward', () => {
 
   test('a fadeStart of 1 never divides by zero', () => {
     const state = stateOf(PIECE);
-    const phys = physOf(PHYS.map((value, slot) => (slot === 9 ? 1 : value)));
+    const phys = physWith(PHYS, { [FADE_START]: 1 });
     expect(fragmentPoseInto(state, 0, 0.9, phys, newPose()).alpha).toBe(1);
     expect(fragmentPoseInto(state, 0, 1.5, phys, newPose()).alpha).toBe(0);
   });
@@ -196,7 +201,7 @@ describe('fragmentPoseInto, forward', () => {
     const state = stateOf(PIECE);
     const flat = fragmentPoseInto(state, 0, 0.6, physOf(PHYS), newPose());
     expect(flat.scale).toBeCloseTo(1 + (0.85 - 1) * 0.5, 6);
-    const deep = physOf(PHYS.map((value, slot) => (slot === 4 ? 0.5 : value)));
+    const deep = physWith(PHYS, { [DEPTH]: 0.5 });
     expect(fragmentPoseInto(state, 0, 0.6, deep, newPose()).scale).toBeCloseTo(
       (1 + (0.85 - 1) * 0.5) * (1 + 0.5 * 0.5 * 0.4),
       6,
@@ -204,7 +209,7 @@ describe('fragmentPoseInto, forward', () => {
   });
 
   test('a piece with no lifetime stays finite', () => {
-    const state = stateOf(PIECE.map((value, slot) => (slot === 7 ? 0 : value)));
+    const state = stateOf(pieceWith(PIECE, { [LIFE]: 0 }));
     const out = fragmentPoseInto(state, 0, 0.5, physOf(PHYS), newPose());
     for (const value of Object.values(out)) expect(Number.isFinite(value)).toBe(true);
   });

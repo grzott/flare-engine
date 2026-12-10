@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { dust, iris, type SnapshotPreset } from '../../src/core/presets';
-import {
-  IRIS_SKSL,
-  IRIS_UNIFORM_FLOATS,
-  IRIS_UNIFORMS,
-  packIrisUniformsInto,
-} from '../../src/core/sksl';
+import { IRIS_SKSL, IRIS_UNIFORM_FLOATS, IRIS_UNIFORMS } from '../../src/core/sksl';
 import { irisEffect } from '../../src/fx/web/effects/iris';
 import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
 import { createWebFxRuntime, type WebRunState } from '../../src/web/fx-runtime';
@@ -165,7 +160,7 @@ describe('the iris effect', () => {
       progress: undefined,
       swap: false,
     };
-    expect(() => irisEffect.sprites(state)).toThrow();
+    expect(() => irisEffect.sprites(state)).toThrow('the iris effect cannot draw a dust preset');
   });
 
   test('draws the whole capture rect, from the corner the runtime moved to', async () => {
@@ -213,16 +208,31 @@ describe('the iris effect', () => {
 
     const given = uniformsOf(mk, 1);
     expect(given).toHaveLength(IRIS_UNIFORM_FLOATS);
-    const expected = packIrisUniformsInto(
-      preset,
+    // The rect the shader fills is the 100 by 40 element with 8 px around it, so the press point
+    // is at (38, 18) in it, and the corner farthest from there is 78 across and 38 down.
+    const expected = [
+      // u_progress: the second frame of a linear one-second enter.
       FRAME,
-      RECT.width,
-      RECT.height,
-      PADDING,
-      press,
-      false,
-      new Float32Array(IRIS_UNIFORM_FLOATS),
-    );
+      // u_origin
+      38,
+      18,
+      // u_maxR
+      Math.hypot(78, 38),
+      // u_feather
+      4,
+      // u_shape: a circle
+      0,
+      // u_hole
+      0,
+      // u_ringWidth
+      3,
+      // u_ringColor: #ff0000, opaque
+      1,
+      0,
+      0,
+      1,
+    ];
+    expect(expected).toHaveLength(IRIS_UNIFORM_FLOATS);
     for (let i = 0; i < IRIS_UNIFORM_FLOATS; i++) expect(given[i]).toBeCloseTo(expected[i]!, 4);
   });
 

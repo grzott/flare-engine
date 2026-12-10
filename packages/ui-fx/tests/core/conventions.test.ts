@@ -6,68 +6,71 @@ import {
   type Vec2Out,
 } from '../../src/core/conventions';
 
-const o: Vec2Out = { x: 0, y: 0 };
+const out = (): Vec2Out => ({ x: 0, y: 0 });
 
 describe('directionInto', () => {
-  test('directionInto: 0° up, 90° right, clockwise', () => {
-    expect(directionInto(0, o)).toMatchObject({ x: 0, y: -1 });
-    expect(directionInto(90, o).x).toBeCloseTo(1, 12);
-    expect(directionInto(180, o).y).toBeCloseTo(1, 12);
+  test('0° is up, 90° right and 180° down: angles run clockwise', () => {
+    expect(directionInto(0, out())).toMatchObject({ x: 0, y: -1 });
+    expect(directionInto(90, out()).x).toBeCloseTo(1, 12);
+    expect(directionInto(180, out()).y).toBeCloseTo(1, 12);
   });
 
   test('270° is left, and the vector is unit length at any angle', () => {
-    expect(directionInto(270, o).x).toBeCloseTo(-1, 12);
-    expect(directionInto(270, o).y).toBeCloseTo(0, 12);
+    expect(directionInto(270, out()).x).toBeCloseTo(-1, 12);
+    expect(directionInto(270, out()).y).toBeCloseTo(0, 12);
     for (const angle of [-45, 33, 135, 400]) {
-      directionInto(angle, o);
+      const o = directionInto(angle, out());
       expect(Math.hypot(o.x, o.y)).toBeCloseTo(1, 12);
     }
   });
 
   test('45° points up and to the right', () => {
-    directionInto(45, o);
+    const o = directionInto(45, out());
     expect(o.x).toBeCloseTo(Math.SQRT1_2, 12);
     expect(o.y).toBeCloseTo(-Math.SQRT1_2, 12);
   });
 
   test('writes into and returns the out object', () => {
-    const out: Vec2Out = { x: 7, y: 7 };
-    expect(directionInto(90, out)).toBe(out);
+    const o: Vec2Out = { x: 7, y: 7 };
+    expect(directionInto(90, o)).toBe(o);
   });
 });
 
 describe('resolveOriginInto', () => {
   test("'center' is the middle of the element, in pixels", () => {
-    expect(resolveOriginInto('center', 200, 80, null, o)).toEqual({ x: 100, y: 40 });
+    expect(resolveOriginInto('center', 200, 80, null, out())).toEqual({ x: 100, y: 40 });
   });
 
   test('a normalised origin scales by the element size', () => {
-    expect(resolveOriginInto({ x: 0, y: 1 }, 200, 80, null, o)).toEqual({ x: 0, y: 80 });
-    expect(resolveOriginInto({ x: 0.25, y: 0.5 }, 200, 80, null, o)).toEqual({ x: 50, y: 40 });
+    expect(resolveOriginInto({ x: 0, y: 1 }, 200, 80, null, out())).toEqual({ x: 0, y: 80 });
+    expect(resolveOriginInto({ x: 0.25, y: 0.5 }, 200, 80, null, out())).toEqual({ x: 50, y: 40 });
   });
 
   test("'press' uses the press point, which is already in element pixels", () => {
-    expect(resolveOriginInto('press', 200, 80, { x: 12, y: 34 }, o)).toEqual({ x: 12, y: 34 });
+    expect(resolveOriginInto('press', 200, 80, { x: 12, y: 34 }, out())).toEqual({ x: 12, y: 34 });
   });
 
   test("'press' with no press point resolves to the centre", () => {
-    expect(resolveOriginInto('press', 200, 80, null, o)).toEqual({ x: 100, y: 40 });
+    expect(resolveOriginInto('press', 200, 80, null, out())).toEqual({ x: 100, y: 40 });
   });
 
   test('a press point is ignored unless the origin asks for it', () => {
-    expect(resolveOriginInto('center', 200, 80, { x: 12, y: 34 }, o)).toEqual({ x: 100, y: 40 });
+    expect(resolveOriginInto('center', 200, 80, { x: 12, y: 34 }, out())).toEqual({
+      x: 100,
+      y: 40,
+    });
   });
 
   test('writes into and returns the out object, and leaves the press point alone', () => {
     const press: Vec2Out = { x: 12, y: 34 };
-    const out: Vec2Out = { x: 0, y: 0 };
-    expect(resolveOriginInto('press', 200, 80, press, out)).toBe(out);
+    const o = out();
+    expect(resolveOriginInto('press', 200, 80, press, o)).toBe(o);
     expect(press).toEqual({ x: 12, y: 34 });
   });
 });
 
 describe('resolveEdge', () => {
-  test('resolveEdge start/end follow rtl', () => {
+  test('start is the left edge, and the right one under rtl', () => {
     expect(resolveEdge('start', false)).toBe('left');
     expect(resolveEdge('start', true)).toBe('right');
   });

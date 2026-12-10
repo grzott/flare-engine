@@ -32,18 +32,30 @@ describe('cellGridFor', () => {
     expect(grid.rows).toBe(1);
   });
 
-  test('rejects sizes, cells and caps it cannot lay out', () => {
-    expect(() => cellGridFor(0, 100, 4, 3000)).toThrow(RangeError);
-    expect(() => cellGridFor(100, Number.NaN, 4, 3000)).toThrow(RangeError);
-    expect(() => cellGridFor(100, 100, 0, 3000)).toThrow(RangeError);
-    expect(() => cellGridFor(100, 100, 4, 0)).toThrow(RangeError);
-    expect(() => cellGridFor(100, 100, 4, 2.5)).toThrow(RangeError);
-  });
-
-  // Without its guard an infinite size would grow the cell forever instead of returning.
-  test('rejects an infinite size or cell', () => {
-    expect(() => cellGridFor(Number.POSITIVE_INFINITY, 100, 4, 3000)).toThrow(RangeError);
-    expect(() => cellGridFor(100, Number.POSITIVE_INFINITY, 4, 3000)).toThrow(RangeError);
-    expect(() => cellGridFor(100, 100, Number.POSITIVE_INFINITY, 3000)).toThrow(RangeError);
+  test.each([
+    ['a width of 0', [0, 100, 4, 3000], 'size must be positive and finite, got 0 x 100'],
+    ['a NaN height', [100, Number.NaN, 4, 3000], 'size must be positive and finite, got 100 x NaN'],
+    ['a cell of 0', [100, 100, 0, 3000], 'cell must be positive and finite, got 0'],
+    ['a cap of 0', [100, 100, 4, 0], 'maxFragments must be an integer >= 1, got 0'],
+    ['a fractional cap', [100, 100, 4, 2.5], 'maxFragments must be an integer >= 1, got 2.5'],
+    // Without its guard an infinite size would grow the cell forever instead of returning.
+    [
+      'an infinite width',
+      [Number.POSITIVE_INFINITY, 100, 4, 3000],
+      'size must be positive and finite, got Infinity x 100',
+    ],
+    [
+      'an infinite height',
+      [100, Number.POSITIVE_INFINITY, 4, 3000],
+      'size must be positive and finite, got 100 x Infinity',
+    ],
+    [
+      'an infinite cell',
+      [100, 100, Number.POSITIVE_INFINITY, 3000],
+      'cell must be positive and finite, got Infinity',
+    ],
+  ] as const)('rejects %s', (_rejected, [width, height, cell, cap], message) => {
+    expect(() => cellGridFor(width, height, cell, cap)).toThrow(RangeError);
+    expect(() => cellGridFor(width, height, cell, cap)).toThrow(`cellGridFor: ${message}`);
   });
 });

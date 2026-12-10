@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { fade, shatter } from '../../src/core/presets';
+import { disintegrate, fade, shatter } from '../../src/core/presets';
 import { createPresetRegistry } from '../../src/core/registry';
+import { sequence, stagger } from '../../src/core/timeline';
+import { rangeErrorMessageOf } from '../support/core-helpers';
 
 describe('createPresetRegistry', () => {
   test('register then resolve by name returns the same object', () => {
@@ -18,14 +20,18 @@ describe('createPresetRegistry', () => {
 
   test('an unknown name throws', () => {
     const registry = createPresetRegistry();
-    let thrown: unknown;
-    try {
-      registry.resolve('nope');
-    } catch (error) {
-      thrown = error;
-    }
-    expect(thrown).toBeInstanceOf(RangeError);
-    expect((thrown as Error).message).toBe('ui-fx: unknown preset "nope"');
+    expect(rangeErrorMessageOf(() => registry.resolve('nope'))).toBe(
+      'ui-fx: unknown preset "nope"',
+    );
+  });
+
+  test('a timeline registers and resolves like a preset', () => {
+    const registry = createPresetRegistry();
+    const named = sequence(fade({ duration: 0.06 }), disintegrate());
+    registry.register('delete', named);
+    expect(registry.resolve('delete')).toBe(named);
+    const direct = stagger(0.04, fade(), fade());
+    expect(registry.resolve(direct)).toBe(direct);
   });
 
   test('two registries are independent', () => {

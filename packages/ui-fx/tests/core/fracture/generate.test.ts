@@ -45,31 +45,57 @@ const expectInUnitSquare = (mesh: FractureMesh): void => {
   }
 };
 
+const isSeeded = (pattern: (typeof PATTERNS)[number]): boolean =>
+  (SEEDED as readonly string[]).includes(pattern);
+
 for (const pattern of PATTERNS) {
   describe(`${pattern} invariants`, () => {
     for (const seed of SEEDS) {
-      test(`seed ${seed}, gap 0: the pieces tile the unit square`, () => {
-        const mesh = generateFracture(spec({ pattern, seed }), W, H);
-        expectWellFormed(mesh);
-        expect(Math.abs(sumAreas(mesh) - 1)).toBeLessThan(1e-6);
-        expect(worstTurn(mesh)).toBeLessThan(TURN_TOLERANCE);
-        expectInUnitSquare(mesh);
+      // `grid` and `cells` do not read the jitter, so for them full jitter is the gap 0 case.
+      const tiling = isSeeded(pattern)
+        ? ([
+            ['gap 0', {}],
+            ['full jitter', { jitter: 1 }],
+          ] as const)
+        : ([['gap 0', {}]] as const);
+
+      for (const [name, over] of tiling) {
+        const made = (): FractureMesh => generateFracture(spec({ pattern, seed, ...over }), W, H);
+
+        test(`seed ${seed}, ${name}: the mesh is well-formed`, () => {
+          expectWellFormed(made());
+        });
+
+        test(`seed ${seed}, ${name}: the pieces tile the unit square`, () => {
+          expect(Math.abs(sumAreas(made()) - 1)).toBeLessThan(1e-6);
+        });
+
+        test(`seed ${seed}, ${name}: every piece is convex`, () => {
+          expect(worstTurn(made())).toBeLessThan(TURN_TOLERANCE);
+        });
+
+        test(`seed ${seed}, ${name}: every vertex is inside the unit square`, () => {
+          expectInUnitSquare(made());
+        });
+      }
+
+      const gapped = (): FractureMesh => generateFracture(spec({ pattern, seed, gap: 4 }), W, H);
+
+      test(`seed ${seed}, gap 4: the mesh is well-formed`, () => {
+        expectWellFormed(gapped());
       });
 
-      test(`seed ${seed}, gap 4: the pieces shrink and stay convex`, () => {
-        const mesh = generateFracture(spec({ pattern, seed, gap: 4 }), W, H);
-        expectWellFormed(mesh);
-        expect(sumAreas(mesh)).toBeLessThan(1);
-        expect(sumAreas(mesh)).toBeGreaterThan(0);
-        expect(worstTurn(mesh)).toBeLessThan(TURN_TOLERANCE);
-        expectInUnitSquare(mesh);
+      test(`seed ${seed}, gap 4: the pieces shrink`, () => {
+        expect(sumAreas(gapped())).toBeLessThan(1);
+        expect(sumAreas(gapped())).toBeGreaterThan(0);
       });
 
-      test(`seed ${seed}, full jitter: the pieces still tile and stay convex`, () => {
-        const mesh = generateFracture(spec({ pattern, seed, jitter: 1 }), W, H);
-        expect(Math.abs(sumAreas(mesh) - 1)).toBeLessThan(1e-6);
-        expect(worstTurn(mesh)).toBeLessThan(TURN_TOLERANCE);
-        expectInUnitSquare(mesh);
+      test(`seed ${seed}, gap 4: every piece is convex`, () => {
+        expect(worstTurn(gapped())).toBeLessThan(TURN_TOLERANCE);
+      });
+
+      test(`seed ${seed}, gap 4: every vertex is inside the unit square`, () => {
+        expectInUnitSquare(gapped());
       });
 
       test(`seed ${seed}: the same seed gives identical vertices`, () => {
@@ -188,14 +214,59 @@ describe('grid', () => {
   });
 });
 
-describe('jittered-grid and triangles', () => {
-  test('only grid and cells report rectangular pieces', () => {
-    for (const pattern of PATTERNS) {
-      const mesh = generateFracture(spec({ pattern }), W, H);
-      expect(mesh.rectangular).toBe(pattern === 'grid' || pattern === 'cells');
+describe('rectangular', () => {
+  test.each([
+    ['grid', true],
+    ['jittered-grid', false],
+    ['triangles', false],
+    ['radial-glass', false],
+    ['cells', true],
+  ] as const)('%s reports rectangular pieces: %p', (pattern, rectangular) => {
+    expect(generateFracture(spec({ pattern }), W, H).rectangular).toBe(rectangular);
+  });
+});
+
+/**
+ * How far each side of each piece's bounds sits inside the same side in `plain`, in pixels:
+ * four numbers per piece, for its left, top, right and bottom.
+ */
+const retreats = (plain: FractureMesh, gapped: FractureMesh): number[] => {
+  const pixels = [W, H, -W, -H];
+  return Array.from(plain.bounds, (bound, k) => (gapped.bounds[k]! - bound) * pixels[k % 4]!);
+};
+
+describe('gap', () => {
+  test.each(SEEDED)(
+    '%s: a gap of 4 px moves no side of a piece in by more than 2 px',
+    (pattern) => {
+      const plain = generateFracture(spec({ pattern }), W, H);
+      const moved = retreats(plain, generateFracture(spec({ pattern, gap: 4 }), W, H));
+      expect(moved).toHaveLength(plain.count * 4);
+      expect(Math.min(...moved)).toBeGreaterThanOrEqual(-1e-3);
+      // The side furthest from a piece's centroid moves the whole 2 px, the others less.
+      expect(Math.max(...moved)).toBeCloseTo(2, 3);
+    },
+  );
+
+  test('a piece smaller than the gap on both axes collapses onto one point', () => {
+    // 24 triangles of about 7 x 5 px, and a gap of 20 px.
+    const mesh = generateFracture(spec({ pattern: 'triangles', count: 24, gap: 20 }), 40, 20);
+    expect(mesh.count).toBe(24);
+    for (const vertex of mesh.vertices) expect(Number.isFinite(vertex)).toBe(true);
+    expect(Array.from(mesh.areas)).toEqual(new Array(24).fill(0));
+    for (let i = 0; i < mesh.count; i++) {
+      // Every vertex is on the centroid: the bounds have no width and no height.
+      expect(mesh.bounds[i * 4 + 2]).toBe(mesh.bounds[i * 4]!);
+      expect(mesh.bounds[i * 4 + 3]).toBe(mesh.bounds[i * 4 + 1]!);
+      expect(mesh.bounds[i * 4]!).toBeGreaterThan(0);
+      expect(mesh.bounds[i * 4]!).toBeLessThan(1);
+      expect(mesh.bounds[i * 4 + 1]!).toBeGreaterThan(0);
+      expect(mesh.bounds[i * 4 + 1]!).toBeLessThan(1);
     }
   });
+});
 
+describe('jittered-grid and triangles', () => {
   test('jittered-grid keeps border points on the edge and moves interior ones', () => {
     const regular = generateFracture(spec({ pattern: 'grid' }), W, H);
     const jittered = generateFracture(spec({ pattern: 'jittered-grid', jitter: 1 }), W, H);
@@ -213,6 +284,34 @@ describe('jittered-grid and triangles', () => {
       }
     }
     expect(moved).toBeGreaterThan(0);
+  });
+
+  test('full jitter moves a grid point by up to a quarter cell on each axis', () => {
+    const regular = generateFracture(spec({ pattern: 'grid' }), W, H);
+    const jittered = generateFracture(spec({ pattern: 'jittered-grid', jitter: 1 }), W, H);
+    const cellWidth = regular.bounds[2]! - regular.bounds[0]!;
+    const cellHeight = regular.bounds[3]! - regular.bounds[1]!;
+    const shift = (axis: 0 | 1): number[] =>
+      Array.from({ length: regular.vertices.length / 2 }, (_, v) =>
+        Math.abs(jittered.vertices[v * 2 + axis]! - regular.vertices[v * 2 + axis]!),
+      );
+    // Float32 vertices: a rounding step of slack.
+    expect(Math.max(...shift(0))).toBeLessThanOrEqual(cellWidth / 4 + 1e-6);
+    expect(Math.max(...shift(1))).toBeLessThanOrEqual(cellHeight / 4 + 1e-6);
+    // Some of the 40-odd draws land in the outer half of that reach.
+    expect(Math.max(...shift(0))).toBeGreaterThan(cellWidth / 8);
+    expect(Math.max(...shift(1))).toBeGreaterThan(cellHeight / 8);
+  });
+
+  test('half jitter moves a grid point by up to an eighth of a cell', () => {
+    const regular = generateFracture(spec({ pattern: 'grid' }), W, H);
+    const jittered = generateFracture(spec({ pattern: 'jittered-grid', jitter: 0.5 }), W, H);
+    const cellWidth = regular.bounds[2]! - regular.bounds[0]!;
+    const shifts = Array.from({ length: regular.vertices.length / 2 }, (_, v) =>
+      Math.abs(jittered.vertices[v * 2]! - regular.vertices[v * 2]!),
+    );
+    expect(Math.max(...shifts)).toBeLessThanOrEqual(cellWidth / 8 + 1e-6);
+    expect(Math.max(...shifts)).toBeGreaterThan(cellWidth / 16);
   });
 
   test('jitter 0 leaves the jittered grid regular', () => {

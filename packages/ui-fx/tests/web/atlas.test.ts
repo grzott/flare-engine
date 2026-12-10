@@ -20,7 +20,7 @@ test('a new pool draws nothing: every sprite is at zero scale and untinted', () 
   expect(pool.colors.every((value) => value === 0xffffffff)).toBe(true);
 });
 
-test('capacities of one tier share one pool, so a run allocates nothing after the first', () => {
+test('capacities of one tier get the same pool object', () => {
   const { kit } = makeMockKit();
   const first = createAtlasPool(kit, 300);
 
@@ -52,6 +52,7 @@ test('a capacity that is not a positive integer throws', () => {
   const { kit } = makeMockKit();
 
   expect(() => createAtlasPool(kit, 0)).toThrow(RangeError);
+  expect(() => createAtlasPool(kit, -1)).toThrow(RangeError);
   expect(() => createAtlasPool(kit, 1.5)).toThrow(RangeError);
   expect(() => createAtlasPool(kit, Number.NaN)).toThrow(RangeError);
 });

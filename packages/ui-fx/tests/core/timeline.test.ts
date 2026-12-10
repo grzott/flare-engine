@@ -8,7 +8,6 @@ import {
   shatter,
   slide,
 } from '../../src/core/presets';
-import { createPresetRegistry } from '../../src/core/registry';
 import {
   delay,
   type FlareTimeline,
@@ -18,23 +17,13 @@ import {
   snapshotEntry,
   stagger,
 } from '../../src/core/timeline';
+import { rangeErrorMessageOf as messageOf } from '../support/core-helpers';
 
 const expectStarts = (tl: FlareTimeline, expected: readonly number[]): void => {
   expect(tl.entries.length).toBe(expected.length);
   for (let i = 0; i < expected.length; i++) {
     expect(tl.entries[i]!.start).toBeCloseTo(expected[i]!, 12);
   }
-};
-
-const messageOf = (run: () => unknown): string => {
-  let thrown: unknown;
-  try {
-    run();
-  } catch (error) {
-    thrown = error;
-  }
-  expect(thrown).toBeInstanceOf(RangeError);
-  return (thrown as Error).message;
 };
 
 describe('sequence', () => {
@@ -119,8 +108,9 @@ describe('nesting', () => {
     const d = fade({ duration: 0.1 });
     const tl = sequence(a, parallel(b, sequence(delay(0.05), c)), d);
     expectStarts(tl, [0, 0.1, 0.15, 0.45]);
-    expect(tl.entries.map((entry) => entry.preset)).toEqual([a, b, c, d]);
-    expect(tl.entries.every((entry) => entry.preset.kind !== undefined)).toBe(true);
+    // By identity: a and d are equal by value, so toEqual would not tell them apart.
+    const presets = [a, b, c, d];
+    for (let i = 0; i < presets.length; i++) expect(tl.entries[i]!.preset).toBe(presets[i]!);
     expect(tl.duration).toBeCloseTo(0.55, 12);
   });
 
@@ -205,6 +195,15 @@ describe('the snapshot rule', () => {
     ).toBe('ui-fx: nothing can follow a snapshot step');
   });
 
+  // 1e-6 s is far below a frame and far above float rounding: the tolerance only absorbs rounding.
+  test('a step that starts 1e-6 s after the snapshot step throws', () => {
+    expect(
+      messageOf(() =>
+        parallel(sequence(delay(0.3), shatter()), sequence(delay(0.3 + 1e-6), fade())),
+      ),
+    ).toBe('ui-fx: nothing can follow a snapshot step');
+  });
+
   test('a second snapshot step at a rounded-equal start is still a second snapshot step', () => {
     expect(
       messageOf(() =>
@@ -275,6 +274,14 @@ describe('liveEntries', () => {
     const tl = parallel(sequence(delay(0.3), shatter()), sequence(delay(0.29), late));
     expect(liveEntries(tl).map((entry) => entry.preset)).toEqual([late]);
   });
+
+  test('keeps a live entry that starts 1e-6 s before the snapshot entry', () => {
+    const late = fade({ duration: 0.01 });
+    const tl = parallel(sequence(delay(0.3), shatter()), sequence(delay(0.3 - 1e-6), late));
+    const live = liveEntries(tl);
+    expect(live.length).toBe(1);
+    expect(live[0]!.preset).toBe(late);
+  });
 });
 
 describe('immutability', () => {
@@ -283,19 +290,5 @@ describe('immutability', () => {
     expect(Object.isFrozen(tl)).toBe(true);
     expect(Object.isFrozen(tl.entries)).toBe(true);
     expect(Object.isFrozen(tl.entries[0])).toBe(true);
-  });
-});
-
-describe('registry', () => {
-  test('a timeline registers and resolves by name', () => {
-    const registry = createPresetRegistry();
-    const tl = sequence(fade({ duration: 0.06 }), disintegrate());
-    registry.register('delete', tl);
-    expect(registry.resolve('delete')).toBe(tl);
-  });
-
-  test('a timeline passed directly resolves to itself', () => {
-    const tl = stagger(0.04, fade(), fade());
-    expect(createPresetRegistry().resolve(tl)).toBe(tl);
   });
 });

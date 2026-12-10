@@ -10,7 +10,7 @@ import { shardXformInto } from '../../src/fx/fragments';
 import { bakeShardAtlas } from '../../src/fx/web/bake';
 import { shatterEffect } from '../../src/fx/web/effects/shatter';
 import type { FxImage, FxRuntime, ProgressSource } from '../../src/runtime/contracts';
-import type { WebRunState } from '../../src/web/fx-runtime';
+import { CAPTURE_MAX_PX } from '../../src/runtime/element';
 import { settle } from '../fx/native/support';
 import { flushFrames, installDom } from '../support/dom';
 import { createFakeTarget, type FakeTarget } from '../support/fakes';
@@ -110,8 +110,11 @@ async function play(
 const meshOf = (preset: { fragment: Parameters<typeof generateFracture>[0] }): FractureMesh =>
   generateFracture(preset.fragment, RECT.width, RECT.height);
 
+/** The gap the shatter effect leaves around each piece in its atlas: its own `ATLAS_PADDING`. */
+const ATLAS_PADDING = 2;
+
 const packingOf = (mesh: FractureMesh): ShardPacking =>
-  packShardsInto(mesh, WIDTH_PX, HEIGHT_PX, 2, 2048, {
+  packShardsInto(mesh, WIDTH_PX, HEIGHT_PX, ATLAS_PADDING, CAPTURE_MAX_PX, {
     atlasW: 0,
     atlasH: 0,
     scale: 1,
@@ -165,17 +168,17 @@ describe('shardXformInto', () => {
   ];
 
   test('with a quarter turn, the centroid lands on the pose', () => {
-    const out = new Float64Array(8) as unknown as Float32Array;
+    const out = new Float32Array(8);
     shardXformInto(pose, 7, 5, 0.5, out, 4);
 
     const [x, y] = apply(out, 4, 7, 5);
-    expect(Math.abs(x - 30)).toBeLessThan(1e-6);
-    expect(Math.abs(y - 12)).toBeLessThan(1e-6);
+    expect(x).toBeCloseTo(30, 4);
+    expect(y).toBeCloseTo(12, 4);
     expect([out[0], out[1], out[2], out[3]]).toEqual([0, 0, 0, 0]);
   });
 
   test('scos and ssin carry the pose scale times the output scale', () => {
-    const out = new Float64Array(4) as unknown as Float32Array;
+    const out = new Float32Array(4);
     shardXformInto(pose, 7, 5, 0.5, out, 0);
     expect(out[0]).toBeCloseTo(0, 6);
     expect(out[1]).toBeCloseTo(0.75, 6);
@@ -272,7 +275,7 @@ describe('bakeShardAtlas', () => {
 
     expect(() =>
       bakeShardAtlas(mk.kit, source, image, mesh, packingOf(mesh), WIDTH_PX, HEIGHT_PX),
-    ).toThrow();
+    ).toThrow(/^no \d+ x \d+ surface for the shard atlas$/);
   });
 });
 
@@ -280,19 +283,12 @@ describe('the shatter effect', () => {
   test('draws a sprite per shard, and leaves the rest of the pool at zero scale', async () => {
     const preset = shatter();
     const mesh = meshOf(preset);
-    const { mk, image } = await play(preset);
+    const { mk } = await play(preset);
     await flushFrames(1);
 
-    const state: WebRunState = {
-      preset,
-      rect: RECT,
-      image,
-      direction: -1,
-      press: null,
-      progress: undefined,
-      swap: false,
-    };
-    expect(shatterEffect.sprites(state)).toBe(mesh.count);
+    // The bake cuts one piece of the atlas per shard of the run.
+    const clips = mk.offscreen[0]!.calls.filter((call) => call.method === 'clipPath');
+    expect(clips).toHaveLength(mesh.count);
 
     const { srcs, xforms } = drawOf(mk, 0);
     expect(xforms.length).toBeGreaterThanOrEqual(mesh.count * 4);
@@ -416,7 +412,7 @@ describe('the shatter effect', () => {
     const CARD = { x: 0, y: 0, width: 1000, height: 1000 };
     const preset = shatter();
     const mesh = generateFracture(preset.fragment, CARD.width, CARD.height);
-    const packing = packShardsInto(mesh, 2000, 2000, 2, 2048, {
+    const packing = packShardsInto(mesh, 2000, 2000, ATLAS_PADDING, CAPTURE_MAX_PX, {
       atlasW: 0,
       atlasH: 0,
       scale: 1,
@@ -447,7 +443,7 @@ describe('the shatter effect', () => {
     }
   });
 
-  test('with a quarter turn, a shard turns about its centroid, which lands on its pose', async () => {
+  test('a spinning shard turns about its centroid, which stays on its place', async () => {
     // No force, no gravity and no shrink: each piece stays home and only spins.
     const preset = shatter({
       forces: [],
@@ -577,6 +573,9 @@ describe('the shatter effect', () => {
     expect(target.hidden.value).toBe(0);
     expect(mk.images[0]!.deleted).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('A capture could not be uploaded or baked.'),
+    );
   });
 
   test('keeps at most maxFragments pieces', async () => {

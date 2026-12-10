@@ -6,7 +6,9 @@ import {
   easeOutBack,
   easeOutElastic,
 } from '@flare-engine/math';
-// ui-fx does not depend on @flare-engine/animation, so the reference comes from its source.
+// ui-fx does not depend on @flare-engine/animation, so the reference comes from its source. It is
+// the same closed form as springStepAt, so the RK4 and textbook tests below are the independent
+// check on the formula.
 import { spring, updateSpring } from '../../../animation/src/spring';
 import {
   compileTiming,
@@ -53,18 +55,38 @@ const PENNER_NAMES: EasingName[] = [
   'easeInOutBounce',
 ];
 
+/**
+ * x(t) of x″ = ω0²(1 − x) − 2ζω0·x′ released from rest at 0, integrated with classic RK4: the
+ * equation of motion itself, with none of the closed form's three damping cases.
+ */
+const integrateStepResponse = (omega0: number, zeta: number, t: number): number => {
+  const steps = 4000;
+  const h = t / steps;
+  const accel = (x: number, v: number): number => omega0 * omega0 * (1 - x) - 2 * zeta * omega0 * v;
+  let x = 0;
+  let v = 0;
+  for (let i = 0; i < steps; i++) {
+    const a1 = accel(x, v);
+    const v2 = v + (h / 2) * a1;
+    const a2 = accel(x + (h / 2) * v, v2);
+    const v3 = v + (h / 2) * a2;
+    const a3 = accel(x + (h / 2) * v2, v3);
+    const v4 = v + h * a3;
+    const a4 = accel(x + h * v3, v4);
+    x += (h / 6) * (v + 2 * v2 + 2 * v3 + v4);
+    v += (h / 6) * (a1 + 2 * a2 + 2 * a3 + a4);
+  }
+  return x;
+};
+
 describe('resolveSpring', () => {
-  test('resolveSpring duration+bounce', () => {
+  test('duration + bounce maps to ω0 = 2π/duration and ζ = 1 − bounce, or 1/(1 + bounce) below 0', () => {
     expect(resolveSpring({ duration: 0.5 })).toEqual({ omega0: (2 * Math.PI) / 0.5, zeta: 1 });
     expect(resolveSpring({ duration: 0.5, bounce: 0.3 }).zeta).toBeCloseTo(0.7, 12);
     expect(resolveSpring({ duration: 0.5, bounce: -0.5 }).zeta).toBeCloseTo(2, 12);
-    expect(resolveSpring({ stiffness: 100, damping: 10, mass: 1 })).toEqual({
-      omega0: 10,
-      zeta: 0.5,
-    });
   });
 
-  test('resolveSpring rejects', () => {
+  test('rejects a duration that is 0 or NaN, and a bounce of 1 or -1', () => {
     for (const bad of [
       { duration: 0 },
       { duration: 0.5, bounce: 1 },
@@ -74,7 +96,11 @@ describe('resolveSpring', () => {
       expect(() => resolveSpring(bad)).toThrow(RangeError);
   });
 
-  test('mass defaults to 1 and scales the physical form', () => {
+  test('the physical form is ω0 = √(stiffness/mass) and ζ = damping/(2·mass·ω0); mass defaults to 1', () => {
+    expect(resolveSpring({ stiffness: 100, damping: 10, mass: 1 })).toEqual({
+      omega0: 10,
+      zeta: 0.5,
+    });
     expect(resolveSpring({ stiffness: 100, damping: 10 })).toEqual({ omega0: 10, zeta: 0.5 });
     const heavy = resolveSpring({ stiffness: 100, damping: 10, mass: 4 });
     expect(heavy.omega0).toBeCloseTo(5, 12);
@@ -99,7 +125,29 @@ describe('resolveSpring', () => {
 });
 
 describe('springStepAt', () => {
-  test('springStepAt matches @flare-engine/animation stepping', () => {
+  // Textbook unit step responses at ω0 = 10, worked by hand:
+  //   ζ = 1, t = 0.1:     1 − 2/e
+  //   ζ = 1, t = 0.3:     1 − 4·e⁻³
+  //   ζ = 0.6, t = 0.1:   1 − e⁻⁰·⁶·(cos 0.8 + 0.75·sin 0.8), from σ = 6 and ωd = 8
+  //   ζ = 1.25, t = 0.1:  1 − (4/3)·e⁻⁰·⁵ + (1/3)·e⁻², from the roots −5 and −20
+  test.each([
+    [1, 0.1, 0.2642411177],
+    [1, 0.3, 0.8008517265],
+    [0.6, 0.1, 0.3223692235],
+    [1.25, 0.1, 0.2364042148],
+  ])('ω0 = 10, ζ = %d at t = %d is the textbook %d', (zeta, t, expected) => {
+    expect(springStepAt(10, zeta, t)).toBeCloseTo(expected, 8);
+  });
+
+  test.each([0.3, 1, 2])('ζ = %d follows an RK4 integration of the equation of motion', (zeta) => {
+    for (const t of [0.05, 0.2, 0.5, 1]) {
+      expect(Math.abs(springStepAt(10, zeta, t) - integrateStepResponse(10, zeta, t))).toBeLessThan(
+        1e-8,
+      );
+    }
+  });
+
+  test('agrees with the closed form @flare-engine/animation steps a spring with', () => {
     // ω0 = 5 keeps every case clear of the reference's rest snap (|x| and |v| under 1e-3)
     // for the whole second, which would otherwise jump the reference value to its target.
     const w0 = 5;
@@ -118,7 +166,7 @@ describe('springStepAt', () => {
     }
   });
 
-  test('matches the stepped reference from a duration + bounce spec too', () => {
+  test('agrees with that reference from a duration + bounce spec too', () => {
     for (const bounce of [0.4, 0, -0.3]) {
       const { omega0, zeta } = resolveSpring({ duration: 2, bounce });
       const reference = spring(0, 1, {
@@ -126,13 +174,16 @@ describe('springStepAt', () => {
         damping: 2 * zeta * omega0,
         mass: 1,
       });
+      let compared = 0;
       for (let k = 1; k <= 1000; k++) {
         const value = updateSpring(reference, 0.001);
-        if (reference.atRest) break;
-        if (k % 50 === 0) {
-          expect(Math.abs(springStepAt(omega0, zeta, k * 0.001) - value)).toBeLessThan(1e-6);
-        }
+        if (k % 50 !== 0) continue;
+        expect(Math.abs(springStepAt(omega0, zeta, k * 0.001) - value)).toBeLessThan(1e-6);
+        compared++;
       }
+      expect(compared).toBe(20);
+      // A reference that snapped to rest would be compared at its target, not along the curve.
+      expect(reference.atRest).toBe(false);
     }
   });
 
@@ -363,7 +414,7 @@ describe('compileTiming and timingAt', () => {
 });
 
 describe('timingToCssLinear', () => {
-  test('timingToCssLinear', () => {
+  test('emits a linear() with 0 first and 1 last', () => {
     expect(timingToCssLinear(compileTiming({ duration: 0.2 }, 0.2))).toMatch(
       /^linear\(0(, [\d.]+)+, 1\)$/,
     );

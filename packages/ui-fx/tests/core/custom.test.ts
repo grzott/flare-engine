@@ -4,7 +4,6 @@ import { defineLivePreset, type LivePresetDefinition, shaderEffect } from '../..
 import {
   compileLive,
   LIVE_POSE_STRIDE,
-  type LivePose,
   livePoseAtInto,
   sampleLivePosesInto,
 } from '../../src/core/live';
@@ -19,8 +18,7 @@ import {
   slide,
 } from '../../src/core/presets';
 import { liveEntries, sequence, snapshotEntry } from '../../src/core/timeline';
-
-const ROTATION = 2;
+import { restLivePose as pose, ROW_ROTATION } from '../support/live-pose';
 
 const SKSL = `uniform shader image; uniform float u_progress; uniform float2 u_size;
 half4 main(float2 xy) { return image.eval(xy) * half(1.0 - u_progress); }`;
@@ -45,20 +43,6 @@ const WOBBLE: LivePresetDefinition<Wobble> = {
 };
 
 const wobble = defineLivePreset('wobble', WOBBLE);
-
-const pose = (): LivePose => ({
-  tx: 0,
-  ty: 0,
-  rotationDeg: 0,
-  rotateXDeg: 0,
-  rotateYDeg: 0,
-  perspective: 0,
-  scale: 1,
-  opacity: 1,
-  brightness: 1,
-  shadowEdge: 1,
-  shadowOpacity: 0,
-});
 
 describe('defineLivePreset', () => {
   test('returns a factory of frozen custom-live presets with packed params', () => {
@@ -118,15 +102,28 @@ describe('defineLivePreset', () => {
     expect(full().params).toHaveLength(16);
   });
 
-  test('a pack that returns no Float32Array, or a bad duration, throws a RangeError', () => {
-    const broken = defineLivePreset<Wobble>('broken', {
-      ...WOBBLE,
-      pack: () => [1, 2] as unknown as Float32Array,
-    });
-    expect(() => broken()).toThrow(RangeError);
-    const endless = defineLivePreset<Wobble>('endless', { ...WOBBLE, duration: () => Number.NaN });
-    expect(() => endless()).toThrow(RangeError);
-    expect(() => wobble({ duration: -1 })).toThrow(RangeError);
+  test.each([
+    [
+      'a pack that returns no Float32Array',
+      defineLivePreset<Wobble>('broken', {
+        ...WOBBLE,
+        pack: () => [1, 2] as unknown as Float32Array,
+      }),
+      'broken: pack must return a Float32Array, got an array of 2',
+    ],
+    [
+      'a duration function that returns NaN',
+      defineLivePreset<Wobble>('endless', { ...WOBBLE, duration: () => Number.NaN }),
+      'endless: duration must be a finite number >= 0, got NaN',
+    ],
+    [
+      'a negative duration option',
+      () => wobble({ duration: -1 }),
+      'wobble: duration must be a finite number >= 0, got -1',
+    ],
+  ])('%s throws a RangeError', (_refused, make, message) => {
+    expect(() => make()).toThrow(RangeError);
+    expect(() => make()).toThrow(message);
   });
 
   test('a preset without a name throws a RangeError', () => {
@@ -185,19 +182,22 @@ describe('a custom live preset, compiled', () => {
     const count = sampleLivePosesInto(c, 1, 60, rows);
     expect(count).toBe(31);
 
-    let turned = 0;
-    for (let i = 0; i < count; i++) {
-      const t = i === count - 1 ? 1 : i / 60 / 0.5;
-      expect(rows[i * LIVE_POSE_STRIDE + ROTATION]!).toBeCloseTo(Math.sin(t * 20) * 5, 3);
-      if (rows[i * LIVE_POSE_STRIDE + ROTATION]! !== 0) turned++;
-    }
-    expect(turned).toBeGreaterThan(25);
+    const rotations = Array.from(
+      { length: count },
+      (_, i) => rows[i * LIVE_POSE_STRIDE + ROW_ROTATION]!,
+    );
+    // A row is 1/60 s of the 0.5 s run, so 1/30 of the progress: rows 6, 15 and 24 are 0.2, 0.5
+    // and 0.8 of the way. The wobble turns by sin(20 × progress) × 5 degrees.
+    expect(rotations[0]).toBe(0);
+    expect(rotations[6]!).toBeCloseTo(Math.sin(4) * 5, 3);
+    expect(rotations[15]!).toBeCloseTo(Math.sin(10) * 5, 3);
+    expect(rotations[24]!).toBeCloseTo(Math.sin(16) * 5, 3);
+    expect(rotations[30]!).toBeCloseTo(Math.sin(20) * 5, 3);
+    expect(rotations.filter((rotation) => rotation !== 0).length).toBeGreaterThan(25);
     // Every channel the pose left alone is at rest.
-    expect(
-      [...rows.subarray(LIVE_POSE_STRIDE, 2 * LIVE_POSE_STRIDE)].map((v, i) =>
-        i === ROTATION ? 0 : v,
-      ),
-    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0]);
+    const second = [...rows.subarray(LIVE_POSE_STRIDE, 2 * LIVE_POSE_STRIDE)];
+    second[ROW_ROTATION] = 0;
+    expect(second).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0]);
   });
 
   test('the pose is given the eased progress, the direction, the size and its params', () => {
@@ -373,19 +373,42 @@ describe('shaderEffect', () => {
     expect(preset.easing).toBe('easeOutCubic');
   });
 
-  test('refuses what cannot be a shader effect with a RangeError', () => {
-    expect(() => shaderEffect({ sksl: '' })).toThrow(RangeError);
-    expect(() => shaderEffect({ sksl: SKSL, spread: -1 })).toThrow(RangeError);
-    expect(() => shaderEffect({ sksl: SKSL, duration: -1 })).toThrow(RangeError);
-    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_gain: Number.NaN } })).toThrow(
-      RangeError,
-    );
-    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_tint: [1, Number.NaN] } })).toThrow(
-      RangeError,
-    );
+  test.each([
+    ['an empty sksl', { sksl: '' }, 'shaderEffect: sksl must be a non-empty string'],
+    [
+      'a negative spread',
+      { sksl: SKSL, spread: -1 },
+      'shaderEffect: spread must be a finite number >= 0, got -1',
+    ],
+    [
+      'a negative duration',
+      { sksl: SKSL, duration: -1 },
+      'shaderEffect: duration must be a finite number >= 0, got -1',
+    ],
+    [
+      'a NaN uniform',
+      { sksl: SKSL, uniforms: { u_gain: Number.NaN } },
+      'shaderEffect: uniforms.u_gain must be a finite number or a list of them, got NaN',
+    ],
+    [
+      'a NaN in a uniform list',
+      { sksl: SKSL, uniforms: { u_tint: [1, Number.NaN] } },
+      'shaderEffect: uniforms.u_tint must be a finite number or a list of them, got an array of 2',
+    ],
     // The engine writes these two itself.
-    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_progress: 0.5 } })).toThrow(RangeError);
-    expect(() => shaderEffect({ sksl: SKSL, uniforms: { u_size: [1, 1] } })).toThrow(RangeError);
+    [
+      'a value for u_progress',
+      { sksl: SKSL, uniforms: { u_progress: 0.5 } },
+      'shaderEffect: uniforms.u_progress is written by the engine',
+    ],
+    [
+      'a value for u_size',
+      { sksl: SKSL, uniforms: { u_size: [1, 1] } },
+      'shaderEffect: uniforms.u_size is written by the engine',
+    ],
+  ])('refuses %s with a RangeError', (_refused, options, message) => {
+    expect(() => shaderEffect(options)).toThrow(RangeError);
+    expect(() => shaderEffect(options)).toThrow(message);
   });
 
   test('refuses blank SkSL and an empty uniform list with a RangeError', () => {

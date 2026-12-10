@@ -71,9 +71,16 @@ describe('createStream / nextUnit', () => {
     expect(draw(copy, 100)).toEqual(draw(st, 100));
   });
 
-  test('the values spread over the unit interval', () => {
+  test('the values spread over the unit interval: each tenth gets its share of 1,000 draws', () => {
     const values = draw(createStream(1, 'sites'), 1000);
     const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
     expect(Math.abs(mean - 0.5)).toBeLessThan(0.05);
+    const tenths = new Array<number>(10).fill(0);
+    for (const value of values) tenths[Math.floor(value * 10)]! += 1;
+    // 100 expected per tenth with a standard deviation of 9.5, so 60..140 is about 4σ either way.
+    for (const count of tenths) {
+      expect(count).toBeGreaterThanOrEqual(60);
+      expect(count).toBeLessThanOrEqual(140);
+    }
   });
 });

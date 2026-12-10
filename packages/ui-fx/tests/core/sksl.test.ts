@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { directionInto } from '../../src/core/conventions';
 import { dust, type EmergePreset, emerge } from '../../src/core/presets';
 import {
   DUST_SKSL,
@@ -14,17 +13,22 @@ import {
   packDustUniformsInto,
   packEmergeUniformsInto,
 } from '../../src/core/sksl';
+import { uniformSlice } from '../support/core-helpers';
 
-/** The floats of the uniform `name` in a packed block. */
-const uniformOf = (packed: Float32Array, name: (typeof DUST_UNIFORMS)[number]): number[] => {
-  let o = 0;
-  for (let i = 0; i < DUST_UNIFORMS.length; i++) {
-    const size = DUST_UNIFORM_SIZES[i]!;
-    if (DUST_UNIFORMS[i] === name) return [...packed.subarray(o, o + size)];
-    o += size;
-  }
-  throw new Error(`there is no uniform ${name}`);
-};
+/** The floats of the dust uniform `name` in a packed block. */
+const uniformOf = (packed: Float32Array, name: (typeof DUST_UNIFORMS)[number]): number[] =>
+  uniformSlice(packed, DUST_UNIFORMS, DUST_UNIFORM_SIZES, name);
+
+// [angle in degrees, x, y] with screen y pointing down: 0° is up and angles turn clockwise.
+const DIRECTIONS: [number, number, number][] = [
+  [0, 0, -1],
+  [37, 0.60181502, -0.79863551],
+  [90, 1, 0],
+  [135, Math.SQRT1_2, Math.SQRT1_2],
+  [180, 0, 1],
+  [225, -Math.SQRT1_2, Math.SQRT1_2],
+  [-45, -Math.SQRT1_2, -Math.SQRT1_2],
+];
 
 describe('DUST_UNIFORMS', () => {
   test('lists the uniforms in the order the shader declares them', () => {
@@ -100,15 +104,15 @@ describe('packDustUniformsInto', () => {
     for (let i = 0; i < expected.length; i++) expect(out[i]).toBeCloseTo(expected[i]!, 6);
   });
 
-  test('u_dir is directionInto(sweepAngle)', () => {
-    const out = new Float32Array(DUST_UNIFORM_FLOATS);
-    for (const sweepAngle of [0, 37, 90, 180, 225, -45]) {
-      const dir = directionInto(sweepAngle, { x: 0, y: 0 });
+  test.each(DIRECTIONS)(
+    'u_dir at a sweepAngle of %d° is (%d, %d): 0° is up, clockwise',
+    (sweepAngle, dirX, dirY) => {
+      const out = new Float32Array(DUST_UNIFORM_FLOATS);
       const [x, y] = uniformOf(packDustUniformsInto(dust({ sweepAngle }), 0, 10, 10, out), 'u_dir');
-      expect(x).toBeCloseTo(dir.x, 6);
-      expect(y).toBeCloseTo(dir.y, 6);
-    }
-  });
+      expect(x).toBeCloseTo(dirX, 6);
+      expect(y).toBeCloseTo(dirY, 6);
+    },
+  );
 
   test('reads the edge colour from every hex form', () => {
     const out = new Float32Array(DUST_UNIFORM_FLOATS);
@@ -159,11 +163,12 @@ describe('packDustUniformsInto', () => {
     expect(other).not.toBe(seed);
   });
 
-  test('writes into the buffer it is given: nothing is allocated', () => {
+  test('writes every one of the first DUST_UNIFORM_FLOATS floats of out, and none past them', () => {
     const out = new Float32Array(DUST_UNIFORM_FLOATS + 2).fill(9);
     packDustUniformsInto(dust(), 1, 10, 10, out);
     expect(out[0]).toBe(1);
-    expect(out[DUST_UNIFORM_FLOATS]).toBe(9);
+    expect([...out.subarray(0, DUST_UNIFORM_FLOATS)]).not.toContain(9);
+    expect([...out.subarray(DUST_UNIFORM_FLOATS)]).toEqual([9, 9]);
   });
 
   test('throws when out is too short', () => {
@@ -174,15 +179,8 @@ describe('packDustUniformsInto', () => {
 type EmergeUniform = (typeof EMERGE_UNIFORMS)[number];
 
 /** The floats of the emerge uniform `name` in a packed block. */
-const emergeUniformOf = (packed: Float32Array, name: EmergeUniform): number[] => {
-  let o = 0;
-  for (let i = 0; i < EMERGE_UNIFORMS.length; i++) {
-    const size = EMERGE_UNIFORM_SIZES[i]!;
-    if (EMERGE_UNIFORMS[i] === name) return [...packed.subarray(o, o + size)];
-    o += size;
-  }
-  throw new Error(`there is no uniform ${name}`);
-};
+const emergeUniformOf = (packed: Float32Array, name: EmergeUniform): number[] =>
+  uniformSlice(packed, EMERGE_UNIFORMS, EMERGE_UNIFORM_SIZES, name);
 
 const packEmerge = (preset: EmergePreset, progress = 0.5, w = 100, h = 40): Float32Array =>
   packEmergeUniformsInto(preset, progress, w, h, new Float32Array(EMERGE_UNIFORM_FLOATS));
@@ -288,14 +286,14 @@ describe('packEmergeUniformsInto', () => {
     for (let i = 0; i < expected.length; i++) expect(out[i]).toBeCloseTo(expected[i]!, 6);
   });
 
-  test('u_dir is directionInto(angle)', () => {
-    for (const angle of [0, 37, 90, 135, 180, 225, -45]) {
-      const dir = directionInto(angle, { x: 0, y: 0 });
+  test.each(DIRECTIONS)(
+    'u_dir at an angle of %d° is (%d, %d): 0° is up, clockwise',
+    (angle, dirX, dirY) => {
       const [x, y] = emergeUniformOf(packEmerge(emerge({ angle })), 'u_dir');
-      expect(x).toBeCloseTo(dir.x, 6);
-      expect(y).toBeCloseTo(dir.y, 6);
-    }
-  });
+      expect(x).toBeCloseTo(dirX, 6);
+      expect(y).toBeCloseTo(dirY, 6);
+    },
+  );
 
   test('each parameter changes exactly its own uniform', () => {
     const base = packEmerge(emerge(full));
@@ -392,11 +390,19 @@ describe('packEmergeUniformsInto', () => {
     expect(softness).toBeLessThan(1e-3);
   });
 
-  test('writes into the buffer it is given: nothing is allocated', () => {
+  test('writes every one of the first EMERGE_UNIFORM_FLOATS floats of out, and none past them', () => {
     const out = new Float32Array(EMERGE_UNIFORM_FLOATS + 2).fill(9);
     packEmergeUniformsInto(emerge(full), 1, 10, 10, out);
     expect(out[0]).toBe(1);
-    expect(out[EMERGE_UNIFORM_FLOATS]).toBe(9);
+    expect([...out.subarray(0, EMERGE_UNIFORM_FLOATS)]).not.toContain(9);
+    expect([...out.subarray(EMERGE_UNIFORM_FLOATS)]).toEqual([9, 9]);
+  });
+
+  test('without a sheen, too, every one of the first EMERGE_UNIFORM_FLOATS floats is written', () => {
+    const out = new Float32Array(EMERGE_UNIFORM_FLOATS + 2).fill(9);
+    packEmergeUniformsInto(emerge(), 1, 10, 10, out);
+    expect([...out.subarray(0, EMERGE_UNIFORM_FLOATS)]).not.toContain(9);
+    expect([...out.subarray(EMERGE_UNIFORM_FLOATS)]).toEqual([9, 9]);
   });
 
   test('throws when out is too short', () => {

@@ -581,6 +581,30 @@ describe('yield Promise rejection', () => {
     expect(handle.error).toBe(wrapped);
   });
 
+  it('a body that catches the rejection, cancels itself, then throws stays cancelled', async () => {
+    const mgr = new CoroutineManager();
+    const p = Promise.reject(new Error('boom'));
+    let handle: CoroutineHandle | undefined;
+    handle = mgr.start(
+      (function* () {
+        try {
+          yield p;
+        } catch {
+          handle?.cancel();
+          throw new Error('after cancel');
+        }
+      })(),
+    );
+    await p.catch(() => {});
+    mgr.update(0);
+
+    expect(handle.done).toBe(true);
+    expect(handle.cancelled).toBe(true);
+    expect(handle.failed).toBe(false);
+    expect(handle.error).toBeUndefined();
+    expect(mgr.count).toBe(0);
+  });
+
   it('a coroutine cancelled while waiting is not failed when the promise later rejects', async () => {
     const mgr = new CoroutineManager();
     let reject!: (e: unknown) => void;
@@ -744,6 +768,26 @@ describe('synchronous throw in the body', () => {
     expect(mgr.count).toBe(0);
     expect(handle?.failed).toBe(true);
     expect(handle?.error).toBe(boom);
+  });
+
+  it('a body that cancels itself after a yield, then throws, stays cancelled', () => {
+    const mgr = new CoroutineManager();
+    let handle: CoroutineHandle | undefined;
+    handle = mgr.start(
+      (function* () {
+        yield undefined;
+        handle?.cancel();
+        throw new Error('after cancel');
+      })(),
+    );
+
+    expect(() => mgr.update(0)).not.toThrow();
+
+    expect(handle.done).toBe(true);
+    expect(handle.cancelled).toBe(true);
+    expect(handle.failed).toBe(false);
+    expect(handle.error).toBeUndefined();
+    expect(mgr.count).toBe(0);
   });
 
   it('cancel() on a failed handle changes nothing', () => {

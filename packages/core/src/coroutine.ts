@@ -174,6 +174,7 @@ export class CoroutineManager {
     } catch (thrown) {
       // The generator did not recover: it is closed and its finally blocks have already run
       state.running = false;
+      if (state.done) return;
       state.done = true;
       state.failed = true;
       state.error = thrown;

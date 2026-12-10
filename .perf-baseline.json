@@ -177,9 +177,9 @@
       "measuredAt": "2026-11-03"
     },
     "@flare-engine/core": {
-      "ceiling": 36993,
-      "measured": 33630,
-      "measuredAt": "2026-09-08"
+      "ceiling": 41170,
+      "measured": 37427,
+      "measuredAt": "2026-12-10"
     },
     "@flare-engine/create": {
       "ceiling": 41280,
@@ -577,6 +577,10 @@
     {
       "date": "2026-12-09",
       "reason": "Issue #788 (owner decision D6 of #765): scene ceiling raised 17618 -> 20074 B (measured 18249 x1.1), pending the owner's approval of the PR. When onPreload rejects on an instant go() or a push(), SceneManager now gives the target onDestroy, drops it from the cache and the initialized set, and rethrows; a non-overlay push() also calls onEnter() on the scene below. The guard-and-destroy body of _discardPending moved into a private _destroyUnentered that both paths call, and the go() and push() JSDoc state the three outcomes. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 17618 B and this change adds at least 631 B to the tarball; the last recorded measurement is 16016 B (2026-11-06), so part of the 2233 B since then may belong to earlier changes that stayed under the ceiling. packages/scene/src/scene-manager.ts goes 13166 -> 14721 B raw; the tarball ships it in index.mjs, index.js and both source maps' sourcesContent, comments included, and the JSDoc again in both declaration files. packages/scene is in no perf lane and no counter changed. A defect fix plus its documentation, not a regression."
+    },
+    {
+      "date": "2026-12-10",
+      "reason": "Issue #793: core ceiling raised 36993 -> 41170 B (measured 37427 x1.1), pending the owner's approval of the PR. CoroutineManager.advanceWithError's catch gains one line, `if (state.done) return;`, so a coroutine that cancels itself while handling a rejected yield Promise and then throws stays cancelled instead of ending both cancelled and failed; the README's Coroutines section gains one sentence on a throw in the body. No exported symbol or .d.ts signature changes. Measured 2026-12-10 in one working tree, same toolchain, three packs: main 36900 B (93 B under the old ceiling), the source line alone 37340 B (+440), the source line plus the README sentence 37427 B (+87 more). The source line is 27 B raw in each of index.js and index.mjs and 52 B in each source map, 158 B raw in all, so most of the 440 B is not new text: the tarball is one gzip stream and the files are large against its 32 KB back-reference window (each source map is about 35.9 KB), the same effect the 2026-11-26 debug entry describes. That cause is inferred from the sizes, not isolated by gzipping each file alone. No counter changed. A defect fix plus its documentation, not a regression."
     }
   ]
 }

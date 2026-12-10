@@ -32,8 +32,10 @@ bullets.release(b);
 wait for it. A coroutine ends exactly one of three ways — completed, `cancelled`, or `failed` — and
 `handle.done` is true for all three. `cancel()` and `clear()` both close the generator (a scene
 teardown is a cancel from the coroutine's point of view), so a `finally` block is the place for
-cleanup — it runs on completion, on cancel, on teardown and on failure alike. A rejected Promise is
-thrown into the generator; catch it to keep going, or let it end the coroutine with `failed` set:
+cleanup — it runs on completion, on cancel, on teardown and on failure alike. A throw in the body
+ends the coroutine with `failed` set and `error` holding the thrown value; it does not escape
+`update()` or `start()`. A rejected Promise is thrown into the generator; catch it to keep going, or
+let it end the coroutine with `failed` set:
 
 ```ts
 import { CoroutineManager } from '@flare-engine/core';

@@ -1,7 +1,7 @@
-import { describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import * as childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -49,6 +49,12 @@ interface SpawnCall {
 const spawnCalls: SpawnCall[] = [];
 let spawnExitCode = 0;
 
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
 // `flare new` shells out to npx. Every other export stays real: bun applies a
 // module mock process-wide, and bin.test.ts needs the real execFileSync.
 const realChildProcess = { ...childProcess };
@@ -74,6 +80,7 @@ async function runFlare(argv: readonly string[], exitCode = 0): Promise<SpawnCal
     cmd.configureOutput({ writeOut: () => {}, writeErr: () => {} });
   }
   const emptyBin = await mkdtemp(join(tmpdir(), 'flare-cli-nopath-'));
+  tempDirs.push(emptyBin);
   const savedPath = process.env.PATH;
   const exitSpy = spyOn(process, 'exit').mockImplementation((code) => {
     throw new Error(`process.exit(${code})`);
@@ -183,6 +190,7 @@ describe('flare pack-atlas argument parsing', () => {
 
   test('passes parsed options through to the packer', async () => {
     const base = await mkdtemp(join(tmpdir(), 'flare-cli-args-'));
+    tempDirs.push(base);
     const inDir = join(base, 'in');
     const outDir = join(base, 'out');
     await mkdir(inDir);
@@ -223,7 +231,6 @@ describe('createAppSpawnArgs', () => {
   test('never spawns an unscoped package name', () => {
     const [spec] = createAppSpawnArgs(version, ['my-game']);
     expect(spec).toBe(`@flare-engine/create@${version}`);
-    expect(spec?.startsWith('create-')).toBe(false);
   });
 });
 

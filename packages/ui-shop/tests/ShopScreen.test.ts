@@ -2,53 +2,22 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { EntitlementStore, IAPProvider, Product, PurchaseResult } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';
 
-const effects: Array<() => (() => void) | undefined> = [];
+import {
+  beginRender,
+  flushEffects,
+  installShopMocks,
+  jsxLog,
+  resetHooks,
+  seedState,
+  setters,
+  unmount,
+} from './support/mock-react.js';
 
-let stateQueue: unknown[] = [];
-let stateIdx = 0;
-const setters: Array<{ mock: { calls: unknown[][] } }> = [];
-// Persistent ref store keyed by call order — real useRef survives re-renders, so a
-// re-render (e.g. provider swap) must see the SAME ref. A fresh {current} each render
-// would silently mask a persisting-ref bug like ShopScreen's old `fetched` guard.
-const refStore: Array<{ current: unknown }> = [];
-let refIdx = 0;
-
-mock.module('react', () => ({
-  useState: (init: unknown) => {
-    const i = stateIdx++;
-    const v = i < stateQueue.length ? stateQueue[i] : init;
-    const setter = mock((_: unknown) => {});
-    setters[i] = setter;
-    return [v, setter];
-  },
-  useEffect: (fn: () => (() => void) | undefined) => {
-    effects.push(fn);
-  },
-  useRef: (init: unknown) => {
-    const i = refIdx++;
-    if (refStore[i] === undefined) refStore[i] = { current: init };
-    return refStore[i];
-  },
-  useContext: () => null,
-  createContext: () => ({ Provider: 'Provider', Consumer: 'Consumer' }),
-  Fragment: 'Fragment',
-}));
-
-const jsxLog: Array<{ type: unknown; props: Record<string, unknown> }> = [];
-const record = (type: unknown, props: Record<string, unknown>) => {
-  jsxLog.push({ type, props });
-  return null;
-};
-mock.module('react/jsx-runtime', () => ({ jsx: record, jsxs: record, Fragment: 'Fragment' }));
-mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: record, Fragment: 'Fragment' }));
-
-mock.module('react-native', () => ({
-  View: 'View',
-  Text: 'Text',
-  Pressable: 'Pressable',
-  StyleSheet: { create: (s: unknown) => s },
-  PixelRatio: { get: () => 1 },
-}));
+// useState call order in ShopScreen.
+const PRODUCTS = 0;
+const LOAD_ERROR = 1;
+const IN_FLIGHT = 2;
+const ENTITLEMENT_TICK = 3;
 
 const getProductsMock = mock(async (_ids: readonly string[]) => [
   { id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' },
@@ -105,19 +74,7 @@ const failingProvider: IAPProvider = {
 // Swappable so a test can change the provider identity between renders.
 let currentProvider: IAPProvider = fakeProvider;
 
-mock.module('@flare-engine/iap', () => ({
-  useIAP: () => currentProvider,
-  IAPContext: { Provider: 'Provider' },
-  createProductCatalog,
-  createEntitlementStore,
-}));
-
-mock.module('@flare-engine/ui', () => ({
-  Panel: 'Panel',
-  Label: 'Label',
-  Button: 'Button',
-  Modal: 'Modal',
-}));
+installShopMocks(() => currentProvider);
 
 const { ShopScreen } = await import('../src/ShopScreen.js');
 
@@ -193,13 +150,7 @@ function pressBuy(label: string): void {
 
 describe('ShopScreen', () => {
   beforeEach(() => {
-    stateQueue = [];
-    stateIdx = 0;
-    refStore.length = 0;
-    refIdx = 0;
-    jsxLog.length = 0;
-    effects.length = 0;
-    setters.length = 0;
+    resetHooks();
     getProductsMock.mockClear();
     secondGetProductsMock.mockClear();
     failGetProductsMock.mockClear();
@@ -209,51 +160,48 @@ describe('ShopScreen', () => {
 
   test('calls provider.getProducts exactly once on mount', async () => {
     const store = createEntitlementStore(catalog);
-    stateIdx = 0;
-    jsxLog.length = 0;
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-
-    for (const eff of effects) eff();
-
-    await Promise.resolve();
-    await Promise.resolve();
+    flushEffects();
+    await flush();
 
     expect(getProductsMock).toHaveBeenCalledTimes(1);
     expect(getProductsMock).toHaveBeenCalledWith(['game.full', 'game.cosmetic']);
+
+    // A re-render with the same catalog and provider leaves the fetch effect alone.
+    beginRender();
+    ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
+    flushEffects();
+    await flush();
+
+    expect(getProductsMock).toHaveBeenCalledTimes(1);
   });
 
   test('swapping the IAP provider refetches products and resets to loading', async () => {
     const store = createEntitlementStore(catalog);
 
-    // First mount with provider #1 → fetch A. effects[0] is the fetch effect.
     currentProvider = fakeProvider;
-    stateIdx = 0;
-    refIdx = 0;
-    effects.length = 0;
-    setters.length = 0;
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-    const cleanup1 = effects[0]?.();
-    await Promise.resolve();
-    await Promise.resolve();
+    flushEffects();
+    await flush();
     expect(getProductsMock).toHaveBeenCalledTimes(1);
     expect(secondGetProductsMock).not.toHaveBeenCalled();
 
-    // Provider identity changes → re-render (refs persist) + run the new fetch effect.
-    if (typeof cleanup1 === 'function') cleanup1();
+    // Only the provider identity changes; the effect's deps decide whether it re-runs.
     currentProvider = secondProvider;
-    stateIdx = 0;
-    refIdx = 0;
-    effects.length = 0;
-    setters.length = 0;
+    beginRender();
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-    effects[0]?.();
-    await Promise.resolve();
-    await Promise.resolve();
+    flushEffects();
+    await flush();
 
-    // Refetched from the new provider, and reset products (setter #0) to null first.
     expect(secondGetProductsMock).toHaveBeenCalledTimes(1);
     expect(getProductsMock).toHaveBeenCalledTimes(1); // provider #1 not called again
-    expect(setters[0]?.mock.calls[0]?.[0]).toBe(null);
+    // Each fetch resets products to null before it stores its own result.
+    expect(setters[PRODUCTS]?.mock.calls).toEqual([
+      [null],
+      [fakeProducts],
+      [null],
+      [[{ id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' }]],
+    ]);
   });
 
   test('a resolved fetch stores the products after the loading reset', async () => {
@@ -262,16 +210,16 @@ describe('ShopScreen', () => {
     const fetch = deferred<readonly Product[]>();
     currentProvider = providerFetching(() => fetch.promise);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError: onErrorSpy });
-    effects[0]?.();
+    flushEffects();
 
-    expect(setters[0]?.mock.calls).toEqual([[null]]);
-    expect(setters[1]?.mock.calls).toEqual([[null]]);
+    expect(setters[PRODUCTS]?.mock.calls).toEqual([[null]]);
+    expect(setters[LOAD_ERROR]?.mock.calls).toEqual([[null]]);
 
     fetch.resolve(realProducts);
     await flush();
 
-    expect(setters[0]?.mock.calls).toEqual([[null], [realProducts]]);
-    expect(setters[1]?.mock.calls).toEqual([[null]]);
+    expect(setters[PRODUCTS]?.mock.calls).toEqual([[null], [realProducts]]);
+    expect(setters[LOAD_ERROR]?.mock.calls).toEqual([[null]]);
     expect(onErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -282,19 +230,14 @@ describe('ShopScreen', () => {
     const slowFetch = deferred<readonly Product[]>();
     currentProvider = providerFetching(() => slowFetch.promise);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-    const cleanup1 = effects[0]?.();
-    const firstSetProducts = setters[0];
+    flushEffects();
 
-    // Provider identity changes → cleanup of the old effect, re-render, new fetch resolves.
-    if (typeof cleanup1 === 'function') cleanup1();
+    // Provider identity changes → re-render; the flush runs the old effect's cleanup, then the new fetch.
     const fastFetch = deferred<readonly Product[]>();
     currentProvider = providerFetching(() => fastFetch.promise);
-    stateIdx = 0;
-    refIdx = 0;
-    effects.length = 0;
-    setters.length = 0;
+    beginRender();
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-    effects[0]?.();
+    flushEffects();
     fastFetch.resolve(realProducts);
     await flush();
 
@@ -302,8 +245,8 @@ describe('ShopScreen', () => {
     slowFetch.resolve([]);
     await flush();
 
-    expect(firstSetProducts?.mock.calls).toEqual([[null]]);
-    expect(setters[0]?.mock.calls).toEqual([[null], [realProducts]]);
+    // One loading reset per fetch, then only the fast provider's products.
+    expect(setters[PRODUCTS]?.mock.calls).toEqual([[null], [null], [realProducts]]);
   });
 
   test('a stale in-flight rejection is dropped: no load error, no onError', async () => {
@@ -312,13 +255,13 @@ describe('ShopScreen', () => {
     const slowFetch = deferred<readonly Product[]>();
     currentProvider = providerFetching(() => slowFetch.promise);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError: onErrorSpy });
-    const cleanup = effects[0]?.();
+    flushEffects();
 
-    if (typeof cleanup === 'function') cleanup();
+    unmount();
     slowFetch.reject(new Error('too late'));
     await flush();
 
-    expect(setters[1]?.mock.calls).toEqual([[null]]);
+    expect(setters[LOAD_ERROR]?.mock.calls).toEqual([[null]]);
     expect(onErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -327,7 +270,8 @@ describe('ShopScreen', () => {
     const firstOnError = mock((_e: Error) => {});
     const latestOnError = mock((_e: Error) => {});
     const fetch = deferred<readonly Product[]>();
-    currentProvider = providerFetching(() => fetch.promise);
+    const getProducts = mock(() => fetch.promise);
+    currentProvider = providerFetching(getProducts);
 
     ShopScreen({
       catalog,
@@ -337,14 +281,11 @@ describe('ShopScreen', () => {
       localize,
       onError: firstOnError,
     });
-    effects[0]?.();
-    const setLoadError = setters[1];
+    flushEffects();
 
     // Parent re-renders with a new inline callback. Catalog and provider are unchanged, so
     // the fetch effect does not re-run: the pending fetch still belongs to the first render.
-    stateIdx = 0;
-    refIdx = 0;
-    effects.length = 0;
+    beginRender();
     ShopScreen({
       catalog,
       entitlementStore: store,
@@ -353,6 +294,8 @@ describe('ShopScreen', () => {
       localize,
       onError: latestOnError,
     });
+    flushEffects();
+    expect(getProducts).toHaveBeenCalledTimes(1);
 
     const failure = new Error('fetch failed');
     fetch.reject(failure);
@@ -360,7 +303,7 @@ describe('ShopScreen', () => {
 
     expect(latestOnError.mock.calls).toEqual([[failure]]);
     expect(firstOnError).not.toHaveBeenCalled();
-    expect(setLoadError?.mock.calls).toEqual([[null], [failure]]);
+    expect(setters[LOAD_ERROR]?.mock.calls).toEqual([[null], [failure]]);
   });
 
   test('a non-Error fetch rejection is wrapped in an Error for setLoadError and onError', async () => {
@@ -368,14 +311,14 @@ describe('ShopScreen', () => {
     const onErrorSpy = mock((_e: Error) => {});
     currentProvider = providerFetching(() => Promise.reject('offline'));
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError: onErrorSpy });
-    effects[0]?.();
+    flushEffects();
     await flush();
 
     expect(onErrorSpy).toHaveBeenCalledTimes(1);
     const reported = onErrorSpy.mock.calls[0]?.[0];
     expect(reported).toBeInstanceOf(Error);
     expect(reported?.message).toBe('offline');
-    expect(setters[1]?.mock.calls[1]?.[0]).toBe(reported);
+    expect(setters[LOAD_ERROR]?.mock.calls[1]?.[0]).toBe(reported);
   });
 
   test('a rejecting provider surfaces its error through onError', async () => {
@@ -383,7 +326,7 @@ describe('ShopScreen', () => {
     const onErrorSpy = mock((_e: Error) => {});
     currentProvider = failingProvider;
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError: onErrorSpy });
-    effects[0]?.();
+    flushEffects();
     await flush();
 
     expect(failGetProductsMock).toHaveBeenCalledTimes(1);
@@ -393,7 +336,7 @@ describe('ShopScreen', () => {
 
   test('load error renders only the danger error Label', () => {
     const store = createEntitlementStore(catalog);
-    stateQueue = [fakeProducts, new Error('fetch failed'), null, 0];
+    seedState([fakeProducts, new Error('fetch failed'), null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -403,7 +346,7 @@ describe('ShopScreen', () => {
 
   test('products=null renders only the muted loading Label', () => {
     const store = createEntitlementStore(catalog);
-    stateQueue = [null, null, null, 0];
+    seedState([null, null, null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -415,7 +358,7 @@ describe('ShopScreen', () => {
 
   test('an empty product list renders only the muted empty Label', () => {
     const store = createEntitlementStore(catalog);
-    stateQueue = [[], null, null, 0];
+    seedState([[], null, null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -426,9 +369,8 @@ describe('ShopScreen', () => {
   test('owned product gets disabled ghost Button; available product gets primary Button', () => {
     const store = createEntitlementStore(catalog, { initial: ['full_game'] });
 
-    stateQueue = [fakeProducts, null, null, 0];
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([fakeProducts, null, null, 0]);
+    beginRender();
 
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
@@ -450,9 +392,8 @@ describe('ShopScreen', () => {
     const grantSpy = mock((id: string) => store.grantProduct(id));
     const patchedStore: EntitlementStore = { ...store, grantProduct: grantSpy };
 
-    stateQueue = [fakeProducts, null, null, 0];
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([fakeProducts, null, null, 0]);
+    beginRender();
 
     ShopScreen({ catalog, entitlementStore: patchedStore, copy, strings, localize });
 
@@ -474,7 +415,7 @@ describe('ShopScreen', () => {
     const store = createEntitlementStore(catalog);
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const onError = mock((_e: Error) => {});
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onPurchase, onError });
 
     pressBuy('cta.cos');
@@ -490,8 +431,8 @@ describe('ShopScreen', () => {
       ],
     ]);
     expect(onError).not.toHaveBeenCalled();
-    // setters[2] is setInFlight: set to the product for the attempt, then cleared.
-    expect(setters[2]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    // Set to the product for the attempt, then cleared.
+    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
   });
 
   test('a cancelled purchase grants nothing and still reports the result to onPurchase', async () => {
@@ -501,7 +442,7 @@ describe('ShopScreen', () => {
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const onError = mock((_e: Error) => {});
     purchaseMock.mockImplementationOnce(async () => ({ status: 'cancelled' }));
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({
       catalog,
       entitlementStore: patchedStore,
@@ -520,7 +461,7 @@ describe('ShopScreen', () => {
     expect(store.isEntitled('palette.alt')).toBe(false);
     expect(onPurchase.mock.calls).toEqual([['game.cosmetic', { status: 'cancelled' }]]);
     expect(onError).not.toHaveBeenCalled();
-    expect(setters[2]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
   });
 
   test('a failed purchase grants nothing and reports the failed result to onPurchase', async () => {
@@ -530,7 +471,7 @@ describe('ShopScreen', () => {
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const declined = new Error('card declined');
     purchaseMock.mockImplementationOnce(async () => ({ status: 'failed', error: declined }));
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({ catalog, entitlementStore: patchedStore, copy, strings, localize, onPurchase });
 
     pressBuy('cta.full');
@@ -555,7 +496,7 @@ describe('ShopScreen', () => {
     purchaseMock.mockImplementationOnce(async () => {
       throw offline;
     });
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({
       catalog,
       entitlementStore: patchedStore,
@@ -572,14 +513,14 @@ describe('ShopScreen', () => {
     expect(onError.mock.calls).toEqual([[offline]]);
     expect(onPurchase).not.toHaveBeenCalled();
     expect(grantSpy).not.toHaveBeenCalled();
-    expect(setters[2]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
   });
 
   test('a non-Error purchase rejection is wrapped in an Error for onError', async () => {
     const store = createEntitlementStore(catalog);
     const onError = mock((_e: Error) => {});
     purchaseMock.mockImplementationOnce(() => Promise.reject('boom'));
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError });
 
     pressBuy('cta.cos');
@@ -592,7 +533,7 @@ describe('ShopScreen', () => {
 
   test('the in-flight product Button is disabled with the loading label; the other stays live', () => {
     const store = createEntitlementStore(catalog);
-    stateQueue = [fakeProducts, null, 'game.cosmetic', 0];
+    seedState([fakeProducts, null, 'game.cosmetic', 0]);
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const buttons = jsxLog.filter((e) => e.type === 'Button');
@@ -604,7 +545,7 @@ describe('ShopScreen', () => {
 
   test('products without copy fall back to the store title and price', () => {
     const store = createEntitlementStore(catalog, { initial: ['full_game'] });
-    stateQueue = [fakeProducts, null, null, 0];
+    seedState([fakeProducts, null, null, 0]);
     ShopScreen({ catalog, entitlementStore: store, copy: {}, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label').map((e) => e.props.children);
@@ -622,18 +563,23 @@ describe('ShopScreen', () => {
 
   test('entitlementStore.onChange subscription triggers entitlementTick setter', () => {
     const store = createEntitlementStore(catalog);
-    stateIdx = 0;
-    jsxLog.length = 0;
-
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
-
-    // effects[1] is the onChange subscription effect
-    const cleanup = effects[1]?.();
+    flushEffects();
 
     store.grantProduct('game.full');
 
-    expect(setters[3]?.mock.calls).toHaveLength(1);
+    expect(setters[ENTITLEMENT_TICK]?.mock.calls).toHaveLength(1);
 
-    if (typeof cleanup === 'function') cleanup();
+    // A different store: the subscription moves to it and leaves the old one.
+    const nextStore = createEntitlementStore(catalog);
+    beginRender();
+    ShopScreen({ catalog, entitlementStore: nextStore, copy, strings, localize });
+    flushEffects();
+
+    store.grantProduct('game.cosmetic');
+    expect(setters[ENTITLEMENT_TICK]?.mock.calls).toHaveLength(1);
+
+    nextStore.grantProduct('game.full');
+    expect(setters[ENTITLEMENT_TICK]?.mock.calls).toHaveLength(2);
   });
 });

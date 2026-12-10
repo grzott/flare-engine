@@ -7,7 +7,6 @@
  * what the shader then draws.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { fileURLToPath } from 'node:url';
 import type { CanvasKit, Image as CKImage, RuntimeEffect } from 'canvaskit-wasm';
 import { type IrisPreset, iris } from '../../src/core/presets';
 import {
@@ -16,9 +15,7 @@ import {
   IRIS_UNIFORMS,
   packIrisUniformsInto,
 } from '../../src/core/sksl';
-
-// Wherever the package manager put `canvaskit-wasm`: hoisted to the repo root, or not.
-const WASM_PATH = fileURLToPath(import.meta.resolve('canvaskit-wasm/bin/full/canvaskit.wasm'));
+import { loadCanvasKit } from '../support/web-pixels';
 
 const W = 100;
 const H = 40;
@@ -36,9 +33,7 @@ let capture: CKImage;
 let grey: CKImage;
 
 beforeAll(async () => {
-  const { default: initCK } = await import('canvaskit-wasm/bin/full/canvaskit.js');
-  const wasmBinary = new Uint8Array(await Bun.file(WASM_PATH).arrayBuffer());
-  kit = await initCK({ locateFile: () => WASM_PATH, wasmBinary });
+  kit = await loadCanvasKit();
 
   const made = kit.RuntimeEffect.Make(IRIS_SKSL, (message) => {
     compileError = message;

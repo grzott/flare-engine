@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, type ReactNode } from 'react';
 import { defineLivePreset } from '../../src/core/custom';
@@ -9,6 +9,7 @@ import type { LiveDriver } from '../../src/runtime/contracts';
 import { createMounter, installDom } from '../support/dom';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
+import { sourceFiles } from '../support/source-scan';
 
 installDom();
 installRnMock();
@@ -338,16 +339,6 @@ test('a live emerge never sets experimental_backgroundImage, in any frame', () =
   }
   expect([...keys].sort()).toEqual(['filter', 'opacity', 'transform']);
 });
-
-const sourceFiles = (dir: string): string[] => {
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...sourceFiles(full));
-    else if (/\.tsx?$/.test(entry.name)) found.push(full);
-  }
-  return found;
-};
 
 // A scan of the text, so a comment that names the property counts as well as code that sets it.
 test('no source file of the native driver or the RN wrappers names backgroundImage', () => {

@@ -437,13 +437,21 @@ describe('typesEntriesOf', () => {
     ]);
     expect(typesEntriesOf({})).toEqual([]);
   });
+
+  it('skips a wildcard subpath, which names no single file', () => {
+    expect(
+      typesEntriesOf({
+        exports: {
+          '.': { import: { types: './dist/index.d.mts' } },
+          './presets/*': { import: { types: './dist/presets/*.d.mts' } },
+        },
+      }),
+    ).toEqual(['./dist/index.d.mts']);
+  });
 });
 
 describe('CLI', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'check-exported-types-'));
-  const pkgDir = join(scratch, 'hole-pkg');
-  const distFile = join(pkgDir, 'dist', 'index.d.mts');
-  const chunkFile = join(pkgDir, 'dist', 'chunk-Q.d.mts');
 
   afterAll(() => {
     rmSync(scratch, { recursive: true, force: true });
@@ -454,22 +462,30 @@ describe('CLI', () => {
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
 
-  const writePkg = (exportList: string) => {
+  const TYPED_EXPORTS = {
+    '.': {
+      import: { types: './dist/index.d.mts', default: './dist/index.mjs' },
+      require: { types: './dist/index.d.ts', default: './dist/index.js' },
+    },
+  };
+
+  // Each test gets a package directory of its own, so none reads what another wrote.
+  const writePkg = (
+    exportList: string,
+    manifest: { name?: string; exports?: unknown } = {},
+  ): { pkgDir: string; chunkFile: string } => {
+    const pkgDir = mkdtempSync(join(scratch, 'pkg-'));
+    const chunkFile = join(pkgDir, 'dist', 'chunk-Q.d.mts');
     mkdirSync(join(pkgDir, 'dist'), { recursive: true });
     writeFileSync(
       join(pkgDir, 'package.json'),
       JSON.stringify({
-        name: '@tmp/hole-pkg',
-        exports: {
-          '.': {
-            import: { types: './dist/index.d.mts', default: './dist/index.mjs' },
-            require: { types: './dist/index.d.ts', default: './dist/index.js' },
-          },
-        },
+        name: manifest.name ?? '@tmp/hole-pkg',
+        exports: manifest.exports ?? TYPED_EXPORTS,
       }),
     );
     writeFileSync(
-      distFile,
+      join(pkgDir, 'dist', 'index.d.mts'),
       [
         'import { a as make } from "./chunk-Q.mjs";',
         'interface Opts {',
@@ -481,17 +497,18 @@ describe('CLI', () => {
       ].join('\n'),
     );
     writeFileSync(chunkFile, 'declare function make(): void;\nexport { make as a };\n');
+    return { pkgDir, chunkFile };
   };
 
-  it('fails with the hole line, then passes once the type is exported', () => {
-    writePkg('configure, make');
-    const failed = run(pkgDir);
+  it('fails with the hole line when a reached type is not exported', () => {
+    const failed = run(writePkg('configure, make').pkgDir);
     expect(failed.code).toBe(1);
     expect(failed.out).toContain('@tmp/hole-pkg: Opts (reached from configure)');
     expect(failed.out).toContain('check-exported-types: FAILED — 1 hole(s)');
+  });
 
-    writePkg('type Opts, configure, make');
-    const passed = run(pkgDir);
+  it('passes once the type is exported', () => {
+    const passed = run(writePkg('type Opts, configure, make').pkgDir);
     expect(passed.code).toBe(0);
     expect(passed.out).toContain(
       'check-exported-types: OK — 1 package(s), no declared-but-unexported type reachable from the public API (0 allowlisted).',
@@ -499,7 +516,7 @@ describe('CLI', () => {
   });
 
   it('tells the user to build when a types file is missing', () => {
-    writePkg('type Opts, configure, make');
+    const { pkgDir, chunkFile } = writePkg('type Opts, configure, make');
     rmSync(chunkFile);
     const r = run(pkgDir);
     expect(r.code).toBe(1);
@@ -514,5 +531,25 @@ describe('CLI', () => {
     const r = run(empty);
     expect(r.code).toBe(1);
     expect(r.out).toContain('package.json');
+  });
+
+  it('fails a package whose exports map declares no types entry', () => {
+    const { pkgDir } = writePkg('type Opts, configure, make', {
+      exports: { '.': './dist/index.mjs' },
+    });
+    const r = run(pkgDir);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(
+      'check-exported-types: @tmp/hole-pkg declares no types entry in its exports map.',
+    );
+  });
+
+  it('fails on an allowlist entry the package no longer reaches', () => {
+    const [entry] = ALLOWLIST;
+    if (entry === undefined) throw new Error('ALLOWLIST is empty; this case needs one entry');
+    const r = run(writePkg('type Opts, configure, make', { name: entry.pkg }).pkgDir);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`${entry.pkg}: stale allowlist entry: ${entry.name}`);
+    expect(r.out).toContain('check-exported-types: FAILED — 0 hole(s), 1 stale allowlist entry');
   });
 });

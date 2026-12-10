@@ -145,7 +145,21 @@ describe('validateManifest', () => {
     expect(seen).toEqual(['docs/plans/desktop-steam-2026-09.md']);
   });
 
-  it('refuses private material', () => {
+  it('refuses a body that points into the private plans directory', () => {
+    const local = { ...hyg14, body: 'See docs/plans/_local/notes.md for why.' };
+    const problems = validateManifest(manifest([local]), knownLabels, always);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('HYG14');
+  });
+
+  it('refuses a body that cites the private design notes', () => {
+    const design = { ...perf7, id: 'PERF-8', body: 'Per roadmap-design D20.' };
+    const problems = validateManifest(manifest([design]), knownLabels, always);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('PERF-8');
+  });
+
+  it('reports each issue carrying private material, in manifest order', () => {
     const local = { ...hyg14, body: 'See docs/plans/_local/notes.md for why.' };
     const design = { ...perf7, id: 'PERF-8', body: 'Per roadmap-design D20.' };
     const problems = validateManifest(manifest([local, design]), knownLabels, always);

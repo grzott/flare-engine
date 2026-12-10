@@ -2,14 +2,12 @@
  * A real CanvasKit instance and the CPU-raster plumbing the pixel tests share.
  * `MakeSurface` is a software surface, so none of this needs WebGL or a browser.
  */
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import type { PictureLike, SpriteDrawCommand } from '@flare-engine/render';
 import type { CanvasKit, Canvas as CKCanvas, Image as CKImage } from 'canvaskit-wasm';
 
-const WASM_PATH = resolve(
-  import.meta.dir,
-  '../../../../node_modules/canvaskit-wasm/bin/full/canvaskit.wasm',
-);
+// Wherever the package manager put `canvaskit-wasm`: hoisted to the repo root, or not.
+const WASM_PATH = createRequire(import.meta.url).resolve('canvaskit-wasm/bin/full/canvaskit.wasm');
 
 /**
  * Loads the full CanvasKit build from the installed `canvaskit-wasm` package.

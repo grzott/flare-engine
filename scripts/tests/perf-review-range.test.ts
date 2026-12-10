@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -90,7 +90,11 @@ function guard(requested: string | undefined, repo: string) {
 }
 
 describe('the rubber-stamp guard on a pull request merge ref', () => {
-  const { repo, staleBase } = mergeRef('src-only', false);
+  let repo: string;
+  let staleBase: string;
+  beforeAll(() => {
+    ({ repo, staleBase } = mergeRef('src-only', false));
+  });
 
   it('blames main’s baseline edit on a src-only PR when measured from the stale base.sha', () => {
     const { range, problems } = guard(staleBase, repo);
@@ -119,7 +123,10 @@ describe('the rubber-stamp guard on a pull request merge ref', () => {
 });
 
 describe('the guard still bites from the first parent', () => {
-  const { repo } = mergeRef('src-and-baseline', true);
+  let repo: string;
+  beforeAll(() => {
+    ({ repo } = mergeRef('src-and-baseline', true));
+  });
 
   it('fails a PR that edits the baseline beside src without a new review', () => {
     const { range, problems } = guard('HEAD^1', repo);
@@ -152,7 +159,10 @@ describe('resolveBaseRef', () => {
 });
 
 describe('reviewRange — the base it falls back to', () => {
-  const { repo } = mergeRef('fallbacks', true);
+  let repo: string;
+  beforeAll(() => {
+    ({ repo } = mergeRef('fallbacks', true));
+  });
 
   it.each([
     ['an all-zero SHA', ZERO_SHA],
@@ -169,10 +179,14 @@ describe('reviewRange — the base it falls back to', () => {
 });
 
 describe('reviewRange — a repository with one commit', () => {
-  const { repo, write, commit } = emptyRepo('single-commit');
-  write('.perf-baseline.json', baseline({}));
-  write('packages/x/src/index.ts', 'export const x = 1;\n');
-  commit('A');
+  let repo: string;
+  beforeAll(() => {
+    const made = emptyRepo('single-commit');
+    made.write('.perf-baseline.json', baseline({}));
+    made.write('packages/x/src/index.ts', 'export const x = 1;\n');
+    made.commit('A');
+    repo = made.repo;
+  });
 
   it('has no base, so the committed files are not a change', () => {
     expect(reviewRange(undefined, repo)).toEqual({
@@ -239,12 +253,16 @@ describe('reviewRange — the working tree counts', () => {
 });
 
 describe('reviewRange — a baseline the change creates', () => {
-  const { repo, write, commit } = emptyRepo('baseline-created');
-  write('packages/x/src/index.ts', 'export const x = 1;\n');
-  commit('A');
-  write('packages/x/src/index.ts', 'export const x = 2;\n');
-  write('.perf-baseline.json', baseline({}));
-  commit('P');
+  let repo: string;
+  beforeAll(() => {
+    const made = emptyRepo('baseline-created');
+    made.write('packages/x/src/index.ts', 'export const x = 1;\n');
+    made.commit('A');
+    made.write('packages/x/src/index.ts', 'export const x = 2;\n');
+    made.write('.perf-baseline.json', baseline({}));
+    made.commit('P');
+    repo = made.repo;
+  });
 
   it('has no old reviews, so the entry it ships with counts as new', () => {
     const { range, problems } = guard('HEAD~1', repo);

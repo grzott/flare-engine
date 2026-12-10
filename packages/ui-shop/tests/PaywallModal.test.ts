@@ -2,53 +2,16 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { EntitlementStore, IAPProvider, PurchaseResult } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';
 
-let stateQueue: unknown[] = [];
-let stateIdx = 0;
+import {
+  beginRender,
+  installShopMocks,
+  jsxLog,
+  resetHooks,
+  seedState,
+  setters,
+} from './support/mock-react.js';
+
 // setters[0] is setPurchasing, setters[1] is setPurchaseError (useState call order).
-const setters: Array<{ mock: { calls: unknown[][] } }> = [];
-
-mock.module('react', () => ({
-  useState: (init: unknown) => {
-    const i = stateIdx++;
-    const v = i < stateQueue.length ? stateQueue[i] : init;
-    const setter = mock((_: unknown) => {});
-    setters[i] = setter;
-    return [v, setter];
-  },
-  useEffect: () => {},
-  useRef: (init: unknown) => ({ current: init }),
-  useContext: () => null,
-  createContext: () => ({ Provider: 'Provider' }),
-  Fragment: 'Fragment',
-}));
-
-const jsxLog: Array<{ type: unknown; props: Record<string, unknown> }> = [];
-mock.module('react/jsx-runtime', () => ({
-  jsx: (type: unknown, props: Record<string, unknown>) => {
-    jsxLog.push({ type, props });
-    return null;
-  },
-  jsxs: (type: unknown, props: Record<string, unknown>) => {
-    jsxLog.push({ type, props });
-    return null;
-  },
-  Fragment: 'Fragment',
-}));
-mock.module('react/jsx-dev-runtime', () => ({
-  jsxDEV: (type: unknown, props: Record<string, unknown>) => {
-    jsxLog.push({ type, props });
-    return null;
-  },
-  Fragment: 'Fragment',
-}));
-
-mock.module('react-native', () => ({
-  View: 'View',
-  Text: 'Text',
-  Pressable: 'Pressable',
-  StyleSheet: { create: (s: unknown) => s },
-  PixelRatio: { get: () => 1 },
-}));
 
 let activeProvider: IAPProvider = {
   async getProducts() {
@@ -65,19 +28,7 @@ let activeProvider: IAPProvider = {
   },
 };
 
-mock.module('@flare-engine/iap', () => ({
-  useIAP: () => activeProvider,
-  IAPContext: { Provider: 'Provider' },
-  createProductCatalog,
-  createEntitlementStore,
-}));
-
-mock.module('@flare-engine/ui', () => ({
-  Panel: 'Panel',
-  Label: 'Label',
-  Button: 'Button',
-  Modal: 'Modal',
-}));
+installShopMocks(() => activeProvider);
 
 const { PaywallModal } = await import('../src/PaywallModal.js');
 
@@ -122,8 +73,7 @@ async function pressCta(props: {
   onPurchased?: (result: PurchaseResult) => void;
   onError?: (error: Error) => void;
 }): Promise<void> {
-  stateIdx = 0;
-  jsxLog.length = 0;
+  beginRender();
   PaywallModal({
     visible: true,
     productId: 'game.full',
@@ -140,10 +90,7 @@ async function pressCta(props: {
 
 describe('PaywallModal', () => {
   beforeEach(() => {
-    stateQueue = [];
-    stateIdx = 0;
-    setters.length = 0;
-    jsxLog.length = 0;
+    resetHooks();
     activeProvider = {
       async getProducts() {
         return [];
@@ -173,14 +120,12 @@ describe('PaywallModal', () => {
       onDismiss: () => {},
     };
 
-    stateIdx = 0;
-    jsxLog.length = 0;
+    beginRender();
     const hidden = PaywallModal({ ...base, visible: false });
     expect(hidden).toBeNull();
     expect(jsxLog).toHaveLength(0);
 
-    stateIdx = 0;
-    jsxLog.length = 0;
+    beginRender();
     PaywallModal({ ...base, visible: true });
     expect(jsxLog.length).toBeGreaterThan(0);
   });
@@ -189,9 +134,8 @@ describe('PaywallModal', () => {
     const store = createEntitlementStore(catalog);
     const onDismiss = mock(() => {});
 
-    stateQueue = [true, null]; // purchasing=true, purchaseError=null
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([true, null]); // purchasing=true, purchaseError=null
+    beginRender();
 
     PaywallModal({
       visible: true,
@@ -210,9 +154,8 @@ describe('PaywallModal', () => {
     const store = createEntitlementStore(catalog);
     const onDismiss = mock(() => {});
 
-    stateQueue = [false, null]; // purchasing=false, purchaseError=null
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([false, null]); // purchasing=false, purchaseError=null
+    beginRender();
 
     PaywallModal({
       visible: true,
@@ -231,8 +174,7 @@ describe('PaywallModal', () => {
     const store = createEntitlementStore(catalog);
     const onDismiss = mock(() => {});
 
-    stateIdx = 0;
-    jsxLog.length = 0;
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',
@@ -284,8 +226,7 @@ describe('PaywallModal', () => {
       },
     };
 
-    stateIdx = 0;
-    jsxLog.length = 0;
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',
@@ -334,8 +275,7 @@ describe('PaywallModal', () => {
       },
     };
 
-    stateIdx = 0;
-    jsxLog.length = 0;
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',
@@ -456,9 +396,8 @@ describe('PaywallModal', () => {
   test('while purchasing both buttons are disabled and the CTA shows the loading label', () => {
     const store = createEntitlementStore(catalog);
 
-    stateQueue = [true, null]; // purchasing=true, purchaseError=null
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([true, null]); // purchasing=true, purchaseError=null
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',
@@ -480,9 +419,8 @@ describe('PaywallModal', () => {
   test('idle with no error: buttons enabled, CTA label shown, no danger Label', () => {
     const store = createEntitlementStore(catalog);
 
-    stateQueue = [false, null]; // purchasing=false, purchaseError=null
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([false, null]); // purchasing=false, purchaseError=null
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',
@@ -503,9 +441,8 @@ describe('PaywallModal', () => {
   test('a stored purchase error renders the danger Label with the error copy', () => {
     const store = createEntitlementStore(catalog);
 
-    stateQueue = [false, new Error('card declined')]; // purchasing=false, purchaseError set
-    stateIdx = 0;
-    jsxLog.length = 0;
+    seedState([false, new Error('card declined')]); // purchasing=false, purchaseError set
+    beginRender();
     PaywallModal({
       visible: true,
       productId: 'game.full',

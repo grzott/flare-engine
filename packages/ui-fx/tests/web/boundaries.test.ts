@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { importSpecifiers, sourceFiles } from '../support/source-scan';
 
 const SRC = join(import.meta.dir, '..', '..', 'src');
 
@@ -12,25 +13,8 @@ const NATIVE_ONLY = [
   '@shopify/react-native-skia',
 ];
 
-// `from '…'`, `import '…'`, `import('…')` and `require('…')`: every way a module is loaded.
-const IMPORT_SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g;
-
-const specifiersIn = (source: string): string[] =>
-  [...source.matchAll(IMPORT_SPECIFIER)].map((match) => match[1]!);
-
 const isNativeOnly = (specifier: string): boolean =>
   NATIVE_ONLY.some((name) => specifier === name || specifier.startsWith(`${name}/`));
-
-const sourceFiles = (dir: string): string[] => {
-  const found: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...sourceFiles(full));
-    else if (/\.tsx?$/.test(entry.name)) found.push(full);
-  }
-  return found;
-};
 
 const resolveRelative = (from: string, specifier: string): string => {
   const base = join(dirname(from), specifier);
@@ -55,7 +39,7 @@ const nativeImportsReachedFrom = (roots: readonly string[]): Record<string, stri
     const file = queue.pop()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    for (const specifier of specifiersIn(readFileSync(file, 'utf8'))) {
+    for (const specifier of importSpecifiers(readFileSync(file, 'utf8'))) {
       if (specifier.startsWith('.')) queue.push(resolveRelative(file, specifier));
       else if (isNativeOnly(specifier)) {
         offenders[nameOf(file)] = [...(offenders[nameOf(file)] ?? []), specifier];
@@ -74,7 +58,7 @@ test.each([
   ["export { runOnUI } from 'react-native-worklets';", 'react-native-worklets'],
   ["import { Platform } from 'react-native/Libraries/Utilities/Platform';", 'react-native'],
 ])('the scan reads the module loaded by %s', (source, name) => {
-  const specifiers = specifiersIn(source);
+  const specifiers = importSpecifiers(source);
 
   expect(specifiers).toHaveLength(1);
   expect(specifiers[0]!.startsWith(name)).toBe(true);

@@ -52,6 +52,47 @@ describe('flareClosure', () => {
       /@flare-engine\/missing/,
     );
   });
+
+  const pkg = (
+    name: string,
+    fields: Partial<WorkspaceManifest> = {},
+  ): [string, WorkspaceManifest] => [
+    `@flare-engine/${name}`,
+    { name: `@flare-engine/${name}`, version: '0.4.8', ...fields },
+  ];
+
+  it('follows a devDependencies edge', () => {
+    const graph = new Map([
+      pkg('app', { devDependencies: { '@flare-engine/testing': '^0.4.8', typescript: '^5.5.0' } }),
+      pkg('testing'),
+    ]);
+    expect(flareClosure(['@flare-engine/app'], graph)).toEqual([
+      '@flare-engine/app',
+      '@flare-engine/testing',
+    ]);
+  });
+
+  it('follows an optionalDependencies edge', () => {
+    const graph = new Map([
+      pkg('app', { optionalDependencies: { '@flare-engine/haptics': '^0.4.8' } }),
+      pkg('haptics'),
+    ]);
+    expect(flareClosure(['@flare-engine/app'], graph)).toEqual([
+      '@flare-engine/app',
+      '@flare-engine/haptics',
+    ]);
+  });
+
+  it('terminates on a dependency cycle, listing each package once', () => {
+    const graph = new Map([
+      pkg('a', { dependencies: { '@flare-engine/b': '^0.4.8' } }),
+      pkg('b', { peerDependencies: { '@flare-engine/a': '^0.4.8' } }),
+    ]);
+    expect(flareClosure(['@flare-engine/a'], graph)).toEqual([
+      '@flare-engine/a',
+      '@flare-engine/b',
+    ]);
+  });
 });
 
 describe('linkToTarballs', () => {
@@ -95,6 +136,46 @@ describe('linkToTarballs', () => {
     expect(scaffolded.dependencies['@flare-engine/engine']).toBe('^0.4.8');
     expect(linked.scripts).toEqual({ test: 'bun test' });
     expect(linked.name).toBe('my-app');
+  });
+
+  it('keeps an override the scaffold already carries, beside the tarball ones', () => {
+    const scaffolded = {
+      dependencies: { '@flare-engine/engine': '^0.4.8' },
+      overrides: { 'react-native-web': '0.21.0' },
+    };
+    const linked = linkToTarballs(scaffolded, tarballs, '../tarballs');
+    expect(linked.overrides).toEqual({
+      'react-native-web': '0.21.0',
+      '@flare-engine/engine': 'file:../tarballs/flare-engine-engine-0.4.8.tgz',
+      '@flare-engine/react': 'file:../tarballs/flare-engine-react-0.4.8.tgz',
+      '@flare-engine/math': 'file:../tarballs/flare-engine-math-0.4.8.tgz',
+    });
+    expect(scaffolded.overrides).toEqual({ 'react-native-web': '0.21.0' });
+  });
+
+  it('replaces a scaffold override of a packed package with its tarball', () => {
+    const scaffolded = { overrides: { '@flare-engine/math': '0.4.0' } };
+    expect(
+      linkToTarballs(scaffolded, tarballs, '../tarballs').overrides['@flare-engine/math'],
+    ).toBe('file:../tarballs/flare-engine-math-0.4.8.tgz');
+  });
+
+  it('points peer and optional scoped dependencies at their tarballs too', () => {
+    const linked = linkToTarballs(
+      {
+        peerDependencies: { '@flare-engine/react': '^0.4.8', react: '>=19.0.0' },
+        optionalDependencies: { '@flare-engine/math': '^0.4.8' },
+      },
+      tarballs,
+      '../tarballs',
+    );
+    expect(linked.peerDependencies).toEqual({
+      '@flare-engine/react': 'file:../tarballs/flare-engine-react-0.4.8.tgz',
+      react: '>=19.0.0',
+    });
+    expect(linked.optionalDependencies).toEqual({
+      '@flare-engine/math': 'file:../tarballs/flare-engine-math-0.4.8.tgz',
+    });
   });
 
   it('refuses a scoped dependency with no tarball instead of leaving the registry range', () => {

@@ -102,8 +102,11 @@ describe('findPrivateChangesetEntries — a private package needs no changeset',
     expect(findPrivateChangesetEntries(root)).toEqual([]);
   });
 
-  it('passes with no pending changeset and with no .changeset directory', () => {
+  it('passes with no pending changeset', () => {
     expect(findPrivateChangesetEntries(root)).toEqual([]);
+  });
+
+  it('passes with no .changeset directory', () => {
     rmSync(join(root, '.changeset'), { recursive: true });
     expect(findPrivateChangesetEntries(root)).toEqual([]);
   });

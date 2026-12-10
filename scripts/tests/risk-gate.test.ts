@@ -54,8 +54,13 @@ describe('decideGate', () => {
     expect(d.requestOwnerReview).toBe(true);
   });
 
-  it('held PR without approval fails and requests owner review once', () => {
-    expect(decideGate(gate({ verdict: held })).requestOwnerReview).toBe(true);
+  it('held PR without approval fails and requests owner review', () => {
+    const first = decideGate(gate({ verdict: held }));
+    expect(first.pass).toBe(false);
+    expect(first.requestOwnerReview).toBe(true);
+  });
+
+  it('held PR whose owner review is already requested fails without asking again', () => {
     const again = decideGate(gate({ verdict: held, requestedReviewers: ['grzott'] }));
     expect(again.pass).toBe(false);
     expect(again.requestOwnerReview).toBe(false);
@@ -99,8 +104,11 @@ describe('decideGate', () => {
     expect(d.pass).toBe(false);
   });
 
-  it('a dismissed approval does not pass, alone or after an earlier approval', () => {
+  it('a dismissed review alone does not pass', () => {
     expect(decideGate(gate({ verdict: held, reviews: [review('DISMISSED')] })).pass).toBe(false);
+  });
+
+  it('a dismissal after an earlier approval withdraws it', () => {
     const d = decideGate(
       gate({ verdict: held, reviews: [review('APPROVED'), review('DISMISSED')] }),
     );

@@ -1,61 +1,43 @@
 import { describe, expect, test } from 'bun:test';
 import { EffectChain } from '../src/chain.js';
 import { createGodRays } from '../src/effect.js';
-import {
-  createPostFxRuntime,
-  type SkiaPostFxModuleLike,
-  type SkiaRuntimeEffectLike,
-} from '../src/runtime.js';
+import { createPostFxRuntime } from '../src/runtime.js';
 import { GOD_RAYS_SKSL } from '../src/shaders.js';
-
-function createMockSkia(): { skia: SkiaPostFxModuleLike; compiled: string[] } {
-  const compiled: string[] = [];
-  const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
-  return {
-    compiled,
-    skia: {
-      RuntimeEffect: {
-        Make: (sksl: string) => {
-          compiled.push(sksl);
-          return fake;
-        },
-      },
-    },
-  };
-}
+import { createMockSkia } from './support/mock-skia.js';
 
 describe('god-rays effect', () => {
   test('createGodRays default factory', () => {
     const e = createGodRays();
     expect(e.id).toBe('god-rays');
     expect(e.enabled).toBe(true);
-    expect(e.uniforms.kind).toBe('god-rays');
-    if (e.uniforms.kind === 'god-rays') {
-      expect(e.uniforms.lightX).toBe(0.5);
-      expect(e.uniforms.lightY).toBe(0.1);
-      expect(e.uniforms.color).toEqual([1.0, 0.95, 0.8]);
-      expect(e.uniforms.intensity).toBe(0.6);
-      expect(e.uniforms.decay).toBe(0.96);
-      expect(e.uniforms.density).toBe(0.5);
-      expect(e.uniforms.weight).toBe(0.4);
-      expect(e.uniforms.samples).toBe(48);
-    }
+    expect(e.uniforms).toEqual({
+      kind: 'god-rays',
+      lightX: 0.5,
+      lightY: 0.1,
+      color: [1.0, 0.95, 0.8],
+      intensity: 0.6,
+      decay: 0.96,
+      density: 0.5,
+      weight: 0.4,
+      samples: 48,
+    });
   });
 
   test('createGodRays with partial uniforms respects overrides', () => {
     const e = createGodRays('my-rays', { intensity: 0.9, lightX: 0.2 });
     expect(e.id).toBe('my-rays');
-    if (e.uniforms.kind === 'god-rays') {
-      expect(e.uniforms.intensity).toBe(0.9);
-      expect(e.uniforms.lightX).toBe(0.2);
-      // un-overridden fields keep defaults
-      expect(e.uniforms.lightY).toBe(0.1);
-      expect(e.uniforms.color).toEqual([1.0, 0.95, 0.8]);
-      expect(e.uniforms.decay).toBe(0.96);
-      expect(e.uniforms.density).toBe(0.5);
-      expect(e.uniforms.weight).toBe(0.4);
-      expect(e.uniforms.samples).toBe(48);
-    }
+    // intensity and lightX are overridden; the other fields keep their defaults.
+    expect(e.uniforms).toEqual({
+      kind: 'god-rays',
+      lightX: 0.2,
+      lightY: 0.1,
+      color: [1.0, 0.95, 0.8],
+      intensity: 0.9,
+      decay: 0.96,
+      density: 0.5,
+      weight: 0.4,
+      samples: 48,
+    });
   });
 
   test('packUniforms layout — all 12 slots in shader declaration order', () => {

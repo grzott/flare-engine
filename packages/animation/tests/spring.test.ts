@@ -104,7 +104,6 @@ describe('updateSpring — any dt (#135)', () => {
     [1, 0],
     [0.5, 3],
   ];
-  const HUGE_DT_CONFIGS = CONFIGS.filter(([name]) => name !== 'underdamped' && name !== 'heavy');
 
   function energy(s: Spring): number {
     const x = s.value - s.target;
@@ -145,7 +144,7 @@ describe('updateSpring — any dt (#135)', () => {
     }
   }
 
-  for (const [name, cfg] of CONFIGS.slice(0, 4)) {
+  for (const [name, cfg] of CONFIGS) {
     it(`15 steps of 1/60 s equal one step of 0.25 s: ${name}`, () => {
       const fine = spring(100, 0, cfg);
       const coarse = spring(100, 0, cfg);
@@ -172,19 +171,19 @@ describe('updateSpring — any dt (#135)', () => {
       return s;
     };
     const crit = after(1);
-    for (const zeta of [1 - 1e-7, 1 + 1e-7]) {
-      const s = after(zeta);
-      expectWithin(s.value, crit.value, 1e-6);
-      expectWithin(s.velocity, crit.velocity, 1e-6);
-    }
-    for (const zeta of [1 - 1e-3, 1 + 1e-3]) {
-      const s = after(zeta);
-      expectWithin(s.value, crit.value, 1e-3);
-      expectWithin(s.velocity, crit.velocity, 1e-3);
+    // 2e-6 and 1e-5 sit just outside the 1e-6 band the source solves as critical, where the
+    // under/overdamped forms nearly divide by zero. At ω0·dt = 1 the solution moves by less
+    // than |ζ − 1| relative, so the offset itself is the tolerance.
+    for (const offset of [1e-7, 2e-6, 1e-5, 1e-3]) {
+      for (const zeta of [1 - offset, 1 + offset]) {
+        const s = after(zeta);
+        expectWithin(s.value, crit.value, offset);
+        expectWithin(s.velocity, crit.velocity, offset);
+      }
     }
   });
 
-  for (const [name, cfg] of HUGE_DT_CONFIGS) {
+  for (const [name, cfg] of CONFIGS) {
     it(`a 1000 s step lands exactly at rest: ${name}`, () => {
       const s = spring(1, 0, cfg);
       updateSpring(s, 1e3);
@@ -210,6 +209,44 @@ describe('updateSpring — any dt (#135)', () => {
     const h = 1e-5;
     const central = (xOf(0.1 + h) - xOf(0.1 - h)) / (2 * h);
     expect(Math.abs(s.velocity - central)).toBeLessThanOrEqual(1e-6);
+  });
+
+  it('matches the textbook critically damped solution', () => {
+    const s = spring(1, 0, { stiffness: 100, damping: 20, mass: 1 });
+    updateSpring(s, 0.1);
+    // ω0·t = 1: x = (1 + 1)·e⁻¹, v = −ω0·e⁻¹
+    expect(Math.abs(s.value - 2 / Math.E)).toBeLessThanOrEqual(1e-12);
+    expect(Math.abs(s.velocity + 10 / Math.E)).toBeLessThanOrEqual(1e-12);
+  });
+
+  it('matches the textbook overdamped solution', () => {
+    const k = 100;
+    const c = 100;
+    const m = 1;
+    const t = 0.1;
+    // Roots of m·r² + c·r + k = 0; from rest at x = 1 the solution is
+    // x = (rFast·e^(rSlow·t) − rSlow·e^(rFast·t)) / (rFast − rSlow).
+    const disc = Math.sqrt(c * c - 4 * m * k);
+    const rSlow = (-c + disc) / (2 * m);
+    const rFast = (-c - disc) / (2 * m);
+    const eSlow = Math.exp(rSlow * t);
+    const eFast = Math.exp(rFast * t);
+    const s = spring(1, 0, { stiffness: k, damping: c, mass: m });
+    updateSpring(s, t);
+    expect(
+      Math.abs(s.value - (rFast * eSlow - rSlow * eFast) / (rFast - rSlow)),
+    ).toBeLessThanOrEqual(1e-12);
+    expect(
+      Math.abs(s.velocity - (rSlow * rFast * (eSlow - eFast)) / (rFast - rSlow)),
+    ).toBeLessThanOrEqual(1e-12);
+  });
+
+  it('drifts at constant velocity with zero stiffness and zero damping', () => {
+    const s = spring(1, 5, { stiffness: 0, damping: 0 });
+    s.velocity = 4;
+    updateSpring(s, 0.5);
+    expect(s.value).toBe(3);
+    expect(s.velocity).toBe(4);
   });
 
   it('decays velocity exponentially with zero stiffness (pure damping)', () => {

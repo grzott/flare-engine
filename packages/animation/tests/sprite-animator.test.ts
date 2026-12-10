@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { SpriteSheet } from '@flare-engine/assets';
+import { addAnimation } from '@flare-engine/assets';
 import {
   createSpriteAnimator,
   getCurrentFrame,
@@ -59,9 +60,19 @@ describe('SpriteAnimator', () => {
     const state = createSpriteAnimator(makeSheet());
     playAnimation(state, 'walk');
 
-    // Advance through all 3 frames + some
-    updateAnimator(state, 0.35); // 0.35 / 0.1 = 3.5 frames → wraps to frame 0.5
-    expect(state.frameIndex).toBeLessThan(3);
+    updateAnimator(state, 0.35); // 3.5 frames of a 3-frame loop
+    expect(state.frameIndex).toBe(0);
+    expect(getCurrentFrame(state)!.name).toBe('walk_0');
+    expect(state.finished).toBe(false);
+  });
+
+  it('keeps advancing past frame 0 after the loop wraps', () => {
+    const state = createSpriteAnimator(makeSheet());
+    playAnimation(state, 'walk');
+
+    updateAnimator(state, 0.45); // 4.5 frames of a 3-frame loop
+    expect(state.frameIndex).toBe(1);
+    expect(getCurrentFrame(state)!.name).toBe('walk_1');
     expect(state.finished).toBe(false);
   });
 
@@ -135,23 +146,9 @@ describe('SpriteAnimator', () => {
     expect(updateAnimator(state, 0.1)).toBeNull();
   });
 
-  it('throws when frameDuration is 0', () => {
-    const frames = [{ name: 'f0', x: 0, y: 0, w: 32, h: 32 }];
-    const animations = new Map([
-      ['bad', { name: 'bad', frameIndices: [0], frameDuration: 0, loop: true }],
-    ]);
-    const sheet: SpriteSheet = { frames, frameMap: new Map([['f0', 0]]), animations };
-    const state = createSpriteAnimator(sheet);
-    playAnimation(state, 'bad');
-    expect(() => updateAnimator(state, 0.016)).toThrow('updateAnimator: frameDuration must be > 0');
-  });
-
-  it('throws when frameDuration is negative', () => {
-    const frames = [{ name: 'f0', x: 0, y: 0, w: 32, h: 32 }];
-    const animations = new Map([
-      ['bad', { name: 'bad', frameIndices: [0], frameDuration: -1, loop: true }],
-    ]);
-    const sheet: SpriteSheet = { frames, frameMap: new Map([['f0', 0]]), animations };
+  it.each([0, -1])('throws when frameDuration is %d', (frameDuration) => {
+    const sheet = makeSheet();
+    addAnimation(sheet, 'bad', [0], frameDuration);
     const state = createSpriteAnimator(sheet);
     playAnimation(state, 'bad');
     expect(() => updateAnimator(state, 0.016)).toThrow('updateAnimator: frameDuration must be > 0');

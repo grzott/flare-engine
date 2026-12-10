@@ -1,22 +1,48 @@
 import { describe, expect, test } from 'bun:test';
 import { EffectChain } from '../src/chain.js';
-import { createBloom, createVignette } from '../src/effect.js';
+import { createBloom, createChromaticAberration, createVignette } from '../src/effect.js';
 
 describe('EffectChain', () => {
-  test('add / remove / get', () => {
+  test('add appends the effect to the end of the chain', () => {
     const chain = new EffectChain();
     chain.add(createVignette('v'));
-    expect(chain.length).toBe(1);
-    expect(chain.get('v')?.id).toBe('v');
+    chain.add(createBloom('b'));
+    expect(chain.length).toBe(2);
+    expect(chain.all().map((e) => e.id)).toEqual(['v', 'b']);
+  });
+
+  test('get returns the stored effect object, or null when the id is absent', () => {
+    const chain = new EffectChain();
+    const v = createVignette('v');
+    const b = createBloom('b');
+    chain.add(v);
+    chain.add(b);
+
+    expect(chain.get('v')).toBe(v);
+    expect(chain.get('b')).toBe(b);
+    expect(chain.get('missing')).toBeNull();
+    expect(new EffectChain().get('v')).toBeNull();
+  });
+
+  test('remove of a present id returns true and takes the effect out', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('v'));
+    chain.add(createBloom('b'));
     expect(chain.remove('v')).toBe(true);
-    expect(chain.remove('v')).toBe(false);
-    expect(chain.length).toBe(0);
+    expect(chain.all().map((e) => e.id)).toEqual(['b']);
+  });
+
+  test('remove of an absent id returns false and leaves the chain alone', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('v'));
+    expect(chain.remove('missing')).toBe(false);
+    expect(chain.all().map((e) => e.id)).toEqual(['v']);
   });
 
   test('add rejects duplicate id', () => {
     const chain = new EffectChain();
     chain.add(createVignette('v'));
-    expect(() => chain.add(createVignette('v'))).toThrow();
+    expect(() => chain.add(createVignette('v'))).toThrow(/duplicate id "v"/);
   });
 
   test('insert clamps the index', () => {
@@ -44,16 +70,34 @@ describe('EffectChain', () => {
     expect(Array.from(chain.enabled())).toEqual([]);
   });
 
-  test('setUniforms updates values but rejects kind mismatch', () => {
+  test('setEnabled on an absent id changes nothing', () => {
+    const chain = new EffectChain();
+    const v = createVignette('v');
+    chain.add(v);
+    chain.setEnabled('missing', false);
+    expect(v.enabled).toBe(true);
+    expect(chain.length).toBe(1);
+  });
+
+  test('setUniforms replaces the uniforms of a same-kind effect', () => {
     const chain = new EffectChain();
     chain.add(createVignette('v'));
     chain.setUniforms('v', { kind: 'vignette', intensity: 0.9, radius: 0.5 });
-    const e = chain.get('v');
-    if (e && e.uniforms.kind === 'vignette') {
-      expect(e.uniforms.intensity).toBe(0.9);
-      expect(e.uniforms.radius).toBe(0.5);
-    }
-    expect(() => chain.setUniforms('v', { kind: 'bloom', threshold: 0.5, intensity: 1 })).toThrow();
+    expect(chain.get('v')?.uniforms).toEqual({ kind: 'vignette', intensity: 0.9, radius: 0.5 });
+  });
+
+  test('setUniforms rejects a kind mismatch and keeps the old uniforms', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('v'));
+    expect(() => chain.setUniforms('v', { kind: 'bloom', threshold: 0.5, intensity: 1 })).toThrow(
+      /cannot change kind of "v" from "vignette" to "bloom"/,
+    );
+    expect(chain.get('v')?.uniforms).toEqual({
+      kind: 'vignette',
+      intensity: 0.4,
+      radius: 0.8,
+      color: [0, 0, 0],
+    });
   });
 
   test('setUniforms on an unknown id is a no-op', () => {
@@ -141,5 +185,37 @@ describe('EffectChain', () => {
     const chain = new EffectChain();
     chain.setGlobalIntensity(1.5);
     expect(chain.globalIntensity).toBe(1.5);
+  });
+
+  function countFindCalls(run: () => void): number {
+    const proto = Array.prototype;
+    const find = proto.find;
+    let calls = 0;
+    proto.find = function (this: unknown[], ...args: Parameters<typeof find>) {
+      calls++;
+      return find.apply(this, args);
+    } as typeof find;
+    try {
+      run();
+    } finally {
+      proto.find = find;
+    }
+    return calls;
+  }
+
+  test('get, setEnabled and setUniforms do not go through Array.prototype.find', () => {
+    const chain = new EffectChain();
+    chain.add(createVignette('v'));
+    chain.add(createChromaticAberration('chrom', { amount: 0.01 }));
+
+    const calls = countFindCalls(() => {
+      chain.get('chrom');
+      chain.get('missing');
+      chain.setEnabled('chrom', false);
+      chain.setUniforms('chrom', { kind: 'chromatic-aberration', amount: 0.02 });
+    });
+
+    expect(calls).toBe(0);
+    expect(chain.get('chrom')?.enabled).toBe(false);
   });
 });

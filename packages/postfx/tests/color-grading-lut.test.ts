@@ -1,20 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { EffectChain } from '../src/chain.js';
-import { createColorGradingLut, createVignette } from '../src/effect.js';
+import { createBloom, createColorGradingLut, createVignette, type Effect } from '../src/effect.js';
 import { createNeutralLutBytes } from '../src/lut.js';
-import {
-  createPostFxRuntime,
-  type SkImageLike,
-  type SkiaPostFxModuleLike,
-  type SkiaRuntimeEffectLike,
-} from '../src/runtime.js';
-import { COLOR_GRADING_LUT_SKSL } from '../src/shaders.js';
+import { createPostFxRuntime, type SkImageLike } from '../src/runtime.js';
+import { createMockSkia } from './support/mock-skia.js';
 
 const mockLutImage: SkImageLike = {};
 
-function createMockSkia(): SkiaPostFxModuleLike {
-  const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
-  return { RuntimeEffect: { Make: () => fake } };
+function lutUniforms(effect: Effect) {
+  if (effect.uniforms.kind !== 'color-grading-lut') throw new Error('unexpected kind');
+  return effect.uniforms;
 }
 
 describe('color-grading-lut effect', () => {
@@ -22,21 +17,16 @@ describe('color-grading-lut effect', () => {
     const e = createColorGradingLut('color-grading-lut', { lut: mockLutImage });
     expect(e.id).toBe('color-grading-lut');
     expect(e.enabled).toBe(true);
-    expect(e.uniforms.kind).toBe('color-grading-lut');
-    if (e.uniforms.kind === 'color-grading-lut') {
-      expect(e.uniforms.intensity).toBe(1.0);
-    }
+    expect(lutUniforms(e).intensity).toBe(1.0);
   });
 
   test('createColorGradingLut respects intensity override', () => {
     const e = createColorGradingLut('color-grading-lut', { lut: mockLutImage, intensity: 0.5 });
-    if (e.uniforms.kind === 'color-grading-lut') {
-      expect(e.uniforms.intensity).toBe(0.5);
-    }
+    expect(lutUniforms(e).intensity).toBe(0.5);
   });
 
   test('packUniforms layout — single float', () => {
-    const skia = createMockSkia();
+    const { skia } = createMockSkia();
     const rt = createPostFxRuntime(skia);
     const e = createColorGradingLut('color-grading-lut', { lut: mockLutImage });
     const packed = rt.packUniforms(e, 800, 600);
@@ -45,7 +35,7 @@ describe('color-grading-lut effect', () => {
   });
 
   test('scaleIntensity via buildPass scales intensity', () => {
-    const skia = createMockSkia();
+    const { skia } = createMockSkia();
     const rt = createPostFxRuntime(skia);
     const chain = new EffectChain();
     chain.add(createColorGradingLut('lut', { lut: mockLutImage, intensity: 1.0 }));
@@ -56,7 +46,7 @@ describe('color-grading-lut effect', () => {
 
   test('buildPass children — lut image threaded through', () => {
     const mockImg: SkImageLike = {};
-    const skia = createMockSkia();
+    const { skia } = createMockSkia();
     const rt = createPostFxRuntime(skia);
     const chain = new EffectChain();
     chain.add(createColorGradingLut('lut', { lut: mockImg }));
@@ -65,25 +55,22 @@ describe('color-grading-lut effect', () => {
     expect(passes[0]?.children[0]).toBe(mockImg);
   });
 
-  test('buildPass — built-in effects keep EMPTY_CHILDREN sentinel after LUT is added', () => {
-    const skia = createMockSkia();
+  test('buildPass — childless passes around a LUT pass share one empty children array', () => {
+    const { skia } = createMockSkia();
     const rt = createPostFxRuntime(skia);
     const chain = new EffectChain();
     chain.add(createVignette('v'));
     chain.add(createColorGradingLut('lut', { lut: mockLutImage }));
+    chain.add(createBloom('b'));
     const passes = rt.buildPass(chain, 800, 600);
-    expect(passes.length).toBe(2);
+    expect(passes.length).toBe(3);
     const vignette = passes[0];
     const lut = passes[1];
+    const bloom = passes[2];
     expect(vignette?.children.length).toBe(0);
     expect(lut?.children.length).toBe(1);
     expect(vignette?.children).not.toBe(lut?.children);
-  });
-
-  test('COLOR_GRADING_LUT_SKSL — non-empty and references lut uniform', () => {
-    expect(COLOR_GRADING_LUT_SKSL.length).toBeGreaterThan(0);
-    expect(COLOR_GRADING_LUT_SKSL).toContain('uniform shader lut');
-    expect(COLOR_GRADING_LUT_SKSL).toContain('uniform float intensity');
+    expect(bloom?.children).toBe(vignette?.children);
   });
 
   test('createNeutralLutBytes — correct buffer size', () => {

@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { Color } from '@flare-engine/math';
 import { ParticleEmitter } from '../src/particle-emitter.js';
 
 describe('ParticleEmitter', () => {
-  it('creates an emitter with config', () => {
+  test('creates an emitter with config', () => {
     const emitter = new ParticleEmitter({
       rate: 100,
       lifetime: 1,
@@ -16,7 +16,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(0);
   });
 
-  it('emits particles over time based on rate', () => {
+  test('emits particles over time based on rate', () => {
     const emitter = new ParticleEmitter({
       rate: 10,
       lifetime: 2,
@@ -28,7 +28,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(10);
   });
 
-  it('positions particles at emitter origin', () => {
+  test('positions particles at emitter origin', () => {
     const emitter = new ParticleEmitter({
       rate: 1,
       lifetime: 2,
@@ -44,7 +44,7 @@ describe('ParticleEmitter', () => {
     expect(p.y).toBe(200);
   });
 
-  it('respects direction and speed', () => {
+  test('respects direction and speed', () => {
     const emitter = new ParticleEmitter({
       rate: 1,
       lifetime: 2,
@@ -54,11 +54,11 @@ describe('ParticleEmitter', () => {
     });
     emitter.update(1); // emit 1 particle
     const p = emitter.pool.particles[0]!;
-    expect(p.vx).toBeCloseTo(100, 1);
-    expect(p.vy).toBeCloseTo(0, 1);
+    expect(p.vx).toBe(100);
+    expect(p.vy).toBe(0);
   });
 
-  it('applies gravity to particles', () => {
+  test('applies gravity to particles', () => {
     const emitter = new ParticleEmitter({
       rate: 1,
       lifetime: 2,
@@ -69,11 +69,12 @@ describe('ParticleEmitter', () => {
     });
     emitter.update(1); // emit + update
     const p = emitter.pool.particles[0]!;
-    // After 1 frame with gravity, vy should be positive
-    expect(p.vy).toBeGreaterThan(0);
+    // One 1 s step at 100 px/s²: velocity gains 100, then position moves by it.
+    expect(p.vy).toBe(100);
+    expect(p.y).toBe(100);
   });
 
-  it('respects maxParticles limit', () => {
+  test('respects maxParticles limit', () => {
     const emitter = new ParticleEmitter(
       {
         rate: 1000,
@@ -89,7 +90,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(5);
   });
 
-  it('does not emit when emitting is false', () => {
+  test('does not emit when emitting is false', () => {
     const emitter = new ParticleEmitter({
       rate: 100,
       lifetime: 1,
@@ -102,7 +103,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(0);
   });
 
-  it('burst emits a specified number of particles', () => {
+  test('burst emits a specified number of particles', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 1,
@@ -114,7 +115,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(20);
   });
 
-  it('burst respects maxParticles', () => {
+  test('burst respects maxParticles', () => {
     const emitter = new ParticleEmitter(
       {
         rate: 0,
@@ -130,7 +131,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(3);
   });
 
-  it('applies start/end colors', () => {
+  test('applies start/end colors', () => {
     const emitter = new ParticleEmitter({
       rate: 1,
       lifetime: 2,
@@ -148,7 +149,7 @@ describe('ParticleEmitter', () => {
     expect(p.endG).toBe(1);
   });
 
-  it('applies startSize and endSize', () => {
+  test('applies startSize and endSize', () => {
     const emitter = new ParticleEmitter({
       rate: 1,
       lifetime: 2,
@@ -164,7 +165,7 @@ describe('ParticleEmitter', () => {
     expect(p.endSize).toBe(2);
   });
 
-  it('reset clears particles and stops emission', () => {
+  test('reset clears particles and stops emission', () => {
     const emitter = new ParticleEmitter({
       rate: 100,
       lifetime: 10,
@@ -179,7 +180,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.emitting).toBe(false);
   });
 
-  it('removes particles when lifetime expires', () => {
+  test('removes particles when lifetime expires', () => {
     const emitter = new ParticleEmitter({
       rate: 10,
       lifetime: 0.5,
@@ -196,7 +197,7 @@ describe('ParticleEmitter', () => {
     expect(emitter.pool.activeCount).toBe(0);
   });
 
-  it('emits with spread cone', () => {
+  test('emits with spread cone', () => {
     const emitter = new ParticleEmitter({
       rate: 100,
       lifetime: 2,
@@ -218,7 +219,7 @@ describe('ParticleEmitter', () => {
 });
 
 describe('ParticleEmitter cap enforcement', () => {
-  it('burst never exceeds cap — no allocation past cap', () => {
+  test('burst never exceeds cap — no allocation past cap', () => {
     const cap = 5;
     const emitter = new ParticleEmitter(
       { rate: 0, lifetime: 10, speed: 0, direction: 0, spread: 0 },
@@ -231,7 +232,7 @@ describe('ParticleEmitter cap enforcement', () => {
     expect(emitter.pool.activeCount).toBe(cap);
   });
 
-  it('update loop never exceeds cap', () => {
+  test('update loop never exceeds cap', () => {
     const cap = 7;
     const emitter = new ParticleEmitter(
       { rate: 10000, lifetime: 10, speed: 0, direction: 0, spread: 0 },
@@ -243,7 +244,7 @@ describe('ParticleEmitter cap enforcement', () => {
     expect(emitter.pool.activeCount).toBe(cap);
   });
 
-  it('cap from config.maxParticles when no opts provided', () => {
+  test('cap from config.maxParticles when no opts provided', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -256,7 +257,7 @@ describe('ParticleEmitter cap enforcement', () => {
     expect(emitter.pool.activeCount).toBe(4);
   });
 
-  it('opts.maxParticles wins over a smaller config.maxParticles too', () => {
+  test('opts.maxParticles wins over a smaller config.maxParticles too', () => {
     const emitter = new ParticleEmitter(
       { rate: 0, lifetime: 10, speed: 0, direction: 0, spread: 0, maxParticles: 3 },
       { maxParticles: 8 },
@@ -265,7 +266,7 @@ describe('ParticleEmitter cap enforcement', () => {
     expect(emitter.pool.activeCount).toBe(8);
   });
 
-  it('caps at 256 when neither config nor opts sets maxParticles', () => {
+  test('caps at 256 when neither config nor opts sets maxParticles', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -277,7 +278,7 @@ describe('ParticleEmitter cap enforcement', () => {
     expect(emitter.pool.activeCount).toBe(256);
   });
 
-  it('drops the emission backlog when the cap is hit', () => {
+  test('drops the emission backlog when the cap is hit', () => {
     const emitter = new ParticleEmitter(
       { rate: 8, lifetime: 100, speed: 0, direction: 0, spread: 0 },
       { maxParticles: 2 },
@@ -294,7 +295,7 @@ describe('ParticleEmitter cap enforcement', () => {
 });
 
 describe('ParticleEmitter emission contracts', () => {
-  it('carries fractional emission across updates', () => {
+  test('carries fractional emission across updates', () => {
     const emitter = new ParticleEmitter({
       rate: 4,
       lifetime: 100,
@@ -313,7 +314,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(emitter.pool.activeCount).toBe(2);
   });
 
-  it('keeps every velocity inside direction +/- spread, on both sides of direction', () => {
+  test('keeps every velocity inside direction +/- spread, on both sides of direction', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -339,7 +340,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan((9 * Math.PI) / 16);
   });
 
-  it('draws speed between speed and speedMax', () => {
+  test('draws speed between speed and speedMax', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -363,7 +364,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(125);
   });
 
-  it('draws lifetime between lifetime and lifetimeMax', () => {
+  test('draws lifetime between lifetime and lifetimeMax', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 1,
@@ -387,7 +388,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(2.5);
   });
 
-  it('uses lifetime exactly when lifetimeMax is not set', () => {
+  test('uses lifetime exactly when lifetimeMax is not set', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 1.5,
@@ -402,7 +403,7 @@ describe('ParticleEmitter emission contracts', () => {
     }
   });
 
-  it('applies angularVelocity and spins the particle with it', () => {
+  test('applies angularVelocity and spins the particle with it', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -419,7 +420,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(p.rotation).toBe(1);
   });
 
-  it('draws angular velocity between angularVelocity and angularVelocityMax', () => {
+  test('draws angular velocity between angularVelocity and angularVelocityMax', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -443,7 +444,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(5);
   });
 
-  it('treats angularVelocityMax: 0 as the upper bound of a negative range', () => {
+  test('treats angularVelocityMax: 0 as the upper bound of a negative range', () => {
     const emitter = new ParticleEmitter(
       {
         rate: 0,
@@ -470,7 +471,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(-0.5);
   });
 
-  it('treats speedMax: 0 as a bound, for a point emitter and a shaped one', () => {
+  test('treats speedMax: 0 as a bound, for a point emitter and a shaped one', () => {
     for (const shape of [undefined, { kind: 'circle', radius: 10 }] as const) {
       const emitter = new ParticleEmitter(
         { rate: 0, lifetime: 10, speed: 50, speedMax: 0, direction: 0, spread: 0, shape },
@@ -491,7 +492,7 @@ describe('ParticleEmitter emission contracts', () => {
     }
   });
 
-  it('treats lifetimeMax: 0 as a bound', () => {
+  test('treats lifetimeMax: 0 as a bound', () => {
     const emitter = new ParticleEmitter(
       { rate: 0, lifetime: 2, lifetimeMax: 0, speed: 0, direction: 0, spread: 0 },
       { seed: 42 },
@@ -511,7 +512,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(max).toBeGreaterThan(1.5);
   });
 
-  it('fills size, alpha, colour and spin defaults when the config omits them', () => {
+  test('fills size, alpha, colour and spin defaults when the config omits them', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -530,7 +531,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(p.rotation).toBe(0);
   });
 
-  it('applies startAlpha and endAlpha', () => {
+  test('applies startAlpha and endAlpha', () => {
     const emitter = new ParticleEmitter({
       rate: 0,
       lifetime: 10,
@@ -546,7 +547,7 @@ describe('ParticleEmitter emission contracts', () => {
     expect(p.endAlpha).toBe(0.2);
   });
 
-  it('starts a recycled particle at rotation 0', () => {
+  test('starts a recycled particle at rotation 0', () => {
     const emitter = new ParticleEmitter(
       { rate: 0, lifetime: 1, speed: 0, direction: 0, spread: 0, angularVelocity: 4 },
       { maxParticles: 1 },
@@ -566,14 +567,10 @@ describe('ParticleEmitter emission contracts', () => {
 });
 
 describe('ParticleEmitter seed / reseed', () => {
-  it('same seed produces identical burst velocity sequence', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 100,
-      direction: 0,
-      spread: Math.PI,
-    };
+  const config = { rate: 0, lifetime: 10, speed: 100, direction: 0, spread: Math.PI };
+  const rangedConfig = { ...config, speed: 50, speedMax: 150 };
+
+  test('same seed produces identical burst velocity sequence', () => {
     const a = new ParticleEmitter(config, { seed: 42, maxParticles: 20 });
     const b = new ParticleEmitter(config, { seed: 42, maxParticles: 20 });
     a.burst(20);
@@ -587,14 +584,7 @@ describe('ParticleEmitter seed / reseed', () => {
     }
   });
 
-  it('different seeds produce different sequences', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 100,
-      direction: 0,
-      spread: Math.PI,
-    };
+  test('different seeds produce different sequences', () => {
     const a = new ParticleEmitter(config, { seed: 1, maxParticles: 10 });
     const b = new ParticleEmitter(config, { seed: 99999, maxParticles: 10 });
     a.burst(10);
@@ -610,14 +600,7 @@ describe('ParticleEmitter seed / reseed', () => {
     expect(differs).toBe(true);
   });
 
-  it('reseed restarts the sequence identically to a fresh emitter', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 100,
-      direction: 0,
-      spread: Math.PI,
-    };
+  test('reseed restarts the sequence identically to a fresh emitter', () => {
     const fresh = new ParticleEmitter(config, { seed: 7, maxParticles: 10 });
     fresh.burst(10);
     const freshVx = fresh.pool.particles.map((p) => p.vx);
@@ -634,16 +617,8 @@ describe('ParticleEmitter seed / reseed', () => {
     expect(reseededVx).toEqual(freshVx);
   });
 
-  it('seed 0 is normalized — RNG is non-degenerate (not a dead fixed point)', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 50,
-      speedMax: 150,
-      direction: 0,
-      spread: Math.PI,
-    };
-    const emitter = new ParticleEmitter(config, { seed: 0, maxParticles: 20 });
+  test('seed 0 is normalized — RNG is non-degenerate (not a dead fixed point)', () => {
+    const emitter = new ParticleEmitter(rangedConfig, { seed: 0, maxParticles: 20 });
     emitter.burst(10);
     const particles = emitter.pool.particles;
     const vxValues = new Set(particles.map((p) => p.vx));
@@ -652,25 +627,23 @@ describe('ParticleEmitter seed / reseed', () => {
       expect(Number.isFinite(p.vx)).toBe(true);
       expect(Number.isFinite(p.vy)).toBe(true);
     }
-    // reseed(0) also normalizes
-    emitter.pool.clear();
-    emitter.emitting = true;
-    emitter.reseed(0);
-    emitter.burst(10);
-    const vxAfterReseed = new Set(emitter.pool.particles.map((p) => p.vx));
-    expect(vxAfterReseed.size).toBeGreaterThan(1);
   });
 
-  it('negative seeds are normalized — RNG is non-degenerate', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 50,
-      speedMax: 150,
-      direction: 0,
-      spread: Math.PI,
-    };
-    const emitter = new ParticleEmitter(config, { seed: -42, maxParticles: 20 });
+  test('reseed(0) is normalized — RNG is non-degenerate', () => {
+    const emitter = new ParticleEmitter(rangedConfig, { seed: 42, maxParticles: 20 });
+    emitter.reseed(0);
+    emitter.burst(10);
+    const particles = emitter.pool.particles;
+    const vxValues = new Set(particles.map((p) => p.vx));
+    expect(vxValues.size).toBeGreaterThan(1);
+    for (const p of particles) {
+      expect(Number.isFinite(p.vx)).toBe(true);
+      expect(Number.isFinite(p.vy)).toBe(true);
+    }
+  });
+
+  test('negative seeds are normalized — RNG is non-degenerate', () => {
+    const emitter = new ParticleEmitter(rangedConfig, { seed: -42, maxParticles: 20 });
     emitter.burst(10);
     const vxValues = new Set(emitter.pool.particles.map((p) => p.vx));
     expect(vxValues.size).toBeGreaterThan(1);
@@ -679,16 +652,8 @@ describe('ParticleEmitter seed / reseed', () => {
     }
   });
 
-  it('seed 2147483647 (modulus — dead point) is normalized', () => {
-    const config = {
-      rate: 0,
-      lifetime: 10,
-      speed: 50,
-      speedMax: 150,
-      direction: 0,
-      spread: Math.PI,
-    };
-    const emitter = new ParticleEmitter(config, { seed: 2147483647, maxParticles: 20 });
+  test('seed 2147483647 (modulus — dead point) is normalized', () => {
+    const emitter = new ParticleEmitter(rangedConfig, { seed: 2147483647, maxParticles: 20 });
     emitter.burst(10);
     const vxValues = new Set(emitter.pool.particles.map((p) => p.vx));
     expect(vxValues.size).toBeGreaterThan(1);

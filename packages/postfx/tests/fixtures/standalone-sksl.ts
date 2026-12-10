@@ -1,4 +1,4 @@
-// Byte-exact copies of the standalone shader strings as shipped in 0.4.11.
+// Byte-exact copies of the standalone shader strings as shipped in 0.4.11, and of the composite.
 // The exported strings are the contract: change one only on purpose, and update its copy here.
 
 export const BLOOM_SKSL_SNAPSHOT = `
@@ -286,5 +286,175 @@ half4 main(float2 coord) {
   float falloff = 1.0 - smoothstep(0.0, 1.2, dist);
   half shaft = half(shafts * falloff * intensity * 0.35);
   return half4(scene.rgb + half3(shaft * 0.95, shaft * 0.9, shaft * 0.6), scene.a);
+}
+`;
+
+// The single-pass composite. Its weather branches repeat the standalone weather bodies under the
+// composite's uniform names, so a weather change shows up here and in the standalone copy above.
+export const COMPOSITE_SKSL_SNAPSHOT = `
+uniform shader src;
+
+uniform float2 resolution;
+uniform float vignetteIntensity;
+uniform float vignetteRadius;
+uniform float3 vignetteColor;
+uniform float bloomThreshold;
+uniform float bloomIntensity;
+uniform float flashIntensity;
+uniform float chromaAmount;
+uniform float crtScanlineIntensity;
+uniform float crtCurvature;
+uniform float crtEnabled;
+uniform float weatherKind;
+uniform float weatherIntensity;
+uniform float weatherDirection;
+uniform float weatherScrollX;
+uniform float weatherScrollY;
+uniform float3 weatherColor;
+uniform float weatherDensity;
+uniform float weatherStreakLen;
+
+float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float vnoise(float2 p) {
+  float2 i = floor(p); float2 f = fract(p);
+  float2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), u.x),
+             mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(float2 p) { return vnoise(p) * 0.6 + vnoise(p * 2.3) * 0.4; }
+
+half4 main(float2 coord) {
+  // --- chromatic aberration ---
+  float2 uv = coord / resolution;
+  float2 chromaOffset = (uv - 0.5) * chromaAmount;
+  half r = src.eval((uv - chromaOffset) * resolution).r;
+  half g = src.eval(coord).g;
+  half b = src.eval((uv + chromaOffset) * resolution).b;
+  half3 c = half3(r, g, b);
+
+  // --- CRT ---
+  float2 crtCentered = uv - 0.5;
+  float2 crtWarp = crtCentered * (1.0 + dot(crtCentered, crtCentered) * crtCurvature);
+  float2 crtUv = crtWarp + 0.5;
+  float crtMask = float(crtUv.x >= 0.0 && crtUv.x <= 1.0 && crtUv.y >= 0.0 && crtUv.y <= 1.0);
+  {
+    float2 chromaOffsetCrt = (crtUv - 0.5) * chromaAmount;
+    half rCrt = src.eval((crtUv - chromaOffsetCrt) * resolution).r;
+    half gCrt = src.eval(crtUv * resolution).g;
+    half bCrt = src.eval((crtUv + chromaOffsetCrt) * resolution).b;
+    half3 crtColor = half3(rCrt, gCrt, bCrt);
+    float scan = 0.5 + 0.5 * sin(crtUv.y * resolution.y * 3.14159);
+    float dim = mix(1.0, scan, crtScanlineIntensity);
+    half3 crtResult = crtColor * half(dim);
+    c = mix(c, mix(half3(0.0), crtResult, half(crtMask)), half(crtEnabled));
+  }
+
+  // --- bloom ---
+  float luma = dot(c, half3(0.299, 0.587, 0.114));
+  float bloomMask = smoothstep(bloomThreshold, 1.0, luma);
+  c = c + c * half(bloomMask * bloomIntensity);
+
+  // --- weather ---
+  {
+    float wk = weatherKind;
+    if (wk >= 0.5 && wk < 1.5) {
+      // rain — falling sawtooth streaks, 2 parallax layers, alpha-over blend
+      // weatherScrollY is normalized [0,1) fall phase (increment speed*dt/screenH each tick)
+      float aspect = resolution.x / resolution.y;
+      float rad = weatherDirection * 3.14159 / 180.0;
+      float sinA = sin(rad);
+      float cosA = cos(rad);
+      // aspect-corrected rotated axes: fallAxis along drop travel, perpAxis across
+      float perpAxis = (cosA * uv.x - sinA * uv.y) * aspect;
+      float fallAxis = sinA * uv.x + cosA * uv.y;
+
+      float coverage = 0.0;
+
+      // near layer — COLS=45, tiling=6, brightness=1.0
+      {
+        float COLS = 45.0;
+        float tiling = 6.0;
+        float brightness = 1.0;
+        float cid = floor(perpAxis * COLS);
+        float colHash = hash(float2(cid, 0.0));
+        if (colHash < weatherDensity) {
+          float phase = hash(float2(cid, 1.0));
+          float colBright = brightness * (0.6 + hash(float2(cid, 2.0)) * 0.4);
+          float center = 0.5 + (hash(float2(cid, 3.0)) - 0.5) * 0.4;
+          float seg = fract(fallAxis * tiling - weatherScrollY + phase);
+          float coverageY = smoothstep(weatherStreakLen, 0.0, seg);
+          float width = 0.04;
+          float xMask = smoothstep(width, 0.0, abs(fract(perpAxis * COLS) - center));
+          coverage = max(coverage, coverageY * xMask * colBright);
+        }
+      }
+
+      // far layer — COLS=85, tiling=11, brightness=0.5
+      {
+        float COLS = 85.0;
+        float tiling = 11.0;
+        float brightness = 0.5;
+        float cid = floor(perpAxis * COLS);
+        float colHash = hash(float2(cid, 10.0));
+        if (colHash < weatherDensity) {
+          float phase = hash(float2(cid, 11.0));
+          float colBright = brightness * (0.6 + hash(float2(cid, 12.0)) * 0.4);
+          float center = 0.5 + (hash(float2(cid, 13.0)) - 0.5) * 0.4;
+          float seg = fract(fallAxis * tiling - weatherScrollY + phase);
+          float coverageY = smoothstep(weatherStreakLen, 0.0, seg);
+          float width = 0.03;
+          float xMask = smoothstep(width, 0.0, abs(fract(perpAxis * COLS) - center));
+          coverage = max(coverage, coverageY * xMask * colBright);
+        }
+      }
+
+      c = mix(c, half3(weatherColor), half(coverage * weatherIntensity));
+    } else if (wk >= 1.5 && wk < 2.5) {
+      // sun-shaft
+      float rad = weatherDirection * 3.14159 / 180.0;
+      float2 src_point = float2(0.5 + sin(rad) * 0.3, -0.05);
+      float2 toFrag = uv - src_point;
+      float angle = atan(toFrag.x, toFrag.y);
+      float shafts = 0.5 + 0.5 * sin(angle * 8.0);
+      float dist = length(toFrag);
+      float falloff = 1.0 - smoothstep(0.0, 1.2, dist);
+      half shaft = half(shafts * falloff * weatherIntensity * 0.35);
+      c = c + half3(shaft * 0.95, shaft * 0.9, shaft * 0.6);
+    } else if (wk >= 2.5 && wk < 3.5) {
+      // dark-vignette
+      float2 uvShift = uv - 0.5;
+      float d = length(uvShift);
+      float v = smoothstep(0.3, 0.85, d);
+      half dark = half(v * weatherIntensity);
+      c = c * (1.0 - dark);
+    } else if (wk >= 3.5) {
+      // clouds
+      // weatherDirection=0 → pure horizontal scroll (cos=1, sin=0), matching the pre-weatherDirection default.
+      float rad = weatherDirection * 3.14159 / 180.0;
+      float2 scrollDir = float2(cos(rad), sin(rad));
+      float2 cloudUv = float2(
+        uv.x + weatherScrollX * scrollDir.x / resolution.x,
+        uv.y * 0.5 + weatherScrollX * scrollDir.y / resolution.y
+      );
+      float cloud = fbm(cloudUv * 3.0);
+      float heightFade = smoothstep(0.6, 0.2, uv.y);
+      float alpha = cloud * heightFade * weatherIntensity * 0.5;
+      half3 cloudColor = half3(0.9, 0.9, 0.95);
+      c = mix(c, cloudColor, half(alpha));
+    }
+  }
+
+  // --- grayscale flash ---
+  float lumaFlash = dot(c, half3(0.299, 0.587, 0.114));
+  half3 gray = half3(lumaFlash);
+  c = mix(c, gray, half(flashIntensity));
+
+  // --- vignette ---
+  float2 vigCentered = uv - 0.5;
+  float vigD = length(vigCentered);
+  float vigV = smoothstep(vignetteRadius, vignetteRadius * 0.5, vigD);
+  c = mix(half3(vignetteColor), c, half(mix(1.0 - vignetteIntensity, 1.0, vigV)));
+
+  return half4(c, 1.0);
 }
 `;

@@ -4,64 +4,7 @@ import type { ParticleBatchLike, ParticleFrameLike } from '../src/draw-particles
 import { drawParticles } from '../src/draw-particles.js';
 import { ParticleEmitter } from '../src/particle-emitter.js';
 import { ParticlePool } from '../src/particle-pool.js';
-
-/** Records every drawRaw call so tests can assert on what was queued. */
-interface RecordedDraw {
-  image: unknown;
-  srcX: number;
-  srcY: number;
-  srcW: number;
-  srcH: number;
-  dstX: number;
-  dstY: number;
-  dstW: number;
-  dstH: number;
-  effect: unknown;
-  anchorX: number | undefined;
-  anchorY: number | undefined;
-  alpha: number | undefined;
-  rotation: number | undefined;
-}
-
-function fakeBatch(): ParticleBatchLike & { readonly calls: RecordedDraw[] } {
-  const calls: RecordedDraw[] = [];
-  return {
-    calls,
-    drawRaw(
-      image,
-      srcX,
-      srcY,
-      srcW,
-      srcH,
-      dstX,
-      dstY,
-      dstW,
-      dstH,
-      effect,
-      anchorX,
-      anchorY,
-      alpha,
-      rotation,
-    ) {
-      calls.push({
-        image,
-        srcX,
-        srcY,
-        srcW,
-        srcH,
-        dstX,
-        dstY,
-        dstW,
-        dstH,
-        effect,
-        anchorX,
-        anchorY,
-        alpha,
-        rotation,
-      });
-    },
-  };
-}
+import { fakeBatch, midLifeParticle } from './support/fixtures.js';
 
 const FRAME: ParticleFrameLike = { x: 32, y: 64, w: 8, h: 8 };
 const IMAGE = { id: 'atlas' };
@@ -70,16 +13,7 @@ const IMAGE = { id: 'atlas' };
 function seededPool(count: number): ParticlePool {
   const pool = new ParticlePool(64);
   for (let i = 0; i < count; i++) {
-    const p = pool.acquire();
-    p.x = i * 10;
-    p.y = i * 5;
-    p.life = 1;
-    p.maxLife = 1;
-    p.startSize = 4;
-    p.endSize = 4;
-    p.startAlpha = 1;
-    p.endAlpha = 1;
-    p.rotation = i * 0.1;
+    midLifeParticle(pool, { x: i * 10, y: i * 5, rotation: i * 0.1 });
   }
   return pool;
 }
@@ -128,16 +62,7 @@ describe('drawParticles', () => {
 
   test('passes interpolated alpha and the particle rotation', () => {
     const pool = new ParticlePool(8);
-    const p = pool.acquire();
-    p.x = 0;
-    p.y = 0;
-    p.maxLife = 1;
-    p.life = 0.5; // halfway through life
-    p.startSize = 10;
-    p.endSize = 10;
-    p.startAlpha = 1;
-    p.endAlpha = 0;
-    p.rotation = 1.25;
+    midLifeParticle(pool, { startSize: 10, endSize: 10, endAlpha: 0, rotation: 1.25 });
 
     const batch = fakeBatch();
     drawParticles(pool, batch, IMAGE, FRAME);
@@ -147,16 +72,18 @@ describe('drawParticles', () => {
     expect(batch.calls[0]!.rotation).toBe(1.25);
   });
 
-  test('centres on the particle by default, and honours an explicit anchor', () => {
+  test('centres on the particle when no anchor is given', () => {
     const batch = fakeBatch();
     drawParticles(seededPool(1), batch, IMAGE, FRAME);
     expect(batch.calls[0]!.anchorX).toBe(0.5);
     expect(batch.calls[0]!.anchorY).toBe(0.5);
+  });
 
-    const topLeft = fakeBatch();
-    drawParticles(seededPool(1), topLeft, IMAGE, FRAME, { anchorX: 0, anchorY: 0 });
-    expect(topLeft.calls[0]!.anchorX).toBe(0);
-    expect(topLeft.calls[0]!.anchorY).toBe(0);
+  test('honours an explicit anchor', () => {
+    const batch = fakeBatch();
+    drawParticles(seededPool(1), batch, IMAGE, FRAME, { anchorX: 0, anchorY: 0 });
+    expect(batch.calls[0]!.anchorX).toBe(0);
+    expect(batch.calls[0]!.anchorY).toBe(0);
   });
 
   test('applies the same effect reference to every particle', () => {
@@ -172,29 +99,9 @@ describe('drawParticles', () => {
 
   test('skips particles that would draw nothing', () => {
     const pool = new ParticlePool(8);
-    const visible = pool.acquire();
-    visible.maxLife = 1;
-    visible.life = 1;
-    visible.startSize = 4;
-    visible.endSize = 4;
-    visible.startAlpha = 1;
-    visible.endAlpha = 1;
-
-    const shrunk = pool.acquire();
-    shrunk.maxLife = 1;
-    shrunk.life = 1;
-    shrunk.startSize = 0;
-    shrunk.endSize = 0;
-    shrunk.startAlpha = 1;
-    shrunk.endAlpha = 1;
-
-    const faded = pool.acquire();
-    faded.maxLife = 1;
-    faded.life = 1;
-    faded.startSize = 4;
-    faded.endSize = 4;
-    faded.startAlpha = 0;
-    faded.endAlpha = 0;
+    midLifeParticle(pool);
+    midLifeParticle(pool, { startSize: 0, endSize: 0 });
+    midLifeParticle(pool, { startAlpha: 0, endAlpha: 0 });
 
     const batch = fakeBatch();
     drawParticles(pool, batch, IMAGE, FRAME);
@@ -256,11 +163,8 @@ describe('drawParticles', () => {
   });
 
   test('draw order follows the pool active order', () => {
-    const pool = seededPool(4);
     const batch = fakeBatch();
-    drawParticles(pool, batch, IMAGE, FRAME);
-    const queued = batch.calls.map((c) => c.dstX);
-    const expected = pool.particles.map((p) => p.x);
-    expect(queued).toEqual(expected);
+    drawParticles(seededPool(4), batch, IMAGE, FRAME);
+    expect(batch.calls.map((c) => c.dstX)).toEqual([0, 10, 20, 30]);
   });
 });

@@ -8,19 +8,8 @@ import {
   createGrayscaleFlash,
   createVignette,
 } from '../src/effect.js';
-import {
-  createPostFxRuntime,
-  type SkImageLike,
-  type SkiaPostFxModuleLike,
-} from '../src/runtime.js';
-
-function createMockSkia(): SkiaPostFxModuleLike {
-  return {
-    RuntimeEffect: {
-      Make: () => ({ makeShaderWithChildren: () => ({}) }),
-    },
-  };
-}
+import { createPostFxRuntime, type SkImageLike } from '../src/runtime.js';
+import { createMockSkia } from './support/mock-skia.js';
 
 function makeChain(): EffectChain {
   const chain = new EffectChain();
@@ -32,7 +21,7 @@ function makeChain(): EffectChain {
 
 describe('PostFxRuntime.buildPass reuse', () => {
   test('an unchanged chain gets the same array, descriptors and uniform buffers back', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
 
     const first = rt.buildPass(chain, 800, 600);
@@ -54,7 +43,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('a changed uniform, size or global intensity is rewritten into the same buffer', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
     const passes = rt.buildPass(chain, 800, 600);
     const bloom = passes[1]?.uniforms;
@@ -76,7 +65,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('disabling an effect shrinks the array and re-sizes the slots that changed length', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
     const passes = rt.buildPass(chain, 800, 600);
     const vignetteBuf = passes[0]?.uniforms;
@@ -102,7 +91,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('enabling an effect grows the array with a fresh slot and keeps the earlier ones', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
     chain.setEnabled('flash', false);
     const passes = rt.buildPass(chain, 800, 600);
@@ -119,7 +108,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('a slot taken over by another kind of the same length is fully rewritten', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = new EffectChain();
     chain.add(createBloom('bloom', { threshold: 0.75, intensity: 0.5 }));
     const passes = rt.buildPass(chain, 800, 600);
@@ -139,7 +128,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('an emptied chain returns the same array at length 0', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
     const passes = rt.buildPass(chain, 800, 600);
     chain.clear();
@@ -148,7 +137,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('a second chain through one runtime overwrites the slots with its own passes', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const a = makeChain();
     const b = new EffectChain();
     b.add(createChromaticAberration('chrom', { amount: 0.5 }));
@@ -166,8 +155,8 @@ describe('PostFxRuntime.buildPass reuse', () => {
 
   test('two runtimes never share an array, a descriptor or a uniform buffer', () => {
     const chain = makeChain();
-    const a = createPostFxRuntime(createMockSkia()).buildPass(chain, 800, 600);
-    const b = createPostFxRuntime(createMockSkia()).buildPass(chain, 400, 300);
+    const a = createPostFxRuntime(createMockSkia().skia).buildPass(chain, 800, 600);
+    const b = createPostFxRuntime(createMockSkia().skia).buildPass(chain, 400, 300);
 
     expect(a).not.toBe(b);
     for (let i = 0; i < a.length; i++) {
@@ -179,7 +168,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('a LUT children array is kept while the image is unchanged and replaced, not mutated, on a swap', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const lutA: SkImageLike = {};
     const lutB: SkImageLike = {};
     const chain = new EffectChain();
@@ -201,7 +190,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('buildPass does not go through the chain.enabled() generator', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const chain = makeChain();
     let calls = 0;
     const original = chain.enabled.bind(chain);
@@ -214,7 +203,7 @@ describe('PostFxRuntime.buildPass reuse', () => {
   });
 
   test('packUniforms still returns a fresh buffer per call', () => {
-    const rt = createPostFxRuntime(createMockSkia());
+    const rt = createPostFxRuntime(createMockSkia().skia);
     const effect = createVignette('v', { intensity: 0.5, radius: 0.75 });
     const a = rt.packUniforms(effect, 800, 600);
     const b = rt.packUniforms(effect, 800, 600);

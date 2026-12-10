@@ -1,20 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  createBloom,
-  createChromaticAberration,
-  createPostFxController,
-  createVignette,
-} from '../src/index.js';
-
-function makeController() {
-  return createPostFxController({
-    effects: [
-      createVignette('v', { intensity: 0.4, radius: 0.8 }),
-      createBloom('bloom', { threshold: 0.7, intensity: 0.5 }),
-      createChromaticAberration('chrom', { amount: 0.01 }),
-    ],
-  });
-}
+import { makeController } from './support/mock-skia.js';
 
 describe('PostFxController.triggerTimed', () => {
   test('enables the named effect immediately', () => {
@@ -93,6 +78,7 @@ describe('PostFxController.triggerTimed', () => {
       },
       { id: 'bloom', enabled: false, uniforms: { kind: 'bloom', threshold: 0.7, intensity: 0.5 } },
       { id: 'chrom', enabled: true, uniforms: { kind: 'chromatic-aberration', amount: 0.01 } },
+      { id: 'flash', enabled: true, uniforms: { kind: 'grayscale-flash', intensity: 0 } },
     ]);
   });
 

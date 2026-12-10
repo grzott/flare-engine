@@ -1,25 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { EffectChain } from '../src/chain.js';
+import type { EffectChain } from '../src/chain.js';
 import type { Effect, EffectUniforms } from '../src/effect.js';
-import {
-  createBloom,
-  createChromaticAberration,
-  createGrayscaleFlash,
-  createPostFxController,
-  createVignette,
-} from '../src/index.js';
-
-function makeController() {
-  return createPostFxController({
-    effects: [
-      createVignette('v', { intensity: 0.4, radius: 0.8 }),
-      createBloom('bloom', { threshold: 0.7, intensity: 0.5 }),
-      createChromaticAberration('chrom', { amount: 0.01 }),
-      createGrayscaleFlash('flash', { intensity: 0 }),
-    ],
-    flash: { id: 'flash', decay: 4 },
-  });
-}
+import { createGrayscaleFlash, createPostFxController, createVignette } from '../src/index.js';
+import { makeController } from './support/mock-skia.js';
 
 function recordSetUniforms(chain: EffectChain): EffectUniforms[] {
   const seen: EffectUniforms[] = [];
@@ -205,74 +188,5 @@ describe('PostFxController.update timed expiry', () => {
     expect(requests).toBe(0);
     expect(pfx.chain.get('chrom')?.enabled).toBe(false);
     expect(pfx.chain.get('bloom')?.enabled).toBe(false);
-  });
-});
-
-describe('EffectChain.get / setEnabled lookup', () => {
-  function countFindCalls(run: () => void): number {
-    const proto = Array.prototype;
-    const find = proto.find;
-    let calls = 0;
-    proto.find = function (this: unknown[], ...args: Parameters<typeof find>) {
-      calls++;
-      return find.apply(this, args);
-    } as typeof find;
-    try {
-      run();
-    } finally {
-      proto.find = find;
-    }
-    return calls;
-  }
-
-  test('get returns the stored effect object, or null when the id is absent', () => {
-    const chain = new EffectChain();
-    const v = createVignette('v');
-    const b = createBloom('b');
-    chain.add(v);
-    chain.add(b);
-
-    expect(chain.get('v')).toBe(v);
-    expect(chain.get('b')).toBe(b);
-    expect(chain.get('missing')).toBeNull();
-    expect(new EffectChain().get('v')).toBeNull();
-  });
-
-  test('get and setEnabled act on the first entry when an id appears twice', () => {
-    const chain = new EffectChain();
-    const first = createVignette('dup');
-    const second = createBloom('dup');
-    chain.add(first);
-    (chain.all() as Effect[]).push(second);
-
-    expect(chain.get('dup')).toBe(first);
-    chain.setEnabled('dup', false);
-    expect(first.enabled).toBe(false);
-    expect(second.enabled).toBe(true);
-  });
-
-  test('setEnabled on an absent id changes nothing', () => {
-    const chain = new EffectChain();
-    const v = createVignette('v');
-    chain.add(v);
-    chain.setEnabled('missing', false);
-    expect(v.enabled).toBe(true);
-    expect(chain.length).toBe(1);
-  });
-
-  test('get, setEnabled and setUniforms do not go through Array.prototype.find', () => {
-    const chain = new EffectChain();
-    chain.add(createVignette('v'));
-    chain.add(createChromaticAberration('chrom', { amount: 0.01 }));
-
-    const calls = countFindCalls(() => {
-      chain.get('chrom');
-      chain.get('missing');
-      chain.setEnabled('chrom', false);
-      chain.setUniforms('chrom', { kind: 'chromatic-aberration', amount: 0.02 });
-    });
-
-    expect(calls).toBe(0);
-    expect(chain.get('chrom')?.enabled).toBe(false);
   });
 });

@@ -1,3 +1,5 @@
+// `@flare-engine/iap` resolves through its package exports to its built `dist/`, not its `src/`.
+// `turbo test` builds it first; a direct `bun test` here runs against whatever dist is on disk.
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { EntitlementStore, IAPProvider, PurchaseResult } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';
@@ -9,28 +11,14 @@ import {
   seedState,
   setters,
 } from './support/mock-react.js';
+import { makeProvider } from './support/provider.js';
 
 // useState call order in RestorePurchasesButton.
 const RESTORING = 0;
 const BANNER = 1;
 const BANNER_ERROR = 2;
 
-function providerRestoring(restore: IAPProvider['restore']): IAPProvider {
-  return {
-    async getProducts() {
-      return [];
-    },
-    async purchase(): Promise<PurchaseResult> {
-      return { status: 'cancelled' };
-    },
-    restore,
-    onTransaction() {
-      return () => {};
-    },
-  };
-}
-
-let activeProvider: IAPProvider = providerRestoring(async () => []);
+let activeProvider: IAPProvider = makeProvider();
 
 installShopMocks(() => activeProvider);
 
@@ -72,7 +60,7 @@ const callsOf = (i: number): unknown[] => (setters[i]?.mock.calls ?? []).map((c)
 describe('RestorePurchasesButton', () => {
   beforeEach(() => {
     resetHooks();
-    activeProvider = providerRestoring(async () => []);
+    activeProvider = makeProvider();
   });
 
   test('pressing the button grants each purchased result only, shows success and completes', async () => {
@@ -93,7 +81,7 @@ describe('RestorePurchasesButton', () => {
       },
     ];
     const restore = mock(async (): Promise<readonly PurchaseResult[]> => results);
-    activeProvider = providerRestoring(restore);
+    activeProvider = makeProvider({ restore });
 
     RestorePurchasesButton({ entitlementStore: patchedStore, strings, localize });
     expect(restore).not.toHaveBeenCalled();
@@ -122,7 +110,7 @@ describe('RestorePurchasesButton', () => {
       const grantSpy = mock((id: string) => store.grantProduct(id));
       const onComplete = mock((_results: readonly PurchaseResult[]) => {});
       const onError = mock((_e: Error) => {});
-      activeProvider = providerRestoring(async () => results);
+      activeProvider = makeProvider({ restore: async () => results });
 
       await pressRestore({ ...store, grantProduct: grantSpy }, { onComplete, onError });
 
@@ -142,8 +130,10 @@ describe('RestorePurchasesButton', () => {
     const onComplete = mock((_results: readonly PurchaseResult[]) => {});
     const onError = mock((_e: Error) => {});
     const restoreError = new Error('network error');
-    activeProvider = providerRestoring(async () => {
-      throw restoreError;
+    activeProvider = makeProvider({
+      restore: async () => {
+        throw restoreError;
+      },
     });
 
     await pressRestore({ ...store, grantProduct: grantSpy }, { onComplete, onError });
@@ -160,8 +150,10 @@ describe('RestorePurchasesButton', () => {
   test('a non-Error rejection is wrapped before it reaches onError and the banner', async () => {
     const store = createEntitlementStore(catalog);
     const onError = mock((_e: Error) => {});
-    activeProvider = providerRestoring(async () => {
-      throw 'offline';
+    activeProvider = makeProvider({
+      restore: async () => {
+        throw 'offline';
+      },
     });
 
     await pressRestore(store, { onError });

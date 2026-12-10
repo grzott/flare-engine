@@ -118,14 +118,22 @@ describe('createMemoryLeaderboards', () => {
     expect(top[0]?.displayName).toBe('Me');
   });
 
-  test('returns empty results and null rank for unknown or empty queries', async () => {
+  test('getTopN is empty for a board nobody submitted to', async () => {
     const lb = createMemoryLeaderboards();
 
     expect(await lb.getTopN('missing', 10)).toEqual([]);
-    expect(await lb.getPlayerRank('missing')).toBeNull();
+  });
 
+  test('getPlayerRank is null for a board nobody submitted to', async () => {
+    const lb = createMemoryLeaderboards();
+
+    expect(await lb.getPlayerRank('missing')).toBeNull();
+  });
+
+  test.each([0, -1])('getTopN with n = %d is empty on a board that has a score', async (n) => {
+    const lb = createMemoryLeaderboards();
     await lb.submitScore(BOARD, 10);
-    expect(await lb.getTopN(BOARD, 0)).toEqual([]);
-    expect(await lb.getTopN(BOARD, -1)).toEqual([]);
+
+    expect(await lb.getTopN(BOARD, n)).toEqual([]);
   });
 });

@@ -6,16 +6,18 @@ describe('NoopAnalyticsProvider', () => {
     expect(await NoopAnalyticsProvider.track('level_start')).toBeUndefined();
   });
 
-  test('track accepts props payload', async () => {
-    await NoopAnalyticsProvider.track('level_start', { level: 1, seed: 42 });
+  test('track with a props payload resolves to undefined', async () => {
+    expect(
+      await NoopAnalyticsProvider.track('level_start', { level: 1, seed: 42 }),
+    ).toBeUndefined();
   });
 
-  test('identify resolves silently', async () => {
-    await NoopAnalyticsProvider.identify('user-1', { plan: 'pro' });
+  test('identify resolves to undefined', async () => {
+    expect(await NoopAnalyticsProvider.identify('user-1', { plan: 'pro' })).toBeUndefined();
   });
 
-  test('screen resolves silently', async () => {
-    await NoopAnalyticsProvider.screen('menu');
+  test('screen resolves to undefined', async () => {
+    expect(await NoopAnalyticsProvider.screen('menu')).toBeUndefined();
   });
 
   test('flush resolves silently', async () => {

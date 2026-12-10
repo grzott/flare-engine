@@ -7,15 +7,15 @@ describe('NoopLeaderboardsProvider', () => {
     expect(result).toBeUndefined();
   });
 
-  test('submitScore accepts meta payload', async () => {
-    await NoopLeaderboardsProvider.submitScore('daily', 100, { run: 1 });
-    // no throw = pass
+  test('submitScore with a meta payload resolves to undefined and retains nothing', async () => {
+    expect(await NoopLeaderboardsProvider.submitScore('daily', 100, { run: 1 })).toBeUndefined();
+    expect(await NoopLeaderboardsProvider.getTopN('daily', 10)).toEqual([]);
+    expect(await NoopLeaderboardsProvider.getPlayerRank('daily')).toBeNull();
   });
 
   test('getTopN returns empty array', async () => {
     const top = await NoopLeaderboardsProvider.getTopN('daily', 10);
     expect(top).toEqual([]);
-    expect(Array.isArray(top)).toBe(true);
   });
 
   test('getTopN returns the same shape regardless of n', async () => {

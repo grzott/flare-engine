@@ -1,8 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import type { BootEntry } from '../src/boot-trace.js';
 import { createBootTrace } from '../src/boot-trace.js';
 
-// Replicated inline from apps/pan-tvardowski/scripts/parse-boot-trace.ts
-// to verify format parity without crossing the engine/app boundary.
+// A frozen copy of the line format a consumer's boot-trace parser reads. It was copied from
+// the Pan Tvardowski app's scripts/parse-boot-trace.ts while that app lived in this repo; the
+// app now has its own repo, so nothing keeps this copy in step with it. The debug package
+// exports no parser of its own, so these two regexes are what pins the dump() line format here.
 const BOOT_TRACE_RE = /^\[(?<label>[^\]]+)\]\s+total=(?<total>[\d.]+)ms(?:\s+(?<rest>.+))?$/;
 const STEP_RE = /([a-z][a-z0-9-]*)->([a-z][a-z0-9-]*)=([\d.]+)ms/gi;
 
@@ -56,21 +59,27 @@ describe('createBootTrace', () => {
     expect(out).toMatch(/^\[cold-start\]/);
   });
 
-  test('format matches BOOT_TRACE_RE + STEP_RE used by parse-boot-trace.ts', () => {
-    const trace = createBootTrace();
-    trace.mark('app');
-    trace.mark('js');
-    trace.mark('tti');
-    const out = trace.dump();
-    expect(out).not.toBeNull();
+  test('dump line parses with BOOT_TRACE_RE + STEP_RE to the exact label, total and deltas', () => {
+    let clock = 100;
+    const nowSpy = spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      const trace = createBootTrace();
+      trace.mark('app');
+      clock = 112.5;
+      trace.mark('js');
+      clock = 130;
+      trace.mark('tti');
+      const out = trace.dump();
+      expect(out).toBe('[boot-trace] total=30.0ms app->js=12.5ms js->tti=17.5ms');
 
-    const parsed = parseBootTraceLine(out as string);
-    expect(parsed).not.toBeNull();
-    expect(parsed?.label).toBe('boot-trace');
-    expect(Number.isFinite(parsed?.totalMs)).toBe(true);
-    expect(parsed?.totalMs).toBeGreaterThanOrEqual(0);
-    expect(typeof parsed?.deltas['app->js']).toBe('number');
-    expect(typeof parsed?.deltas['js->tti']).toBe('number');
+      expect(parseBootTraceLine(out as string)).toEqual({
+        label: 'boot-trace',
+        totalMs: 30,
+        deltas: { 'app->js': 12.5, 'js->tti': 17.5 },
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   test('reset clears state so dump returns null and new marks restart cleanly', () => {
@@ -125,6 +134,3 @@ describe('createBootTrace', () => {
     }
   });
 });
-
-// Needed for the mutation check above
-type BootEntry = { readonly name: string; readonly t: number };

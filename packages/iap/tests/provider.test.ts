@@ -18,21 +18,15 @@ describe('NoopIAPProvider', () => {
     expect(await NoopIAPProvider.restore()).toEqual([]);
   });
 
-  test('onTransaction returns a no-op unsubscribe', () => {
-    const unsub = NoopIAPProvider.onTransaction(() => {});
+  test('onTransaction returns a repeatable no-op unsubscribe and never calls back', () => {
+    let called = 0;
+    const unsub = NoopIAPProvider.onTransaction(() => {
+      called++;
+    });
     expect(typeof unsub).toBe('function');
     // should not throw when called
     unsub();
     unsub();
-  });
-
-  test('onTransaction never invokes callback', async () => {
-    let called = 0;
-    NoopIAPProvider.onTransaction(() => {
-      called++;
-    });
-    // Give any (non-existent) microtasks a chance
-    await Promise.resolve();
     expect(called).toBe(0);
   });
 });

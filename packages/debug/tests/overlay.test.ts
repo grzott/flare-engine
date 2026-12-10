@@ -20,44 +20,41 @@ describe('DebugOverlay', () => {
     const overlay = new DebugOverlay();
     overlay.drawRect(10, 20, 32, 48, '#ff0000');
     expect(overlay.commandCount).toBe(1);
-    const cmd = overlay.commands[0]!;
-    expect(cmd.type).toBe('rect');
-    if (cmd.type === 'rect') {
-      expect(cmd.x).toBe(10);
-      expect(cmd.y).toBe(20);
-      expect(cmd.width).toBe(32);
-      expect(cmd.height).toBe(48);
-      expect(cmd.color).toBe('#ff0000');
-    }
+    expect(overlay.commands[0]).toEqual({
+      type: 'rect',
+      x: 10,
+      y: 20,
+      width: 32,
+      height: 48,
+      color: '#ff0000',
+    });
   });
 
   test('drawCircle adds a circle command', () => {
     const overlay = new DebugOverlay();
     overlay.drawCircle(50, 60, 16, '#0000ff');
     expect(overlay.commandCount).toBe(1);
-    const cmd = overlay.commands[0]!;
-    expect(cmd.type).toBe('circle');
-    if (cmd.type === 'circle') {
-      expect(cmd.x).toBe(50);
-      expect(cmd.y).toBe(60);
-      expect(cmd.radius).toBe(16);
-      expect(cmd.color).toBe('#0000ff');
-    }
+    expect(overlay.commands[0]).toEqual({
+      type: 'circle',
+      x: 50,
+      y: 60,
+      radius: 16,
+      color: '#0000ff',
+    });
   });
 
   test('drawLine adds a line command', () => {
     const overlay = new DebugOverlay();
     overlay.drawLine(0, 0, 100, 100, '#ffffff');
     expect(overlay.commandCount).toBe(1);
-    const cmd = overlay.commands[0]!;
-    expect(cmd.type).toBe('line');
-    if (cmd.type === 'line') {
-      expect(cmd.x1).toBe(0);
-      expect(cmd.y1).toBe(0);
-      expect(cmd.x2).toBe(100);
-      expect(cmd.y2).toBe(100);
-      expect(cmd.color).toBe('#ffffff');
-    }
+    expect(overlay.commands[0]).toEqual({
+      type: 'line',
+      x1: 0,
+      y1: 0,
+      x2: 100,
+      y2: 100,
+      color: '#ffffff',
+    });
   });
 
   test('uses default colors', () => {

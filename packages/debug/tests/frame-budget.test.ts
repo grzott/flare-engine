@@ -17,10 +17,7 @@ describe('createFrameBudget', () => {
     };
     const h = createFrameBudget(opts);
     for (let i = 0; i < 4; i++) h.recordFrame(1 / 30);
-    expect(h.getAvgFps()).toBeCloseTo(30, 3);
     expect(fired).toBe(1);
-    h.recordCounters({ draws: 7 });
-    expect(h.getSnapshot().draws).toBe(7);
   });
 
   test('getAvgFps returns 0 before ring is full', () => {
@@ -136,8 +133,10 @@ describe('createFrameBudget', () => {
       if (dts.length % ringSize === 0) checkedAtWrap += 1;
       else checkedMidRing += 1;
     }
+    // 43 frames into a ring of 8: checks run on frames 8..43 (36 of them). Frames 8, 16, 24,
+    // 32 and 40 land on a wrap; the other 31 are mid-ring.
     expect(checkedAtWrap).toBe(5);
-    expect(checkedMidRing).toBe(ringSize * 4 + 3 - 4);
+    expect(checkedMidRing).toBe(31);
   });
 
   for (const [label, bad] of [
@@ -184,17 +183,42 @@ describe('createFrameBudget', () => {
 
   test('recordCounters copies snapshot and warns on limit breach when debug=true', () => {
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
-    const h = createFrameBudget({ limits: LIMITS, debug: true });
+    try {
+      const h = createFrameBudget({ limits: LIMITS, debug: true });
 
-    h.recordCounters({ draws: 50, particles: 80 });
-    const snap = h.getSnapshot();
+      h.recordCounters({ draws: 50, particles: 80 });
+      const snap = h.getSnapshot();
 
-    expect(snap.draws).toBe(50);
-    expect(snap.particles).toBe(80);
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy.mock.calls[0]?.[0]).toMatch(/particles over limit/);
+      expect(snap.draws).toBe(50);
+      expect(snap.particles).toBe(80);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toMatch(/particles over limit/);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 
-    warnSpy.mockRestore();
+  test('recordCounters over a limit is silent when debug is left at its default', () => {
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const h = createFrameBudget({ limits: LIMITS });
+
+      h.recordCounters({ draws: 500, particles: 80 });
+
+      expect(h.getSnapshot()).toEqual({ draws: 500, particles: 80 });
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test('recordCounters ignores keys outside limits and reads a missing limit key as 0', () => {
+    const h = createFrameBudget({ limits: LIMITS });
+    h.recordCounters({ draws: 9, particles: 9 });
+
+    h.recordCounters({ draws: 1, other: 9 });
+
+    expect(h.getSnapshot()).toEqual({ draws: 1, particles: 0 });
   });
 
   test('getSnapshot returns same object reference across calls (zero-alloc)', () => {

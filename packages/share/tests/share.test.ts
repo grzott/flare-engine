@@ -79,6 +79,66 @@ describe('createWebShareTransport', () => {
     expect(t.canShare({ screenshot: shot })).toBe(true);
     expect(capturedName).toBe('screenshot.jpeg'); // old code hardcoded 'screenshot.png'
   });
+
+  const shot = {
+    bytes: new Uint8Array([1]),
+    base64: '',
+    format: 'png' as const,
+    width: 1,
+    height: 1,
+  };
+
+  // Navigator with a working `share`, plus `canShare` answering `verdict` when one is given.
+  function nav(verdict?: boolean): { nav: WebNavigatorLike; canShareCalls: number } {
+    const state: { nav: WebNavigatorLike; canShareCalls: number } = {
+      nav: { share: async () => {} },
+      canShareCalls: 0,
+    };
+    if (verdict !== undefined) {
+      state.nav.canShare = () => {
+        state.canShareCalls++;
+        return verdict;
+      };
+    }
+    return state;
+  }
+
+  test('declines a screenshot when no File constructor was supplied', () => {
+    const n = nav(true);
+    const t = createWebShareTransport(n.nav);
+    expect(t.canShare({ screenshot: shot })).toBe(false);
+    expect(n.canShareCalls).toBe(0);
+  });
+
+  test('declines a screenshot when navigator.canShare is missing', () => {
+    const t = createWebShareTransport(nav().nav, File);
+    expect(t.canShare({ screenshot: shot })).toBe(false);
+  });
+
+  test('declines a screenshot when the File constructor throws', () => {
+    class ThrowingFile extends File {
+      constructor(parts: BlobPart[], name: string) {
+        super(parts, name);
+        throw new Error('File is unavailable');
+      }
+    }
+    const n = nav(true);
+    const t = createWebShareTransport(n.nav, ThrowingFile);
+    expect(t.canShare({ screenshot: shot })).toBe(false);
+    expect(n.canShareCalls).toBe(0);
+  });
+
+  test('declines a screenshot when navigator.canShare rejects the file', () => {
+    const n = nav(false);
+    const t = createWebShareTransport(n.nav, File);
+    expect(t.canShare({ screenshot: shot })).toBe(false);
+    expect(n.canShareCalls).toBe(1);
+  });
+
+  test('share() without navigator.share reports undispatched', async () => {
+    const t = createWebShareTransport({});
+    expect(await t.share({ url: 'https://x' })).toEqual({ dispatched: false, via: 'web-share' });
+  });
 });
 
 describe('createWebClipboardTransport', () => {
@@ -115,6 +175,37 @@ describe('createWebClipboardTransport', () => {
   test('declines when clipboard missing', () => {
     const t = createWebClipboardTransport({});
     expect(t.canShare({ url: 'x' })).toBe(false);
+  });
+
+  function recordingClipboard(): { nav: WebNavigatorLike; written: string[] } {
+    const written: string[] = [];
+    return {
+      nav: {
+        clipboard: {
+          async writeText(text) {
+            written.push(text);
+          },
+        },
+      },
+      written,
+    };
+  }
+
+  test('declines a payload with neither message nor url', () => {
+    const t = createWebClipboardTransport(recordingClipboard().nav);
+    expect(t.canShare({ title: 't' })).toBe(false);
+  });
+
+  test('share() with neither message nor url writes nothing and reports undispatched', async () => {
+    const { nav, written } = recordingClipboard();
+    const t = createWebClipboardTransport(nav);
+    expect(await t.share({ title: 't' })).toEqual({ dispatched: false, via: 'web-clipboard' });
+    expect(written).toEqual([]);
+  });
+
+  test('share() without a clipboard reports undispatched', async () => {
+    const t = createWebClipboardTransport({});
+    expect(await t.share({ message: 'hi' })).toEqual({ dispatched: false, via: 'web-clipboard' });
   });
 });
 
@@ -235,5 +326,28 @@ describe('ShareManager', () => {
     const res = await mgr.share({});
     expect(res.via).toBe('noop');
     expect(res.dispatched).toBe(false);
+  });
+
+  test('a rejection from the chosen transport propagates, with no fallback to the next one', async () => {
+    const log: string[] = [];
+    const mgr = new ShareManager()
+      .register({
+        name: 'web-share',
+        canShare: () => true,
+        share: async () => {
+          log.push('A');
+          throw new Error('share denied');
+        },
+      })
+      .register({
+        name: 'web-clipboard',
+        canShare: () => true,
+        share: async () => {
+          log.push('B');
+          return { dispatched: true, via: 'web-clipboard' };
+        },
+      });
+    await expect(mgr.share({ url: 'x' })).rejects.toThrow('share denied');
+    expect(log).toEqual(['A']);
   });
 });

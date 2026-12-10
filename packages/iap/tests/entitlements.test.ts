@@ -2,9 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import {
   createEntitlementStore,
   createProductCatalog,
+  type EntitlementKey,
   getCatalogEntry,
   getGrantsForProduct,
   type IAPProvider,
+  NoopIAPProvider,
   type PurchaseResult,
   type Transaction,
 } from '../src/index.js';
@@ -113,6 +115,27 @@ describe('EntitlementStore', () => {
     expect(store.snapshot()).toEqual(['full_game', 'palette.alt', 'zones.4-8']);
   });
 
+  test('mutating a snapshot leaves the store unchanged', () => {
+    const store = createEntitlementStore(catalog);
+    store.grantProduct('game.full');
+
+    const snapshot = store.snapshot() as EntitlementKey[];
+    snapshot.push('injected');
+    snapshot.length = 0;
+
+    expect(store.isEntitled('injected')).toBe(false);
+    expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+  });
+
+  test('grantProduct for a catalogued product with no grants emits no change', () => {
+    const store = createEntitlementStore(catalog);
+    let changes = 0;
+    store.onChange.add(() => changes++);
+    store.grantProduct('game.shards_small');
+    expect(changes).toBe(0);
+    expect(store.snapshot()).toEqual([]);
+  });
+
   test('initial seeds entitlements', () => {
     const store = createEntitlementStore(catalog, { initial: ['saved_key'] });
     expect(store.isEntitled('saved_key')).toBe(true);
@@ -152,6 +175,33 @@ describe('EntitlementStore', () => {
     const store = createEntitlementStore(catalog);
     await store.restoreOnBoot(provider);
     expect(store.snapshot()).toEqual(['full_game', 'palette.alt', 'zones.4-8']);
+  });
+
+  test('restoreOnBoot grants only purchased results that carry a transaction', async () => {
+    const cosmetic: Transaction = { id: 't2', productId: 'game.cosmetic', purchasedAt: 2 };
+    const provider: IAPProvider = {
+      ...NoopIAPProvider,
+      async restore(): Promise<readonly PurchaseResult[]> {
+        return [
+          { status: 'failed', error: new Error('store unavailable') },
+          { status: 'failed', transaction: cosmetic },
+          { status: 'cancelled', transaction: cosmetic },
+          { status: 'purchased' },
+          {
+            status: 'purchased',
+            transaction: { id: 't1', productId: 'game.full', purchasedAt: 1 },
+          },
+        ];
+      },
+    };
+    const store = createEntitlementStore(catalog);
+    let changes = 0;
+    store.onChange.add(() => changes++);
+
+    await store.restoreOnBoot(provider);
+
+    expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+    expect(changes).toBe(1);
   });
 
   test('attachProvider grants on transaction + unsubscribes cleanly', () => {

@@ -34,7 +34,7 @@ describe('TimeControl', () => {
     clock.timescale = 2;
     const tc = new TimeControl(clock);
     tc.pause();
-    clock.timescale = 0; // Already 0, but calling pause again shouldn't save 0
+    // A second pause sees timescale 0 and must not save it over the 2.
     tc.pause();
     tc.resume();
     expect(clock.timescale).toBe(2);
@@ -72,6 +72,15 @@ describe('TimeControl', () => {
     tc.step();
     expect(tc.consumeStep()).toBe(true);
     // Second consume returns false
+    expect(tc.consumeStep()).toBe(false);
+  });
+
+  test('resume discards a pending step', () => {
+    const clock = new Clock();
+    const tc = new TimeControl(clock);
+    tc.pause();
+    tc.step();
+    tc.resume();
     expect(tc.consumeStep()).toBe(false);
   });
 

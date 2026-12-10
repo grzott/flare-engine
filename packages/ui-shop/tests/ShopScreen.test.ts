@@ -1,3 +1,5 @@
+// `@flare-engine/iap` resolves through its package exports to its built `dist/`, not its `src/`.
+// `turbo test` builds it first; a direct `bun test` here runs against whatever dist is on disk.
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { EntitlementStore, IAPProvider, Product, PurchaseResult } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';
@@ -12,12 +14,28 @@ import {
   setters,
   unmount,
 } from './support/mock-react.js';
+import { makeProvider } from './support/provider.js';
+import { waitFor } from './support/wait-for.js';
 
 // useState call order in ShopScreen.
 const PRODUCTS = 0;
 const LOAD_ERROR = 1;
 const IN_FLIGHT = 2;
 const ENTITLEMENT_TICK = 3;
+
+/** Sets the state the next render reads, by name; the entitlement tick starts at 0. */
+function seedShop(state: {
+  products: readonly unknown[] | null;
+  loadError?: Error;
+  inFlight?: string;
+}): void {
+  const slots: unknown[] = [];
+  slots[PRODUCTS] = state.products;
+  slots[LOAD_ERROR] = state.loadError ?? null;
+  slots[IN_FLIGHT] = state.inFlight ?? null;
+  slots[ENTITLEMENT_TICK] = 0;
+  seedState(slots);
+}
 
 const getProductsMock = mock(async (_ids: readonly string[]) => [
   { id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' },
@@ -30,46 +48,28 @@ const purchaseMock = mock(
   }),
 );
 
-const fakeProvider: IAPProvider = {
+const fakeProvider = makeProvider({
   getProducts: getProductsMock as unknown as IAPProvider['getProducts'],
   purchase: purchaseMock as unknown as IAPProvider['purchase'],
-  async restore() {
-    return [];
-  },
-  onTransaction() {
-    return () => {};
-  },
-};
+});
 
 // A second, distinct provider to simulate a Noop→concrete swap.
 const secondGetProductsMock = mock(async (_ids: readonly string[]) => [
   { id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' },
 ]);
-const secondProvider: IAPProvider = {
+const secondProvider = makeProvider({
   getProducts: secondGetProductsMock as unknown as IAPProvider['getProducts'],
   purchase: purchaseMock as unknown as IAPProvider['purchase'],
-  async restore() {
-    return [];
-  },
-  onTransaction() {
-    return () => {};
-  },
-};
+});
 
 // A provider whose fetch rejects, to exercise the onError latest-ref path.
 const failGetProductsMock = mock(async (_ids: readonly string[]): Promise<never> => {
   throw new Error('fetch failed');
 });
-const failingProvider: IAPProvider = {
+const failingProvider = makeProvider({
   getProducts: failGetProductsMock as unknown as IAPProvider['getProducts'],
   purchase: purchaseMock as unknown as IAPProvider['purchase'],
-  async restore() {
-    return [];
-  },
-  onTransaction() {
-    return () => {};
-  },
-};
+});
 
 // Swappable so a test can change the provider identity between renders.
 let currentProvider: IAPProvider = fakeProvider;
@@ -336,7 +336,7 @@ describe('ShopScreen', () => {
 
   test('load error renders only the danger error Label', () => {
     const store = createEntitlementStore(catalog);
-    seedState([fakeProducts, new Error('fetch failed'), null, 0]);
+    seedShop({ products: fakeProducts, loadError: new Error('fetch failed') });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -346,7 +346,7 @@ describe('ShopScreen', () => {
 
   test('products=null renders only the muted loading Label', () => {
     const store = createEntitlementStore(catalog);
-    seedState([null, null, null, 0]);
+    seedShop({ products: null });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -358,7 +358,7 @@ describe('ShopScreen', () => {
 
   test('an empty product list renders only the muted empty Label', () => {
     const store = createEntitlementStore(catalog);
-    seedState([[], null, null, 0]);
+    seedShop({ products: [] });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label');
@@ -369,8 +369,7 @@ describe('ShopScreen', () => {
   test('owned product gets disabled ghost Button; available product gets primary Button', () => {
     const store = createEntitlementStore(catalog, { initial: ['full_game'] });
 
-    seedState([fakeProducts, null, null, 0]);
-    beginRender();
+    seedShop({ products: fakeProducts });
 
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
@@ -392,8 +391,7 @@ describe('ShopScreen', () => {
     const grantSpy = mock((id: string) => store.grantProduct(id));
     const patchedStore: EntitlementStore = { ...store, grantProduct: grantSpy };
 
-    seedState([fakeProducts, null, null, 0]);
-    beginRender();
+    seedShop({ products: fakeProducts });
 
     ShopScreen({ catalog, entitlementStore: patchedStore, copy, strings, localize });
 
@@ -402,9 +400,8 @@ describe('ShopScreen', () => {
 
     (cosBtn!.props.onPress as () => void)();
 
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    // handlePurchase ends by clearing the in-flight product, after setting it at the start.
+    await waitFor(() => setters[IN_FLIGHT]?.mock.calls.length === 2);
 
     expect(purchaseMock).toHaveBeenCalledWith('game.cosmetic');
     expect(grantSpy).toHaveBeenCalledWith('game.cosmetic');
@@ -415,7 +412,7 @@ describe('ShopScreen', () => {
     const store = createEntitlementStore(catalog);
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const onError = mock((_e: Error) => {});
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onPurchase, onError });
 
     pressBuy('cta.cos');
@@ -442,7 +439,7 @@ describe('ShopScreen', () => {
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const onError = mock((_e: Error) => {});
     purchaseMock.mockImplementationOnce(async () => ({ status: 'cancelled' }));
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({
       catalog,
       entitlementStore: patchedStore,
@@ -471,7 +468,7 @@ describe('ShopScreen', () => {
     const onPurchase = mock((_id: string, _r: PurchaseResult) => {});
     const declined = new Error('card declined');
     purchaseMock.mockImplementationOnce(async () => ({ status: 'failed', error: declined }));
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({ catalog, entitlementStore: patchedStore, copy, strings, localize, onPurchase });
 
     pressBuy('cta.full');
@@ -496,7 +493,7 @@ describe('ShopScreen', () => {
     purchaseMock.mockImplementationOnce(async () => {
       throw offline;
     });
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({
       catalog,
       entitlementStore: patchedStore,
@@ -520,7 +517,7 @@ describe('ShopScreen', () => {
     const store = createEntitlementStore(catalog);
     const onError = mock((_e: Error) => {});
     purchaseMock.mockImplementationOnce(() => Promise.reject('boom'));
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize, onError });
 
     pressBuy('cta.cos');
@@ -533,7 +530,7 @@ describe('ShopScreen', () => {
 
   test('the in-flight product Button is disabled with the loading label; the other stays live', () => {
     const store = createEntitlementStore(catalog);
-    seedState([fakeProducts, null, 'game.cosmetic', 0]);
+    seedShop({ products: fakeProducts, inFlight: 'game.cosmetic' });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
     const buttons = jsxLog.filter((e) => e.type === 'Button');
@@ -545,7 +542,7 @@ describe('ShopScreen', () => {
 
   test('products without copy fall back to the store title and price', () => {
     const store = createEntitlementStore(catalog, { initial: ['full_game'] });
-    seedState([fakeProducts, null, null, 0]);
+    seedShop({ products: fakeProducts });
     ShopScreen({ catalog, entitlementStore: store, copy: {}, strings, localize });
 
     const labels = jsxLog.filter((e) => e.type === 'Label').map((e) => e.props.children);

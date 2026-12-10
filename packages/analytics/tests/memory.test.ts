@@ -26,9 +26,6 @@ describe('createMemoryAnalytics', () => {
       timestamp: 2,
     });
     expect(third).toEqual({ type: 'screen', name: 's', timestamp: 3 });
-
-    if (first?.type !== 'track') throw new Error('expected track event');
-    expect(first.props).toEqual({ k: 1 });
   });
 
   test('screen carries its props', async () => {

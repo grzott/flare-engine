@@ -37,6 +37,19 @@ describe('formatMessage', () => {
     expect(formatMessage(tpl, { n: 7 }, 'en')).toBe('7');
   });
 
+  test('plural with a missing or non-numeric count takes `other` and renders # empty', () => {
+    const tpl = '{n, plural, one {# item} other {# items}}';
+    expect(formatMessage(tpl, {}, 'en')).toBe(' items');
+    expect(formatMessage(tpl, { n: 'abc' }, 'en')).toBe(' items');
+    expect(formatMessage('{n, plural, other {# x}}', {}, 'en')).toBe(' x');
+  });
+
+  test('plural reads a numeric string as its number', () => {
+    const tpl = '{n, plural, one {# item} other {# items}}';
+    expect(formatMessage(tpl, { n: '1' }, 'en')).toBe('1 item');
+    expect(formatMessage(tpl, { n: '5' }, 'en')).toBe('5 items');
+  });
+
   test('nested interpolation inside a plural branch', () => {
     const tpl = '{count, plural, one {one {name}} other {many {name}s}}';
     expect(formatMessage(tpl, { count: 1, name: 'apple' }, 'en')).toBe('one apple');

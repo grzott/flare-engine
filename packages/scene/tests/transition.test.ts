@@ -3,6 +3,10 @@ import type { EasingFn } from '@flare-engine/math';
 import { fadeTransition, noneTransition, slideTransition } from '../src/transition.js';
 
 describe('noneTransition', () => {
+  it("has kind 'none'", () => {
+    expect(noneTransition().kind).toBe('none');
+  });
+
   it('completes immediately on start', () => {
     const t = noneTransition();
     expect(t.duration).toBe(0);
@@ -21,6 +25,10 @@ describe('noneTransition', () => {
 });
 
 describe('fadeTransition', () => {
+  it("has kind 'fade'", () => {
+    expect(fadeTransition().kind).toBe('fade');
+  });
+
   it('has the specified duration', () => {
     const t = fadeTransition(0.5);
     expect(t.duration).toBe(0.5);
@@ -106,7 +114,7 @@ describe('slideTransition', () => {
     expect(slideTransition(0.3, 'down').direction).toBe('down');
   });
 
-  it('is discriminable from fade via kind', () => {
+  it("has kind 'slide'", () => {
     expect(slideTransition().kind).toBe('slide');
   });
 

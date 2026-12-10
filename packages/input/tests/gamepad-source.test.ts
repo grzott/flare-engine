@@ -36,6 +36,38 @@ describe('createWebGamepadSource', () => {
     expect(src.poll()).toEqual([]);
   });
 
+  test('with no argument it reads globalThis.navigator', () => {
+    const pad: WebGamepad = {
+      id: 'global-pad',
+      index: 0,
+      connected: true,
+      timestamp: 7,
+      buttons: [{ pressed: true, value: 1 }],
+      axes: [0.5],
+    };
+    const nav: NavigatorLike = { getGamepads: () => [pad] };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      value: nav,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(createWebGamepadSource().poll()).toEqual([
+        {
+          id: 'global-pad',
+          index: 0,
+          timestamp: 7,
+          buttons: [{ pressed: true, value: 1 }],
+          axes: [0.5],
+        },
+      ]);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'navigator', original);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  });
+
   test('maps connected pads to snapshots and leaves gaps null', () => {
     const src = createWebGamepadSource({
       getGamepads: () => [

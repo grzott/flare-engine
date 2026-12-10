@@ -100,18 +100,35 @@ describe('remap', () => {
     expect(await loadRemap(store, 'missing')).toBe(null);
   });
 
-  test('loadRemap returns null on malformed payload', async () => {
-    const store = createMemoryStore();
-    await store.set('bad', 'not-json');
-    expect(await loadRemap(store, 'bad')).toBe(null);
+  const validAxis = { index: 0, invert: false, scale: 1 };
+  const malformed: [string, string][] = [
+    ['text that is not JSON', 'not-json'],
+    ['JSON null', 'null'],
+    ['a JSON array', '[]'],
+    ['buttons that is not an array', JSON.stringify({ buttons: 'oops', axes: [] })],
+    ['axes that is not an array', JSON.stringify({ buttons: [], axes: 'oops' })],
+    ['a missing axes field', JSON.stringify({ buttons: [0, 1] })],
+    ['a non-numeric button', JSON.stringify({ buttons: [0, '1'], axes: [validAxis] })],
+    ['a null axis entry', JSON.stringify({ buttons: [0, 1], axes: [validAxis, null] })],
+    [
+      'a non-numeric axis index',
+      JSON.stringify({ buttons: [0, 1], axes: [{ ...validAxis, index: 'zero' }] }),
+    ],
+    [
+      'a non-boolean axis invert',
+      JSON.stringify({ buttons: [0, 1], axes: [{ ...validAxis, invert: 1 }] }),
+    ],
+    [
+      'a non-numeric axis scale',
+      JSON.stringify({ buttons: [0, 1], axes: [{ ...validAxis, scale: '1' }] }),
+    ],
+  ];
 
-    await store.set('wrong-shape', JSON.stringify({ buttons: 'oops', axes: [] }));
-    expect(await loadRemap(store, 'wrong-shape')).toBe(null);
-
-    await store.set(
-      'bad-axis',
-      JSON.stringify({ buttons: [0, 1], axes: [{ index: 'zero', invert: false, scale: 1 }] }),
-    );
-    expect(await loadRemap(store, 'bad-axis')).toBe(null);
-  });
+  for (const [name, payload] of malformed) {
+    test(`loadRemap returns null on ${name}`, async () => {
+      const store = createMemoryStore();
+      await store.set('bad', payload);
+      expect(await loadRemap(store, 'bad')).toBe(null);
+    });
+  }
 });

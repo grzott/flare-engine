@@ -8,7 +8,16 @@ describe('createCrashPayload', () => {
     expect(p.message).toBe('boom');
     expect(p.name).toBe('TypeError');
     expect(p.stack).toBeTruthy();
-    expect(typeof p.timestamp).toBe('number');
+  });
+
+  test('timestamp is Date.now() at capture, for an Error, a string and any other value', () => {
+    for (const thrown of [new Error('boom'), 'ouch', { code: 42 }]) {
+      const before = Date.now();
+      const p = createCrashPayload(thrown);
+      const after = Date.now();
+      expect(p.timestamp).toBeGreaterThanOrEqual(before);
+      expect(p.timestamp).toBeLessThanOrEqual(after);
+    }
   });
 
   test('captures string throw as Error-shaped payload', () => {
@@ -29,7 +38,7 @@ describe('createCrashPayload', () => {
     circular.self = circular;
     const p = createCrashPayload(circular);
     expect(p.name).toBe('NonError');
-    expect(typeof p.message).toBe('string');
+    expect(p.message).toBe('[object Object]');
   });
 
   test('falls back to String() when JSON.stringify returns undefined', () => {

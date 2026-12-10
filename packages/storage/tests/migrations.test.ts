@@ -49,12 +49,16 @@ describe('runMigrations', () => {
   });
 
   test('throws on backward migration', () => {
-    expect(() => runMigrations({}, 3, 1, [])).toThrow();
+    expect(() => runMigrations({}, 3, 1, [])).toThrow('cannot migrate backwards (3 → 1)');
   });
 
   test('throws on non-positive / non-integer version', () => {
-    expect(() => runMigrations({}, 0, 1, [{ version: 0, migrate: (d) => d }])).toThrow();
-    expect(() => runMigrations({}, 0, 2, [{ version: 1.5, migrate: (d) => d }])).toThrow();
+    expect(() => runMigrations({}, 0, 1, [{ version: 0, migrate: (d) => d }])).toThrow(
+      'migration version must be a positive integer',
+    );
+    expect(() => runMigrations({}, 0, 2, [{ version: 1.5, migrate: (d) => d }])).toThrow(
+      'migration version must be a positive integer',
+    );
   });
 
   test('throws on duplicate version', () => {
@@ -62,7 +66,7 @@ describe('runMigrations', () => {
       { version: 1, migrate: (d) => d },
       { version: 1, migrate: (d) => d },
     ];
-    expect(() => runMigrations({}, 0, 1, migrations)).toThrow();
+    expect(() => runMigrations({}, 0, 1, migrations)).toThrow('duplicate migration version 1');
   });
 
   test('threads data through successive migrations', () => {

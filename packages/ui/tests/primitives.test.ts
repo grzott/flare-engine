@@ -1,128 +1,13 @@
-import { beforeEach, describe, expect, it, mock } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import type { FocusContextValue } from '../src/focus-context.js';
+import {
+  flushEffects,
+  installUiMocks,
+  resetHookIndices,
+  resetHooks,
+} from './support/mock-react.js';
 
-// Module-level hook state — declared before mock.module so closures capture them.
-const stateStore: unknown[] = [];
-let stateIndex = 0;
-const refStore: Array<{ current: unknown }> = [];
-let refIndex = 0;
-interface EffectSlot {
-  deps: unknown[] | undefined;
-  cleanup: (() => void) | undefined;
-}
-const effectStore: Array<EffectSlot | undefined> = [];
-let effectIndex = 0;
-const pendingEffects: Array<() => (() => void) | undefined> = [];
-
-/** Reset call indices + effects but PRESERVE stateStore / effectStore (simulates a re-render). */
-function resetHookIndices(): void {
-  stateIndex = 0;
-  refIndex = 0;
-  effectIndex = 0;
-  pendingEffects.length = 0;
-}
-
-function depsChanged(prev: unknown[] | undefined, next: unknown[] | undefined): boolean {
-  if (prev === undefined || next === undefined || prev.length !== next.length) return true;
-  return prev.some((d, i) => !Object.is(d, next[i]));
-}
-
-/** Runs queued effects (each after its slot's previous cleanup) and returns the new cleanups. */
-function flushEffects(): Array<() => void> {
-  const cleanups: Array<() => void> = [];
-  while (pendingEffects.length > 0) {
-    const fn = pendingEffects.shift()!;
-    const cleanup = fn();
-    if (typeof cleanup === 'function') cleanups.push(cleanup);
-  }
-  return cleanups;
-}
-
-// bun's mock.module freezes the named-export set from whichever file mocks 'react' first,
-// and file order is readdir order: alphabetical on Windows, but this file runs first on the
-// Linux CI runner. So every mock of 'react' in this package carries the full key set —
-// without `Children` here, list.test.ts's `import { Children }` fails on Linux only.
-function childrenToArray(children: unknown): unknown[] {
-  const out: unknown[] = [];
-  const flatten = (node: unknown): void => {
-    if (node === null || node === undefined || typeof node === 'boolean') return;
-    if (Array.isArray(node)) {
-      for (const child of node) flatten(child);
-      return;
-    }
-    out.push(node);
-  };
-  flatten(children);
-  return out;
-}
-
-mock.module('react', () => ({
-  Children: { toArray: childrenToArray },
-  createContext: (def: unknown) => ({ Provider: 'Provider', Consumer: 'Consumer', _current: def }),
-  useContext: (ctx: { _current: unknown }) => ctx._current,
-  useState: (init: unknown) => {
-    const idx = stateIndex;
-    if (stateStore[idx] === undefined) {
-      stateStore[idx] = typeof init === 'function' ? (init as () => unknown)() : init;
-    }
-    const setter = (val: unknown) => {
-      stateStore[idx] =
-        typeof val === 'function' ? (val as (prev: unknown) => unknown)(stateStore[idx]) : val;
-    };
-    stateIndex++;
-    return [stateStore[idx], setter];
-  },
-  useEffect: (fn: () => (() => void) | undefined, deps?: unknown[]) => {
-    const idx = effectIndex++;
-    const slot = effectStore[idx];
-    if (slot !== undefined && !depsChanged(slot.deps, deps)) return;
-    pendingEffects.push(() => {
-      slot?.cleanup?.();
-      const cleanup = fn();
-      effectStore[idx] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined };
-      return cleanup;
-    });
-  },
-  useMemo: (fn: () => unknown) => fn(),
-  useCallback: (fn: unknown) => fn,
-  useRef: (init: unknown) => {
-    const idx = refIndex;
-    if (refStore[idx] === undefined) {
-      refStore[idx] = { current: init };
-    }
-    refIndex++;
-    return refStore[idx];
-  },
-  useId: () => 'auto-id',
-  Fragment: 'Fragment',
-  createElement: (
-    type: unknown,
-    props: Record<string, unknown> | null,
-    ...children: unknown[]
-  ) => ({ type, props: props ?? {}, children }),
-}));
-
-mock.module('react/jsx-runtime', () => ({
-  jsx: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  jsxs: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  jsxDEV: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  Fragment: 'Fragment',
-}));
-
-mock.module('react/jsx-dev-runtime', () => ({
-  jsx: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  jsxs: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  jsxDEV: (type: unknown, props: Record<string, unknown> | null) => ({ type, props: props ?? {} }),
-  Fragment: 'Fragment',
-}));
-
-mock.module('react-native', () => ({
-  View: 'View',
-  Text: 'Text',
-  Pressable: 'Pressable',
-  StyleSheet: { create: (s: unknown) => s, absoluteFill: {} },
-  PixelRatio: { get: () => 1 },
-}));
+installUiMocks({ hooks: 'stateful' });
 
 const { createFocusManager } = await import('../src/focus.js');
 const { FocusContext } = await import('../src/focus-context.js');
@@ -139,13 +24,7 @@ function containerStyle(el: unknown): Record<string, unknown> {
 }
 
 beforeEach(() => {
-  stateStore.length = 0;
-  stateIndex = 0;
-  refStore.length = 0;
-  refIndex = 0;
-  effectStore.length = 0;
-  effectIndex = 0;
-  pendingEffects.length = 0;
+  resetHooks();
   setFocusContext(null);
 });
 
@@ -371,6 +250,9 @@ describe('Button + FocusProvider (reactive focus)', () => {
   it('Disabled Button ignores press', () => {
     const mgr = createFocusManager();
     mgr.register({ id: 'a', tabIndex: 0 });
+    // 'x' is registered and enabled in the manager, so a press that reached
+    // manager.focus('x') would move focus: focus() ignores an unknown id.
+    mgr.register({ id: 'x', tabIndex: 1 });
     mgr.focus('a'); // register no longer auto-focuses
     setFocusContext({ manager: mgr, focusedId: 'a' });
     let pressed = 0;

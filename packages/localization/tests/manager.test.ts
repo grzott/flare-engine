@@ -55,10 +55,44 @@ describe('LocalizationManager', () => {
     expect(count).toBe(1); // not active locale
   });
 
+  test('setTable installs a table for a locale that had none', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'en', fallbackLocale: 'en' });
+    const log: string[] = [];
+    m.onChange.add((l) => log.push(l));
+
+    m.setTable('de', { greet: 'Hallo, {name}!' });
+
+    expect(m.availableLocales().sort()).toEqual(['de', 'en', 'pl']);
+    expect(log).toEqual([]);
+    m.setLocale('de');
+    expect(m.t('greet', { name: 'Ada' })).toBe('Hallo, Ada!');
+  });
+
+  test('an active locale with no table renders from the fallback table', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'de', fallbackLocale: 'en' });
+    expect(m.locale).toBe('de');
+    expect(m.availableLocales().sort()).toEqual(['en', 'pl']);
+    expect(m.has('greet')).toBe(true);
+    expect(m.has('nope')).toBe(false);
+    expect(m.t('greet', { name: 'Ada' })).toBe('Hi, Ada!');
+    expect(m.t('nope')).toBe('nope');
+  });
+
   test('negotiateLocale picks the best match and activates it', () => {
     const m = new LocalizationManager({ tables, initialLocale: 'en', fallbackLocale: 'en' });
     expect(m.negotiateLocale(['pl-PL'])).toBe('pl');
     expect(m.locale).toBe('pl');
+  });
+
+  test('negotiateLocale with no match returns the fallback and activates it', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'pl', fallbackLocale: 'en' });
+    const log: string[] = [];
+    m.onChange.add((l) => log.push(l));
+
+    expect(m.negotiateLocale(['ja'])).toBe('en');
+
+    expect(m.locale).toBe('en');
+    expect(log).toEqual(['en']);
   });
 
   test('availableLocales lists every installed table', () => {

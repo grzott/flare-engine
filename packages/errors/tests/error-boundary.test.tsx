@@ -34,26 +34,48 @@ describe('ErrorBoundary', () => {
     expect(instance.state.payload).toBeNull();
   });
 
-  test('componentDidCatch stores payload, reports to transport, and calls onError', () => {
+  test('componentDidCatch stores a payload carrying the boundary context and component stack', () => {
+    const { instance, stateChanges } = makeBoundary({ context: { scene: 'menu' } });
+
+    const info: ErrorInfo = { componentStack: 'at App' };
+    instance.componentDidCatch(new Error('explode'), info);
+
+    expect(instance.state.payload?.message).toBe('explode');
+    expect(instance.state.payload?.context).toEqual({ scene: 'menu', componentStack: 'at App' });
+    expect(stateChanges.length).toBe(1);
+    expect(stateChanges[0]?.payload).toBe(instance.state.payload);
+  });
+
+  test('componentDidCatch reports the stored payload to the transport once', () => {
     const reported: CrashPayload[] = [];
     const transport: CrashTransport = {
       report(p) {
         reported.push(p);
       },
     };
-    const seen: unknown[] = [];
-    const onError = (err: unknown) => seen.push(err);
-    const { instance } = makeBoundary({ transport, onError, context: { scene: 'menu' } });
+    const { instance } = makeBoundary({ transport, context: { scene: 'menu' } });
+
+    instance.componentDidCatch(new Error('explode'), { componentStack: 'at App' });
+
+    expect(reported.length).toBe(1);
+    expect(reported[0]).toBe(instance.state.payload as CrashPayload);
+    expect(reported[0]?.context).toEqual({ scene: 'menu', componentStack: 'at App' });
+  });
+
+  test('componentDidCatch calls onError once with the raw error and the stored payload', () => {
+    const seen: [unknown, CrashPayload][] = [];
+    const onError = (err: unknown, p: CrashPayload) => {
+      seen.push([err, p]);
+    };
+    const { instance } = makeBoundary({ onError, context: { scene: 'menu' } });
 
     const err = new Error('explode');
-    const info: ErrorInfo = { componentStack: 'at App' };
-    instance.componentDidCatch(err, info);
+    instance.componentDidCatch(err, { componentStack: 'at App' });
 
-    expect(instance.state.payload?.message).toBe('explode');
-    expect(instance.state.payload?.context.scene).toBe('menu');
-    expect(instance.state.payload?.context.componentStack).toBe('at App');
-    expect(reported.length).toBe(1);
-    expect(seen[0]).toBe(err);
+    expect(seen.length).toBe(1);
+    expect(seen[0]?.[0]).toBe(err);
+    expect(seen[0]?.[1]).toBe(instance.state.payload as CrashPayload);
+    expect(seen[0]?.[1].context).toEqual({ scene: 'menu', componentStack: 'at App' });
   });
 
   test('reset() clears the payload', () => {

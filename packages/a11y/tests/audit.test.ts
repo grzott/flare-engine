@@ -30,7 +30,9 @@ describe('contrastRatio', () => {
 
   test('#767676 vs white ≈ 4.54 (just above AA threshold)', () => {
     const gray = Color.fromHex('#767676');
-    expect(contrastRatio(gray, WHITE)).toBeCloseTo(4.54, 1);
+    const ratio = contrastRatio(gray, WHITE);
+    expect(ratio).toBeCloseTo(4.54, 2);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 
   test('delegates to Color.contrastRatio', () => {

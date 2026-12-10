@@ -212,6 +212,41 @@ describe('installGlobalErrorCapture — React Native target', () => {
 
     expect(capture.buffered).toBe(0);
   });
+
+  test('a handler reference kept past uninstall only forwards to the previous handler', () => {
+    const prior: [unknown, boolean | undefined][] = [];
+    const errorUtils = fakeErrorUtils((error, isFatal) => prior.push([error, isFatal]));
+    const transport = recorder();
+    const capture = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport });
+    const stale = errorUtils.current;
+
+    capture.uninstall();
+    const err = new Error('through a stale reference');
+    stale?.(err, true);
+
+    expect(transport.seen.length).toBe(0);
+    expect(prior).toEqual([[err, true]]);
+    expect(prior[0]?.[0]).toBe(err);
+  });
+
+  test('an ErrorUtils without getGlobalHandler still captures and detaches on uninstall', () => {
+    let handler: ((error: unknown, isFatal?: boolean) => void) | undefined;
+    const errorUtils: ErrorUtilsLike = {
+      setGlobalHandler(next) {
+        handler = next;
+      },
+    };
+    const transport = recorder();
+    const capture = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport });
+
+    handler?.(new Error('native boom'));
+    expect(transport.seen.map((p) => p.message)).toEqual(['native boom']);
+    expect(transport.seen[0]?.context.isFatal).toBe(false);
+
+    capture.uninstall();
+    handler?.(new Error('after uninstall'));
+    expect(transport.seen.length).toBe(1);
+  });
 });
 
 describe('installGlobalErrorCapture — early-error buffer', () => {
@@ -243,6 +278,29 @@ describe('installGlobalErrorCapture — early-error buffer', () => {
     capture.setTransport(transport);
     // 'a' evicted — a boot loop must not grow memory without bound.
     expect(transport.seen.map((p) => p.message)).toEqual(['b', 'c']);
+  });
+
+  test('the default buffer holds 20 errors', () => {
+    const target = fakeWebTarget();
+    const capture = installGlobalErrorCapture(target);
+
+    for (let i = 1; i <= 21; i++) target.fire('error', { error: new Error(`boot ${i}`) });
+    expect(capture.buffered).toBe(20);
+
+    const transport = recorder();
+    capture.setTransport(transport);
+    expect(transport.seen.length).toBe(20);
+  });
+
+  test('a negative bufferSize disables buffering like 0', () => {
+    const target = fakeWebTarget();
+    const capture = installGlobalErrorCapture(target, { bufferSize: -1 });
+    target.fire('error', { error: new Error('dropped') });
+    expect(capture.buffered).toBe(0);
+
+    const transport = recorder();
+    capture.setTransport(transport);
+    expect(transport.seen.length).toBe(0);
   });
 
   test('bufferSize 0 disables buffering entirely', () => {
@@ -286,18 +344,27 @@ describe('installGlobalErrorCapture — misc', () => {
     expect(() => capture.uninstall()).not.toThrow();
   });
 
-  test('a throwing transport does not escape into the error handler', () => {
+  test('a throwing transport is logged and does not escape into the error handler', () => {
     // The handler runs inside the platform's crash path; throwing there would
     // replace the real error with ours.
     const target = fakeWebTarget();
+    const thrown = new Error('transport is down');
     const thrower: CrashTransport = {
       report() {
-        throw new Error('transport is down');
+        throw thrown;
       },
     };
     installGlobalErrorCapture(target, { transport: thrower });
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(() => target.fire('error', { error: new Error('original') })).not.toThrow();
 
-    expect(() => target.fire('error', { error: new Error('original') })).not.toThrow();
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[0]).toBe('[@flare-engine/errors] transport threw while reporting');
+      expect(log.mock.calls[0]?.[1]).toBe(thrown);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 
@@ -345,44 +412,8 @@ describe('installGlobalErrorCapture — rejecting transport', () => {
   });
 });
 
-describe('createClientTransport', () => {
-  test('rebuilds an Error the client can group, preserving name and stack', () => {
-    const calls: { error: unknown; hint: unknown }[] = [];
-    const transport = createClientTransport({
-      captureException(error, hint) {
-        calls.push({ error, hint });
-        return 'event-id';
-      },
-    });
-
-    transport.report({
-      message: 'render failed',
-      name: 'RangeError',
-      stack: 'RangeError: render failed\n    at frame (game.ts:12:3)',
-      timestamp: 0,
-      context: { scene: 'zone-3' },
-    });
-
-    expect(calls.length).toBe(1);
-    const sent = calls[0]!.error as Error;
-    expect(sent).toBeInstanceOf(Error);
-    expect(sent.name).toBe('RangeError');
-    expect(sent.message).toBe('render failed');
-    expect(sent.stack).toContain('at frame (game.ts:12:3)');
-    expect(calls[0]!.hint).toEqual({ extra: { scene: 'zone-3' } });
-  });
-
-  test('a throwing client does not propagate', () => {
-    const transport = createClientTransport({
-      captureException() {
-        throw new Error('client is down');
-      },
-    });
-    expect(() =>
-      transport.report({ message: 'm', name: 'Error', stack: null, timestamp: 0, context: {} }),
-    ).not.toThrow();
-  });
-
+// createClientTransport's own tests are in client-transport.test.ts.
+describe('installGlobalErrorCapture — with createClientTransport', () => {
   test('end to end: capture installed with a client transport reports once', () => {
     const target = fakeWebTarget();
     const seen: unknown[] = [];

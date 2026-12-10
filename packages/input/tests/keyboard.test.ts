@@ -11,31 +11,45 @@ import {
 } from '../src/keyboard.js';
 
 describe('keyboard state', () => {
-  test('edge flags per-frame and OS auto-repeat dedupe', () => {
+  test('keyDown sets the press edge and the held state', () => {
     const kb = createKeyboard();
-
-    // initial press
     kb.keyDown('KeyW');
     expect(kb.wasPressed('KeyW')).toBe(true);
     expect(kb.isDown('KeyW')).toBe(true);
+    expect(kb.wasReleased('KeyW')).toBe(false);
+  });
 
-    // advance frame — held but no longer "just pressed"
+  test('reset clears the press edge and keeps the key held', () => {
+    const kb = createKeyboard();
+    kb.keyDown('KeyW');
     kb.reset();
     expect(kb.wasPressed('KeyW')).toBe(false);
     expect(kb.isDown('KeyW')).toBe(true);
+  });
 
-    // OS auto-repeat fires another keydown — wasPressed must stay false
+  test('an OS auto-repeat keydown on a held key is not a new press', () => {
+    const kb = createKeyboard();
+    kb.keyDown('KeyW');
+    kb.reset();
     kb.keyDown('KeyW');
     expect(kb.wasPressed('KeyW')).toBe(false);
     expect(kb.isDown('KeyW')).toBe(true);
+  });
 
-    // advance frame then release
+  test('keyUp sets the release edge and drops the held state', () => {
+    const kb = createKeyboard();
+    kb.keyDown('KeyW');
     kb.reset();
     kb.keyUp('KeyW');
     expect(kb.wasReleased('KeyW')).toBe(true);
     expect(kb.isDown('KeyW')).toBe(false);
+  });
 
-    // next frame — release edge clears
+  test('reset clears the release edge', () => {
+    const kb = createKeyboard();
+    kb.keyDown('KeyW');
+    kb.reset();
+    kb.keyUp('KeyW');
     kb.reset();
     expect(kb.wasReleased('KeyW')).toBe(false);
     expect(kb.isDown('KeyW')).toBe(false);
@@ -81,54 +95,115 @@ describe('keyboard state', () => {
 });
 
 describe('attachKeyboardListeners', () => {
-  test('synthetic feed + detach is genuinely inert', () => {
-    const kb = createKeyboard();
+  type Handler = (ev: KeyboardEventLike) => void;
 
-    type H = (ev: KeyboardEventLike) => void;
-    const handlers: Partial<Record<string, H>> = {};
-    const addedHandlers: Partial<Record<string, H>> = {};
-    const removedHandlers: Partial<Record<string, H>> = {};
-
-    const target: KeyboardEventTargetLike = {
-      addEventListener(type: string, h: H): void {
-        handlers[type] = h;
-        addedHandlers[type] = h;
+  /**
+   * A target that delivers events the way the DOM does: `dispatch` reaches only
+   * the handlers currently registered, and a remove takes effect only when it
+   * names the same reference that was added.
+   */
+  function createFakeTarget(): {
+    target: KeyboardEventTargetLike;
+    dispatch(type: string, code?: string): number;
+    added: Map<string, Handler>;
+    removed: Map<string, Handler>;
+  } {
+    const live = new Map<string, Set<Handler>>();
+    const added = new Map<string, Handler>();
+    const removed = new Map<string, Handler>();
+    return {
+      target: {
+        addEventListener(type: string, h: Handler): void {
+          added.set(type, h);
+          const set = live.get(type) ?? new Set<Handler>();
+          set.add(h);
+          live.set(type, set);
+        },
+        removeEventListener(type: string, h: Handler): void {
+          removed.set(type, h);
+          live.get(type)?.delete(h);
+        },
       },
-      removeEventListener(type: string, h: H): void {
-        removedHandlers[type] = h;
-        if (handlers[type] === h) delete handlers[type];
+      dispatch(type: string, code = ''): number {
+        const handlers = [...(live.get(type) ?? [])];
+        for (const h of handlers) h({ code, type });
+        return handlers.length;
       },
+      added,
+      removed,
     };
+  }
 
-    const detach = attachKeyboardListeners(kb, target);
+  test('registers one listener each for keydown, keyup and blur', () => {
+    const fake = createFakeTarget();
+    attachKeyboardListeners(createKeyboard(), fake.target);
+    expect([...fake.added.keys()].sort()).toEqual(['blur', 'keydown', 'keyup']);
+    expect(fake.dispatch('keydown', 'KeyW')).toBe(1);
+    expect(fake.dispatch('keyup', 'KeyW')).toBe(1);
+    expect(fake.dispatch('blur')).toBe(1);
+  });
 
-    // keydown feeds state
-    handlers.keydown?.({ code: 'KeyW', type: 'keydown' });
+  test('a keydown event feeds a press', () => {
+    const kb = createKeyboard();
+    const fake = createFakeTarget();
+    attachKeyboardListeners(kb, fake.target);
+    fake.dispatch('keydown', 'KeyW');
     expect(kb.wasPressed('KeyW')).toBe(true);
+    expect(kb.isDown('KeyW')).toBe(true);
+  });
 
-    // keyup feeds state after frame advance
+  test('a keyup event feeds a release', () => {
+    const kb = createKeyboard();
+    const fake = createFakeTarget();
+    attachKeyboardListeners(kb, fake.target);
+    fake.dispatch('keydown', 'KeyW');
     kb.reset();
-    handlers.keyup?.({ code: 'KeyW', type: 'keyup' });
+    fake.dispatch('keyup', 'KeyW');
     expect(kb.wasReleased('KeyW')).toBe(true);
+    expect(kb.isDown('KeyW')).toBe(false);
+  });
 
-    // blur clears held keys
-    kb.reset();
+  test('a blur event releases held keys', () => {
+    const kb = createKeyboard();
+    const fake = createFakeTarget();
+    attachKeyboardListeners(kb, fake.target);
     kb.keyDown('KeyA');
+    kb.reset();
     expect(kb.isDown('KeyA')).toBe(true);
-    handlers.blur?.({ code: '', type: 'blur' });
+    fake.dispatch('blur');
     expect(kb.isDown('KeyA')).toBe(false);
     expect(kb.wasReleased('KeyA')).toBe(true);
+  });
 
-    // detach removes all handlers with the same reference
+  test('detach removes each listener by the reference it added', () => {
+    const fake = createFakeTarget();
+    const detach = attachKeyboardListeners(createKeyboard(), fake.target);
     detach();
-    expect(handlers.keydown).toBeUndefined();
-    expect(handlers.keyup).toBeUndefined();
-    expect(handlers.blur).toBeUndefined();
+    expect([...fake.removed.keys()].sort()).toEqual(['blur', 'keydown', 'keyup']);
+    expect(fake.removed.get('keydown')).toBe(fake.added.get('keydown') as Handler);
+    expect(fake.removed.get('keyup')).toBe(fake.added.get('keyup') as Handler);
+    expect(fake.removed.get('blur')).toBe(fake.added.get('blur') as Handler);
+  });
 
-    // verify same handler ref was used for add and remove
-    expect(removedHandlers.keydown).toBe(addedHandlers.keydown);
-    expect(removedHandlers.keyup).toBe(addedHandlers.keyup);
-    expect(removedHandlers.blur).toBe(addedHandlers.blur);
+  test('events dispatched after detach do not reach the keyboard', () => {
+    const kb = createKeyboard();
+    const fake = createFakeTarget();
+    const detach = attachKeyboardListeners(kb, fake.target);
+    fake.dispatch('keydown', 'KeyA');
+    kb.reset();
+    detach();
+
+    expect(fake.dispatch('keydown', 'KeyW')).toBe(0);
+    expect(kb.isDown('KeyW')).toBe(false);
+    expect(kb.wasPressed('KeyW')).toBe(false);
+
+    expect(fake.dispatch('keyup', 'KeyA')).toBe(0);
+    expect(kb.isDown('KeyA')).toBe(true);
+    expect(kb.wasReleased('KeyA')).toBe(false);
+
+    expect(fake.dispatch('blur')).toBe(0);
+    expect(kb.isDown('KeyA')).toBe(true);
+    expect(kb.wasReleased('KeyA')).toBe(false);
   });
 });
 

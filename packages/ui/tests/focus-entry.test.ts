@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createFocusKeyboardDriver, createFocusManager } from '@flare-engine/ui/focus';
 
-const DIST = join(import.meta.dir, '..', 'dist');
+const PKG_DIR = join(import.meta.dir, '..');
 const BANNED = ['react', 'react-native'];
 
 /** Block comments first so a line comment inside one is not processed separately. */
@@ -67,19 +69,36 @@ describe('extractSpecifiers self-proof', () => {
   });
 });
 
-describe('dist/focus module graph', () => {
+describe('built focus entry module graph', () => {
+  // The scan reads a build of the current source, not `dist/`: a package-level
+  // `bun test` would otherwise pass on whatever dist an earlier build left behind.
+  // The build goes to a temp dir because `clean: true` empties the output dir
+  // first, and under `turbo test` the ui-shop tests import `dist/` meanwhile.
+  let built = '';
+
+  beforeAll(() => {
+    built = mkdtempSync(join(tmpdir(), 'flare-ui-focus-entry-'));
+    execFileSync('bun', ['run', 'build', '--out-dir', built], { cwd: PKG_DIR, stdio: 'ignore' });
+  }, 30_000);
+
+  afterAll(() => {
+    rmSync(built, { recursive: true, force: true });
+  });
+
   for (const entry of ['focus.mjs', 'focus.js']) {
     it(`${entry} and its chunks import neither react nor react-native`, () => {
-      const specs = collectBareSpecifiers(join(DIST, entry));
+      const specs = collectBareSpecifiers(join(built, entry));
       const hits = specs.filter((s) => BANNED.some((b) => s === b || s.startsWith(`${b}/`)));
       expect(hits).toEqual([]);
     });
   }
 
-  it('the scan is not vacuous: dist/index.mjs does import react', () => {
-    const specs = collectBareSpecifiers(join(DIST, 'index.mjs'));
-    expect(specs).toContain('react');
-  });
+  for (const entry of ['index.mjs', 'index.js']) {
+    it(`the scan is not vacuous: ${entry} does import react`, () => {
+      const specs = collectBareSpecifiers(join(built, entry));
+      expect(specs).toContain('react');
+    });
+  }
 });
 
 describe('@flare-engine/ui/focus drives a manager', () => {

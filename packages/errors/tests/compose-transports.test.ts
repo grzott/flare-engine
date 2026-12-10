@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { composeTransports } from '../src/compose.js';
 import { createCrashPayload } from '../src/crash-payload.js';
 import type { CrashTransport } from '../src/transport.js';
@@ -30,9 +30,7 @@ describe('composeTransports', () => {
 
   test('throwing child does not block subsequent children and error is logged', async () => {
     const visited: string[] = [];
-    const consoleCalls: unknown[][] = [];
-    const originalError = console.error;
-    console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
+    const log = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       const good1: CrashTransport = {
@@ -40,10 +38,11 @@ describe('composeTransports', () => {
           visited.push('before');
         },
       };
+      const thrown = new Error('transport exploded');
       const bad: CrashTransport = {
         report() {
           visited.push('bad');
-          throw new Error('transport exploded');
+          throw thrown;
         },
       };
       const good2: CrashTransport = {
@@ -56,17 +55,19 @@ describe('composeTransports', () => {
       await t.report(createCrashPayload(new Error('crash')));
 
       expect(visited).toEqual(['before', 'bad', 'after']);
-      expect(consoleCalls.length).toBeGreaterThanOrEqual(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[0]).toBe(
+        '[@flare-engine/errors] composeTransports: child transport threw',
+      );
+      expect(log.mock.calls[0]?.[1]).toBe(thrown);
     } finally {
-      console.error = originalError;
+      log.mockRestore();
     }
   });
 
   test('report() awaits each async child in turn; a rejecting one is logged and the rest still run', async () => {
     const events: string[] = [];
-    const consoleCalls: unknown[][] = [];
-    const originalError = console.error;
-    console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
+    const log = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       const rejected = new Error('async report exploded');
@@ -89,13 +90,13 @@ describe('composeTransports', () => {
       await expect(t.report(createCrashPayload(new Error('crash')))).resolves.toBeUndefined();
 
       expect(events).toEqual(['a:start', 'a:end', 'bad:start', 'b:start', 'b:end']);
-      expect(consoleCalls.length).toBe(1);
-      expect(consoleCalls[0]?.[0]).toBe(
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[0]).toBe(
         '[@flare-engine/errors] composeTransports: child transport threw',
       );
-      expect(consoleCalls[0]?.[1]).toBe(rejected);
+      expect(log.mock.calls[0]?.[1]).toBe(rejected);
     } finally {
-      console.error = originalError;
+      log.mockRestore();
     }
   });
 
@@ -139,9 +140,7 @@ describe('composeTransports', () => {
 
   test('a child whose close throws or rejects is logged and later children still close', async () => {
     const closed: string[] = [];
-    const consoleCalls: unknown[][] = [];
-    const originalError = console.error;
-    console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
+    const log = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
       const thrown = new Error('sync close exploded');
@@ -175,14 +174,14 @@ describe('composeTransports', () => {
       await expect(t.close?.()).resolves.toBeUndefined();
 
       expect(closed).toEqual(['before', 'after']);
-      expect(consoleCalls.length).toBe(2);
-      expect(consoleCalls[0]?.[0]).toBe(
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(log.mock.calls[0]?.[0]).toBe(
         '[@flare-engine/errors] composeTransports: child transport close threw',
       );
-      expect(consoleCalls[0]?.[1]).toBe(thrown);
-      expect(consoleCalls[1]?.[1]).toBe(rejected);
+      expect(log.mock.calls[0]?.[1]).toBe(thrown);
+      expect(log.mock.calls[1]?.[1]).toBe(rejected);
     } finally {
-      console.error = originalError;
+      log.mockRestore();
     }
   });
 });

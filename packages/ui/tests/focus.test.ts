@@ -94,6 +94,42 @@ describe('FocusManager', () => {
     expect(calls).toEqual(['a', 'b']);
   });
 
+  test('the disposer returned by subscribe() stops that listener only', () => {
+    const disposed: (string | null)[] = [];
+    const kept: (string | null)[] = [];
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+    const dispose = mgr.subscribe((id) => disposed.push(id));
+    mgr.subscribe((id) => kept.push(id));
+    mgr.focus('a');
+    dispose();
+    mgr.focus('b');
+    expect(disposed).toEqual(['a']);
+    expect(kept).toEqual(['a', 'b']);
+  });
+
+  test('focus(id) with an unknown id keeps the current focus and notifies nobody', () => {
+    const calls: (string | null)[] = [];
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.focus('a');
+    mgr.subscribe((id) => calls.push(id));
+    mgr.focus('missing');
+    expect(mgr.getFocused()).toBe('a');
+    expect(calls).toEqual([]);
+  });
+
+  test('unregister(id) with an unknown id changes nothing and notifies nobody', () => {
+    const calls: (string | null)[] = [];
+    mgr.register({ id: 'a', tabIndex: 0 });
+    mgr.register({ id: 'b', tabIndex: 1 });
+    mgr.focus('a');
+    mgr.subscribe((id) => calls.push(id));
+    expect(() => mgr.unregister('missing')).not.toThrow();
+    expect(mgr.getOrder()).toEqual(['a', 'b']);
+    expect(mgr.getFocused()).toBe('a');
+    expect(calls).toEqual([]);
+  });
+
   test('unregistering the focused node clears focus to null and notifies once', () => {
     const calls: (string | null)[] = [];
     mgr.register({ id: 'a', tabIndex: 0 });

@@ -1,44 +1,36 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createIndexedDbAdapter } from '../src/indexeddb-adapter.js';
+import { describeAdapterContract } from './support/adapter-contract.js';
+
+const g = globalThis as { indexedDB?: unknown };
+let prevIndexedDB: unknown;
+
+// Every test starts on a fresh fake; one that needs a different global assigns
+// it in the test body and still gets the original back afterwards.
+beforeEach(() => {
+  prevIndexedDB = g.indexedDB;
+  g.indexedDB = makeFakeIndexedDB();
+});
+
+afterEach(() => {
+  g.indexedDB = prevIndexedDB;
+});
+
+// One database per adapter: two adapters on the same database and store share
+// their data by design, so that is not what "independent" means here.
+let contractDbCount = 0;
+describeAdapterContract('indexeddb-adapter', () =>
+  createIndexedDbAdapter(`contract-db-${contractDbCount++}`, 'kv'),
+);
 
 describe('indexeddb-adapter', () => {
   test('throws a descriptive error when indexedDB is not available', async () => {
-    const g = globalThis as { indexedDB?: unknown };
-    const prev = g.indexedDB;
     g.indexedDB = undefined;
-    try {
-      const a = createIndexedDbAdapter();
-      await expect(a.get('k')).rejects.toThrow(/indexedDB is not available/);
-    } finally {
-      if (prev === undefined) g.indexedDB = undefined;
-      else g.indexedDB = prev;
-    }
-  });
-
-  test('end-to-end roundtrip against a fake indexedDB', async () => {
-    const g = globalThis as { indexedDB?: unknown };
-    const prev = g.indexedDB;
-    g.indexedDB = makeFakeIndexedDB();
-    try {
-      const a = createIndexedDbAdapter('test-db', 'kv');
-      await a.set('a', '1');
-      await a.set('b', '2');
-      expect(await a.get('a')).toBe('1');
-      expect(await a.get('missing')).toBeNull();
-      expect((await a.keys()).sort()).toEqual(['a', 'b']);
-      await a.delete('a');
-      expect(await a.get('a')).toBeNull();
-      await a.clear();
-      expect(await a.keys()).toEqual([]);
-    } finally {
-      if (prev === undefined) g.indexedDB = undefined;
-      else g.indexedDB = prev;
-    }
+    const a = createIndexedDbAdapter();
+    await expect(a.get('k')).rejects.toThrow(/indexedDB is not available/);
   });
 
   test('a failed open is not cached — the next call opens again', async () => {
-    const g = globalThis as { indexedDB?: unknown };
-    const prev = g.indexedDB;
     const fake = makeFakeIndexedDB();
     let opens = 0;
     g.indexedDB = {
@@ -58,16 +50,11 @@ describe('indexeddb-adapter', () => {
         return req;
       },
     };
-    try {
-      const a = createIndexedDbAdapter('test-db', 'kv');
-      await expect(a.get('k')).rejects.toThrow('open failed');
-      await a.set('k', 'v');
-      expect(await a.get('k')).toBe('v');
-      expect(opens).toBe(2);
-    } finally {
-      if (prev === undefined) g.indexedDB = undefined;
-      else g.indexedDB = prev;
-    }
+    const a = createIndexedDbAdapter('test-db', 'kv');
+    await expect(a.get('k')).rejects.toThrow('open failed');
+    await a.set('k', 'v');
+    expect(await a.get('k')).toBe('v');
+    expect(opens).toBe(2);
   });
 });
 

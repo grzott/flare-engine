@@ -5,8 +5,6 @@ import { GestureDetector } from '../src/gestures.js';
 
 interface Internals {
   _startPos: Vec2;
-  _pinchActive?: unknown;
-  _pinchTouches?: unknown;
 }
 
 function internals(g: GestureDetector): Internals {
@@ -85,10 +83,18 @@ describe('GestureDetector start position', () => {
     g.pointerDown(20, 20);
     g.update(0.6, 20, 20);
     g.pointerUp(20, 20);
-
     expect(seen).toHaveLength(2);
-    for (const p of seen) expect(p).not.toBe(internals(g)._startPos);
-    expect(seen[0]).toEqual({ x: 10, y: 10 });
+
+    // A later press rewrites the detector's start vector. A listener handed that
+    // vector would see its retained payload change, or get one object twice.
+    g.pointerDown(30, 30);
+    g.pointerUp(30, 30, 0.1);
+    expect(seen).toEqual([
+      { x: 10, y: 10 },
+      { x: 20, y: 20 },
+      { x: 30, y: 30 },
+    ]);
+    expect(new Set(seen).size).toBe(3);
   });
 });
 
@@ -114,14 +120,48 @@ describe('GestureDetector pinch flag', () => {
     expect(pinches[1]?.center).not.toBe(pinches[0]?.center as Vec2);
   });
 
-  it('tracks an active pinch with a boolean, keeping no copy of the touches', () => {
+  it('a pinch is inactive until its first update and again after pinchEnd', () => {
     const g = new GestureDetector();
-    expect(internals(g)._pinchActive).toBe(false);
+    const pinches: PinchEvent[] = [];
+    g.onPinch.add((e) => pinches.push(e));
+
+    // Inactive: the first update only records the baseline.
     g.pinchUpdate({ x: 0, y: 0 }, { x: 100, y: 0 });
-    expect(internals(g)._pinchActive).toBe(true);
-    expect('_pinchTouches' in g).toBe(false);
+    expect(pinches).toHaveLength(0);
+
+    // Active: the next update is measured against that baseline.
+    g.pinchUpdate({ x: 0, y: 0 }, { x: 150, y: 0 });
+    expect(pinches).toHaveLength(1);
+    expect(pinches[0]?.scale).toBeCloseTo(1.5);
+
+    // Inactive again: the update after pinchEnd is a new baseline, not a scale
+    // against the old one.
     g.pinchEnd();
-    expect(internals(g)._pinchActive).toBe(false);
+    g.pinchUpdate({ x: 0, y: 0 }, { x: 40, y: 0 });
+    expect(pinches).toHaveLength(1);
+    g.pinchUpdate({ x: 0, y: 0 }, { x: 80, y: 0 });
+    expect(pinches).toHaveLength(2);
+    expect(pinches[1]?.scale).toBeCloseTo(2);
+  });
+
+  it('does not read the touch objects again after pinchUpdate returns', () => {
+    const g = new GestureDetector();
+    const pinches: PinchEvent[] = [];
+    g.onPinch.add((e) => pinches.push(e));
+
+    const t1 = { x: 0, y: 0 };
+    const t2 = { x: 100, y: 0 };
+    g.pinchUpdate(t1, t2);
+    expect(t1).toEqual({ x: 0, y: 0 });
+    expect(t2).toEqual({ x: 100, y: 0 });
+
+    // The caller reuses its vectors; the baseline must stay the 100px it was given.
+    t1.x = 500;
+    t2.x = 510;
+    g.pinchUpdate({ x: 0, y: 0 }, { x: 200, y: 0 });
+    expect(pinches).toHaveLength(1);
+    expect(pinches[0]?.scale).toBeCloseTo(2);
+    expect(pinches[0]?.center).toEqual({ x: 100, y: 0 });
   });
 
   it('a pinch that starts with both touches on one point never emits', () => {

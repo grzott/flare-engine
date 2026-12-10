@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, spyOn, test } from 'bun:test';
 import { createCrashPayload } from '../src/crash-payload.js';
 import { createSentryTransport } from '../src/transports/sentry.js';
 
@@ -13,9 +13,7 @@ mock.module('@sentry/react-native', () => {
 });
 
 test('import failure is logged once, degrades to noop, and is not retried', async () => {
-  const consoleCalls: unknown[][] = [];
-  const originalError = console.error;
-  console.error = ((...args: unknown[]) => consoleCalls.push(args)) as typeof console.error;
+  const log = spyOn(console, 'error').mockImplementation(() => {});
 
   try {
     const t = createSentryTransport({ dsn: 'https://key@sentry.io/42' });
@@ -23,14 +21,14 @@ test('import failure is logged once, degrades to noop, and is not retried', asyn
 
     await expect(t.report(payload)).resolves.toBeUndefined();
     expect(importAttempts).toBe(1);
-    expect(consoleCalls).toEqual([
+    expect(log.mock.calls).toEqual([
       ['[@flare-engine/errors] Failed to load @sentry/react-native — degrading to noop'],
     ]);
 
     await expect(t.report(payload)).resolves.toBeUndefined();
     expect(importAttempts).toBe(1);
-    expect(consoleCalls.length).toBe(1);
+    expect(log).toHaveBeenCalledTimes(1);
   } finally {
-    console.error = originalError;
+    log.mockRestore();
   }
 });

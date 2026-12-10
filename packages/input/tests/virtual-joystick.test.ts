@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { createJoystickState, releaseJoystick, updateJoystick } from '../src/virtual-joystick.js';
 
 describe('VirtualJoystick', () => {
@@ -17,6 +17,18 @@ describe('VirtualJoystick', () => {
     expect(state.active).toBe(true);
     expect(state.direction).toEqual({ x: 0, y: 0 });
     expect(state.magnitude).toBe(0);
+    // The raw offset is kept inside the dead zone.
+    expect(state.offset).toEqual({ x: 5, y: 0 });
+  });
+
+  it('a touch exactly on the dead-zone radius has a direction and zero magnitude', () => {
+    const state = createJoystickState();
+    // Touch 10px right of center (exactly the default deadZone of 10)
+    updateJoystick(state, 100, 100, 110, 100);
+    expect(state.active).toBe(true);
+    expect(state.direction).toEqual({ x: 1, y: 0 });
+    expect(state.magnitude).toBe(0);
+    expect(state.offset).toEqual({ x: 10, y: 0 });
   });
 
   it('reports direction outside dead zone', () => {
@@ -90,33 +102,47 @@ describe('VirtualJoystick — non-finite guards (B23b)', () => {
     expect(finite(state.direction.y)).toBe(true);
     expect(finite(state.magnitude)).toBe(true);
     expect(state.direction).toEqual({ x: 0, y: 0 });
+    expect(state.magnitude).toBe(0);
+    expect(state.offset).toEqual({ x: 0, y: 0 });
   });
 
-  it('maxRadius equal to deadZone does not divide by zero', () => {
+  it('maxRadius equal to deadZone falls back to deadZone plus the default radius', () => {
     // Old: (clampedDist - deadZone) / 0 → NaN, and Math.min(NaN, 1) is NaN.
     const state = createJoystickState();
     updateJoystick(state, 100, 100, 140, 100, { deadZone: 20, maxRadius: 20 });
-    expect(finite(state.magnitude)).toBe(true);
-    expect(finite(state.direction.x)).toBe(true);
+    // maxRadius becomes 20 + 50, so magnitude = (40 - 20) / (70 - 20) = 0.4
+    expect(state.magnitude).toBeCloseTo(0.4);
+    expect(state.direction).toEqual({ x: 1, y: 0 });
+    expect(state.offset).toEqual({ x: 40, y: 0 });
   });
 
-  it('a NaN deadZone falls back instead of defeating the dead-zone branch', () => {
+  it('a NaN deadZone falls back to the default dead zone', () => {
     // Old: `dist < NaN` is false, so the centred branch was skipped and every
     // subsequent term was NaN.
     const state = createJoystickState();
     updateJoystick(state, 100, 100, 130, 100, { deadZone: Number.NaN, maxRadius: 50 });
-    expect(finite(state.magnitude)).toBe(true);
-    expect(finite(state.direction.x)).toBe(true);
-    expect(finite(state.offset.x)).toBe(true);
+    // deadZone becomes 10, so magnitude = (30 - 10) / (50 - 10) = 0.5
+    expect(state.magnitude).toBeCloseTo(0.5);
+    expect(state.direction).toEqual({ x: 1, y: 0 });
+    expect(state.offset).toEqual({ x: 30, y: 0 });
   });
 
-  it('a non-finite touch coordinate leaves the state finite', () => {
+  it('a NaN deadZone still centres a touch inside the default dead zone', () => {
     const state = createJoystickState();
+    updateJoystick(state, 100, 100, 105, 100, { deadZone: Number.NaN, maxRadius: 50 });
+    expect(state.magnitude).toBe(0);
+    expect(state.direction).toEqual({ x: 0, y: 0 });
+    expect(state.offset).toEqual({ x: 5, y: 0 });
+  });
+
+  it('a non-finite touch coordinate reads as a centred, active stick', () => {
+    const state = createJoystickState();
+    updateJoystick(state, 100, 100, 150, 100);
     updateJoystick(state, 100, 100, Number.NaN, 100);
-    expect(finite(state.direction.x)).toBe(true);
-    expect(finite(state.magnitude)).toBe(true);
-    expect(finite(state.offset.x)).toBe(true);
-    expect(finite(state.offset.y)).toBe(true);
+    expect(state.active).toBe(true);
+    expect(state.direction).toEqual({ x: 0, y: 0 });
+    expect(state.magnitude).toBe(0);
+    expect(state.offset).toEqual({ x: 0, y: 0 });
   });
 
   it('a zero-size config writes no NaN on the frame it occurs', () => {
@@ -124,10 +150,72 @@ describe('VirtualJoystick — non-finite guards (B23b)', () => {
     // normalizedDist = 0/0, invDist = 1/0, scale = 0/0.
     const state = createJoystickState();
     updateJoystick(state, 100, 100, 100, 100, { deadZone: 0, maxRadius: 0 });
-    expect(finite(state.magnitude)).toBe(true);
-    expect(finite(state.direction.x)).toBe(true);
-    expect(finite(state.direction.y)).toBe(true);
-    expect(finite(state.offset.x)).toBe(true);
-    expect(finite(state.offset.y)).toBe(true);
+    expect(state.magnitude).toBe(0);
+    expect(state.direction).toEqual({ x: 0, y: 0 });
+    expect(state.offset).toEqual({ x: 0, y: 0 });
+  });
+
+  it('a zero-size config falls back to the default radius for an off-centre touch', () => {
+    const state = createJoystickState();
+    updateJoystick(state, 100, 100, 130, 100, { deadZone: 0, maxRadius: 0 });
+    // maxRadius becomes 0 + 50, so magnitude = (30 - 0) / (50 - 0) = 0.6
+    expect(state.magnitude).toBeCloseTo(0.6);
+    expect(state.direction).toEqual({ x: 1, y: 0 });
+    expect(state.offset).toEqual({ x: 30, y: 0 });
+  });
+});
+
+describe('VirtualJoystick — invalid config dev warning', () => {
+  const g = globalThis as { __DEV__?: boolean };
+  const invalid = { deadZone: 20, maxRadius: 5 };
+
+  /**
+   * A separately evaluated copy of the joystick module. The warn-once latch is
+   * module-level, so a test that counts warnings loads its own copy rather than
+   * depending on no earlier test having tripped the shared one.
+   */
+  async function freshJoystickModule(
+    tag: string,
+  ): Promise<typeof import('../src/virtual-joystick.js')> {
+    const specifier = `../src/virtual-joystick.js?${tag}`;
+    return (await import(specifier)) as typeof import('../src/virtual-joystick.js');
+  }
+
+  it('warns once in dev, naming the offending values, however often the guard runs', async () => {
+    const fresh = await freshJoystickModule('warn-once-dev');
+    const originalDev = g.__DEV__;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      g.__DEV__ = true;
+      const state = fresh.createJoystickState();
+      fresh.updateJoystick(state, 100, 100, 130, 100, invalid);
+      fresh.updateJoystick(state, 100, 100, 135, 100, invalid);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0]?.[0]);
+      expect(message).toContain('deadZone=20');
+      expect(message).toContain('maxRadius=5');
+    } finally {
+      g.__DEV__ = originalDev;
+      warn.mockRestore();
+    }
+  });
+
+  it('is silent without __DEV__ and leaves the dev warning unspent', async () => {
+    const fresh = await freshJoystickModule('warn-once-production');
+    const originalDev = g.__DEV__;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      g.__DEV__ = undefined;
+      const state = fresh.createJoystickState();
+      fresh.updateJoystick(state, 100, 100, 130, 100, invalid);
+      expect(warn).not.toHaveBeenCalled();
+
+      g.__DEV__ = true;
+      fresh.updateJoystick(state, 100, 100, 130, 100, invalid);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      g.__DEV__ = originalDev;
+      warn.mockRestore();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   createGamepadState,
   GamepadButton,
@@ -23,6 +23,16 @@ function snap(overrides: Partial<GamepadSnapshot> = {}): GamepadSnapshot {
     buttons,
     axes,
   };
+}
+
+/**
+ * A separately evaluated copy of the gamepad module. The warn-once latch is
+ * module-level, so a test that counts warnings loads its own copy rather than
+ * depending on no earlier test having tripped the shared one.
+ */
+async function freshGamepadModule(tag: string): Promise<typeof import('../src/gamepad.js')> {
+  const specifier = `../src/gamepad.js?${tag}`;
+  return (await import(specifier)) as typeof import('../src/gamepad.js');
 }
 
 describe('gamepad state', () => {
@@ -93,6 +103,70 @@ describe('gamepad state', () => {
     expect(isButtonDown(state, GamepadButton.A)).toBe(false);
   });
 
+  test('a second null snapshot after a disconnect clears the release edge', () => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    buttons[GamepadButton.A] = { pressed: true, value: 1 };
+    updateGamepadFromSnapshot(state, snap({ buttons }));
+    updateGamepadFromSnapshot(state, null);
+    updateGamepadFromSnapshot(state, null);
+    expect(wasButtonReleased(state, GamepadButton.A)).toBe(false);
+    expect(isButtonDown(state, GamepadButton.A)).toBe(false);
+    expect(state.connected).toBe(false);
+  });
+
+  test('disconnect zeroes the axes and clears the id', () => {
+    updateGamepadFromSnapshot(state, snap({ id: 'pad-7', axes: [0.5, -0.5, 1, -1] }));
+    updateGamepadFromSnapshot(state, null);
+    expect(state.axes).toEqual([0, 0, 0, 0]);
+    expect(state.id).toBe('');
+  });
+
+  test('a snapshot copies id, index and timestamp onto the state', () => {
+    updateGamepadFromSnapshot(state, snap({ id: 'pad-7', index: 3, timestamp: 1234 }));
+    expect(state.id).toBe('pad-7');
+    expect(state.index).toBe(3);
+    expect(state.timestamp).toBe(1234);
+  });
+
+  test('a snapshot with fewer buttons than the state releases the tail', () => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    buttons[GamepadButton.A] = { pressed: true, value: 1 };
+    buttons[GamepadButton.RB] = { pressed: true, value: 0.75 };
+    updateGamepadFromSnapshot(state, snap({ buttons }));
+
+    const short = snap({
+      buttons: [
+        { pressed: true, value: 1 },
+        { pressed: false, value: 0 },
+      ],
+      axes: [0],
+    });
+    updateGamepadFromSnapshot(state, short);
+    expect(state.buttons[GamepadButton.A]).toEqual({
+      pressed: true,
+      value: 1,
+      justPressed: false,
+      justReleased: false,
+    });
+    expect(state.buttons[GamepadButton.RB]).toEqual({
+      pressed: false,
+      value: 0,
+      justPressed: false,
+      justReleased: true,
+    });
+
+    // The tail's release edge lasts one frame, like any other.
+    updateGamepadFromSnapshot(state, short);
+    expect(wasButtonReleased(state, GamepadButton.RB)).toBe(false);
+    expect(isButtonDown(state, GamepadButton.RB)).toBe(false);
+  });
+
+  test('a snapshot with fewer axes than the state zeroes the tail', () => {
+    updateGamepadFromSnapshot(state, snap({ axes: [0.5, -0.5, 1, -1] }));
+    updateGamepadFromSnapshot(state, snap({ axes: [0.25] }));
+    expect(state.axes).toEqual([0.25, 0, 0, 0]);
+  });
+
   test('resetGamepadFrame clears edges but keeps sticky pressed state', () => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
     buttons[GamepadButton.A] = { pressed: true, value: 1 };
@@ -122,10 +196,25 @@ describe('gamepad dead zone — out-of-contract values (B23b)', () => {
     expect(Number.isFinite(getAxis(state, 0))).toBe(true);
   });
 
-  test('a NaN deadZone does not leak NaN into the axis', () => {
+  test('a deadZone of 1 is clamped below 1, so in-range axes keep the rescale', () => {
+    const state = createGamepadState(0);
+    updateGamepadFromSnapshot(state, snap({ axes: [1, -1, 0.5, 0] }), 1);
+    expect(getAxis(state, 0)).toBeCloseTo(1, 5);
+    expect(getAxis(state, 1)).toBeCloseTo(-1, 5);
+    expect(getAxis(state, 2)).toBe(0);
+  });
+
+  test('a NaN deadZone is treated as no dead zone', () => {
     const state = createGamepadState(0);
     updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0, 0, 0] }), Number.NaN);
-    expect(Number.isFinite(getAxis(state, 0))).toBe(true);
+    expect(getAxis(state, 0)).toBe(0.5);
+  });
+
+  test('a negative deadZone is treated as no dead zone', () => {
+    const state = createGamepadState(0);
+    updateGamepadFromSnapshot(state, snap({ axes: [0.5, -0.25, 0, 0] }), -0.5);
+    expect(getAxis(state, 0)).toBe(0.5);
+    expect(getAxis(state, 1)).toBe(-0.25);
   });
 
   test('a non-finite axis reads as 0 rather than NaN', () => {
@@ -138,5 +227,45 @@ describe('gamepad dead zone — out-of-contract values (B23b)', () => {
     const state = createGamepadState(0);
     updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0, 0, 0] }), 0);
     expect(getAxis(state, 0)).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe('gamepad dead zone — dev warning', () => {
+  const g = globalThis as { __DEV__?: boolean };
+
+  test('warns once in dev, naming the offending value, however often the guard runs', async () => {
+    const fresh = await freshGamepadModule('warn-once-dev');
+    const originalDev = g.__DEV__;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      g.__DEV__ = true;
+      const state = fresh.createGamepadState(0);
+      fresh.updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0.5, 0.5, 0.5] }), 1.5);
+      fresh.updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0.5, 0.5, 0.5] }), 1.5);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain('deadZone=1.5');
+    } finally {
+      g.__DEV__ = originalDev;
+      warn.mockRestore();
+    }
+  });
+
+  test('is silent without __DEV__ and leaves the dev warning unspent', async () => {
+    const fresh = await freshGamepadModule('warn-once-production');
+    const originalDev = g.__DEV__;
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      g.__DEV__ = undefined;
+      const state = fresh.createGamepadState(0);
+      fresh.updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0, 0, 0] }), 1.5);
+      expect(warn).not.toHaveBeenCalled();
+
+      g.__DEV__ = true;
+      fresh.updateGamepadFromSnapshot(state, snap({ axes: [0.5, 0, 0, 0] }), 1.5);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      g.__DEV__ = originalDev;
+      warn.mockRestore();
+    }
   });
 });

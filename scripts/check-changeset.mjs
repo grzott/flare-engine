@@ -20,6 +20,12 @@
  * the "no publishable src changed" path. A package going public drops
  * `"private": true` in the same PR that adds its first changeset, so that PR
  * passes.
+ *
+ * It FAILS CLOSED when it cannot find its baseline: no release tag, or a newest
+ * tag that resolves to no commit, exits 1. Releases are tagged, so either means
+ * the checkout lacks tags or history (a shallow clone) and the gate would pass
+ * every PR unseen. `CHECK_CHANGESET_ALLOW_NO_TAGS=1` restores the exit-0 skip
+ * for a repo that has no release yet; it covers the no-tag case only.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -29,6 +35,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCOPE = '@flare-engine/';
 const IGNORE = new Set(['benchmarks']);
+/** Set to `1` to let a repo with no release tag pass. Off by default: see the header. */
+const ALLOW_NO_TAGS = 'CHECK_CHANGESET_ALLOW_NO_TAGS';
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -165,13 +173,28 @@ if (import.meta.main) {
 
   const newestTag = newestTagMatching(`${SCOPE}*@*`);
   if (!newestTag) {
-    console.log('check-changeset: no release tags yet — skipping.');
-    process.exit(0);
+    if (process.env[ALLOW_NO_TAGS] === '1') {
+      console.log(`check-changeset: no release tags yet — skipping (${ALLOW_NO_TAGS}=1).`);
+      process.exit(0);
+    }
+    console.error(
+      `\ncheck-changeset: FAILED — no release tag matches ${SCOPE}*@*.\n` +
+        '\nThe check needs full history and tags to find the last release. Likely cause: tags were' +
+        '\nnot fetched (a shallow clone), or git cannot run here. Fix: `git fetch --tags --unshallow`,' +
+        '\nor `fetch-depth: 0` on actions/checkout. For a repo with no release yet, set' +
+        `\n${ALLOW_NO_TAGS}=1.\n`,
+    );
+    process.exit(1);
   }
   const baseline = git('rev-list', '-n', '1', newestTag);
   if (!baseline) {
-    console.log('check-changeset: cannot resolve baseline commit — skipping.');
-    process.exit(0);
+    console.error(
+      `\ncheck-changeset: FAILED — cannot resolve ${newestTag} to a commit.\n` +
+        '\nThe check needs full history and tags to find the last release. Likely cause: a shallow' +
+        '\nclone that fetched the tag without its commit. Fix: `git fetch --tags --unshallow`, or' +
+        '\n`fetch-depth: 0` on actions/checkout.\n',
+    );
+    process.exit(1);
   }
 
   // Changed since the last release: committed + working tree.

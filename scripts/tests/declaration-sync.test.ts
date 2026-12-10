@@ -10,7 +10,9 @@ import ts from 'typescript';
 
 const SCRIPTS = join(import.meta.dir, '..');
 
+// On Windows the glob returns backslash paths; every comparison below is written with `/`.
 const declarations = [...new Bun.Glob('**/*.d.mts').scanSync({ cwd: SCRIPTS })]
+  .map((rel) => rel.replaceAll('\\', '/'))
   .filter((rel) => !rel.startsWith('readme-snippets/') && !rel.includes('node_modules/'))
   .sort();
 

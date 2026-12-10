@@ -78,10 +78,15 @@ describe('collectImports', () => {
     expect(names("import { a } from './flare-engine/math';")).toEqual([]);
   });
 
-  // The pattern requires the closing quote straight after the package name, so a
-  // deep import is invisible to the gate. No package ships a subpath export today.
-  it('does not see a subpath import', () => {
-    expect(names("import { a } from '@flare-engine/math/vec2';")).toEqual([]);
+  it('sees a subpath import as an import of its package', () => {
+    expect(names("import { a } from '@flare-engine/ui-fx/dom';")).toEqual(['ui-fx']);
+    expect(names('import type { b } from "@flare-engine/engine/headless";')).toEqual(['engine']);
+    expect(names("const m = await import('@flare-engine/ui/focus');")).toEqual(['ui']);
+    expect(names("export * from '@flare-engine/math/deep/vec2';")).toEqual(['math']);
+  });
+
+  it('ignores a specifier with no package name before the slash', () => {
+    expect(names("import { a } from '@flare-engine//dom';")).toEqual([]);
   });
 
   it('adds to a set it is handed', () => {
@@ -238,6 +243,34 @@ describe('loadPackages', () => {
     expect(checkPackages(loadPackages(root))).toEqual({
       ...CLEAN,
       upward: [{ pkg: 'math', dep: 'render', selfTier: 0, depTier: 2 }],
+    });
+  });
+
+  it('feeds an upward subpath import through to a tier violation, and not a phantom', () => {
+    write(
+      'math/package.json',
+      JSON.stringify({
+        name: '@flare-engine/math',
+        dependencies: { '@flare-engine/ui-fx': '^1.0.0' },
+      }),
+    );
+    write('math/src/index.ts', "export { fade } from '@flare-engine/ui-fx/dom';\n");
+    write('ui-fx/package.json', JSON.stringify({ name: '@flare-engine/ui-fx' }));
+
+    expect(checkPackages(loadPackages(root))).toEqual({
+      ...CLEAN,
+      upward: [{ pkg: 'math', dep: 'ui-fx', selfTier: 0, depTier: 4 }],
+    });
+  });
+
+  it('reports a subpath import of an undeclared package as missing', () => {
+    write('math/package.json', JSON.stringify({ name: '@flare-engine/math' }));
+    write('math/src/index.ts', "import { trap } from '@flare-engine/ui/focus';\n");
+    write('ui/package.json', JSON.stringify({ name: '@flare-engine/ui' }));
+
+    expect(checkPackages(loadPackages(root))).toEqual({
+      ...CLEAN,
+      missing: [{ pkg: 'math', dep: 'ui' }],
     });
   });
 

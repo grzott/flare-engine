@@ -262,9 +262,14 @@ describe('the CLI, run from a copy inside a throwaway git repo', () => {
   };
 
   // The script resolves its repo root from its own location, so it runs from a copy.
-  const run = () => {
+  const run = (extraEnv: Record<string, string> = {}) => {
     const script = join(root, 'scripts', 'check-changeset.mjs');
-    const r = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+    const { CHECK_CHANGESET_ALLOW_NO_TAGS: _dropped, ...inherited } = process.env;
+    const r = spawnSync(process.execPath, [script], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...inherited, ...extraEnv },
+    });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
   };
 
@@ -286,13 +291,54 @@ describe('the CLI, run from a copy inside a throwaway git repo', () => {
     git('commit', '-q', '-m', 'release');
   });
 
-  it('skips with exit 0 when the repo has no release tag', () => {
+  it('exits 1 when the repo has no release tag, naming the cause and the fix', () => {
     writeSrc('math', 'export const a = 2;\n');
     expect(run()).toEqual({
+      status: 1,
+      stdout: '',
+      stderr:
+        '\ncheck-changeset: FAILED — no release tag matches @flare-engine/*@*.\n' +
+        '\nThe check needs full history and tags to find the last release. Likely cause: tags were' +
+        '\nnot fetched (a shallow clone), or git cannot run here. Fix: `git fetch --tags --unshallow`,' +
+        '\nor `fetch-depth: 0` on actions/checkout. For a repo with no release yet, set' +
+        '\nCHECK_CHANGESET_ALLOW_NO_TAGS=1.\n\n',
+    });
+  });
+
+  it('skips with exit 0 on no release tag only when CHECK_CHANGESET_ALLOW_NO_TAGS=1', () => {
+    writeSrc('math', 'export const a = 2;\n');
+    expect(run({ CHECK_CHANGESET_ALLOW_NO_TAGS: '1' })).toEqual({
       status: 0,
-      stdout: 'check-changeset: no release tags yet — skipping.\n',
+      stdout:
+        'check-changeset: no release tags yet — skipping (CHECK_CHANGESET_ALLOW_NO_TAGS=1).\n',
       stderr: '',
     });
+    expect(run({ CHECK_CHANGESET_ALLOW_NO_TAGS: '0' }).status).toBe(1);
+    expect(run({ CHECK_CHANGESET_ALLOW_NO_TAGS: '' }).status).toBe(1);
+  });
+
+  it('still refuses a private-package changeset when the opt-in is set', () => {
+    writeChangeset('quiet-pool.md', "'@flare-engine/ui-fx': patch");
+    const r = run({ CHECK_CHANGESET_ALLOW_NO_TAGS: '1' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('a changeset names a private package');
+  });
+
+  it('exits 1 when the newest tag resolves to no commit, opt-in or not', () => {
+    // A tag on a tree: it matches the pattern, but there is no commit to diff against.
+    git('tag', '@flare-engine/math@0.4.19', 'HEAD^{tree}');
+    writeSrc('math', 'export const a = 2;\n');
+    const expected = {
+      status: 1,
+      stdout: '',
+      stderr:
+        '\ncheck-changeset: FAILED — cannot resolve @flare-engine/math@0.4.19 to a commit.\n' +
+        '\nThe check needs full history and tags to find the last release. Likely cause: a shallow' +
+        '\nclone that fetched the tag without its commit. Fix: `git fetch --tags --unshallow`, or' +
+        '\n`fetch-depth: 0` on actions/checkout.\n\n',
+    };
+    expect(run()).toEqual(expected);
+    expect(run({ CHECK_CHANGESET_ALLOW_NO_TAGS: '1' })).toEqual(expected);
   });
 
   it('exits 1 naming the package when tagged src changed with no changeset', () => {

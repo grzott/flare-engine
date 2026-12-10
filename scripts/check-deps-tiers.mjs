@@ -132,8 +132,11 @@ export const stripComments = (src) => {
   return out;
 };
 
-/** Collect the @flare-engine/* package names actually imported from source. */
-const importPattern = /(?:from|import)\s*\(?\s*['"]@flare-engine\/([\w-]+)['"]/g;
+/**
+ * Collect the @flare-engine/* package names actually imported from source. A
+ * subpath import (`@flare-engine/ui-fx/dom`) counts as an import of its package.
+ */
+const importPattern = /(?:from|import)\s*\(?\s*['"]@flare-engine\/([\w-]+)(?:\/[^'"]*)?['"]/g;
 
 /** Pure: add the @flare-engine/* short names one source text imports to `found`. */
 export const collectImports = (source, found = new Set()) => {

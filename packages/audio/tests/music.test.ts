@@ -1,71 +1,26 @@
 import { describe, expect, it } from 'bun:test';
-import type {
-  AudioBufferLike,
-  AudioBufferSourceNodeLike,
-  AudioContextLike,
-  GainNodeLike,
-} from '../src/audio-manager.js';
+import type { AudioBufferLike, AudioBufferSourceNodeLike } from '../src/audio-manager.js';
 import { Music } from '../src/music.js';
+import {
+  createRecordingContext,
+  flush,
+  gainDisconnects,
+  mockBuffer,
+  type RecordingContext,
+} from './support/audio-mocks.js';
 
-function mockBuffer(): AudioBufferLike {
-  return {
-    duration: 60,
-    numberOfChannels: 2,
-    sampleRate: 44100,
-    length: 44100 * 60,
-  };
-}
-
-function mockGainNode(): GainNodeLike {
-  return {
-    gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
-    connect() {},
-    disconnect() {},
-  };
-}
-
-/** react-native-audio-api shape: an `onEnded` accessor and no `onended` at all. */
-function libraryShapedNode(
-  node: Omit<AudioBufferSourceNodeLike, 'onended'>,
-): AudioBufferSourceNodeLike {
-  return node as AudioBufferSourceNodeLike;
-}
-
-function mockAudioContext(): AudioContextLike {
-  return {
-    state: 'running',
-    currentTime: 0,
-    destination: { channelCount: 2 },
-    createGain: mockGainNode,
-    createBufferSource() {
-      return {
-        buffer: null,
-        loop: false,
-        connect() {},
-        disconnect() {},
-        start() {},
-        stop() {},
-        onended: null,
-      };
-    },
-    async resume() {},
-    async suspend() {},
-    async close() {},
-  };
+/** A connected player with nothing registered. */
+function connectedMusic(): Music {
+  const rig = createRecordingContext();
+  const music = new Music();
+  music.connect(rig.ctx, rig.output);
+  return music;
 }
 
 describe('Music', () => {
   it('starts with nothing playing', () => {
     const music = new Music();
     expect(music.playing).toBeNull();
-  });
-
-  it('plays a registered track', () => {
-    const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
-    music.register('bgm', mockBuffer());
-    music.play('bgm');
-    expect(music.playing).toBe('bgm');
   });
 
   it('ignores play when not connected', () => {
@@ -76,48 +31,38 @@ describe('Music', () => {
   });
 
   it('ignores play of unregistered track', () => {
-    const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
+    const music = connectedMusic();
     music.play('nonexistent');
     expect(music.playing).toBeNull();
   });
 
   it('stops the current track', () => {
-    const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
+    const music = connectedMusic();
     music.register('bgm', mockBuffer());
     music.play('bgm');
     music.stop();
     expect(music.playing).toBeNull();
   });
 
-  it('switches track on play (stops previous)', () => {
+  it('ignores crossfadeTo when not connected', () => {
     const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
-    music.register('bgm1', mockBuffer());
-    music.register('bgm2', mockBuffer());
-    music.play('bgm1');
-    expect(music.playing).toBe('bgm1');
-    music.play('bgm2');
-    expect(music.playing).toBe('bgm2');
-  });
-
-  it('crossfadeTo switches tracks', () => {
-    const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
-    music.register('bgm1', mockBuffer());
-    music.register('bgm2', mockBuffer());
-    music.play('bgm1');
-    music.crossfadeTo('bgm2', 2);
-    expect(music.playing).toBe('bgm2');
-  });
-
-  it('crossfadeTo from nothing just starts the track', () => {
-    const music = new Music();
-    music.connect(mockAudioContext(), mockGainNode());
     music.register('bgm', mockBuffer());
     music.crossfadeTo('bgm', 1);
-    expect(music.playing).toBe('bgm');
+    expect(music.playing).toBeNull();
+  });
+
+  it('ignores crossfadeTo of an unregistered track and leaves the current one untouched', () => {
+    const rig = createRecordingContext();
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    music.register('a', mockBuffer());
+    music.play('a');
+    rig.log.length = 0;
+
+    music.crossfadeTo('ghost', 1);
+
+    expect(rig.log).toEqual([]);
+    expect(music.playing).toBe('a');
   });
 
   it('stop is no-op when nothing playing', () => {
@@ -126,102 +71,46 @@ describe('Music', () => {
     expect(music.playing).toBeNull();
   });
 
-  /** Context whose sources expose only the react-native-audio-api `onEnded` accessor. */
-  function onEndedContext(sink: {
-    handler: (() => void) | null;
-    gainDisconnects: number;
-  }): AudioContextLike {
-    return {
-      state: 'running',
-      currentTime: 0,
-      destination: { channelCount: 2 },
-      createGain() {
-        return {
-          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
-          connect() {},
-          disconnect() {
-            sink.gainDisconnects++;
-          },
-        };
-      },
-      createBufferSource() {
-        return libraryShapedNode({
-          buffer: null,
-          loop: false,
-          connect() {},
-          disconnect() {},
-          start() {},
-          stop() {},
-          get onEnded() {
-            return sink.handler;
-          },
-          set onEnded(h: (() => void) | null) {
-            sink.handler = h;
-          },
-        });
-      },
-      async resume() {},
-      async suspend() {},
-      async close() {},
-    };
-  }
-
   it('clears playing when the library fires onEnded (no onended accessor)', () => {
-    const sink = { handler: null as (() => void) | null, gainDisconnects: 0 };
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
     const music = new Music();
-    music.connect(onEndedContext(sink), mockGainNode());
+    music.connect(rig.ctx, rig.output);
     music.register('bgm', mockBuffer());
     music.play('bgm', false);
     expect(music.playing).toBe('bgm');
-    expect(sink.handler).not.toBeNull();
+    const source = rig.sources[0];
+    expect(source?.onEnded).toBeInstanceOf(Function);
 
-    sink.handler?.();
+    source?.onEnded?.(undefined);
     expect(music.playing).toBeNull();
-    expect(sink.gainDisconnects).toBe(1);
+    expect(gainDisconnects(rig)).toEqual([1]);
   });
 
   it('clears playing when a DOM-shaped node fires onended', () => {
-    const source: AudioBufferSourceNodeLike = {
-      buffer: null,
-      loop: false,
-      connect() {},
-      disconnect() {},
-      start() {},
-      stop() {},
-      onended: null,
-    };
-    const ctx: AudioContextLike = {
-      state: 'running',
-      currentTime: 0,
-      destination: { channelCount: 2 },
-      createGain: mockGainNode,
-      createBufferSource: () => source,
-      async resume() {},
-      async suspend() {},
-      async close() {},
-    };
+    const rig = createRecordingContext();
     const music = new Music();
-    music.connect(ctx, mockGainNode());
+    music.connect(rig.ctx, rig.output);
     music.register('bgm', mockBuffer());
     music.play('bgm', false);
-    expect(source.onended).not.toBeNull();
+    const source = rig.sources[0];
+    expect(source?.onended).toBeInstanceOf(Function);
 
-    source.onended?.call(source, undefined);
+    source?.onended?.call(source, undefined);
     expect(music.playing).toBeNull();
   });
 
   it('crossfadeTo registers the end handler through onEnded', () => {
-    const sink = { handler: null as (() => void) | null, gainDisconnects: 0 };
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
     const music = new Music();
-    music.connect(onEndedContext(sink), mockGainNode());
+    music.connect(rig.ctx, rig.output);
     music.register('bgm1', mockBuffer());
     music.register('bgm2', mockBuffer());
     music.play('bgm1');
     music.crossfadeTo('bgm2', 2, false);
     expect(music.playing).toBe('bgm2');
 
-    // The sink holds the handler of the most recently created source: the new track.
-    sink.handler?.();
+    // The second source is the new track's.
+    rig.sources[1]?.onEnded?.(undefined);
     expect(music.playing).toBeNull();
   });
 });
@@ -229,112 +118,9 @@ describe('Music', () => {
 describe('Music node graph (characterization)', () => {
   const NOW = 10;
 
-  interface Rig {
-    log: string[];
-    ctx: AudioContextLike;
-    output: GainNodeLike;
-    sources: AudioBufferSourceNodeLike[];
-    gains: GainNodeLike[];
-    now: number;
-    /** One per `createBufferSource` call of a deferred rig, in creation order. */
-    deferred: { resolve(): void; reject(reason: unknown): void }[];
-  }
-
-  function recordingGain(rig: Rig, label: string, names: Map<object, string>): GainNodeLike {
-    let value = 1;
-    const node: GainNodeLike = {
-      gain: {
-        get value() {
-          return value;
-        },
-        set value(v: number) {
-          value = v;
-          rig.log.push(`${label}.gain.value=${v}`);
-        },
-        setValueAtTime(v, time) {
-          rig.log.push(`${label}.gain.setValueAtTime(${v},${time})`);
-        },
-        linearRampToValueAtTime(v, time) {
-          rig.log.push(`${label}.gain.linearRampToValueAtTime(${v},${time})`);
-        },
-      },
-      connect(dest) {
-        rig.log.push(`${label}.connect(${names.get(dest) ?? '?'})`);
-      },
-      disconnect() {
-        rig.log.push(`${label}.disconnect()`);
-      },
-    };
-    names.set(node, label);
-    return node;
-  }
-
-  function recordingSource(
-    rig: Rig,
-    label: string,
-    names: Map<object, string>,
-  ): AudioBufferSourceNodeLike {
-    return {
-      buffer: null,
-      loop: false,
-      connect(dest) {
-        rig.log.push(`${label}.connect(${names.get(dest) ?? '?'})`);
-      },
-      disconnect() {
-        rig.log.push(`${label}.disconnect()`);
-      },
-      start(when) {
-        rig.log.push(`${label}.start(${when ?? ''})`);
-      },
-      stop(when) {
-        rig.log.push(`${label}.stop(${when ?? ''})`);
-      },
-      onended: null,
-    };
-  }
-
   /** `deferred` makes `createBufferSource` return a promise, as react-native-audio-api does on the web. */
-  function createRig(deferred = false): Rig {
-    const names = new Map<object, string>();
-    const rig: Rig = {
-      log: [],
-      sources: [],
-      gains: [],
-      now: NOW,
-      deferred: [],
-      output: mockGainNode(),
-      ctx: {
-        state: 'running',
-        get currentTime() {
-          return rig.now;
-        },
-        destination: { channelCount: 2 },
-        createGain() {
-          const label = `gain${rig.gains.length + 1}`;
-          rig.log.push(`createGain:${label}`);
-          const node = recordingGain(rig, label, names);
-          rig.gains.push(node);
-          return node;
-        },
-        createBufferSource() {
-          const label = `source${rig.sources.length + 1}`;
-          rig.log.push(`createBufferSource:${label}`);
-          const node = recordingSource(rig, label, names);
-          rig.sources.push(node);
-          if (deferred) {
-            return new Promise<AudioBufferSourceNodeLike>((resolve, reject) => {
-              rig.deferred.push({ resolve: () => resolve(node), reject });
-            });
-          }
-          return node;
-        },
-        async resume() {},
-        async suspend() {},
-        async close() {},
-      },
-    };
-    names.set(rig.output, 'output');
-    return rig;
+  function createRig(deferred = false): RecordingContext {
+    return createRecordingContext({ currentTime: NOW, deferred });
   }
 
   function fireEnd(source: AudioBufferSourceNodeLike | undefined): void {
@@ -373,6 +159,7 @@ describe('Music node graph (characterization)', () => {
     music.play('a');
 
     expect(rig.sources[0]?.loop).toBe(true);
+    expect(music.playing).toBe('a');
   });
 
   it('play over a playing track stops and disconnects the old one first', () => {
@@ -622,21 +409,23 @@ describe('Music node graph (characterization)', () => {
     expect(music.playing).toBeNull();
   });
 
-  /** Lets settled promises run their callbacks. */
-  function flush(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  function deferredMusic(): { rig: Rig; music: Music } {
+  function deferredMusic(): {
+    rig: RecordingContext;
+    music: Music;
+    buffers: Record<'a' | 'b' | 'c', AudioBufferLike>;
+  } {
     const rig = createRig(true);
     const music = new Music();
     music.connect(rig.ctx, rig.output);
-    for (const name of ['a', 'b', 'c']) music.register(name, mockBuffer());
-    return { rig, music };
+    const buffers = { a: mockBuffer(), b: mockBuffer(), c: mockBuffer() };
+    music.register('a', buffers.a);
+    music.register('b', buffers.b);
+    music.register('c', buffers.c);
+    return { rig, music, buffers };
   }
 
   it('async source: play reports the track at once and starts it when the source resolves', async () => {
-    const { rig, music } = deferredMusic();
+    const { rig, music, buffers } = deferredMusic();
 
     music.play('a', false);
 
@@ -647,7 +436,7 @@ describe('Music node graph (characterization)', () => {
     ]);
     expect(music.playing).toBe('a');
 
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
 
     expect(rig.log).toEqual([
@@ -658,7 +447,7 @@ describe('Music node graph (characterization)', () => {
       'gain1.connect(output)',
       'source1.start()',
     ]);
-    expect(rig.sources[0]?.buffer).not.toBeNull();
+    expect(rig.sources[0]?.buffer).toBe(buffers.a);
     expect(rig.sources[0]?.loop).toBe(false);
     expect(music.playing).toBe('a');
   });
@@ -666,7 +455,7 @@ describe('Music node graph (characterization)', () => {
   it('async source: the end of the resolved source clears playing and disconnects its gain', async () => {
     const { rig, music } = deferredMusic();
     music.play('a', false);
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
     rig.log.length = 0;
 
@@ -679,7 +468,7 @@ describe('Music node graph (characterization)', () => {
   it('async source: stop reaches a source that resolved after play', async () => {
     const { rig, music } = deferredMusic();
     music.play('a');
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
     rig.log.length = 0;
 
@@ -696,7 +485,7 @@ describe('Music node graph (characterization)', () => {
 
     music.stop();
     expect(music.playing).toBeNull();
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
 
     expect(rig.log).toEqual(['gain1.disconnect()']);
@@ -711,8 +500,8 @@ describe('Music node graph (characterization)', () => {
 
     music.play('b');
     expect(music.playing).toBe('b');
-    rig.deferred[0]?.resolve();
-    rig.deferred[1]?.resolve();
+    rig.pending[0]?.resolve();
+    rig.pending[1]?.resolve();
     await flush();
 
     expect(rig.log).toEqual([
@@ -731,7 +520,7 @@ describe('Music node graph (characterization)', () => {
   it('async source: crossfadeTo schedules both ramps at the call and keeps them when the source is late', async () => {
     const { rig, music } = deferredMusic();
     music.play('a');
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
     rig.log.length = 0;
 
@@ -750,7 +539,7 @@ describe('Music node graph (characterization)', () => {
     rig.log.length = 0;
 
     rig.now = 10.5;
-    rig.deferred[1]?.resolve();
+    rig.pending[1]?.resolve();
     await flush();
 
     expect(rig.log).toEqual(['source2.connect(gain2)', 'gain2.connect(output)', 'source2.start()']);
@@ -769,15 +558,15 @@ describe('Music node graph (characterization)', () => {
   it('async source: a crossfade that supersedes a pending track discards it and keeps the fading one', async () => {
     const { rig, music } = deferredMusic();
     music.play('a');
-    rig.deferred[0]?.resolve();
+    rig.pending[0]?.resolve();
     await flush();
     music.crossfadeTo('b', 2);
     rig.log.length = 0;
 
     music.crossfadeTo('c', 2);
     expect(music.playing).toBe('c');
-    rig.deferred[1]?.resolve();
-    rig.deferred[2]?.resolve();
+    rig.pending[1]?.resolve();
+    rig.pending[2]?.resolve();
     await flush();
 
     expect(rig.log).toEqual([
@@ -815,7 +604,7 @@ describe('Music node graph (characterization)', () => {
       music.play('a');
       rig.log.length = 0;
 
-      rig.deferred[0]?.reject(new Error('no source'));
+      rig.pending[0]?.reject(new Error('no source'));
       await flush();
 
       expect(rig.log).toEqual(['gain1.disconnect()']);
@@ -832,11 +621,117 @@ describe('Music node graph (characterization)', () => {
     music.play('b');
     rig.log.length = 0;
 
-    rig.deferred[0]?.reject(new Error('no source'));
-    rig.deferred[1]?.resolve();
+    rig.pending[0]?.reject(new Error('no source'));
+    rig.pending[1]?.resolve();
     await flush();
 
     expect(rig.log).toEqual(['source2.connect(gain2)', 'gain2.connect(output)', 'source2.start()']);
     expect(music.playing).toBe('b');
+  });
+});
+
+// Web Audio throws InvalidStateError from stop() on a source that is not playing.
+describe('Music with sources whose stop() throws', () => {
+  function throwingMusic(): { rig: RecordingContext; music: Music } {
+    const rig = createRecordingContext({ currentTime: 10, stopThrows: true });
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    for (const name of ['a', 'b', 'c']) music.register(name, mockBuffer());
+    return { rig, music };
+  }
+
+  it('stop still disconnects the gain and clears playing', () => {
+    const { rig, music } = throwingMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.stop();
+
+    expect(rig.log).toEqual(['source1.stop()', 'gain1.disconnect()']);
+    expect(music.playing).toBeNull();
+  });
+
+  it('play over a playing track still disconnects the old gain and starts the new track', () => {
+    const { rig, music } = throwingMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.play('b');
+
+    expect(rig.log).toEqual([
+      'source1.stop()',
+      'gain1.disconnect()',
+      'createBufferSource:source2',
+      'createGain:gain2',
+      'gain2.gain.value=1',
+      'source2.connect(gain2)',
+      'gain2.connect(output)',
+      'source2.start()',
+    ]);
+    expect(music.playing).toBe('b');
+  });
+
+  it('crossfadeTo still starts the new track when scheduling the old stop throws', () => {
+    const { rig, music } = throwingMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.crossfadeTo('b', 2);
+
+    expect(rig.log).toEqual([
+      'gain1.gain.setValueAtTime(1,10)',
+      'gain1.gain.linearRampToValueAtTime(0,12)',
+      'source1.stop(12)',
+      'createBufferSource:source2',
+      'createGain:gain2',
+      'gain2.gain.setValueAtTime(0,10)',
+      'gain2.gain.linearRampToValueAtTime(1,12)',
+      'source2.connect(gain2)',
+      'gain2.connect(output)',
+      'source2.start()',
+    ]);
+    expect(music.playing).toBe('b');
+  });
+
+  it('a second crossfade still disconnects the older fading track and starts the new one', () => {
+    const { rig, music } = throwingMusic();
+    music.play('a');
+    music.crossfadeTo('b', 2);
+    rig.log.length = 0;
+
+    music.crossfadeTo('c', 2);
+
+    expect(rig.log).toEqual([
+      'gain2.gain.setValueAtTime(1,10)',
+      'gain2.gain.linearRampToValueAtTime(0,12)',
+      'source2.stop(12)',
+      'source1.stop()',
+      'gain1.disconnect()',
+      'createBufferSource:source3',
+      'createGain:gain3',
+      'gain3.gain.setValueAtTime(0,10)',
+      'gain3.gain.linearRampToValueAtTime(1,12)',
+      'source3.connect(gain3)',
+      'gain3.connect(output)',
+      'source3.start()',
+    ]);
+    expect(music.playing).toBe('c');
+  });
+
+  it('stop during a crossfade still disconnects both gains', () => {
+    const { rig, music } = throwingMusic();
+    music.play('a');
+    music.crossfadeTo('b', 2);
+    rig.log.length = 0;
+
+    music.stop();
+
+    expect(rig.log).toEqual([
+      'source2.stop()',
+      'gain2.disconnect()',
+      'source1.stop()',
+      'gain1.disconnect()',
+    ]);
+    expect(music.playing).toBeNull();
   });
 });

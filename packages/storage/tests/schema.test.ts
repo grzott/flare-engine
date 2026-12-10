@@ -5,7 +5,7 @@ describe('schema primitives', () => {
   test('string accepts strings, rejects others', () => {
     expect(s.string().parse('hi')).toBe('hi');
     expect(s.string().safeParse(1).ok).toBe(false);
-    expect(() => s.string().parse(1)).toThrow();
+    expect(() => s.string().parse(1)).toThrow('schema: expected string, got number');
   });
 
   test('number accepts numbers, rejects NaN and non-numbers', () => {

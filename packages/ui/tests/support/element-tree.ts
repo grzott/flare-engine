@@ -57,8 +57,7 @@ const jsx = (type: unknown, props: Record<string, unknown> | null): ElementLike 
 
 // Registered at import time: a test file imports this module statically and then loads the
 // component under test with `await import(...)`, so the mocks are in place before any
-// `react` / `react-native` import resolves. The 'react' mock carries the full key set every
-// other mock in this package carries (see the note in label-truncation.test.ts).
+// `react` / `react-native` import resolves.
 mock.module('react', () => ({
   Children: { toArray: childrenToArray },
   createContext,

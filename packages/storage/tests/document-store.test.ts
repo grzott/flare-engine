@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { StorageAdapter } from '../src/adapter.js';
+import type { DocumentStoreOptions } from '../src/document-store.js';
 import { createDocumentStore } from '../src/document-store.js';
 import { createMemoryAdapter } from '../src/memory-adapter.js';
+import { recordingAdapter } from './support/recording-adapter.js';
 
 interface TestDoc {
   name: string;
@@ -23,36 +25,29 @@ function parseDoc(raw: unknown): TestDoc {
   };
 }
 
-function makeStore(adapter: StorageAdapter = createMemoryAdapter()) {
+function makeStore(overrides: Partial<DocumentStoreOptions<TestDoc>> = {}) {
   return createDocumentStore<TestDoc>({
-    adapter,
+    adapter: createMemoryAdapter(),
     key: 'test:doc',
     version: 1,
     parse: parseDoc,
+    ...overrides,
   });
+}
+
+const seeded: TestDoc = { name: 'seeded', count: 0, active: false };
+
+function seededStore(adapter: StorageAdapter) {
+  return makeStore({ adapter, onFirstRun: (doc) => ({ ...doc, name: 'seeded' }) });
 }
 
 describe('createDocumentStore — validation', () => {
   test('throws on non-positive version', () => {
-    expect(() =>
-      createDocumentStore({
-        adapter: createMemoryAdapter(),
-        key: 'k',
-        version: 0,
-        parse: parseDoc,
-      }),
-    ).toThrow('version must be a positive integer');
+    expect(() => makeStore({ version: 0 })).toThrow('version must be a positive integer');
   });
 
   test('throws on non-integer version', () => {
-    expect(() =>
-      createDocumentStore({
-        adapter: createMemoryAdapter(),
-        key: 'k',
-        version: 1.5,
-        parse: parseDoc,
-      }),
-    ).toThrow('version must be a positive integer');
+    expect(() => makeStore({ version: 1.5 })).toThrow('version must be a positive integer');
   });
 });
 
@@ -65,14 +60,7 @@ describe('createDocumentStore — first-run path', () => {
   });
 
   test('onFirstRun is called with the initial parsed doc', async () => {
-    const adapter = createMemoryAdapter();
-    const store = createDocumentStore<TestDoc>({
-      adapter,
-      key: 'doc',
-      version: 1,
-      parse: parseDoc,
-      onFirstRun: (d) => ({ ...d, name: 'seeded', active: true }),
-    });
+    const store = makeStore({ onFirstRun: (d) => ({ ...d, name: 'seeded', active: true }) });
     const doc = await store.load();
     expect(doc.name).toBe('seeded');
     expect(doc.active).toBe(true);
@@ -80,21 +68,10 @@ describe('createDocumentStore — first-run path', () => {
 
   test('onFirstRun result is persisted so a second load() returns it', async () => {
     const adapter = createMemoryAdapter();
-    const store1 = createDocumentStore<TestDoc>({
-      adapter,
-      key: 'doc',
-      version: 1,
-      parse: parseDoc,
-      onFirstRun: (d) => ({ ...d, count: 42 }),
-    });
+    const store1 = makeStore({ adapter, onFirstRun: (d) => ({ ...d, count: 42 }) });
     await store1.load();
 
-    const store2 = createDocumentStore<TestDoc>({
-      adapter,
-      key: 'doc',
-      version: 1,
-      parse: parseDoc,
-    });
+    const store2 = makeStore({ adapter });
     const doc = await store2.load();
     expect(doc.count).toBe(42);
   });
@@ -108,11 +85,11 @@ describe('createDocumentStore — get, save, round-trip', () => {
   test('save → reload returns same value', async () => {
     const adapter = createMemoryAdapter();
 
-    const store1 = makeStore(adapter);
+    const store1 = makeStore({ adapter });
     await store1.load();
     await store1.save({ name: 'saved', count: 7, active: true });
 
-    const store2 = makeStore(adapter);
+    const store2 = makeStore({ adapter });
     const doc = await store2.load();
     expect(doc).toEqual({ name: 'saved', count: 7, active: true });
   });
@@ -122,13 +99,12 @@ describe('createDocumentStore — migrations', () => {
   test('migration runs when stored version is older', async () => {
     const adapter = createMemoryAdapter();
 
-    const storeV1 = makeStore(adapter);
+    const storeV1 = makeStore({ adapter });
     await storeV1.load();
     await storeV1.save({ name: 'v1', count: 0, active: false });
 
-    const storeV2 = createDocumentStore<TestDoc>({
+    const storeV2 = makeStore({
       adapter,
-      key: 'test:doc',
       version: 2,
       migrations: [
         {
@@ -139,7 +115,6 @@ describe('createDocumentStore — migrations', () => {
           },
         },
       ],
-      parse: parseDoc,
     });
     const doc = await storeV2.load();
     expect(doc.count).toBe(99);
@@ -152,7 +127,7 @@ describe('createDocumentStore — corrupt-data fallback', () => {
     const adapter = createMemoryAdapter();
     await adapter.set('test:doc', 'not-valid-json{{{');
 
-    const store = makeStore(adapter);
+    const store = makeStore({ adapter });
     const doc = await store.load();
     expect(doc).toEqual(defaultDoc());
   });
@@ -161,9 +136,24 @@ describe('createDocumentStore — corrupt-data fallback', () => {
     const adapter = createMemoryAdapter();
     await adapter.set('test:doc', JSON.stringify({ wrong: 'shape' }));
 
-    const store = makeStore(adapter);
+    const store = makeStore({ adapter });
     const doc = await store.load();
     expect(doc).toEqual(defaultDoc());
+  });
+
+  test.each([
+    ['unparseable JSON', 'not-valid-json{{{'],
+    ['valid JSON that is not an envelope', JSON.stringify({ wrong: 'shape' })],
+  ])('%s: onFirstRun seeds the fallback, which is persisted', async (_kind, raw) => {
+    const adapter = createMemoryAdapter();
+    await adapter.set('test:doc', raw);
+
+    const store = seededStore(adapter);
+    const doc = await store.load();
+
+    expect(doc).toEqual(seeded);
+    expect(store.get()).toEqual(seeded);
+    expect(await adapter.get('test:doc')).toBe(JSON.stringify({ version: 1, data: seeded }));
   });
 });
 
@@ -176,7 +166,7 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
     });
     await adapter.set('test:doc', originalRaw);
 
-    const store = makeStore(adapter); // version: 1 — stored version 99 is "backwards"
+    const store = makeStore({ adapter }); // version: 1 — stored version 99 is "backwards"
     const doc = await store.load();
 
     expect(doc).toEqual(defaultDoc());
@@ -193,9 +183,8 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
     });
     await adapter.set('test:doc', originalRaw);
 
-    const store = createDocumentStore<TestDoc>({
+    const store = makeStore({
       adapter,
-      key: 'test:doc',
       version: 2,
       migrations: [
         {
@@ -205,7 +194,6 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
           },
         },
       ],
-      parse: parseDoc,
     });
     const doc = await store.load();
 
@@ -213,7 +201,7 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
     expect(await adapter.get('test:doc')).toBe(originalRaw);
   });
 
-  test('unmigratable fallback is not cached as if it were persisted — a later store that can read it recovers the original', async () => {
+  test('stored version newer than the app: onFirstRun seeds the fallback, which is not persisted', async () => {
     const adapter = createMemoryAdapter();
     const originalRaw = JSON.stringify({
       version: 99,
@@ -221,17 +209,56 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
     });
     await adapter.set('test:doc', originalRaw);
 
-    const rollback = makeStore(adapter); // version 1, can't read version 99
+    const store = seededStore(adapter);
+    const doc = await store.load();
+
+    expect(doc).toEqual(seeded);
+    expect(store.get()).toEqual(seeded);
+    expect(await adapter.get('test:doc')).toBe(originalRaw);
+  });
+
+  test('a throwing consumer migration: onFirstRun seeds the fallback, which is not persisted', async () => {
+    const adapter = createMemoryAdapter();
+    const originalRaw = JSON.stringify({
+      version: 1,
+      data: { name: 'precious', count: 7, active: false },
+    });
+    await adapter.set('test:doc', originalRaw);
+
+    const store = makeStore({
+      adapter,
+      version: 2,
+      migrations: [
+        {
+          version: 2,
+          migrate: () => {
+            throw new Error('migration bug');
+          },
+        },
+      ],
+      onFirstRun: (d) => ({ ...d, name: 'seeded' }),
+    });
+    const doc = await store.load();
+
+    expect(doc).toEqual(seeded);
+    expect(store.get()).toEqual(seeded);
+    expect(await adapter.get('test:doc')).toBe(originalRaw);
+  });
+
+  test('after an unmigratable load(), a later store that can read the stored version recovers the original', async () => {
+    const adapter = createMemoryAdapter();
+    const originalRaw = JSON.stringify({
+      version: 99,
+      data: { name: 'precious', count: 12345, active: true },
+    });
+    await adapter.set('test:doc', originalRaw);
+
+    const rollback = makeStore({ adapter }); // version 1, can't read version 99
     await rollback.load();
 
     // A later run with a store that CAN read version 99 (e.g. reinstalling the
     // newer build) recovers the original data untouched.
-    const recovered = createDocumentStore<TestDoc>({
-      adapter,
-      key: 'test:doc',
-      version: 99,
-      parse: parseDoc,
-    });
+    const recovered = makeStore({ adapter, version: 99 });
     const doc = await recovered.load();
     expect(doc).toEqual({ name: 'precious', count: 12345, active: true });
   });
@@ -240,12 +267,12 @@ describe('createDocumentStore — F059: never persist over an unmigratable docum
     const adapter = createMemoryAdapter();
     await adapter.set('test:doc', 'not-valid-json{{{');
 
-    const store = makeStore(adapter);
+    const store = makeStore({ adapter });
     await store.load();
 
     // Unlike the unmigratable case, malformed data was never readable to begin
     // with, so the existing behavior (persist the defaults) is unchanged.
-    expect(await adapter.get('test:doc')).not.toBe('not-valid-json{{{');
+    expect(await adapter.get('test:doc')).toBe(JSON.stringify({ version: 1, data: defaultDoc() }));
   });
 });
 
@@ -269,18 +296,6 @@ describe('createDocumentStore — load() never throws on an adapter failure', ()
     };
     return { adapter, inner, setKeys };
   }
-
-  function seededStore(adapter: StorageAdapter) {
-    return createDocumentStore<TestDoc>({
-      adapter,
-      key: 'test:doc',
-      version: 1,
-      parse: parseDoc,
-      onFirstRun: (doc) => ({ ...doc, name: 'seeded' }),
-    });
-  }
-
-  const seeded: TestDoc = { name: 'seeded', count: 0, active: false };
 
   test('adapter.get rejects: returns parse(undefined) → onFirstRun and writes nothing', async () => {
     const { adapter, inner, setKeys } = failingAdapter({ get: true });
@@ -354,13 +369,7 @@ describe('createDocumentStore — exportJSON / importJSON', () => {
 
     const json = store.exportJSON();
 
-    const adapter2 = createMemoryAdapter();
-    const store2 = createDocumentStore<TestDoc>({
-      adapter: adapter2,
-      key: 'test:doc',
-      version: 1,
-      parse: parseDoc,
-    });
+    const store2 = makeStore();
     const imported = await store2.importJSON(json);
     expect(imported).toEqual({ name: 'exported', count: 3, active: true });
     expect(store2.get()).toEqual(imported);
@@ -373,53 +382,45 @@ describe('createDocumentStore — exportJSON / importJSON', () => {
     const json = store.exportJSON();
 
     const adapter2 = createMemoryAdapter();
-    const storeA = createDocumentStore<TestDoc>({
-      adapter: adapter2,
-      key: 'test:doc',
-      version: 1,
-      parse: parseDoc,
-    });
+    const storeA = makeStore({ adapter: adapter2 });
     await storeA.importJSON(json);
 
-    const storeB = createDocumentStore<TestDoc>({
-      adapter: adapter2,
-      key: 'test:doc',
-      version: 1,
-      parse: parseDoc,
-    });
+    const storeB = makeStore({ adapter: adapter2 });
     const loaded = await storeB.load();
     expect(loaded).toEqual({ name: 'orig', count: 5, active: false });
   });
 
   test('importJSON with corrupt JSON falls back to parse(undefined) and persists', async () => {
     const adapter = createMemoryAdapter();
-    const store = makeStore(adapter);
+    const store = makeStore({ adapter });
     const imported = await store.importJSON('not-valid-json{{{');
     expect(imported).toEqual(defaultDoc());
     expect(store.get()).toEqual(defaultDoc());
 
-    const store2 = makeStore(adapter);
+    const store2 = makeStore({ adapter });
     expect(await store2.load()).toEqual(defaultDoc());
+  });
+
+  test('importJSON of an envelope newer than the store falls back to parse(undefined) and persists it over the stored document', async () => {
+    const adapter = createMemoryAdapter();
+    const store = makeStore({ adapter });
+    await store.load();
+    await store.save({ name: 'before', count: 1, active: true });
+
+    const imported = await store.importJSON(
+      JSON.stringify({ version: 99, data: { name: 'future', count: 5, active: true } }),
+    );
+
+    expect(imported).toEqual(defaultDoc());
+    expect(store.get()).toEqual(defaultDoc());
+    expect(await adapter.get('test:doc')).toBe(JSON.stringify({ version: 1, data: defaultDoc() }));
   });
 });
 
 describe('createDocumentStore — writes only the document key', () => {
-  function recordingAdapter(): { adapter: StorageAdapter; setKeys: string[] } {
-    const inner = createMemoryAdapter();
-    const setKeys: string[] = [];
-    const adapter: StorageAdapter = {
-      ...inner,
-      set(key, value) {
-        setKeys.push(key);
-        return inner.set(key, value);
-      },
-    };
-    return { adapter, setKeys };
-  }
-
   test('first-run load() sets only the document key', async () => {
     const { adapter, setKeys } = recordingAdapter();
-    await makeStore(adapter).load();
+    await makeStore({ adapter }).load();
     expect(setKeys).toEqual(['test:doc']);
     expect(await adapter.keys()).toEqual(['test:doc']);
   });
@@ -429,14 +430,14 @@ describe('createDocumentStore — writes only the document key', () => {
     await adapter.set('test:doc', 'not-valid-json{{{');
     setKeys.length = 0;
 
-    await makeStore(adapter).load();
+    await makeStore({ adapter }).load();
     expect(setKeys).toEqual(['test:doc']);
     expect(await adapter.keys()).toEqual(['test:doc']);
   });
 
   test('save() sets only the document key', async () => {
     const { adapter, setKeys } = recordingAdapter();
-    const store = makeStore(adapter);
+    const store = makeStore({ adapter });
     await store.load();
     setKeys.length = 0;
 
@@ -449,7 +450,7 @@ describe('createDocumentStore — writes only the document key', () => {
     const { adapter, setKeys } = recordingAdapter();
     const json = JSON.stringify({ version: 1, data: { name: 'in', count: 1, active: true } });
 
-    await makeStore(adapter).importJSON(json);
+    await makeStore({ adapter }).importJSON(json);
     expect(setKeys).toEqual(['test:doc']);
     expect(await adapter.keys()).toEqual(['test:doc']);
   });

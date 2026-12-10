@@ -160,12 +160,21 @@ describe('renderSynth', () => {
     for (const wave of ['square', 'saw', 'noise'] as const) {
       const pcm = render({ wave, frequency: 100, duration: 0.1 });
       expect(peak(pcm)).toBeLessThanOrEqual(1);
+      expect(peak(pcm)).toBeGreaterThan(0.5);
     }
   });
 
   it('renders a square as only ±volume', () => {
     const pcm = render({ wave: 'square', frequency: 100, duration: 0.1, volume: 0.5 });
-    for (const s of pcm) expect(Math.abs(s)).toBeCloseTo(0.5, 6);
+    expect([...new Set(pcm)].sort((a, b) => a - b)).toEqual([-0.5, 0.5]);
+  });
+
+  it('alternates a square at the requested frequency', () => {
+    const pcm = render({ wave: 'square', frequency: 100, duration: 0.1 });
+    // 10 cycles, the first of which starts high: 9 rises, plus one if the last lands on the final sample.
+    const crossings = risingCrossings(pcm);
+    expect(crossings).toBeGreaterThanOrEqual(9);
+    expect(crossings).toBeLessThanOrEqual(10);
   });
 
   it('renders a saw rising within a cycle', () => {
@@ -182,6 +191,17 @@ describe('renderSynth', () => {
     expect(a).toEqual(b);
     expect(a).not.toEqual(c);
     expect(peak(a)).toBeGreaterThan(0);
+  });
+
+  it('renders noise with seed 1 when the seed is omitted', () => {
+    const seedOne = render({ wave: 'noise', frequency: 0, duration: 0.05, seed: 1 });
+    expect(render({ wave: 'noise', frequency: 0, duration: 0.05 })).toEqual(seedOne);
+    expect(render({ wave: 'noise', frequency: 0, duration: 0.05, seed: 2 })).not.toEqual(seedOne);
+  });
+
+  it('renders noise with seed 1 when the seed is 0', () => {
+    const seedOne = render({ wave: 'noise', frequency: 0, duration: 0.05, seed: 1 });
+    expect(render({ wave: 'noise', frequency: 0, duration: 0.05, seed: 0 })).toEqual(seedOne);
   });
 
   it('writes only as many samples as out holds', () => {
@@ -280,37 +300,34 @@ describe('fillPCMBuffer', () => {
       [pcm, 1, undefined],
     ]);
   });
-
-  it('keeps a context without createBuffer type-checking', () => {
-    const ctx: AudioContextLike = {
-      state: 'running',
-      currentTime: 0,
-      destination: { channelCount: 2 },
-      createGain() {
-        return {
-          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
-          connect() {},
-          disconnect() {},
-        };
-      },
-      createBufferSource() {
-        return {
-          buffer: null,
-          loop: false,
-          connect() {},
-          disconnect() {},
-          start() {},
-          stop() {},
-          onended: null,
-        };
-      },
-      resume: () => Promise.resolve(),
-      suspend: () => Promise.resolve(),
-      close: () => Promise.resolve(),
-    };
-    const out = new Float32Array(441);
-    expect(renderSynth({ wave: 'sine', frequency: 440, duration: 0.01 }, RATE, out)).toBe(441);
-    expect(ctx.createBuffer).toBeUndefined();
-    expect(ctx.createBuffer?.(1, out.length, RATE)).toBeUndefined();
-  });
 });
+
+// Type-only probe, not a test: a hand-written context with no `createBuffer` must stay assignable
+// to AudioContextLike. `bun test` does not type-check; the root `typecheck:tests` script is the
+// gate. The literal is spelled out here because the shared recording context would hide the shape.
+({
+  state: 'running',
+  currentTime: 0,
+  destination: { channelCount: 2 },
+  createGain() {
+    return {
+      gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {} },
+      connect() {},
+      disconnect() {},
+    };
+  },
+  createBufferSource() {
+    return {
+      buffer: null,
+      loop: false,
+      connect() {},
+      disconnect() {},
+      start() {},
+      stop() {},
+      onended: null,
+    };
+  },
+  resume: () => Promise.resolve(),
+  suspend: () => Promise.resolve(),
+  close: () => Promise.resolve(),
+}) satisfies AudioContextLike;

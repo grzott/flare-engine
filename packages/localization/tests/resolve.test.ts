@@ -10,6 +10,10 @@ describe('resolveLocale', () => {
     expect(resolveLocale(['en-GB'], ['en-US', 'pl'], 'pl')).toBe('en-US');
   });
 
+  test("an earlier request's language-only match beats a later request's exact match", () => {
+    expect(resolveLocale(['en-GB', 'pl'], ['pl', 'en-US'], 'pl')).toBe('en-US');
+  });
+
   test('returns fallback when nothing matches', () => {
     expect(resolveLocale(['ja'], ['en', 'pl'], 'en')).toBe('en');
   });

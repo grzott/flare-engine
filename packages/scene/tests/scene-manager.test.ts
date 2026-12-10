@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn } from 'bun:test';
 import { World } from '@flare-engine/ecs';
 import { Camera2D } from '@flare-engine/render';
 import type { Scene, SceneFactory } from '../src/scene.js';
-import { SceneManager } from '../src/scene-manager.js';
-import { fadeTransition, noneTransition } from '../src/transition.js';
+import { SceneManager, type ScenePopOptions, type ScenePushOptions } from '../src/scene-manager.js';
+import { fadeTransition, noneTransition, type Transition } from '../src/transition.js';
+
+const globals = globalThis as unknown as Record<string, unknown>;
 
 function createTestScene(name: string, log: string[]): SceneFactory {
   return (world, camera) => ({
@@ -34,6 +36,80 @@ function createTestScene(name: string, log: string[]): SceneFactory {
   });
 }
 
+/**
+ * A manager with a `createTestScene` registered under each name, all logging to `log`.
+ * `instances[name]` lists the scenes that name's factory built, in order.
+ */
+function setup<N extends string>(
+  names: readonly N[],
+  options?: { transition?: Transition },
+): { mgr: SceneManager; log: string[]; instances: Record<N, Scene[]> } {
+  const mgr = new SceneManager();
+  if (options?.transition) mgr.setTransition(options.transition);
+  const log: string[] = [];
+  const instances = {} as Record<N, Scene[]>;
+  for (const name of names) {
+    const built: Scene[] = [];
+    const factory = createTestScene(name, log);
+    instances[name] = built;
+    mgr.register(name, (world, camera) => {
+      const scene = factory(world, camera);
+      built.push(scene);
+      return scene;
+    });
+  }
+  return { mgr, log, instances };
+}
+
+/** Registers `name` so each instance logs as `<name><n>:<hook>`, n counting instances from 0. */
+function registerCounted(mgr: SceneManager, name: string, log: string[]): Scene[] {
+  const instances: Scene[] = [];
+  mgr.register(name, (world, camera) => {
+    const id = `${name}${instances.length}`;
+    const s: Scene = {
+      name,
+      world,
+      camera,
+      onPreload() {
+        log.push(`${id}:preload`);
+      },
+      onInit() {
+        log.push(`${id}:init`);
+      },
+      onEnter() {
+        log.push(`${id}:enter`);
+      },
+      onExit() {
+        log.push(`${id}:exit`);
+      },
+      onDestroy() {
+        log.push(`${id}:destroy`);
+      },
+    };
+    instances.push(s);
+    return s;
+  });
+  return instances;
+}
+
+function count(log: string[], entry: string): number {
+  return log.filter((e) => e === entry).length;
+}
+
+/** Sets `globalThis.__DEV__` to `value` before each test of the enclosing describe and restores it after. */
+function withDev(value: boolean): void {
+  let original: unknown;
+
+  beforeEach(() => {
+    original = globals.__DEV__;
+    globals.__DEV__ = value;
+  });
+
+  afterEach(() => {
+    globals.__DEV__ = original;
+  });
+}
+
 describe('SceneManager', () => {
   it('starts with no current scene', () => {
     const mgr = new SceneManager();
@@ -42,9 +118,7 @@ describe('SceneManager', () => {
   });
 
   it('registers and navigates to a scene', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('menu', createTestScene('menu', log));
+    const { mgr, log } = setup(['menu']);
     await mgr.go('menu');
     expect(mgr.current?.name).toBe('menu');
     expect(mgr.stackSize).toBe(1);
@@ -52,9 +126,7 @@ describe('SceneManager', () => {
   });
 
   it('passes data to onEnter via go', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('play', createTestScene('play', log));
+    const { mgr, log } = setup(['play']);
     await mgr.go('play', 'level1');
     expect(log).toContain('play:enter:level1');
   });
@@ -105,10 +177,7 @@ describe('SceneManager', () => {
   });
 
   it('calls onExit and onDestroy when switching scenes', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     log.length = 0;
     await mgr.go('b');
@@ -116,9 +185,7 @@ describe('SceneManager', () => {
   });
 
   it('update calls onUpdate and onDraw on current scene', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('game', createTestScene('game', log));
+    const { mgr, log } = setup(['game']);
     await mgr.go('game');
     log.length = 0;
     mgr.update(0.016);
@@ -127,8 +194,10 @@ describe('SceneManager', () => {
 
   it('update does nothing with no scene', () => {
     const mgr = new SceneManager();
-    // Should not throw
-    mgr.update(0.016);
+    expect(() => mgr.update(0.016)).not.toThrow();
+    expect(mgr.current).toBeUndefined();
+    expect(mgr.stackSize).toBe(0);
+    expect(mgr.isTransitioning).toBe(false);
   });
 
   it('ignores go to unregistered scene', async () => {
@@ -140,10 +209,7 @@ describe('SceneManager', () => {
 
 describe('SceneManager — stack', () => {
   it('pushes a scene onto the stack', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     log.length = 0;
     await mgr.push('b');
@@ -153,10 +219,7 @@ describe('SceneManager — stack', () => {
   });
 
   it('passes data when pushing', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     log.length = 0;
     await mgr.push('b', 'hello');
@@ -164,10 +227,7 @@ describe('SceneManager — stack', () => {
   });
 
   it('pops a scene and resumes the one below', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
@@ -178,9 +238,7 @@ describe('SceneManager — stack', () => {
   });
 
   it('does not pop the last scene', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a']);
     await mgr.go('a');
     log.length = 0;
     mgr.pop();
@@ -188,47 +246,33 @@ describe('SceneManager — stack', () => {
     expect(log).toEqual([]);
   });
 
-  it('go clears the entire stack', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+  it('ignores push of an unregistered scene: no lifecycle call, stack unchanged', async () => {
+    const { mgr, log } = setup(['a']);
+    await mgr.go('a');
+    log.length = 0;
+    await mgr.push('ghost');
+    expect(log).toEqual([]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current?.name).toBe('a');
+  });
+
+  it.each<[string, ScenePopOptions]>([
+    ['{}', {}],
+    ['{ keep: false }', { keep: false }],
+  ])('pop(%s) behaves like a plain pop', async (_label, options) => {
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
-    await mgr.go('c');
-    expect(mgr.stackSize).toBe(1);
-    expect(mgr.current?.name).toBe('c');
-    // Both a and b should be destroyed
-    expect(log).toContain('b:exit');
-    expect(log).toContain('b:destroy');
-    expect(log).toContain('a:exit');
-    expect(log).toContain('a:destroy');
-  });
-
-  it('pop with {} or { keep: false } behaves like a plain pop', async () => {
-    for (const options of [{}, { keep: false }]) {
-      const log: string[] = [];
-      const mgr = new SceneManager();
-      mgr.register('a', createTestScene('a', log));
-      mgr.register('b', createTestScene('b', log));
-      await mgr.go('a');
-      await mgr.push('b');
-      log.length = 0;
-      mgr.pop(options);
-      expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter']);
-      log.length = 0;
-      await mgr.push('b');
-      expect(log).toEqual(['a:exit', 'b:preload', 'b:init', 'b:enter']);
-    }
+    mgr.pop(options);
+    expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter']);
+    log.length = 0;
+    await mgr.push('b');
+    expect(log).toEqual(['a:exit', 'b:preload', 'b:init', 'b:enter']);
   });
 
   it('pop({ data }) delivers data to the revealed scene', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
@@ -236,32 +280,27 @@ describe('SceneManager — stack', () => {
     expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter:resumed']);
   });
 
-  it('push with {} or { overlay: false } behaves like a plain push', async () => {
-    for (const options of [{}, { overlay: false }]) {
-      const log: string[] = [];
-      const mgr = new SceneManager();
-      mgr.register('a', createTestScene('a', log));
-      mgr.register('b', createTestScene('b', log));
-      await mgr.go('a');
-      log.length = 0;
-      await mgr.push('b', undefined, options);
-      expect(log).toEqual(['a:exit', 'b:preload', 'b:init', 'b:enter']);
-      log.length = 0;
-      mgr.update(0.016);
-      expect(log).toEqual(['b:update:0.016', 'b:draw']);
-      log.length = 0;
-      mgr.pop();
-      expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter']);
-    }
+  it.each<[string, ScenePushOptions]>([
+    ['{}', {}],
+    ['{ overlay: false }', { overlay: false }],
+  ])('push with %s behaves like a plain push', async (_label, options) => {
+    const { mgr, log } = setup(['a', 'b']);
+    await mgr.go('a');
+    log.length = 0;
+    await mgr.push('b', undefined, options);
+    expect(log).toEqual(['a:exit', 'b:preload', 'b:init', 'b:enter']);
+    log.length = 0;
+    mgr.update(0.016);
+    expect(log).toEqual(['b:update:0.016', 'b:draw']);
+    log.length = 0;
+    mgr.pop();
+    expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter']);
   });
 });
 
 describe('SceneManager — kept pop', () => {
   it('pop({ keep: true }) logs exit without destroy and the next push enters only', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
@@ -277,14 +316,10 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('a kept scene is the same instance on the next push', async () => {
-    const mgr = new SceneManager();
-    const instances: Scene[] = [];
-    mgr.register('a', createTestScene('a', []));
-    mgr.register('b', (world, camera) => {
-      const s = createTestScene('b', [])(world, camera);
-      instances.push(s);
-      return s;
-    });
+    const {
+      mgr,
+      instances: { b: instances },
+    } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -294,10 +329,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('pop({ keep: true, data }) delivers data to the revealed scene', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
@@ -306,10 +338,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('keeping a popped overlay logs exit only and no re-enter below', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -321,10 +350,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('a kept scene is neither updated nor drawn while off the stack', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -334,11 +360,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('go() after a kept pop destroys the kept instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -351,15 +373,11 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('go() to the kept scene itself restarts it from a fresh instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    const instances: Scene[] = [];
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', (world, camera) => {
-      const s = createTestScene('b', log)(world, camera);
-      instances.push(s);
-      return s;
-    });
+    const {
+      mgr,
+      log,
+      instances: { b: instances },
+    } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -371,12 +389,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('an animated go() after a kept pop destroys the kept instance when the out phase ends', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c'], { transition: fadeTransition(1) });
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -401,16 +414,11 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('an animated go() to the kept scene itself restarts it from a fresh instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    const instances: Scene[] = [];
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', (world, camera) => {
-      const s = createTestScene('b', log)(world, camera);
-      instances.push(s);
-      return s;
-    });
+    const {
+      mgr,
+      log,
+      instances: { b: instances },
+    } = setup(['a', 'b'], { transition: fadeTransition(1) });
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -436,10 +444,7 @@ describe('SceneManager — kept pop', () => {
   });
 
   it('destroy() destroys a kept instance and the next go re-inits it', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b');
     mgr.pop({ keep: true });
@@ -454,10 +459,7 @@ describe('SceneManager — kept pop', () => {
 
 describe('SceneManager — overlay push', () => {
   it('overlay push logs no exit on the scene below', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     log.length = 0;
     await mgr.push('b', undefined, { overlay: true });
@@ -467,20 +469,14 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('passes data when pushing an overlay', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b', 'hello', { overlay: true });
     expect(log).toContain('b:enter:hello');
   });
 
   it('update drives the scene below then the overlay, update-then-draw each', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -489,11 +485,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('nested overlays update and draw bottom-up', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     await mgr.push('c', undefined, { overlay: true });
@@ -503,11 +495,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('a plain push on top of an overlay exits the overlay only and hides the stack', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -519,10 +507,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('pop of an overlay logs no re-enter on the scene below', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -536,11 +521,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('after popping an overlay above a plain push, only the plain scene is driven', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b');
     await mgr.push('c', undefined, { overlay: true });
@@ -559,11 +540,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('go from an overlay stack destroys both scenes and clears the overlay flags', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -584,10 +561,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('destroy then re-go does not leak overlay flags', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b']);
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     mgr.destroy();
@@ -599,12 +573,7 @@ describe('SceneManager — overlay push', () => {
   });
 
   it('a fade transition started while an overlay is up still drives the scene below', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['a', 'b', 'c'], { transition: fadeTransition(1) });
     await mgr.go('a');
     await mgr.push('b', undefined, { overlay: true });
     log.length = 0;
@@ -624,16 +593,12 @@ describe('SceneManager — overlay push', () => {
 
 describe('SceneManager — transitions', () => {
   it('runs a fade transition between scenes', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
+    const { mgr, log } = setup(['a', 'b'], { transition: fadeTransition(1) });
     await mgr.go('a');
     log.length = 0;
 
     // Start transition to b
-    await mgr.go('b');
+    void mgr.go('b');
     expect(mgr.isTransitioning).toBe(true);
     expect(mgr.transitionPhase).toBe('out');
 
@@ -652,12 +617,9 @@ describe('SceneManager — transitions', () => {
   });
 
   it('reports correct transition progress', async () => {
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', []));
-    mgr.register('b', createTestScene('b', []));
+    const { mgr } = setup(['a', 'b'], { transition: fadeTransition(1) });
     await mgr.go('a');
-    await mgr.go('b');
+    void mgr.go('b');
 
     expect(mgr.transitionProgress).toBe(0);
     mgr.update(0.5);
@@ -665,12 +627,9 @@ describe('SceneManager — transitions', () => {
   });
 
   it('the fade-in restarts from 0 and takes the full duration', async () => {
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', []));
-    mgr.register('b', createTestScene('b', []));
+    const { mgr } = setup(['a', 'b'], { transition: fadeTransition(1) });
     await mgr.go('a');
-    await mgr.go('b');
+    void mgr.go('b');
 
     mgr.update(1.0); // 'out' done → 'in' starts
     expect(mgr.transitionPhase).toBe('in');
@@ -686,36 +645,15 @@ describe('SceneManager — transitions', () => {
   });
 
   it('no transition when first scene is loaded', async () => {
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', []));
+    const { mgr } = setup(['a'], { transition: fadeTransition(1) });
     await mgr.go('a');
     expect(mgr.isTransitioning).toBe(false);
   });
 });
 
 describe('SceneManager — destroy', () => {
-  it('destroys all scenes on destroy', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    await mgr.go('a');
-    await mgr.push('b');
-    log.length = 0;
-    mgr.destroy();
-    expect(mgr.stackSize).toBe(0);
-    expect(mgr.current).toBeUndefined();
-    expect(log).toContain('b:exit');
-    expect(log).toContain('b:destroy');
-    expect(log).toContain('a:exit');
-    expect(log).toContain('a:destroy');
-  });
-
   it('allows re-use after destroy', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a']);
     await mgr.go('a');
     mgr.destroy();
     log.length = 0;
@@ -729,13 +667,10 @@ describe('SceneManager — destroy', () => {
 
 describe('SceneManager — restart', () => {
   it('instant path: go(sameScene) builds fresh World and instance', async () => {
-    const mgr = new SceneManager();
-    const instances: Scene[] = [];
-    mgr.register('game', (world, camera) => {
-      const s = createTestScene('game', [])(world, camera);
-      instances.push(s);
-      return s;
-    });
+    const {
+      mgr,
+      instances: { game: instances },
+    } = setup(['game']);
 
     await mgr.go('game');
     const firstWorld = instances[0]!.world;
@@ -755,9 +690,7 @@ describe('SceneManager — restart', () => {
   });
 
   it('instant path: restart calls full lifecycle on new instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('game', createTestScene('game', log));
+    const { mgr, log } = setup(['game']);
 
     await mgr.go('game');
     log.length = 0;
@@ -767,14 +700,10 @@ describe('SceneManager — restart', () => {
   });
 
   it('transition path: go(sameScene) builds fresh instance', async () => {
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    const instances: Scene[] = [];
-    mgr.register('game', (world, camera) => {
-      const s = createTestScene('game', [])(world, camera);
-      instances.push(s);
-      return s;
-    });
+    const {
+      mgr,
+      instances: { game: instances },
+    } = setup(['game'], { transition: fadeTransition(1) });
 
     await mgr.go('game');
     expect(instances.length).toBe(1);
@@ -863,14 +792,12 @@ describe('SceneManager — async preload', () => {
   });
 
   it('push: exits the current scene, then awaits onPreload before onInit and onEnter', async () => {
-    const log: string[] = [];
     let resolvePreload!: () => void;
     const preloadPromise = new Promise<void>((r) => {
       resolvePreload = r;
     });
 
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a']);
     mgr.register('slow', (world, camera) => ({
       name: 'slow',
       world,
@@ -904,15 +831,12 @@ describe('SceneManager — async preload', () => {
   });
 
   it('transition path: awaits onPreload before onInit and onEnter', async () => {
-    const log: string[] = [];
     let resolvePreload!: () => void;
     const preloadPromise = new Promise<void>((r) => {
       resolvePreload = r;
     });
 
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a'], { transition: fadeTransition(1) });
     mgr.register('b', (world, camera) => ({
       name: 'b',
       world,
@@ -941,12 +865,11 @@ describe('SceneManager — async preload', () => {
     expect(log).not.toContain('b:init');
     expect(log).not.toContain('b:enter');
 
-    // Resolve preload and let the microtask run
+    // Resolve preload and let the microtask run: the settle handler completes the
+    // switch itself, with no further update().
     resolvePreload();
     await Promise.resolve();
 
-    // Next update — switch should complete
-    mgr.update(0);
     expect(log).toContain('b:init');
     expect(log).toContain('b:enter');
     // init must precede enter
@@ -954,10 +877,7 @@ describe('SceneManager — async preload', () => {
   });
 
   it('transition path: rejecting onPreload unblocks the transition (no hang)', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a'], { transition: fadeTransition(1) });
     mgr.register('b', (world, camera) => ({
       name: 'b',
       world,
@@ -986,10 +906,9 @@ describe('SceneManager — async preload', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // Switch proceeds despite rejection
-    mgr.update(0);
-    mgr.update(1.0); // 'in' done
+    // The rejection handler completes the switch itself, with no further update().
     expect(log).toContain('b:enter');
+    mgr.update(1.0); // 'in' done
     expect(mgr.isTransitioning).toBe(false);
     expect(mgr.current?.name).toBe('b');
   });
@@ -1021,10 +940,8 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   }
 
   it('instant go(): rejects with the onPreload error and leaves no current scene', async () => {
-    const log: string[] = [];
     const error = new Error('asset fail');
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     registerFailingOnce(mgr, log, error);
     await mgr.go('first');
     log.length = 0;
@@ -1037,9 +954,7 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   });
 
   it('instant go(): a retry preloads, inits and enters a fresh instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     const instances = registerFailingOnce(mgr, log, new Error('asset fail'));
     await mgr.go('first');
     await mgr.go('level').catch(() => {});
@@ -1055,10 +970,8 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   });
 
   it('push(): rejects with the onPreload error and re-enters the scene below with no data', async () => {
-    const log: string[] = [];
     const error = new Error('asset fail');
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     registerFailingOnce(mgr, log, error);
     await mgr.go('first');
     log.length = 0;
@@ -1071,9 +984,7 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   });
 
   it('push(): a retry exits the scene below once, then preloads, inits and enters', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     const instances = registerFailingOnce(mgr, log, new Error('asset fail'));
     await mgr.go('first');
     await mgr.push('level').catch(() => {});
@@ -1088,10 +999,8 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   });
 
   it('overlay push(): rejects and gives the scene below no lifecycle call', async () => {
-    const log: string[] = [];
     const error = new Error('asset fail');
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     registerFailingOnce(mgr, log, error);
     await mgr.go('first');
     log.length = 0;
@@ -1109,9 +1018,7 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
   });
 
   it('no hook runs twice and none is skipped across the failure and the retry', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first']);
     registerFailingOnce(mgr, log, new Error('asset fail'));
     await mgr.go('first');
 
@@ -1145,23 +1052,20 @@ describe('SceneManager — rejected onPreload (instant go / push)', () => {
 });
 
 describe('SceneManager — dev warning', () => {
-  const g = globalThis as unknown as Record<string, unknown>;
-  let originalDev: unknown;
+  withDev(true);
+
+  let warnSpy: Mock<typeof console.warn>;
 
   beforeEach(() => {
-    originalDev = g.__DEV__;
-    g.__DEV__ = true;
+    warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    g.__DEV__ = originalDev;
+    warnSpy.mockRestore();
   });
 
   it('warns with unknown scene name and registered names', async () => {
-    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
-    const mgr = new SceneManager();
-    mgr.register('menu', createTestScene('menu', []));
-    mgr.register('play', createTestScene('play', []));
+    const { mgr } = setup(['menu', 'play']);
 
     await mgr.go('ghost');
 
@@ -1170,19 +1074,15 @@ describe('SceneManager — dev warning', () => {
     expect(msg).toContain('ghost');
     expect(msg).toContain('menu');
     expect(msg).toContain('play');
-
-    warnSpy.mockRestore();
   });
 
   it('does not warn when __DEV__ is false', async () => {
-    g.__DEV__ = false;
-    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+    globals.__DEV__ = false;
     const mgr = new SceneManager();
 
     await mgr.go('ghost');
 
     expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 });
 
@@ -1282,17 +1182,11 @@ describe('SceneManager — overlapping transitions / stall fix', () => {
 
 describe('SceneManager — superseded go()', () => {
   it('go() during the out-phase destroys the pending target and a later push builds a new instance', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    const aInstances: Scene[] = [];
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', (world, camera) => {
-      const s = createTestScene('a', log)(world, camera);
-      aInstances.push(s);
-      return s;
-    });
-    mgr.register('b', createTestScene('b', log));
+    const {
+      mgr,
+      log,
+      instances: { a: aInstances },
+    } = setup(['first', 'a', 'b'], { transition: fadeTransition(1) });
     await mgr.go('first');
     log.length = 0;
 
@@ -1319,11 +1213,8 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('go(name) twice during one out-phase destroys the first instance and enters the second', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup(['first'], { transition: fadeTransition(1) });
     const instances: Scene[] = [];
-    mgr.register('first', createTestScene('first', log));
     mgr.register('a', (world, camera) => {
       const idx = instances.length;
       const s: Scene = {
@@ -1358,11 +1249,7 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('destroy() with a pending target destroys it once with no onInit/onEnter; a later go() works', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['first', 'a'], { transition: fadeTransition(1) });
     await mgr.go('first');
     log.length = 0;
 
@@ -1383,14 +1270,11 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('a superseded target whose onPreload resolves late is never inited or entered', async () => {
-    const log: string[] = [];
     let resolveA!: () => void;
     const aPreload = new Promise<void>((r) => {
       resolveA = r;
     });
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('first', createTestScene('first', log));
+    const { mgr, log } = setup(['first', 'b'], { transition: fadeTransition(1) });
     mgr.register('a', (world, camera) => ({
       name: 'a',
       world,
@@ -1409,7 +1293,6 @@ describe('SceneManager — superseded go()', () => {
         log.push('a:destroy');
       },
     }));
-    mgr.register('b', createTestScene('b', log));
     await mgr.go('first');
     log.length = 0;
 
@@ -1432,12 +1315,7 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('an instant go() during a fade-out cancels the fade and destroys the pending target', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['first', 'a', 'c'], { transition: fadeTransition(1) });
     await mgr.go('first');
     log.length = 0;
 
@@ -1465,12 +1343,7 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('an instant go() during a fade-in ends the fade-in too', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('first', createTestScene('first', log));
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('c', createTestScene('c', log));
+    const { mgr, log } = setup(['first', 'a', 'c'], { transition: fadeTransition(1) });
     await mgr.go('first');
 
     void mgr.go('a');
@@ -1487,14 +1360,11 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('a superseded go() leaves a pending target that is still on the stack to the stack teardown', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
+    const { mgr, log } = setup(['first', 'b']);
     // One Scene object handed back on every factory call, so the animated go()
     // target below is the very instance that is already on the stack.
     const shared = createTestScene('shared', log)(new World(), new Camera2D());
-    mgr.register('first', createTestScene('first', log));
     mgr.register('shared', () => shared);
-    mgr.register('b', createTestScene('b', log));
     await mgr.go('first');
     await mgr.push('shared');
     mgr.setTransition(fadeTransition(1));
@@ -1522,12 +1392,9 @@ describe('SceneManager — superseded go()', () => {
   });
 
   it('a superseded go() leaves a pending target that is also a kept scene to the kept teardown', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
+    const { mgr, log } = setup(['first', 'b']);
     const shared = createTestScene('shared', log)(new World(), new Camera2D());
-    mgr.register('first', createTestScene('first', log));
     mgr.register('shared', () => shared);
-    mgr.register('b', createTestScene('b', log));
     await mgr.go('first');
     await mgr.push('shared');
     mgr.pop({ keep: true });
@@ -1555,20 +1422,17 @@ describe('SceneManager — superseded go()', () => {
 });
 
 describe('SceneManager — stack teardown sequence', () => {
-  async function stackAThenB(log: string[]): Promise<SceneManager> {
-    const mgr = new SceneManager();
-    mgr.register('a', createTestScene('a', log));
-    mgr.register('b', createTestScene('b', log));
-    mgr.register('c', createTestScene('c', log));
+  /** `a` with `b` pushed on top, `c` registered, and the log cleared. */
+  async function stackAThenB(): Promise<{ mgr: SceneManager; log: string[] }> {
+    const { mgr, log } = setup(['a', 'b', 'c']);
     await mgr.go('a');
     await mgr.push('b');
     log.length = 0;
-    return mgr;
+    return { mgr, log };
   }
 
   it('instant go() exits and destroys each stacked scene once, top first', async () => {
-    const log: string[] = [];
-    const mgr = await stackAThenB(log);
+    const { mgr, log } = await stackAThenB();
     await mgr.go('c');
     expect(log).toEqual([
       'b:exit',
@@ -1584,8 +1448,7 @@ describe('SceneManager — stack teardown sequence', () => {
   });
 
   it('pop() exits and destroys only the top scene, once', async () => {
-    const log: string[] = [];
-    const mgr = await stackAThenB(log);
+    const { mgr, log } = await stackAThenB();
     mgr.pop();
     expect(log).toEqual(['b:exit', 'b:destroy', 'a:enter']);
     expect(mgr.stackSize).toBe(1);
@@ -1593,11 +1456,11 @@ describe('SceneManager — stack teardown sequence', () => {
   });
 
   it('destroy() exits and destroys each stacked scene once, top first', async () => {
-    const log: string[] = [];
-    const mgr = await stackAThenB(log);
+    const { mgr, log } = await stackAThenB();
     mgr.destroy();
     expect(log).toEqual(['b:exit', 'b:destroy', 'a:exit', 'a:destroy']);
     expect(mgr.stackSize).toBe(0);
+    expect(mgr.current).toBeUndefined();
 
     // Nothing is left to tear down a second time.
     log.length = 0;
@@ -1606,8 +1469,7 @@ describe('SceneManager — stack teardown sequence', () => {
   });
 
   it('faded go() exits and destroys each stacked scene once, top first, when the out phase ends', async () => {
-    const log: string[] = [];
-    const mgr = await stackAThenB(log);
+    const { mgr, log } = await stackAThenB();
     mgr.setTransition(fadeTransition(1));
     void mgr.go('c');
     expect(log).toEqual(['c:preload']);
@@ -1638,74 +1500,10 @@ describe('SceneManager — stack teardown sequence', () => {
 });
 
 describe('SceneManager — push/pop during a pending go()', () => {
-  const g = globalThis as unknown as Record<string, unknown>;
-  let originalDev: unknown;
-
-  beforeEach(() => {
-    originalDev = g.__DEV__;
-    g.__DEV__ = false;
-  });
-
-  afterEach(() => {
-    g.__DEV__ = originalDev;
-  });
-
-  /** Registers `name` so each instance logs as `<name><n>:<hook>`, n counting instances from 0. */
-  function registerCounted(mgr: SceneManager, name: string, log: string[]): Scene[] {
-    const instances: Scene[] = [];
-    mgr.register(name, (world, camera) => {
-      const id = `${name}${instances.length}`;
-      const s: Scene = {
-        name,
-        world,
-        camera,
-        onPreload() {
-          log.push(`${id}:preload`);
-        },
-        onInit() {
-          log.push(`${id}:init`);
-        },
-        onEnter() {
-          log.push(`${id}:enter`);
-        },
-        onExit() {
-          log.push(`${id}:exit`);
-        },
-        onDestroy() {
-          log.push(`${id}:destroy`);
-        },
-      };
-      instances.push(s);
-      return s;
-    });
-    return instances;
-  }
-
-  function count(log: string[], entry: string): number {
-    return log.filter((e) => e === entry).length;
-  }
-
-  /** Per instance id: no enter before init, no init after destroy, at most one init and one destroy. */
-  function expectOrderedLifecycles(log: string[]): void {
-    const ids = new Set(log.map((e) => e.slice(0, e.indexOf(':'))));
-    for (const id of ids) {
-      const init = log.indexOf(`${id}:init`);
-      const enter = log.indexOf(`${id}:enter`);
-      const destroy = log.indexOf(`${id}:destroy`);
-      expect(count(log, `${id}:init`)).toBeLessThanOrEqual(1);
-      expect(count(log, `${id}:destroy`)).toBeLessThanOrEqual(1);
-      if (enter !== -1) {
-        expect(init).toBeGreaterThanOrEqual(0);
-        expect(init).toBeLessThan(enter);
-      }
-      if (destroy !== -1) expect(log.lastIndexOf(`${id}:init`)).toBeLessThan(destroy);
-    }
-  }
+  withDev(false);
 
   it('push of the pending name during the fade-out is refused; the target inits then enters once', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup([], { transition: fadeTransition(1) });
     registerCounted(mgr, 'first', log);
     const aInstances = registerCounted(mgr, 'a', log);
     await mgr.go('first');
@@ -1715,7 +1513,6 @@ describe('SceneManager — push/pop during a pending go()', () => {
     await mgr.push('a');
     mgr.update(1.0); // 'out' done → switch to a
 
-    expectOrderedLifecycles(log);
     expect(count(log, 'first0:exit')).toBe(1);
     expect(log).toEqual(['a0:preload', 'first0:exit', 'first0:destroy', 'a0:init', 'a0:enter']);
     expect(aInstances.length).toBe(1);
@@ -1724,9 +1521,7 @@ describe('SceneManager — push/pop during a pending go()', () => {
   });
 
   it('pop during the fade-out is refused: no lifecycle calls, stack unchanged', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup([], { transition: fadeTransition(1) });
     registerCounted(mgr, 'first', log);
     registerCounted(mgr, 'second', log);
     const aInstances = registerCounted(mgr, 'a', log);
@@ -1755,9 +1550,7 @@ describe('SceneManager — push/pop during a pending go()', () => {
   });
 
   it('a pop after a refused push of the pending name leaves the pending instance untouched', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup([], { transition: fadeTransition(1) });
     registerCounted(mgr, 'first', log);
     const aInstances = registerCounted(mgr, 'a', log);
     await mgr.go('first');
@@ -1770,23 +1563,17 @@ describe('SceneManager — push/pop during a pending go()', () => {
     expect(mgr.stackSize).toBe(1);
 
     mgr.update(1.0); // 'out' done → switch to a
-    expectOrderedLifecycles(log);
-    expect(count(log, 'a0:init')).toBe(1);
-    expect(count(log, 'a0:enter')).toBe(1);
-    expect(count(log, 'a0:destroy')).toBe(0);
+    expect(log).toEqual(['a0:preload', 'first0:exit', 'first0:destroy', 'a0:init', 'a0:enter']);
     expect(mgr.current).toBe(aInstances[0]);
   });
 
   it('a refused pop of an older same-name scene leaves the pending instance destroyable by a superseding go()', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup([], { transition: fadeTransition(1) });
     registerCounted(mgr, 'first', log);
     const aInstances = registerCounted(mgr, 'a', log);
     const bInstances = registerCounted(mgr, 'b', log);
     await mgr.go('first');
     await mgr.push('a');
-    const start = log.length;
 
     void mgr.go('a'); // pending a1; a0 is on the stack
     mgr.pop();
@@ -1797,10 +1584,16 @@ describe('SceneManager — push/pop during a pending go()', () => {
     expect(aInstances.length).toBe(2);
     expect(mgr.current).toBe(bInstances[0]);
     expect(mgr.stackSize).toBe(1);
-    expectOrderedLifecycles(log);
     for (const id of ['first0', 'a0', 'a1']) expect(count(log, `${id}:destroy`)).toBe(1);
     expect(count(log, 'b0:destroy')).toBe(0);
-    expect(log.slice(start)).toEqual([
+    expect(log).toEqual([
+      'first0:preload',
+      'first0:init',
+      'first0:enter',
+      'first0:exit',
+      'a0:preload',
+      'a0:init',
+      'a0:enter',
       'a1:preload',
       'a1:destroy',
       'b0:preload',
@@ -1814,14 +1607,10 @@ describe('SceneManager — push/pop during a pending go()', () => {
   });
 
   it('warns once per manager for repeated refused push/pop calls', async () => {
-    g.__DEV__ = true;
+    globals.__DEV__ = true;
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const mgr = new SceneManager();
-      mgr.setTransition(fadeTransition(1));
-      mgr.register('first', createTestScene('first', []));
-      mgr.register('second', createTestScene('second', []));
-      mgr.register('a', createTestScene('a', []));
+      const { mgr } = setup(['first', 'second', 'a'], { transition: fadeTransition(1) });
       await mgr.go('first');
       await mgr.push('second');
 
@@ -1837,10 +1626,7 @@ describe('SceneManager — push/pop during a pending go()', () => {
       expect(msg).toContain('pop');
       expect(mgr.stackSize).toBe(2);
 
-      const other = new SceneManager();
-      other.setTransition(fadeTransition(1));
-      other.register('first', createTestScene('first', []));
-      other.register('a', createTestScene('a', []));
+      const { mgr: other } = setup(['first', 'a'], { transition: fadeTransition(1) });
       await other.go('first');
       void other.go('a');
       other.pop();
@@ -1853,10 +1639,7 @@ describe('SceneManager — push/pop during a pending go()', () => {
   it('refuses silently when __DEV__ is false', async () => {
     const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const mgr = new SceneManager();
-      mgr.setTransition(fadeTransition(1));
-      mgr.register('first', createTestScene('first', []));
-      mgr.register('a', createTestScene('a', []));
+      const { mgr } = setup(['first', 'a'], { transition: fadeTransition(1) });
       await mgr.go('first');
       void mgr.go('a');
       await mgr.push('a');
@@ -1868,9 +1651,7 @@ describe('SceneManager — push/pop during a pending go()', () => {
   });
 
   it('push and pop work again once the fade-out has finished, during the fade-in and after', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
+    const { mgr, log } = setup([], { transition: fadeTransition(1) });
     registerCounted(mgr, 'first', log);
     registerCounted(mgr, 'a', log);
     registerCounted(mgr, 'b', log);
@@ -1927,17 +1708,9 @@ describe('SceneManager — go() from inside onEnter', () => {
     });
   }
 
-  function countOf(log: string[], entry: string): number {
-    return log.filter((e) => e === entry).length;
-  }
-
   it('an animated go() whose target calls go() from onEnter ends on the redirect target', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a', 'next'], { transition: fadeTransition(1) });
     registerRedirecting(mgr, 'b', log, () => void mgr.go('next'));
-    mgr.register('next', createTestScene('next', log));
     await mgr.go('a');
     log.length = 0;
 
@@ -1955,22 +1728,16 @@ describe('SceneManager — go() from inside onEnter', () => {
     expect(mgr.current?.name).toBe('next');
     expect(mgr.stackSize).toBe(1);
 
-    expect(countOf(log, 'b:exit')).toBe(1);
-    expect(countOf(log, 'b:destroy')).toBe(1);
-    expect(countOf(log, 'next:init')).toBe(1);
-    expect(countOf(log, 'next:enter')).toBe(1);
+    expect(count(log, 'b:exit')).toBe(1);
+    expect(count(log, 'b:destroy')).toBe(1);
+    expect(count(log, 'next:init')).toBe(1);
+    expect(count(log, 'next:enter')).toBe(1);
     expect(log.indexOf('b:destroy')).toBeLessThan(log.indexOf('next:init'));
   });
 
   it('later go() and push() calls work after a go() from onEnter', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a', 'next', 'hub', 'pause'], { transition: fadeTransition(1) });
     registerRedirecting(mgr, 'b', log, () => void mgr.go('next'));
-    mgr.register('next', createTestScene('next', log));
-    mgr.register('hub', createTestScene('hub', log));
-    mgr.register('pause', createTestScene('pause', log));
     await mgr.go('a');
     void mgr.go('b');
     for (let i = 0; i < 3; i++) mgr.update(1.0);
@@ -1992,17 +1759,13 @@ describe('SceneManager — go() from inside onEnter', () => {
     expect(mgr.isTransitioning).toBe(false);
     expect(mgr.current?.name).toBe('hub');
     expect(mgr.stackSize).toBe(1);
-    expect(countOf(log, 'next:destroy')).toBe(1);
-    expect(countOf(log, 'hub:enter')).toBe(1);
+    expect(count(log, 'next:destroy')).toBe(1);
+    expect(count(log, 'hub:enter')).toBe(1);
   });
 
   it('go(name, data) from onEnter delivers the data to the redirect target', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a', 'next'], { transition: fadeTransition(1) });
     registerRedirecting(mgr, 'b', log, () => void mgr.go('next', 'payload'));
-    mgr.register('next', createTestScene('next', log));
     await mgr.go('a');
 
     void mgr.go('b', 'first');
@@ -2014,16 +1777,12 @@ describe('SceneManager — go() from inside onEnter', () => {
   });
 
   it('an instant go() from onEnter leaves no transition running', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a', 'next'], { transition: fadeTransition(1) });
     let redirect: Promise<void> | undefined;
     registerRedirecting(mgr, 'b', log, () => {
       mgr.setTransition(noneTransition());
       redirect = mgr.go('next');
     });
-    mgr.register('next', createTestScene('next', log));
     await mgr.go('a');
 
     void mgr.go('b');
@@ -2034,15 +1793,12 @@ describe('SceneManager — go() from inside onEnter', () => {
     expect(mgr.transitionPhase).toBe(null);
     expect(mgr.current?.name).toBe('next');
     expect(mgr.stackSize).toBe(1);
-    expect(countOf(log, 'b:destroy')).toBe(1);
-    expect(countOf(log, 'next:enter')).toBe(1);
+    expect(count(log, 'b:destroy')).toBe(1);
+    expect(count(log, 'next:enter')).toBe(1);
   });
 
   it('destroy() from onEnter leaves no transition running', async () => {
-    const log: string[] = [];
-    const mgr = new SceneManager();
-    mgr.setTransition(fadeTransition(1));
-    mgr.register('a', createTestScene('a', log));
+    const { mgr, log } = setup(['a'], { transition: fadeTransition(1) });
     registerRedirecting(mgr, 'b', log, () => mgr.destroy());
     await mgr.go('a');
 
@@ -2051,6 +1807,6 @@ describe('SceneManager — go() from inside onEnter', () => {
 
     expect(mgr.isTransitioning).toBe(false);
     expect(mgr.current).toBeUndefined();
-    expect(countOf(log, 'b:destroy')).toBe(1);
+    expect(count(log, 'b:destroy')).toBe(1);
   });
 });

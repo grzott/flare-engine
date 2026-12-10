@@ -103,12 +103,21 @@ describe('Pointer', () => {
     expect(p.position.x).toBe(15);
   });
 
-  it('down and up accumulate delta within a frame', () => {
+  it('move and up accumulate delta within a frame', () => {
     const p = createPointer();
     resetPointerFrame(p);
     pointerMove(p, 5, 0);
     pointerUp(p, 10, 0);
     expect(p.delta.x).toBe(10);
     expect(p.isDown).toBe(false);
+  });
+
+  it('pointerUp without a prior pointerDown still sets justReleased', () => {
+    const p = createPointer();
+    pointerUp(p, 10, 20);
+    expect(p.justReleased).toBe(true);
+    expect(p.isDown).toBe(false);
+    expect(p.justPressed).toBe(false);
+    expect(p.position).toEqual({ x: 10, y: 20 });
   });
 });

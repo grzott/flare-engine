@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createCrashPayload } from '../src/crash-payload.js';
 import { createConsoleTransport, createNoopTransport } from '../src/transport.js';
 import { createSentryTransport } from '../src/transports/sentry.js';
@@ -37,29 +37,37 @@ const ALLOWLIST = [
   'EventOrigin',
 ];
 
-function captureConsoleError(): { calls: unknown[][]; restore(): void } {
-  const calls: unknown[][] = [];
-  const original = console.error;
-  console.error = ((...args: unknown[]) => calls.push(args)) as typeof console.error;
-  return {
-    calls,
-    restore() {
-      console.error = original;
-    },
-  };
-}
+/** Crosses a macrotask boundary, so an import started by a `report()` has settled and logged. */
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createSentryTransport', () => {
-  test('no DSN returns noop — report does not throw and never imports Sentry', async () => {
-    const t = createSentryTransport({});
-    const result = t.report(createCrashPayload(new Error('x')));
-    if (result instanceof Promise) await result;
+  // The real transport's `report` is async and starts the SDK import; when
+  // that import fails it logs. A synchronous `undefined` with nothing logged
+  // is therefore the noop, which never reaches the import.
+  test('no DSN returns noop — report returns undefined synchronously and logs nothing', async () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const t = createSentryTransport({});
+      expect(t.report(createCrashPayload(new Error('x')))).toBeUndefined();
+      await flush();
+      expect(log).not.toHaveBeenCalled();
+      expect(t.close).toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test('enabled: false returns noop even when DSN is supplied', async () => {
-    const t = createSentryTransport({ dsn: 'https://key@sentry.io/123', enabled: false });
-    const result = t.report(createCrashPayload(new Error('x')));
-    if (result instanceof Promise) await result;
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/123', enabled: false });
+      expect(t.report(createCrashPayload(new Error('x')))).toBeUndefined();
+      await flush();
+      expect(log).not.toHaveBeenCalled();
+      expect(t.close).toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test('noop paths leave close undefined', () => {
@@ -148,20 +156,20 @@ describe('createSentryTransport', () => {
     });
 
     test('payload reaches captureException with mapped fields', async () => {
-      const { createSentryTransport: fresh } = (await import('../src/transports/sentry.js')) as {
-        createSentryTransport: typeof import('../src/transports/sentry.js').createSentryTransport;
-      };
-
-      const t = fresh({
+      const t = createSentryTransport({
         dsn: 'https://key@sentry.io/99',
         environment: 'test',
         release: '1.0.0',
         sampleRate: 1,
       });
 
-      const payload = createCrashPayload(new Error('test error'), { scene: 'play' });
-      const result = t.report(payload);
-      if (result instanceof Promise) await result;
+      // A capture time in the past: a buffered payload is reported later than
+      // it was captured, and `capturedAt` must carry the capture time.
+      const payload = {
+        ...createCrashPayload(new TypeError('test error'), { scene: 'play' }),
+        timestamp: 1_700_000_000_000,
+      };
+      await t.report(payload);
 
       expect(initCalls.length).toBe(1);
       expect(initCalls[0]).toStrictEqual({
@@ -189,12 +197,15 @@ describe('createSentryTransport', () => {
       expect(integrations([])).toStrictEqual([]);
 
       expect(captured.length).toBe(1);
-      const hint = captured[0]?.hint as { extra: Record<string, unknown> };
-      expect(hint.extra.scene).toBe('play');
-      expect(typeof hint.extra.capturedAt).toBe('number');
+      expect(captured[0]?.hint).toEqual({
+        extra: { scene: 'play', capturedAt: 1_700_000_000_000 },
+      });
 
       const capturedErr = captured[0]?.err as Error;
+      expect(capturedErr).toBeInstanceOf(Error);
       expect(capturedErr.message).toBe('test error');
+      expect(capturedErr.name).toBe('TypeError');
+      expect(capturedErr.stack).toBe(payload.stack as string);
     });
 
     test('integrations hook receives kept + defaults and its return reaches init', async () => {
@@ -223,7 +234,7 @@ describe('createSentryTransport', () => {
     });
 
     test('throwing integrations hook is logged, falls back to the allowlist, and reporting continues', async () => {
-      const con = captureConsoleError();
+      const log = spyOn(console, 'error').mockImplementation(() => {});
       try {
         const boom = new Error('hook exploded');
         const t = createSentryTransport({
@@ -237,18 +248,18 @@ describe('createSentryTransport', () => {
 
         expect(initCalls.length).toBe(1);
         expect(initResolved[0]?.map((i) => i.name)).toStrictEqual(ALLOWLIST);
-        expect(con.calls.length).toBe(1);
-        expect(con.calls[0]?.[0]).toBe(
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls[0]?.[0]).toBe(
           '[@flare-engine/errors] SentryTransportOptions.integrations threw — using the default allowlist',
         );
-        expect(con.calls[0]?.[1]).toBe(boom);
+        expect(log.mock.calls[0]?.[1]).toBe(boom);
         expect(captured.length).toBe(1);
 
         await t.report(createCrashPayload(new Error('second')));
         expect(captured.length).toBe(2);
         expect(initCalls.length).toBe(1);
       } finally {
-        con.restore();
+        log.mockRestore();
       }
     });
 
@@ -294,7 +305,7 @@ describe('createSentryTransport', () => {
     });
 
     test('a rejecting SDK close is logged; the transport stays closed and close() resolves', async () => {
-      const con = captureConsoleError();
+      const log = spyOn(console, 'error').mockImplementation(() => {});
       try {
         const rejection = new Error('native refused');
         closeImpl = () => Promise.reject(rejection);
@@ -304,9 +315,9 @@ describe('createSentryTransport', () => {
 
         await expect(t.close?.()).resolves.toBeUndefined();
         expect(closeCalls).toBe(1);
-        expect(con.calls.length).toBe(1);
-        expect(con.calls[0]?.[0]).toBe('[@flare-engine/errors] Sentry close failed');
-        expect(con.calls[0]?.[1]).toBe(rejection);
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls[0]?.[0]).toBe('[@flare-engine/errors] Sentry close failed');
+        expect(log.mock.calls[0]?.[1]).toBe(rejection);
 
         await t.report(createCrashPayload(new Error('after')));
         expect(captured.length).toBe(1);
@@ -314,7 +325,7 @@ describe('createSentryTransport', () => {
         await expect(t.close?.()).resolves.toBeUndefined();
         expect(closeCalls).toBe(1);
       } finally {
-        con.restore();
+        log.mockRestore();
       }
     });
   });

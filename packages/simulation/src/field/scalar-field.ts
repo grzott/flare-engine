@@ -31,7 +31,7 @@ export interface ScalarField {
   meanValue(stride: number): number;
   /** Strided max over the whole field. */
   maxValue(stride: number): number;
-  /** Mean field value in a disc around (x,y). */
+  /** Mean field value in a disc of cells around (x,y) — the cells `erode` covers. */
   localMean(x: number, y: number, radiusPx: number): number;
   /**
    * Pack the field into an RGBA byte buffer (length cols*rows*4) with a palette-binned ramp:
@@ -219,8 +219,10 @@ export function createScalarField(
       const ccy = Math.floor(y / cell);
       let sum = 0;
       let n = 0;
+      const r2 = cr * cr;
       for (let dy = -cr; dy <= cr; dy++) {
         for (let dx = -cr; dx <= cr; dx++) {
+          if (dx * dx + dy * dy > r2) continue;
           sum += a[wrapRow(ccy + dy) * cols + wrapCol(ccx + dx)] ?? 0;
           n++;
         }

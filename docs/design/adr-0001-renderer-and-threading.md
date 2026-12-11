@@ -130,7 +130,8 @@ and it is the honest weak point of the design against the "interactive UI" half 
 guarantee.** Measured on device over ~1800 frames of gameplay: **6** `GameView` renders total, i.e.
 mount plus a few layout settles. Achieved by writing captured frames into a shared value instead of
 React state. A future contributor adding a per-frame `setState` would silently give this back; the
-tests in `packages/react/tests/game-view.test.ts` assert the dispatch shape to make that loud.
+tests in `packages/react/tests/game-view.native-capture.test.ts` assert the dispatch shape to make
+that loud.
 
 **The worklet path is noisier than the path it replaced.** It emits ~1.6× the RN-Skia TextureView
 messages (`updateAndRelease() failed` / `LegacySurfaceTexture is not attached!`) of the pre-worklet

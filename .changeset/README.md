@@ -10,6 +10,30 @@ bun changeset
 
 Select packages, choose bump type (patch/minor/major), and write a short summary. Commit the generated markdown file alongside your code change. `patch` is the default; a `minor` or `major` must cite an accepted ADR or `bun run check:bump` refuses it (see `AGENTS.md`).
 
+## Refreshing the API reports
+
+`api/<package>.api.md` (and `api/<package>.<entry>.api.md` for a further `exports` entry, such as
+`engine.headless`) is the public type surface of each published package, written by API Extractor
+from the built `dist/*.d.mts`. `bun run check:api` fails when a report no longer matches the build.
+
+```bash
+bun run build
+bun run check:api --local
+```
+
+Read the diff under `api/` and commit it with the change. A changed report holds the pull request
+for the owner. The gate reads `FLARE_API_BASE_REF` as the commit the change starts from, and falls
+back to the merge-base of `HEAD` and `origin/main`.
+
+- An addition needs only the refreshed report.
+- A removed declaration or member, or one whose text changed, also needs a changeset above `patch`:
+  `check:api` compares each report with the pull request's base and refuses the break while every
+  pending changeset is `patch`. `check:bump` then asks that changeset for an accepted ADR. The other
+  way through is to keep the old declaration and deprecate it.
+
+The comparison is by report text, so it is strict about signatures (a new optional parameter counts
+as a change) and blind to behaviour.
+
 ## Releasing
 
 Releases run in CI (`.github/workflows/release.yml`), never from a laptop:

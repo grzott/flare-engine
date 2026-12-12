@@ -394,6 +394,7 @@ describe('the live risk policy', () => {
     ['tsconfig.json', ['tsconfig.json']],
     ['turbo.json', ['turbo.json']],
     ['.perf-baseline.json', ['.perf-baseline.json']],
+    ['api/**', ['api/math.api.md', 'api/engine.headless.api.md']],
     ['scripts/check-*.mjs', ['scripts/check-deps-tiers.mjs']],
     ['scripts/classify-pr-risk.mjs', ['scripts/classify-pr-risk.mjs']],
     ['scripts/risk-gate.mjs', ['scripts/risk-gate.mjs']],

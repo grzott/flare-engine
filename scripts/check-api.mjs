@@ -29,9 +29,9 @@
  * `.d.mts` at all. The report diff is in the pull request for the reviewer, and
  * `api/**` is a held path.
  *
- * The base commit is `FLARE_API_BASE_REF` when it names one (CI passes the
- * merge ref's first parent, as `check:perf` does), else the merge-base of HEAD
- * and `origin/main`. With neither it exits 1 rather than compare with nothing.
+ * The base commit is `FLARE_API_BASE_REF` when it names one (on a pull
+ * request's merge ref that is `HEAD^1`, the base `check:perf` is given), else
+ * the merge-base of HEAD and `origin/main`. With neither it exits 1 rather than compare with nothing.
  *
  * Requires `bun run build` first (reads `dist/`). Usage:
  *   bun scripts/check-api.mjs           # gate

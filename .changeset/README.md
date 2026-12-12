@@ -22,7 +22,8 @@ bun run check:api --local
 ```
 
 Read the diff under `api/` and commit it with the change. A changed report holds the pull request
-for the owner.
+for the owner. The gate reads `FLARE_API_BASE_REF` as the commit the change starts from, and falls
+back to the merge-base of `HEAD` and `origin/main`.
 
 - An addition needs only the refreshed report.
 - A removed declaration or member, or one whose text changed, also needs a changeset above `patch`:

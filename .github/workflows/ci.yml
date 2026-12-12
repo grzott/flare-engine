@@ -57,6 +57,13 @@ jobs:
       - run: bun run check:exports
       # A type an exported signature reaches must itself be exported (#156).
       - run: bun run check:exported-types
+
+      # The built surface must equal the committed api/*.api.md reports, and a removal or a
+      # changed signature in them needs a changeset above patch (#744). Same base as the perf
+      # guard below: on a PR the merge ref's first parent, on a push the commit it started from.
+      - run: bun run check:api
+        env:
+          FLARE_API_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
       - run: bun run check:nodenext
       - run: bun run check:readme
 

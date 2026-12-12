@@ -19,6 +19,7 @@
     "tsconfig.json",
     "turbo.json",
     ".perf-baseline.json",
+    "api/**",
     "scripts/check-*.mjs",
     "scripts/classify-pr-risk.mjs",
     "scripts/risk-gate.mjs",

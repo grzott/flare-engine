@@ -20,8 +20,9 @@
  *     merge gate does not trust labels, which any collaborator can remove).
  *
  * BE HONEST ABOUT THE LIMIT: an exported interface's member changes on a line
- * without the `export` keyword, so it classifies as `auto`. The review agent
- * owns that class: its `held` verdict holds the PR through risk-gate.mjs.
+ * without the `export` keyword, so the export rule misses it. The committed
+ * `api/*.api.md` reports cover that class: `check:api` fails until the report
+ * is refreshed, and `api/**` is a held path.
  *
  * CLI: bun scripts/classify-pr-risk.mjs --base <sha> --head <sha>
  *        [--labels a,b] [--author login] [--policy .github/risk-policy.json]

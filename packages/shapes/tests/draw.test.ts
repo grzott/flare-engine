@@ -823,11 +823,14 @@ describe('color plumbing', () => {
   });
 
   test('hazardGlowArgb is hazard-orange at α=0.6', () => {
-    expect(argb(hazardGlowArgb())).toEqual(
-      [0xe8 / 255, 0x4b / 255, 0x2a / 255, 0x99 / 255].map(Math.fround),
-    );
-    // Returned as a signed int32: alpha 0x99 sets the top bit, so this is 0x99e84b2a - 2^32.
-    expect(hazardGlowArgb()).toBe(-1712829654);
+    expect(hazardGlowArgb()).toBe(0x99e84b2a);
+  });
+
+  test('hazardGlowArgb paints the colour its signed int32 form painted', () => {
+    const painted = argb(hazardGlowArgb());
+    expect(painted).toEqual([0xe8 / 255, 0x4b / 255, 0x2a / 255, 0x99 / 255].map(Math.fround));
+    // 0x99e84b2a - 2^32: what the function returned while it left the sign bit set.
+    expect(painted).toEqual(argb(-1712829654));
   });
 });
 

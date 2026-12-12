@@ -31,12 +31,13 @@ import type {
 
 /** ARGB for safe #6FA66B at α ≈ 0.25 (0x40 / 255). */
 export function friendlyGlowArgb(): number {
-  return (0x40 << 24) | 0x6fa66b;
+  return ((0x40 << 24) | 0x6fa66b) >>> 0;
 }
 
 /** ARGB for hazardOrange #E84B2A at α ≈ 0.6 (0x99 / 255). */
 export function hazardGlowArgb(): number {
-  return (0x99 << 24) | 0xe84b2a;
+  // `|` yields a signed int32 and alpha 0x99 sets its top bit; `>>> 0` makes it 0x99e84b2a.
+  return ((0x99 << 24) | 0xe84b2a) >>> 0;
 }
 
 export function applyFriendlyGlow(

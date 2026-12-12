@@ -24,7 +24,10 @@ export interface VirtualJoystickConfig {
 export interface VirtualJoystickState {
   /** Whether the joystick is currently being touched. */
   active: boolean;
-  /** Normalized direction vector (-1 to 1 per axis). */
+  /**
+   * Normalized direction vector (-1 to 1 per axis). `{0, 0}` inside the dead-zone radius; a touch
+   * exactly on a non-zero dead-zone radius reads `magnitude` 0 but a unit direction toward the touch.
+   */
   direction: Vec2;
   /** Magnitude 0-1 (0 = center/dead zone, 1 = max radius). */
   magnitude: number;

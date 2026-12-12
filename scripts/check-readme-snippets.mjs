@@ -80,6 +80,10 @@ const IGNORE = new Set(['benchmarks']);
 
 const toPosix = (p) => p.replace(/\\/g, '/');
 
+// No `baseUrl` (TypeScript 7 removed it), so each `paths` target is relative to
+// the generated tsconfig's own directory.
+const ROOT_FROM_GEN = toPosix(relative(GEN_DIR, ROOT));
+
 // Reverse a package export target (`./dist/headless.d.mts`) to its src file base
 // (`headless`). Falls back to the export key, then to `index`.
 const srcBaseFor = (key, entry) => {
@@ -139,7 +143,7 @@ for (const pkg of packages) {
       );
       if (key === '.') rel = join('packages', pkg.dir, 'src', 'index.ts');
     }
-    paths[specFor(pkg.name, key)] = [toPosix(rel)];
+    paths[specFor(pkg.name, key)] = [`${ROOT_FROM_GEN}/${toPosix(rel)}`];
   }
 }
 
@@ -254,7 +258,6 @@ const tsconfig = {
     skipLibCheck: true,
     esModuleInterop: true,
     resolveJsonModule: true,
-    baseUrl: toPosix(relative(GEN_DIR, ROOT)) || '.',
     paths,
   },
   files: [toPosix(relative(GEN_DIR, BUN_TEST_DTS))],

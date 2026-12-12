@@ -25,7 +25,10 @@ export interface SynthSound {
   envelope?: SynthEnvelope;
   /** Peak amplitude (0–1). Default 1. */
   volume?: number;
-  /** 32-bit seed for `noise`; the same seed renders the same samples. Default 1. */
+  /**
+   * 32-bit seed for `noise`; the same seed renders the same samples. Default 1. A seed that
+   * coerces to int32 `0` (`0` itself, `NaN`, `0.5`) renders as seed 1.
+   */
   seed?: number;
 }
 

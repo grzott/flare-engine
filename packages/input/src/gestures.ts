@@ -20,6 +20,7 @@ export interface GestureConfig {
 
 /** Swipe event data. */
 export interface SwipeEvent {
+  /** Axis of greater travel. Equal horizontal and vertical travel (`|dx| === |dy|`) resolves to `up` or `down`. */
   direction: SwipeDirection;
   distance: number;
   duration: number;

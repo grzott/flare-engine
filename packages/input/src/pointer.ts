@@ -67,7 +67,10 @@ export function pointerMove(pointer: Pointer, x: number, y: number): void {
   pointer.position.y = y;
 }
 
-/** Feed a pointer-up event into the pointer state. */
+/**
+ * Feed a pointer-up event into the pointer state. Sets `justReleased` even when no `pointerDown`
+ * preceded it.
+ */
 export function pointerUp(pointer: Pointer, x: number, y: number): void {
   pointer.isDown = false;
   pointer.justReleased = true;

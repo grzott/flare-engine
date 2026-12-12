@@ -95,7 +95,7 @@ Scope from the issue's `scope:` label or the paths it names: `packages/**` → *
 3. If the change adds a user-facing string, declares the localization cascade upfront:
    `src/localization/keys.ts` + `locales/en.json` + `locales/pl.json`.
 4. If it adds or renames an export in `packages/render` or `packages/react`, includes the mock-stub
-   updates in `packages/react/tests/{game-view,safe-area}.test.ts`.
+   updates in `packages/react/tests/support/game-view-mocks.ts`.
 5. Implements test-first, exactly the plan, no drive-by changes.
 
 **Interactive mode only:** present the plan and stop for the owner's approval before implementing.
@@ -132,6 +132,14 @@ cannot, a plan that does not fit the issue. Swap `status:in-progress` for `statu
    ```bash
    gh api repos/{owner}/{repo}/pulls -f title="<subject>" -f head="claude/issue-<n>-<slug>" -f base=main -F body=@.superpowers/pr-body.md
    ```
+
+   If the call fails with HTTP 5xx, run the same single command again, up to two more times, each in
+   the foreground: no loop, no `sleep`, no background (run 48600581472 on #789 ended its turn waiting
+   for a retry loop that had been denied). A retry that answers 422 "A pull request already exists"
+   means an earlier call did open the PR: read its number from the open PRs (Step 1) and go on. Still
+   5xx → leave the issue `status:in-progress`, because the branch is pushed and a later run resumes it
+   (Step 4). Comment `@grzott PR creation failed (HTTP <code>); branch <branch> is pushed and a later
+   run resumes it` on the issue, print `RUNNER: BLOCKED #<n>`, stop.
 
    A PR that leaves items of the issue for later, because the issue says to, starts with
    `Refs #<n>` instead of `Closes #<n>`. Then no close, closes, closed, fix, fixes, fixed, resolve,

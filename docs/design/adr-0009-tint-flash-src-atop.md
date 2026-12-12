@@ -69,7 +69,9 @@ since `@flare-engine/render-web@0.2.0`. The outline effect in the same file has 
 
 One test pinned the old mode: `packages/react/tests/skia-bridge.test.ts:632` and `:651` asserted
 `toBe(3)` on the recorded `MakeBlend` mode. The todo row's sentence that nothing pins it was wrong.
-No test in `render` or `render-web` observed the mode or the padding pixels.
+No test in `render` or `render-web` observed the mode or the padding pixels. (Those two assertions
+have since moved to the `tint` and `flash` tests in
+`packages/render/tests/sprite-effect-paints.test.ts`, where they assert the new mode.)
 
 ## Decision
 

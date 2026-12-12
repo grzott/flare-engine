@@ -151,9 +151,13 @@ function aabbVsCircle(
  * Returns `null` when the shapes are not overlapping, leaving `out` untouched so
  * a caller may reuse one buffer across many pairs.
  *
- * The degenerate concentric case (identical centres) has no meaningful axis;
- * `(1, 0)` is returned so the caller still gets a usable separation instead of
- * `NaN` from normalising a zero vector.
+ * Identical centres have no meaningful axis, so each pairing's tie-break picks
+ * one and the caller still gets a usable separation, never `NaN`:
+ * - two circles return `(1, 0)`;
+ * - two boxes return `(0, 1)`, or `(1, 0)` when their combined width is less
+ *   than their combined height;
+ * - a box then a circle return `(-1, 0)`, or `(0, -1)` when the box is wider
+ *   than tall; circle first negates that axis.
  */
 export interface Overlap {
   /** Unit separation axis, pointing from `a` toward `b`. */

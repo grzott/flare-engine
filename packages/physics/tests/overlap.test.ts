@@ -195,8 +195,8 @@ describe('overlapInto — mixed AABB and circle', () => {
 });
 
 // Identical centres leave every axis equally good, so each pair's tie-break
-// decides. These pin the axis each pair returns today; only the circle pair's
-// (1, 0), tested above, is documented.
+// decides. These pin the axes the `Overlap` JSDoc documents for each pairing;
+// the circle pair's (1, 0) is tested above.
 describe('overlapInto — identical centres, box pairs', () => {
   test('two equal boxes separate along +y by a full side', () => {
     const out = createOverlap();
@@ -220,6 +220,32 @@ describe('overlapInto — identical centres, box pairs', () => {
     expect(out.x).toBe(1);
     // Negating a zero gives -0, which toBe(0) tells apart from 0.
     expect(out.y).toBeCloseTo(0, 12);
+    expect(out.depth).toBeCloseTo(7, 12);
+  });
+
+  test('two boxes narrower than tall in total separate along +x', () => {
+    const out = createOverlap();
+    // Combined width 2 + 3 = 5 is less than combined height 5 + 10 = 15.
+    expect(overlapInto(AABB(4, 10), 7, 7, AABB(6, 20), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(1);
+    expect(out.y).toBe(0);
+    expect(out.depth).toBeCloseTo(5, 12); // 2 + 3 - 0
+  });
+
+  test('a box wider than tall and a circle separate along -y, out through the top face', () => {
+    const out = createOverlap();
+    expect(overlapInto(AABB(20, 4), 7, 7, CircleShape(5), 7, 7, out)).toBe(out);
+    expect(out.x).toBe(0);
+    expect(out.y).toBe(-1);
+    expect(out.depth).toBeCloseTo(7, 12); // 2 to the face + radius 5
+  });
+
+  test('circle first: the wide-box-and-circle axis is negated', () => {
+    const out = createOverlap();
+    expect(overlapInto(CircleShape(5), 7, 7, AABB(20, 4), 7, 7, out)).toBe(out);
+    // Negating a zero gives -0, which toBe(0) tells apart from 0.
+    expect(out.x).toBeCloseTo(0, 12);
+    expect(out.y).toBe(1);
     expect(out.depth).toBeCloseTo(7, 12);
   });
 });

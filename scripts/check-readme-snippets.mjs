@@ -258,6 +258,9 @@ const tsconfig = {
     skipLibCheck: true,
     esModuleInterop: true,
     resolveJsonModule: true,
+    // A snippet may side-effect-import a file the reader writes themselves;
+    // TypeScript 7 checks those imports by default.
+    noUncheckedSideEffectImports: false,
     paths,
   },
   files: [toPosix(relative(GEN_DIR, BUN_TEST_DTS))],

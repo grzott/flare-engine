@@ -60,7 +60,7 @@ describe('InputManager', () => {
       expect(input.touches).toEqual([]);
     });
 
-    it('a press after a hover starts from the hovered position', () => {
+    it('a press after a hover adds no movement', () => {
       const input = new InputManager();
       input.onPointerMove(1, 150, 250);
       input.update();
@@ -68,7 +68,7 @@ describe('InputManager', () => {
       expect(input.pointer.isDown).toBe(true);
       expect(input.pointer.justPressed).toBe(true);
       expect(input.pointer.position).toEqual({ x: 160, y: 260 });
-      expect(input.pointer.delta).toEqual({ x: 10, y: 10 });
+      expect(input.pointer.delta).toEqual({ x: 0, y: 0 });
       expect(input.touches).toHaveLength(1);
     });
 

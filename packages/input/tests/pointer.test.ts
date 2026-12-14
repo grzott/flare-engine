@@ -23,7 +23,7 @@ describe('Pointer', () => {
     expect(p.isDown).toBe(true);
     expect(p.justPressed).toBe(true);
     expect(p.position).toEqual({ x: 10, y: 20 });
-    expect(p.delta).toEqual({ x: 10, y: 20 });
+    expect(p.delta).toEqual({ x: 0, y: 0 });
   });
 
   it('pointerDown while already down does not set justPressed', () => {
@@ -33,6 +33,7 @@ describe('Pointer', () => {
     pointerDown(p, 15, 25);
     expect(p.isDown).toBe(true);
     expect(p.justPressed).toBe(false);
+    expect(p.delta).toEqual({ x: 5, y: 5 });
   });
 
   it('pointerMove updates position and delta', () => {
@@ -56,8 +57,9 @@ describe('Pointer', () => {
   it('resetPointerFrame clears per-frame flags', () => {
     const p = createPointer();
     pointerDown(p, 5, 5);
+    pointerMove(p, 8, 9);
     expect(p.justPressed).toBe(true);
-    expect(p.delta).toEqual({ x: 5, y: 5 });
+    expect(p.delta).toEqual({ x: 3, y: 4 });
 
     resetPointerFrame(p);
     expect(p.justPressed).toBe(false);
@@ -103,13 +105,28 @@ describe('Pointer', () => {
     expect(p.position.x).toBe(15);
   });
 
-  it('move and up accumulate delta within a frame', () => {
+  it('down, move and up within a frame: only the move and the up add to delta', () => {
     const p = createPointer();
     resetPointerFrame(p);
-    pointerMove(p, 5, 0);
-    pointerUp(p, 10, 0);
+    pointerDown(p, 100, 0);
+    pointerMove(p, 105, 0);
+    pointerUp(p, 110, 0);
     expect(p.delta.x).toBe(10);
     expect(p.isDown).toBe(false);
+  });
+
+  it('a new press does not add the jump from the last touch to delta', () => {
+    const p = createPointer();
+    pointerDown(p, 10, 20);
+    pointerUp(p, 10, 20);
+    resetPointerFrame(p);
+
+    pointerDown(p, 400, 300);
+    expect(p.delta).toEqual({ x: 0, y: 0 });
+    expect(p.position).toEqual({ x: 400, y: 300 });
+
+    pointerMove(p, 403, 304);
+    expect(p.delta).toEqual({ x: 3, y: 4 });
   });
 
   it('pointerUp without a prior pointerDown still sets justReleased', () => {

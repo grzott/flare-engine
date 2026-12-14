@@ -113,7 +113,7 @@
 | API               | Description                                                                       |
 | ----------------- | --------------------------------------------------------------------------------- |
 | `InputManager`    | `pointer` (primary touch — the finger that started the current gesture; does not transfer to a remaining finger when it lifts, stays unset until every touch is up), `touches[]` (every active touch), `keyboard` (buffered key edges), `update()` per frame. |
-| `Pointer`         | `position: Vec2`, `isDown`, `justPressed`, `justReleased`, `delta: Vec2`          |
+| `Pointer`         | `position: Vec2`, `isDown`, `justPressed`, `justReleased`, `delta: Vec2` (movement since the last frame reset; a new press does not count as movement) |
 | `GestureDetector` | Signals: `onTap`, `onSwipe`, `onPinch`, `onLongPress`. `pointerUp(x, y, elapsedSinceDown?)` — `elapsedSinceDown` is optional; omit it to use the elapsed time `update(dt, ...)` already accumulated. One clock per press: a long press already fired for the current press suppresses tap/swipe. |
 | `VirtualJoystick` | Data functions only: `createJoystickState`, `updateJoystick`, `releaseJoystick`. `deadZone`, `maxRadius`, `direction: Vec2`, `magnitude`. RN component lives in `@flare-engine/react`. |
 | `VirtualButton`   | Data functions only: `createButtonState`, `pressButton`, `releaseButton`. `isPressed`, `justPressed`, `justReleased`. RN component lives in `@flare-engine/react`. |

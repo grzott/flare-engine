@@ -212,8 +212,13 @@ const VIEWPORT: RectLike = { x: 0, y: 0, width: 0, height: 0 };
 const OPTIONS: PlacementOptions = { ...TOOLTIP_PLACEMENT, side: 'top', align: 'center', offset: 0 };
 const PLACED: Placement = { x: 0, y: 0, side: 'top', arrowOffset: 0 };
 
+/** Half a layout pixel: a place on the same side that is nearer than this on both axes is kept. */
+const SETTLED = 0.5;
+
 /**
- * The place of a mounted bubble against its anchor, or `null` before the first measurement.
+ * The place of a mounted bubble against its anchor, or `null` before the first measurement. A
+ * new measurement replaces it when the side changed or either coordinate moved by half a layout
+ * pixel or more.
  *
  * It is measured in a layout effect after every render of the bubble, so the first place is in
  * the same paint as the bubble: `anchor` and `bubble` through `getBoundingClientRect()`, and the
@@ -240,8 +245,14 @@ export function useTooltipPlace(
     const x = PLACED.x - VIEWPORT.x;
     const y = PLACED.y - VIEWPORT.y;
     const placedSide = PLACED.side;
+    // Storing a place renders the bubble, which measures it again. Android lays views out on
+    // whole pixels, so a bubble can measure a pixel wider at one place than at the next, and
+    // two places would then store each other for ever.
     setPlace((current) =>
-      current !== null && current.x === x && current.y === y && current.side === placedSide
+      current !== null &&
+      current.side === placedSide &&
+      Math.abs(current.x - x) < SETTLED &&
+      Math.abs(current.y - y) < SETTLED
         ? current
         : { x, y, side: placedSide },
     );

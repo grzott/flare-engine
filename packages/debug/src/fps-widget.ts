@@ -45,7 +45,7 @@ export function createFpsWidget(options: FpsWidgetOptions = {}): FpsWidget {
 
       let summary = `${fps} FPS | ${ms}ms`;
       if (showEntities) summary += ` | e:${stats.entityCount}`;
-      if (showDrawCalls) summary += ` d:${stats.drawCalls}`;
+      if (showDrawCalls) summary += `${showEntities ? ' ' : ' | '}d:${stats.drawCalls}`;
       widget.line = summary;
 
       lines.length = 0;

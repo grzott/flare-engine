@@ -10,6 +10,24 @@ export interface MockImage {
   height(): number;
   dispose(): void;
   disposed: boolean;
+  makeShaderOptions(tx: number, ty: number, filter: number, mipmap: number): MockImageShader;
+}
+
+/** What `makeShaderOptions` of a `MockImage` was called with, and on which image. */
+export interface MockImageShader {
+  image: MockImage;
+  tx: number;
+  ty: number;
+  filter: number;
+  mipmap: number;
+}
+
+/** A stand-in for an `SkPaint`: what its setters were last given. */
+export interface MockPaint {
+  antiAlias: boolean;
+  shader: MockImageShader | null;
+  setAntiAlias(antiAlias: boolean): void;
+  setShader(shader: MockImageShader | null): void;
 }
 
 interface MockRect {
@@ -57,6 +75,7 @@ export const createMockImage = (width: number, height: number): MockImage => {
       image.disposed = true;
     },
     disposed: false,
+    makeShaderOptions: (tx, ty, filter, mipmap) => ({ image, tx, ty, filter, mipmap }),
   };
   return image;
 };
@@ -92,6 +111,8 @@ export const skia = {
   surfaces: [] as MockSurface[],
   /** `Skia.Surface.Make` returns `null`. */
   failSurface: false,
+  /** Every paint `Skia.Paint` made. */
+  paints: [] as MockPaint[],
   reset(): void {
     for (const kind of [
       skia.canvas,
@@ -113,6 +134,7 @@ export const skia = {
     skia.captureResult = 'image';
     skia.surfaces = [];
     skia.failSurface = false;
+    skia.paints = [];
     skia.effects = [];
     skia.failEffect = false;
   },
@@ -188,6 +210,7 @@ const skiaModule = {
   RuntimeShader: recorded(skia.runtimeShader, null, true),
   FilterMode: { Nearest: 0, Linear: 1 },
   MipmapMode: { None: 0, Nearest: 1, Linear: 2 },
+  TileMode: { Clamp: 0, Repeat: 1, Mirror: 2, Decal: 3 },
   useRSXformBuffer: buffer(() => rsxform(1, 0, 0, 0)),
   useRectBuffer: buffer(() => rect(0, 0, 0, 0)),
   useColorBuffer: buffer(() => new Float32Array([0, 0, 0, 1])),
@@ -202,6 +225,20 @@ const skiaModule = {
   Skia: {
     XYWHRect: rect,
     RSXform: rsxform,
+    Paint(): MockPaint {
+      const paint: MockPaint = {
+        antiAlias: false,
+        shader: null,
+        setAntiAlias(antiAlias) {
+          paint.antiAlias = antiAlias;
+        },
+        setShader(shader) {
+          paint.shader = shader;
+        },
+      };
+      skia.paints.push(paint);
+      return paint;
+    },
     RuntimeEffect: {
       Make(source: string): { source: string } | null {
         skia.effects.push(source);
@@ -260,8 +297,8 @@ const skiaModule = {
  * `RuntimeShader` render their children alone; `Atlas`, `Image` and `ImageShader` render nothing.
  * Each records its mounts and its latest props. `makeImageFromView` settles as
  * `skia.captureResult` says, `Skia.Surface.Make` records what is drawn into the surface it
- * returns and how often it is disposed of, and `Skia.RuntimeEffect.Make` records the SkSL it is
- * given and reports the uniforms it declares.
+ * returns and how often it is disposed of, `Skia.RuntimeEffect.Make` records the SkSL it is
+ * given and reports the uniforms it declares, and `Skia.Paint` records the paints it makes.
  */
 export const installSkiaMock = (): typeof skia => {
   mock.module('@shopify/react-native-skia', () => skiaModule);

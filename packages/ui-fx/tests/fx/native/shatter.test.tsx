@@ -13,7 +13,7 @@ import type { FxRuntime } from '../../../src/runtime/contracts';
 import { installDom } from '../../support/dom';
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
-import { installSkiaMock } from '../../support/mock-skia';
+import { installSkiaMock, type MockPaint } from '../../support/mock-skia';
 import {
   atlasProp,
   displayMode,
@@ -238,15 +238,32 @@ describe('the shard layer', () => {
     expectAtHome(mesh);
   });
 
-  test('draws from the capture with the multiply blend, and bakes nothing', async () => {
+  test('draws from the capture through a paint of its own, the vertex colours blended with modulate, and bakes nothing', async () => {
     const { image } = await play(shatter());
     frame(0);
     frame(0.1);
 
-    expect(prop<string>('blendMode')).toBe('multiply');
-    expect(skia.imageShader.mounts).toBe(1);
-    expect(skia.imageShader.props?.image).toBe(image.handle);
+    expect(prop<string>('blendMode')).toBe('modulate');
+    const paint = prop<MockPaint>('paint');
+    expect(paint.antiAlias).toBe(true);
+    // Past the capture there is nothing, and texture coordinates are image pixels: no matrix.
+    expect(paint.shader).toMatchObject({ tx: 3, ty: 3, filter: 1, mipmap: 0 });
+    expect<unknown>(paint.shader?.image).toBe(image.handle);
+    // The paint is given whole: an `<ImageShader>` child would not reach it.
+    expect(skia.imageShader.mounts).toBe(0);
     expect(skia.surfaces).toHaveLength(0);
+  });
+
+  test('makes its paint once per run, not per frame', async () => {
+    await play(shatter());
+    frame(0);
+    const first = prop<MockPaint>('paint');
+    frame(0.1);
+    frame(0.2);
+
+    expect(prop<MockPaint>('paint')).toBe(first);
+    expect(skia.paints).toHaveLength(1);
+    expect(skia.paints[0]).toBe(first);
   });
 
   test('the pieces move once released', async () => {
@@ -358,7 +375,8 @@ describe('the shard layer', () => {
     await play(shatter(), { fx });
 
     expect(skia.vertices.mounts).toBe(2);
-    expect(skia.imageShader.mounts).toBe(2);
+    expect(skia.paints).toHaveLength(2);
+    expect(skia.paints[0]!.shader?.image).not.toBe(skia.paints[1]!.shader?.image);
   });
 
   test('keeps at most maxFragments pieces', async () => {

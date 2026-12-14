@@ -28,6 +28,19 @@ export function isVersionedEnvelope(x: unknown): x is VersionedEnvelope {
  * less than or equal to `to`, in ascending version order. Throws if the
  * migrations list has gaps, duplicates, or non-positive versions, or if `to`
  * is lower than the highest migration version while `from < to`.
+ *
+ * A gap is a missing version between two listed steps. A version in
+ * `(from, to]` with no step below the lowest or above the highest listed
+ * version is a bump that changes nothing: it does not throw, and the data
+ * passes through that version as it is.
+ *
+ * @example
+ * // No v2 step: the v3 step receives v1-shaped data.
+ * runMigrations(data, 1, 3, [{ version: 3, migrate }]);
+ * // No steps at all: returns `data` unchanged.
+ * runMigrations(data, 1, 3, []);
+ * // Throws: v2 is missing between two listed steps.
+ * runMigrations(data, 0, 3, [{ version: 1, migrate }, { version: 3, migrate }]);
  */
 export function runMigrations(
   data: unknown,

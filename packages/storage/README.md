@@ -1,6 +1,6 @@
 # @flare-engine/storage
 
-Typed, versioned key/value persistence for save games and app settings. Adapters: MMKV on native (sync, sub-millisecond), IndexedDB on web, in-memory for tests. Tiny Zod-ish schema validator (`s.string()`, `s.object()`, …) with `Infer<S>` type extraction. Forward-only `Migration[]` chain validated by `defineMigrationChain` — gaps throw at startup, not in production. Single-document versioned store (`createDocumentStore`) for settings-style docs. Lenient field-drop sanitizers (`san.*`) for migrating real persisted data.
+Typed, versioned key/value persistence for save games and app settings. Adapters: MMKV on native (sync, sub-millisecond), IndexedDB on web, in-memory for tests. Tiny Zod-ish schema validator (`s.string()`, `s.object()`, …) with `Infer<S>` type extraction. Forward-only `Migration[]` chain validated by `defineMigrationChain` — gaps between steps throw at startup, not in production; a missing first or last step does not throw, and data passes through that version unchanged. Single-document versioned store (`createDocumentStore`) for settings-style docs. Lenient field-drop sanitizers (`san.*`) for migrating real persisted data.
 
 ## Install
 

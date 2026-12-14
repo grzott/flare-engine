@@ -305,3 +305,139 @@ describe('createFocusManager — refocusOnUnregister default', () => {
     expect(m.getFocused()).toBe(null);
   });
 });
+
+describe('FocusManager — onBlur when the focused node unregisters', () => {
+  test('unregister(id) calls the removed node onBlur once, before subscribers', () => {
+    const m = createFocusManager();
+    const log: string[] = [];
+    m.register({ id: 'a', tabIndex: 0, onBlur: () => log.push('blur-a') });
+    m.register({ id: 'b', tabIndex: 1, onFocus: () => log.push('focus-b') });
+    m.focus('a');
+    m.subscribe((id) => log.push(`notify-${id}`));
+    m.unregister('a');
+    expect(log).toEqual(['blur-a', 'notify-null']);
+    m.unregister('a');
+    expect(log).toEqual(['blur-a', 'notify-null']);
+  });
+
+  test('the disposer register() returns calls the removed node onBlur once', () => {
+    const m = createFocusManager();
+    const log: string[] = [];
+    const dispose = m.register({ id: 'a', tabIndex: 0, onBlur: () => log.push('blur-a') });
+    m.focus('a');
+    m.subscribe((id) => log.push(`notify-${id}`));
+    dispose();
+    expect(log).toEqual(['blur-a', 'notify-null']);
+    dispose();
+    expect(log).toEqual(['blur-a', 'notify-null']);
+  });
+
+  test('with refocusOnUnregister: true, onBlur precedes the new node onFocus, then subscribers', () => {
+    const m = createFocusManager({ refocusOnUnregister: true });
+    const log: string[] = [];
+    m.register({ id: 'a', tabIndex: 1, onBlur: () => log.push('blur-a') });
+    m.register({ id: 'b', tabIndex: 0, onFocus: () => log.push('focus-b') });
+    m.focus('a');
+    m.subscribe((id) => log.push(`notify-${id}`));
+    m.unregister('a');
+    expect(m.getFocused()).toBe('b');
+    expect(log).toEqual(['blur-a', 'focus-b', 'notify-b']);
+  });
+
+  test('unregistering a non-focused node does not call its onBlur', () => {
+    const m = createFocusManager();
+    let blurs = 0;
+    m.register({ id: 'a', tabIndex: 0 });
+    m.register({ id: 'b', tabIndex: 1, onBlur: () => blurs++ });
+    m.focus('a');
+    m.unregister('b');
+    expect(blurs).toBe(0);
+  });
+});
+
+describe('FocusManager — next() / prev() from a disabled focused node', () => {
+  // Focuses `id`, then re-registers it disabled: it stays focused but leaves getOrder().
+  function disableFocused(m: FocusManager, id: string, tabIndex: number): void {
+    m.focus(id);
+    m.register({ id, tabIndex, disabled: true });
+    expect(m.getFocused()).toBe(id);
+  }
+
+  function setup(disabledId: string): FocusManager {
+    const m = createFocusManager();
+    // Registration order differs from tab order, so the step must follow tabIndex.
+    m.register({ id: 'd', tabIndex: 3 });
+    m.register({ id: 'b', tabIndex: 1 });
+    m.register({ id: 'a', tabIndex: 0 });
+    m.register({ id: 'c', tabIndex: 2 });
+    disableFocused(m, disabledId, ['a', 'b', 'c', 'd'].indexOf(disabledId));
+    return m;
+  }
+
+  test('in the middle of the order: next() takes the node after it, prev() the one before', () => {
+    const forward = setup('c');
+    expect(forward.getOrder()).toEqual(['a', 'b', 'd']);
+    forward.next();
+    expect(forward.getFocused()).toBe('d');
+
+    const back = setup('c');
+    back.prev();
+    expect(back.getFocused()).toBe('b');
+  });
+
+  test('at the start of the order: next() takes the first enabled node, prev() wraps to the last', () => {
+    const forward = setup('a');
+    forward.next();
+    expect(forward.getFocused()).toBe('b');
+
+    const back = setup('a');
+    back.prev();
+    expect(back.getFocused()).toBe('d');
+  });
+
+  test('at the end of the order: next() wraps to the first node, prev() takes the last enabled one', () => {
+    const forward = setup('d');
+    forward.next();
+    expect(forward.getFocused()).toBe('a');
+
+    const back = setup('d');
+    back.prev();
+    expect(back.getFocused()).toBe('c');
+  });
+
+  test('equal tabIndex: the place is the registration position', () => {
+    const make = (): FocusManager => {
+      const m = createFocusManager();
+      m.register({ id: 'a', tabIndex: 0 });
+      m.register({ id: 'b', tabIndex: 0 });
+      m.register({ id: 'c', tabIndex: 0 });
+      disableFocused(m, 'b', 0);
+      return m;
+    };
+    const forward = make();
+    forward.next();
+    expect(forward.getFocused()).toBe('c');
+    const back = make();
+    back.prev();
+    expect(back.getFocused()).toBe('a');
+  });
+
+  test('other disabled nodes are skipped on the way', () => {
+    const m = createFocusManager();
+    m.register({ id: 'a', tabIndex: 0 });
+    m.register({ id: 'b', tabIndex: 1 });
+    m.register({ id: 'c', tabIndex: 2, disabled: true });
+    m.register({ id: 'd', tabIndex: 3 });
+    disableFocused(m, 'b', 1);
+    m.next();
+    expect(m.getFocused()).toBe('d');
+  });
+
+  test('with no enabled node, next() / prev() clear focus as before', () => {
+    const m = createFocusManager();
+    m.register({ id: 'a', tabIndex: 0 });
+    disableFocused(m, 'a', 0);
+    m.next();
+    expect(m.getFocused()).toBe(null);
+  });
+});

@@ -996,7 +996,7 @@ Composable Skia RuntimeEffect pipeline: vignette, bloom, CRT, chromatic aberrati
 | `onChange: Signal<LocaleCode>` | Fires when the active locale changes or its table is replaced. |
 | `formatMessage(tpl, values, locale)` | Stateless renderer supporting `{var}` interpolation and `{count, plural, =0 {...} one {# x} other {# xs}}`. `#` = numeric value. |
 | `resolveLocale(requested, available, fallback)` | Case-insensitive BCP-47 matcher: exact → language-only → fallback → first available. |
-| `pluralCategory(locale, n)` | CLDR-inspired classifier for `en`, `pl`, `ru`, `fr`, `ar`, `ja/ko/zh`, etc. Unknown locales fall back to English rules. |
+| `pluralCategory(locale, n)` | CLDR-inspired classifier for `en`, `pl`, `ru`, `fr`, `ar`, `ja/ko/zh`, etc. Unknown locales fall back to English rules. Whole-millions rule: in `fr`, `es`, `it`, `pt` and `pt-PT` a count that is a non-zero integer multiple of 1,000,000 is `many`; a message with no `many` branch renders its `other` branch. |
 | `formatTimestamp(ts, locale, options?)` | Format a Unix timestamp (milliseconds) using `Intl.DateTimeFormat`. Returns `options.fallback` (default `''`) for `ts <= 0` or on any `Intl` error (unsupported locale, constrained runtime). `options.dateStyle` defaults to `'short'`. `options.timeStyle` defaults to `'short'` when `options` is omitted; omit `timeStyle` from the options object to get a date-only result. Never throws. Safe on Bun (V8), React Native Hermes (≥ 0.70), and web. |
 | `FormatTimestampOptions` | Type: `{ dateStyle?: 'full' \| 'long' \| 'medium' \| 'short'; timeStyle?: 'full' \| 'long' \| 'medium' \| 'short'; fallback?: string }`. |
 

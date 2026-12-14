@@ -5,7 +5,8 @@
     "tsconfig.json",
     "biome.json",
     "bunfig.toml",
-    "scripts/test-isolated.mjs"
+    "scripts/test-isolated.mjs",
+    "scripts/test-support/**"
   ],
   "globalPassThroughEnv": ["FLARE_PERF_ALLOW_STALE", "FLARE_PERF_BASE_REF", "GITHUB_EVENT_PATH"],
   "tasks": {

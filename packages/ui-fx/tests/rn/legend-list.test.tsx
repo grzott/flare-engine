@@ -30,7 +30,13 @@ const { Text } = await import('react-native');
 type ListOptions = Partial<
   Pick<
     FlareLegendListProps<Item>,
-    'enter' | 'exit' | 'stagger' | 'animateInitial' | 'itemLayoutAnimation' | 'recycleItems'
+    | 'enter'
+    | 'exit'
+    | 'stagger'
+    | 'animateInitial'
+    | 'itemLayoutAnimation'
+    | 'recycleItems'
+    | 'extraData'
   >
 >;
 
@@ -151,15 +157,118 @@ test('with recycleItems a container given a new row plays its enter, and one giv
 
 test('a removed row stays rendered until its exit releases it', () => {
   const options = { exit: fade() };
-  const r = mount(tree(items('a', 'b', 'c'), options));
+  // The items an app keeps: the rows that stay are the same objects after the removal.
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const r = mount(tree([a, b, c], options));
 
-  r.rerender(tree(items('a', 'c'), options));
+  r.rerender(tree([a, c], options));
   expect(rows(r)).toEqual(['a', 'b', 'c']);
   expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
 
   act(() => reanimated.flush());
   expect(rows(r)).toEqual(['a', 'c']);
   expect((legendList.lists.at(-1)!.data as Item[]).map(keyOf)).toEqual(['a', 'c']);
+});
+
+test('with recycleItems a removed row exits too', () => {
+  const options = { exit: fade(), recycleItems: true };
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const r = mount(tree([a, b, c], options));
+
+  r.rerender(tree([a, c], options));
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a', 'c']);
+});
+
+test('the extraData of the list changes only when a row or the caller’s extraData does', () => {
+  const data = items('a', 'b');
+  const own = { selected: 'a' };
+  const r = mount(tree(data, { exit: fade(), extraData: own }));
+  const first = legendList.lists.at(-1)!.extraData;
+
+  r.rerender(tree(data, { exit: fade(), extraData: own }));
+  expect(legendList.lists.at(-1)!.extraData).toBe(first);
+
+  const other = { selected: 'b' };
+  r.rerender(tree(data, { exit: fade(), extraData: other }));
+  const second = legendList.lists.at(-1)!.extraData;
+  expect(second).not.toBe(first);
+
+  r.rerender(tree(data.slice(0, 1), { exit: fade(), extraData: other }));
+  expect(legendList.lists.at(-1)!.extraData).not.toBe(second);
+});
+
+test('the caller’s extraData reaches renderItem, and a change to it renders the rows again', () => {
+  const data = items('a', 'b');
+  const seen: string[] = [];
+  const list = (extraData: string): ReactNode => (
+    <FlareLegendList
+      data={data}
+      keyExtractor={keyOf}
+      extraData={extraData}
+      renderItem={(info) => {
+        seen.push(`${info.item.id}:${String(info.extraData)}`);
+        return <Text testID={`row-${info.item.id}`}>{info.item.id}</Text>;
+      }}
+    />
+  );
+  const r = mount(list('one'));
+  expect(seen).toEqual(['a:one', 'b:one']);
+
+  r.rerender(list('one'));
+  expect(seen).toEqual(['a:one', 'b:one']);
+
+  r.rerender(list('two'));
+  expect(seen).toEqual(['a:one', 'b:one', 'a:two', 'b:two']);
+});
+
+test('without an extraData of the caller, renderItem gets undefined for it', () => {
+  let given: unknown = 'unset';
+  mount(
+    <FlareLegendList
+      data={items('a')}
+      keyExtractor={keyOf}
+      renderItem={(info) => {
+        given = info.extraData;
+        return <Text testID={`row-${info.item.id}`}>{info.item.id}</Text>;
+      }}
+    />,
+  );
+  expect(given).toBeUndefined();
+});
+
+test('the caller’s overrideItemLayout gets the caller’s extraData', () => {
+  const calls: unknown[][] = [];
+  const data = items('a');
+  mount(
+    <FlareLegendList
+      data={data}
+      keyExtractor={keyOf}
+      renderItem={renderRow}
+      extraData="own"
+      overrideItemLayout={(...args) => {
+        calls.push(args);
+      }}
+    />,
+  );
+  const props = legendList.lists.at(-1)!;
+  const layout = { span: 1 };
+  (props.overrideItemLayout as (...args: unknown[]) => void)(
+    layout,
+    data[0],
+    0,
+    2,
+    props.extraData,
+  );
+  expect(calls).toEqual([[layout, data[0], 0, 2, 'own']]);
+});
+
+test('without an overrideItemLayout of the caller, the list gets none', () => {
+  mount(tree(items('a')));
+  expect(legendList.lists.at(-1)!.overrideItemLayout).toBeUndefined();
 });
 
 test('renderItem gets what Legend List gives it, and the other props pass through', () => {

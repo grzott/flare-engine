@@ -47,6 +47,10 @@ const keyOfKeyed = <T,>(keyed: Keyed<T>): string => keyed.key;
  * `itemLayoutAnimation` defaults to Reanimated's `LinearTransition`, which moves the other rows
  * into the gap. With `recycleItems` a container that is given another row starts that row over.
  *
+ * The list is given an `extraData` of the adapter's own, which changes when a row arrives, starts
+ * to exit or is released, and when the `extraData` prop changes. `renderItem` and
+ * `overrideItemLayout` are given the `extraData` prop.
+ *
  * The rows are rebuilt whenever `data` or `keyExtractor` changes identity, so keep `keyExtractor`
  * stable across renders.
  */
@@ -60,6 +64,8 @@ export function FlareLegendList<T>(props: FlareLegendListProps<T>): ReactNode {
     stagger,
     animateInitial,
     itemLayoutAnimation = LinearTransition,
+    extraData,
+    overrideItemLayout,
     ...rest
   } = props;
 
@@ -73,14 +79,33 @@ export function FlareLegendList<T>(props: FlareLegendListProps<T>): ReactNode {
   const rowIds = useMemo(() => entries.map(rowId), [entries]);
   const idAt = useCallback((_: T, index: number) => rowIds[index] ?? String(index), [rowIds]);
 
+  // Legend List renders a row again only when its item, its key or `extraData` changes. A row
+  // that starts to exit keeps its item and its key, so `entries` has to be part of `extraData`.
+  const listExtraData = useMemo(() => ({ entries, extraData }), [entries, extraData]);
+  const overrideLayout = useMemo((): typeof overrideItemLayout => {
+    if (overrideItemLayout === undefined) return undefined;
+    return (layout, item, index, maxColumns) =>
+      overrideItemLayout(layout, item, index, maxColumns, extraData);
+  }, [overrideItemLayout, extraData]);
+
   const renderRow = (info: LegendListRenderItemProps<T>): ReactNode => {
     const entry = entries[info.index];
     const id = rowIds[info.index];
     if (entry === undefined || id === undefined) return null;
+    const own: LegendListRenderItemProps<T> = {
+      data: info.data,
+      extraData,
+      item: info.item,
+      type: info.type,
+      // Legend List answers a read after the render with the index the row has by then.
+      get index() {
+        return info.index;
+      },
+    };
     return (
       <ListRow isPresent={entry.phase !== 'exit'} release={entry.release}>
         <FlareItem itemKey={id} enter={entry.phase === 'idle' ? undefined : enter} exit={exit}>
-          {renderItem(info)}
+          {renderItem(own)}
         </FlareItem>
       </ListRow>
     );
@@ -94,6 +119,8 @@ export function FlareLegendList<T>(props: FlareLegendListProps<T>): ReactNode {
         keyExtractor={idAt}
         renderItem={renderRow}
         itemLayoutAnimation={itemLayoutAnimation}
+        extraData={listExtraData}
+        overrideItemLayout={overrideLayout}
       />
     </ListScopeContext.Provider>
   );

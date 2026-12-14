@@ -105,6 +105,26 @@ describe('layoutToastStackInto', () => {
     expect(Array.from(out)).toEqual([744, 744]);
   });
 
+  test('a NaN visible shows nothing, like 0', () => {
+    const heights = new Float32Array([40, 60, 20]);
+    const zero = new Float32Array(3);
+    const out = new Float32Array(3);
+    for (const position of ['top', 'bottom'] as const) {
+      layoutToastStackInto(heights, 3, VIEWPORT, options({ position, visible: 0 }), zero);
+      const o = options({ position, visible: Number.NaN });
+      expect(layoutToastStackInto(heights, 3, VIEWPORT, o, out)).toBe(0);
+      expect(Array.from(out)).toEqual(Array.from(zero));
+    }
+  });
+
+  test('an infinite visible shows every toast', () => {
+    const heights = new Float32Array([40, 60, 20]);
+    const out = new Float32Array(3);
+    const o = options({ visible: Number.POSITIVE_INFINITY });
+    expect(layoutToastStackInto(heights, 3, VIEWPORT, o, out)).toBe(3);
+    expect(Array.from(out)).toEqual([744, 670, 636]);
+  });
+
   test('throws when count exceeds either buffer', () => {
     const o = options();
     expect(() =>

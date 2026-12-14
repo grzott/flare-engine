@@ -28,7 +28,7 @@ import type { Vec2Out } from '../core/conventions';
 import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
 import { exitA11yProps, moveAccessibilityFocus } from '../native/a11y';
-import { FxHiddenCaptureRoot } from '../native/capture-root';
+import { FILLS_PARENT, FxHiddenCaptureRoot } from '../native/capture-root';
 import { useNativeLiveDriver } from '../native/live-driver';
 import type { LiveDriver } from '../runtime/contracts';
 import {
@@ -143,16 +143,27 @@ function parentTagOf(host: unknown): number | null {
 }
 
 /**
- * What a render gives its host: the driver its component owns, the style that shows it, and the
- * style of the shadow overlay of a live emerge.
+ * What a render gives its host: the driver its component owns, the style that shows it, the style
+ * of the shadow overlay of a live emerge, and whether a view above the host has to hide it in
+ * this commit, which is the `concealed` of `useNativeLiveDriver`.
  */
 interface HostLive {
   driver: LiveDriver | null;
   style: unknown;
   shadowStyle: unknown;
+  concealed: boolean;
 }
 
-const NO_HOST_LIVE: HostLive = { driver: null, style: undefined, shadowStyle: undefined };
+const NO_HOST_LIVE: HostLive = {
+  driver: null,
+  style: undefined,
+  shadowStyle: undefined,
+  concealed: false,
+};
+
+// A plain style, on a view that has no animated one: Reanimated puts the last value of an
+// animated `opacity` back over one that React commits.
+const CONCEALS = { opacity: 0 } as const;
 
 // The shadow overlay of a live emerge: it fills the host and lets every touch through.
 const SHADOW_FILL = {
@@ -289,6 +300,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       driver,
       style: animated,
       shadowStyle,
+      concealed,
     } = useLiveDriver(enter !== undefined && isPresent, recycleKey, capture !== null);
     const host = useRef<unknown>(null);
     const captureRoot = useRef<View>(null);
@@ -449,6 +461,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
 
     // The origin follows the caller's style and so overrides its `transformOrigin`.
     const placed = origin === null ? style : [style, { transformOrigin: origin }];
+    // On native the row of a recycling list is rendered inside one more view, which can hide it
+    // with the commit that gives the cell the row. What stands right inside that view fills it.
+    const recycles = driver !== null && recycleKey !== null;
+    const laidOut = recycles && capture === null ? [FILLS_PARENT, placed] : placed;
 
     const bare = (
       <Host
@@ -456,7 +472,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         {...handlers}
         {...exitA11yProps(exiting)}
         ref={attach}
-        style={animated === undefined ? placed : [placed, animated]}
+        style={animated === undefined ? laidOut : [laidOut, animated]}
         pointerEvents={exiting ? 'none' : pointerEvents}
         onLayout={(event) => {
           layout.current ??= { w: 0, h: 0 };
@@ -491,16 +507,24 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       driver === null || capture === null ? (
         element
       ) : (
-        <FxHiddenCaptureRoot ref={captureRoot} hidden={driver.hidden}>
+        <FxHiddenCaptureRoot ref={captureRoot} hidden={driver.hidden} fills={recycles}>
           {element}
         </FxHiddenCaptureRoot>
       );
+    // Mounted for as long as the cell is, so hiding a row and showing it moves no view.
+    const hideable = recycles ? (
+      <View collapsable={false} pointerEvents="box-none" style={concealed ? CONCEALS : undefined}>
+        {rooted}
+      </View>
+    ) : (
+      rooted
+    );
     // The row's content is not started over with the row, so no element in it sees the key.
     const keyed =
       recycleKey === null ? (
-        rooted
+        hideable
       ) : (
-        <RecycleKeyContext.Provider value={null}>{rooted}</RecycleKeyContext.Provider>
+        <RecycleKeyContext.Provider value={null}>{hideable}</RecycleKeyContext.Provider>
       );
     if (!underPresence) return keyed;
     // Only this element exits with the row or child it is in: what it holds unmounts with it.

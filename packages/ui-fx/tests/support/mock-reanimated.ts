@@ -40,6 +40,7 @@ interface FrameInfo {
 const running = new Map<object, Running>();
 const frameCallbacks = new Set<{ current: (info: FrameInfo) => void }>();
 const worklets = new WeakMap<object, StyleWorklet>();
+const uiJobs: (() => void)[] = [];
 
 const isTimingRequest = (value: unknown): value is TimingRequest =>
   typeof value === 'object' && value !== null && 'isTiming' in value;
@@ -128,6 +129,10 @@ export const reanimated = {
     const info = { timestamp, timeSincePreviousFrame: null, timeSinceFirstFrame: 0 };
     for (const callback of [...frameCallbacks]) callback.current(info);
   },
+  /** Runs the worklets given to `scheduleOnUI` and not run yet, oldest first: `count` of them, or all. */
+  runUI(count = Number.POSITIVE_INFINITY): void {
+    for (const job of uiJobs.splice(0, count)) job();
+  },
   /** The animated part of a `style` prop, evaluated now. */
   styleOf(style: unknown): Record<string, unknown> {
     const parts = Array.isArray(style) ? style.flat(Number.POSITIVE_INFINITY) : [style];
@@ -140,6 +145,7 @@ export const reanimated = {
   },
   reset(): void {
     running.clear();
+    uiJobs.length = 0;
     reanimated.timings = [];
     reanimated.lists = [];
     reanimated.styleRenders = 0;
@@ -208,6 +214,9 @@ const workletsModule = {
   scheduleOnRN<A extends unknown[]>(fn: (...args: A) => void, ...args: A): void {
     fn(...args);
   },
+  scheduleOnUI(worklet: () => void): void {
+    uiJobs.push(worklet);
+  },
 };
 
 /**
@@ -215,9 +224,9 @@ const workletsModule = {
  * module under test.
  *
  * A shared value is a plain `{ value }`. A `withTiming` assigned to one stays where it is until
- * `advance` or `flush`; `scheduleOnRN` calls straight through. A derived value runs its worklet
- * on every read, and a frame callback runs on `reanimated.frame`. `Animated.FlatList` renders the
- * `FlatList` of `mock-rn`.
+ * `advance` or `flush`; `scheduleOnRN` calls straight through, and a worklet given to
+ * `scheduleOnUI` waits for `runUI`. A derived value runs its worklet on every read, and a frame
+ * callback runs on `reanimated.frame`. `Animated.FlatList` renders the `FlatList` of `mock-rn`.
  */
 export const installReanimatedMock = (): typeof reanimated => {
   mock.module('react-native-reanimated', () => reanimatedModule);

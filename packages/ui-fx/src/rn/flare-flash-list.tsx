@@ -90,6 +90,12 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
  * A recycled cell keeps what `renderItem` rendered mounted, as in a plain FlashList, and only
  * the row around it starts over. State in it that belongs to one row needs `useRecyclingState`.
  *
+ * On native every row is rendered inside one more view, outside the two an FX host adds. It is
+ * `collapsable={false}`, has no layout style and lets touches through, and the row fills it. The
+ * render that gives a recycled cell a row with an `enter` to play gives that view an opacity of 0,
+ * so the row is hidden in the commit that shows its content. The opacity goes once the UI thread
+ * has what that commit wrote to the row's driver, which hides or moves the row from there.
+ *
  * Before every render that gives FlashList a row it did not have, or drops one it had, the list
  * calls `prepareForLayoutAnimationRender()` on it, which keeps FlashList from recycling cells in
  * that render. It starts no layout animation of its own: the other rows move into a gap at once

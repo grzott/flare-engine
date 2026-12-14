@@ -8,7 +8,7 @@ import {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { type CompiledLive, FLAT_PERSPECTIVE, type LivePose, livePoseAtInto } from '../core/live';
 import type { LiveDriver, ProgressSource } from '../runtime/contracts';
 
@@ -46,6 +46,12 @@ interface DriverState {
   hiddenUntilPlay: boolean;
 }
 
+/** The `resetKey` the hook last rendered for. `concealed` is decided in the first render of it. */
+interface DrivenRow {
+  key: string | null;
+  concealed: boolean;
+}
+
 /**
  * The Reanimated live driver of one element, and the animated style to put on its host view.
  *
@@ -74,6 +80,15 @@ interface DriverState {
  * `hiddenUntilPlay`: nothing plays, no press is held, and the element is at rest. The play it
  * ends gets no `onEnd`. It happens in a layout effect, so a play started by a later one stays.
  *
+ * That reset writes shared values, and a write from the JS thread reaches the UI thread after the
+ * commit it was made in. So `concealed` is `true` from the first render of a new `resetKey` with
+ * `hiddenUntilPlay`, for a plain style on a view above the element to hide it in that same commit.
+ * It is `false` again once the UI thread has run the writes of that commit's layout effects: the
+ * reset, and a play one of them started. From there `hidden` and the pose show the element, as
+ * for a driver made hidden. It waits for no play, so it ends whether or not one comes. The answer
+ * of the UI thread for an earlier key ends nothing. It is `false` for the key the driver was made
+ * with, and for a key rendered without `hiddenUntilPlay`.
+ *
  * With `hiddenAbove`, the style leaves `hidden` alone and its `opacity` is the pose's: a view
  * around the element shows `hidden` instead. A capture of the element then holds it as it looks
  * when shown, while it is hidden. Android multiplies a view's opacity into a capture of it.
@@ -86,6 +101,7 @@ export function useNativeLiveDriver(
   driver: LiveDriver;
   style: AnimatedStyle<ViewStyle>;
   shadowStyle: AnimatedStyle<ViewStyle>;
+  concealed: boolean;
 } {
   const t = useSharedValue(0);
   const dir = useSharedValue<1 | -1>(1);
@@ -196,12 +212,33 @@ export function useNativeLiveDriver(
   }
   const { driver, reset } = created.current;
 
+  // State set while rendering, and not a ref: React drops it with a render it throws away.
+  const [row, setRow] = useState<DrivenRow>(() => ({ key: resetKey, concealed: false }));
+  let current = row;
+  if (current.key !== resetKey) {
+    current = { key: resetKey, concealed: hiddenUntilPlay };
+    setRow(current);
+  }
+
   const driven = useRef(resetKey);
   useLayoutEffect(() => {
     if (driven.current === resetKey) return;
     driven.current = resetKey;
     reset(hiddenUntilPlay);
   }, [reset, resetKey, hiddenUntilPlay]);
+
+  // Declared after the reset above, so the UI thread runs this behind its writes. The writes of
+  // the layout effects that follow go to it in the same batch, so the answer comes after those too.
+  useLayoutEffect(() => {
+    if (!current.concealed) return;
+    const reveal = (): void => {
+      setRow((shown) => (shown === current ? { key: current.key, concealed: false } : shown));
+    };
+    scheduleOnUI(() => {
+      'worklet';
+      scheduleOnRN(reveal);
+    });
+  }, [current]);
 
   const style = useAnimatedStyle((): ViewStyle => {
     'worklet';
@@ -261,5 +298,5 @@ export function useNativeLiveDriver(
     return { opacity: _pose.shadowOpacity };
   }, [progress]);
 
-  return { driver, style, shadowStyle };
+  return { driver, style, shadowStyle, concealed: current.concealed };
 }

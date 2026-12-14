@@ -53,6 +53,8 @@ interface Harness {
   style(): Style;
   /** The style of the shadow overlay, evaluated now. */
   shadowStyle(): { opacity: number };
+  /** The `concealed` of the last render. */
+  concealed(): boolean;
   /** Renders again, with the arguments the hook was mounted with unless others are given. */
   rerender(hiddenUntilPlay?: boolean, resetKey?: string): void;
 }
@@ -61,8 +63,10 @@ function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
   const drivers: LiveDriver[] = [];
   let styleProp: unknown = null;
   let shadowProp: unknown = null;
+  let hides = false;
   function Probe({ hide, reset }: { hide?: boolean; reset?: string }): ReactNode {
-    const { driver, style, shadowStyle } = useNativeLiveDriver(hide, reset);
+    const { driver, style, shadowStyle, concealed } = useNativeLiveDriver(hide, reset);
+    hides = concealed;
     drivers.push(driver);
     styleProp = style;
     shadowProp = shadowStyle;
@@ -74,6 +78,7 @@ function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
     drivers,
     style: () => reanimated.styleOf(styleProp) as unknown as Style,
     shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as { opacity: number },
+    concealed: () => hides,
     rerender: (hide = hiddenUntilPlay, reset = resetKey) =>
       r.rerender(<Probe hide={hide} reset={reset} />),
   };
@@ -625,6 +630,70 @@ test('a new reset key takes the hiddenUntilPlay of its render: hidden until the 
   act(() => h.driver.play(compiled(slide({ from: 'bottom', distance: 30 })), 1, { onEnd() {} }));
   expect(h.style().opacity).toBe(1);
   expect(h.driver.hidden.value).toBe(0);
+});
+
+test('a driver is not concealed when it is made: its first style already hides it', () => {
+  const h = mount(true, 'a');
+  expect(h.concealed()).toBe(false);
+  expect(h.style().opacity).toBe(0);
+  act(() => reanimated.runUI());
+  expect(h.concealed()).toBe(false);
+});
+
+test('a new reset key with hiddenUntilPlay is concealed until the UI thread has the reset', () => {
+  const h = mount(true, 'a');
+  h.rerender(true, 'b');
+  expect(h.concealed()).toBe(true);
+  expect(h.driver.hidden.value).toBe(1);
+
+  // No play came. The hide the reset wrote is on the UI thread, and holds from here.
+  act(() => reanimated.runUI());
+  expect(h.concealed()).toBe(false);
+  expect(h.driver.hidden.value).toBe(1);
+  expect(h.style().opacity).toBe(0);
+});
+
+test('a play does not end the concealment: only the answer of the UI thread does', () => {
+  const h = mount(true, 'a');
+  h.rerender(true, 'b');
+  act(() => h.driver.play(compiled(fade()), 1, { onEnd() {} }));
+  expect(h.concealed()).toBe(true);
+  act(() => reanimated.flush());
+  expect(h.concealed()).toBe(true);
+
+  act(() => reanimated.runUI());
+  expect(h.concealed()).toBe(false);
+});
+
+test('a new reset key without hiddenUntilPlay is not concealed, and asks the UI thread nothing', () => {
+  const h = mount(true, 'a');
+  h.rerender(false, 'b');
+  expect(h.concealed()).toBe(false);
+
+  // Had `b` asked, its answer would be the one worklet run here, and `c` would stay concealed.
+  h.rerender(true, 'c');
+  expect(h.concealed()).toBe(true);
+  act(() => reanimated.runUI(1));
+  expect(h.concealed()).toBe(false);
+});
+
+test('the answer for an earlier reset key does not end the concealment of the current one', () => {
+  const h = mount(true, 'a');
+  h.rerender(true, 'b');
+  h.rerender(true, 'c');
+  act(() => reanimated.runUI(1));
+  expect(h.concealed()).toBe(true);
+  act(() => reanimated.runUI());
+  expect(h.concealed()).toBe(false);
+});
+
+test('a reset key rendered again without hiddenUntilPlay stays concealed until the answer', () => {
+  const h = mount(true, 'a');
+  h.rerender(true, 'b');
+  h.rerender(false, 'b');
+  expect(h.concealed()).toBe(true);
+  act(() => reanimated.runUI());
+  expect(h.concealed()).toBe(false);
 });
 
 test('the driver is the same object on every render', () => {

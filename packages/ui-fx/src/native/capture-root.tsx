@@ -42,6 +42,13 @@ const FILLING_ROOT = {
 } as const;
 
 /**
+ * For the one child of a view that has no layout style: the child is then laid out as that view
+ * is. It takes on the height the view is stretched to in a row, and in a column, where the view
+ * is as high as the child, nothing changes.
+ */
+export const FILLS_PARENT = { flexGrow: 1, flexShrink: 1 } as const;
+
+/**
  * `FxCaptureRoot` inside a view that is transparent while `hidden` is 1. The capture is of the
  * root, so an element hidden this way is captured as it looks when shown: Android multiplies the
  * opacity of the captured view, and of every view below it, into the image, and that of a view
@@ -55,18 +62,21 @@ export function FxHiddenCaptureRoot({
   children,
   ref,
   hidden,
+  fills = false,
 }: {
   children?: ReactNode;
   ref: Ref<View>;
   /** A shared value: 1 hides the element. */
   hidden: { value: number };
+  /** The outer view gets `FILLS_PARENT`. Defaults to `false`. */
+  fills?: boolean;
 }): ReactNode {
   const style = useAnimatedStyle(() => {
     'worklet';
     return { opacity: hidden.value === 1 ? 0 : 1 };
   }, [hidden]);
   return (
-    <Animated.View pointerEvents="box-none" style={style}>
+    <Animated.View pointerEvents="box-none" style={fills ? [FILLS_PARENT, style] : style}>
       <View ref={ref} collapsable={false} pointerEvents="box-none" style={FILLING_ROOT}>
         {children}
       </View>

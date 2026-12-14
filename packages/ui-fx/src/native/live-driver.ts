@@ -54,9 +54,11 @@ interface DriverState {
  * `translateY`, `rotateX`, `rotateY`, `rotate` and `scale`, whatever plays.
  *
  * A live emerge darkens the element through `filter: [{ brightness }]`, which the style sets, and
- * so owns, from the play of one until a preset without one plays. `shadowStyle` is for a view
- * that fills the element with the shadow colour: its `opacity` is the opacity of that shadow, 0
- * when no emerge plays. The shadow has no angled edge here; that is the shader variant's.
+ * so owns, from the first play of one for as long as the driver lives: with `brightness: 1` when
+ * no emerge plays, and through a change of `resetKey`. A driver that never plays one sets no
+ * `filter`. `shadowStyle` is for a view that fills the element with the shadow colour: its
+ * `opacity` is the opacity of that shadow, 0 when no emerge plays. The shadow has no angled edge
+ * here; that is the shader variant's.
  *
  * A play on its own clock ends through `onEnd` exactly once: `true` when the timing ran out,
  * `false` when `cancel`, `reverse` or another `play` got there first. A play that follows
@@ -91,6 +93,9 @@ export function useNativeLiveDriver(
   const hidden = useSharedValue(hiddenUntilPlay ? 1 : 0);
   const compiled = useSharedValue<CompiledLive | null>(null);
   const pressPose = useSharedValue<CompiledLive | null>(null);
+  // Never cleared, not even by a reset: Reanimated keeps the last value of a key that leaves the
+  // style, so dropping `filter` would leave the element as dark as its last frame.
+  const filtered = useSharedValue(false);
   // A worklet can only read a shared value it captured, so the progress source is a dependency
   // of the style worklet instead of a value handed to it.
   const [progress, setProgress] = useState<ProgressSource | null>(null);
@@ -139,6 +144,7 @@ export function useNativeLiveDriver(
         state.scrubbed = o.progress !== undefined;
         compiled.value = c;
         dir.value = direction;
+        if (c.shadow !== null) filtered.value = true;
         if (state.hiddenUntilPlay) {
           state.hiddenUntilPlay = false;
           hidden.value = 0;
@@ -208,7 +214,6 @@ export function useNativeLiveDriver(
     let scale = 1;
     let opacity = 1;
     let brightness = 1;
-    let shadowed = false;
 
     const c = compiled.value;
     if (c !== null) {
@@ -222,10 +227,7 @@ export function useNativeLiveDriver(
       if (c.uses3d && _pose.perspective > 0) perspective = _pose.perspective;
       scale = _pose.scale;
       opacity = _pose.opacity;
-      if (c.shadow !== null) {
-        shadowed = true;
-        brightness = _pose.brightness;
-      }
+      if (c.shadow !== null) brightness = _pose.brightness;
     }
 
     const pressed = pressPose.value;
@@ -246,7 +248,7 @@ export function useNativeLiveDriver(
       { scale },
     ];
     const shown = !hiddenAbove && hidden.value === 1 ? 0 : opacity;
-    if (!shadowed) return { opacity: shown, transform };
+    if (!filtered.value) return { opacity: shown, transform };
     return { opacity: shown, transform, filter: [{ brightness }] };
   }, [progress, hiddenAbove]);
 

@@ -343,7 +343,41 @@ test('only a live emerge sets a filter, and without one the shadow is transparen
   act(() => h.driver.play(compiled(slide()), -1, { onEnd() {} }));
   act(() => reanimated.advance(0.5));
   expect(h.shadowStyle()).toEqual({ opacity: 0 });
-  expect('filter' in h.style()).toBe(false);
+  expect(h.style().filter).toEqual([{ brightness: 1 }]);
+});
+
+// Reanimated keeps the last value of a key that leaves the style, so a filter that went away
+// would leave the element as dark as the interrupted emerge had made it.
+test.each([
+  { by: 'a fade', interrupts: fade() },
+  { by: 'a played press', interrupts: press() },
+])(
+  'an emerge interrupted by $by leaves the filter in the style, at brightness 1',
+  ({ interrupts }) => {
+    const h = mount();
+    const c = compiled(emerge({ duration: 2, easing: 'linear', shadow: { opacity: 0.5, lag: 0 } }));
+    act(() => h.driver.play(c, 1, { onEnd() {} }));
+    act(() => reanimated.advance(0.5));
+    expect(h.style().filter![0]!.brightness).toBeCloseTo(0.75, 5);
+
+    act(() => h.driver.play(compiled(interrupts), -1, { onEnd() {} }));
+    expect(h.style().filter).toEqual([{ brightness: 1 }]);
+    expect(h.shadowStyle()).toEqual({ opacity: 0 });
+    act(() => reanimated.advance(0.5));
+    expect(h.style().filter).toEqual([{ brightness: 1 }]);
+    act(() => reanimated.flush());
+    expect(h.style().filter).toEqual([{ brightness: 1 }]);
+  },
+);
+
+test('a new reset key leaves the filter of an earlier emerge in the style, at brightness 1', () => {
+  const h = mount(false, 'a');
+  const c = compiled(emerge({ duration: 2, easing: 'linear', shadow: { opacity: 0.5, lag: 0 } }));
+  act(() => h.driver.play(c, 1, { onEnd() {} }));
+  act(() => reanimated.advance(0.5));
+
+  h.rerender(false, 'b');
+  expect(h.style().filter).toEqual([{ brightness: 1 }]);
 });
 
 test('a live emerge never sets experimental_backgroundImage, in any frame', () => {

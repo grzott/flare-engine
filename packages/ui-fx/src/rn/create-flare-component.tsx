@@ -524,10 +524,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  *
  * While a live `emerge` is the last preset played, `C` is given one more child after its own: a
  * view in the shadow colour that fills it, has the corner radii of `style` and takes no touches,
- * whose opacity is the shadow's; and the animated style also sets `filter`, to a brightness, over
- * the caller's own. The shadow has no angled edge on native. `C` must render its `children` for
- * the overlay to show. A `Text`, an `Image`, and a host whose `children` are a function get no
- * overlay, and only darken and move.
+ * whose opacity is the shadow's. From its first live `emerge` on, the animated style also sets
+ * `filter`, to a brightness, over the caller's own: 1 when no emerge darkens the element. The
+ * shadow has no angled edge on native. `C` must render its `children` for the overlay to show. A
+ * `Text`, an `Image`, and a host whose `children` are a function get no overlay, and only darken
+ * and move.
  *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the

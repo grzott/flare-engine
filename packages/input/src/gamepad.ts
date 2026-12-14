@@ -102,7 +102,9 @@ function applyDeadZone(value: number, deadZone: number): number {
     }
     dz = dz >= 1 ? MAX_DEAD_ZONE : 0;
   }
-  const abs = Math.abs(value);
+  // A custom GamepadSource can report beyond [-1, 1], and the rescale below
+  // would amplify the excess. `Math.min` keeps NaN, so the guard still sees it.
+  const abs = Math.min(Math.abs(value), 1);
   // `!(abs > dz)` rather than `abs <= dz` so a non-finite axis returns 0 instead
   // of falling through to produce NaN.
   if (!(abs > dz)) return 0;

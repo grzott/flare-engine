@@ -193,7 +193,24 @@ describe('gamepad dead zone — out-of-contract values (B23b)', () => {
   test('an axis beyond the [-1, 1] range stays finite at deadZone 1', () => {
     const state = createGamepadState(0);
     updateGamepadFromSnapshot(state, snap({ axes: [1.5, 0, 0, 0] }), 1);
-    expect(Number.isFinite(getAxis(state, 0))).toBe(true);
+    expect(getAxis(state, 0)).toBe(1);
+  });
+
+  for (const deadZone of [0, 0.1, 1]) {
+    test(`an axis of 1.5 or -1.5 reads 1 or -1 at deadZone ${deadZone}`, () => {
+      const state = createGamepadState(0);
+      updateGamepadFromSnapshot(state, snap({ axes: [1.5, -1.5, 0, 0] }), deadZone);
+      expect(getAxis(state, 0)).toBe(1);
+      expect(getAxis(state, 1)).toBe(-1);
+    });
+  }
+
+  test('an infinite axis reads 1 or -1', () => {
+    const state = createGamepadState(0);
+    const axes = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, 0];
+    updateGamepadFromSnapshot(state, snap({ axes }), 0.1);
+    expect(getAxis(state, 0)).toBe(1);
+    expect(getAxis(state, 1)).toBe(-1);
   });
 
   test('a deadZone of 1 is clamped below 1, so in-range axes keep the rescale', () => {

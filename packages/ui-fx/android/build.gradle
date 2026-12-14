@@ -4,6 +4,7 @@ plugins {
 }
 
 group = 'com.flareengine.uifx'
+version = new groovy.json.JsonSlurper().parse(file('../package.json')).version
 
 android {
   namespace 'com.flareengine.uifx'

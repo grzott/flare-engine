@@ -1,4 +1,4 @@
-import { type RefObject, useRef } from 'react';
+import { type ComponentRef, type RefObject, useRef } from 'react';
 import type { View } from 'react-native';
 import type { PresetRef } from '../core/registry';
 import type { FlareElementHandle } from '../runtime/element';
@@ -7,7 +7,7 @@ type FxControls = Pick<FlareElementHandle, 'play' | 'prepare' | 'swap'>;
 
 export interface FlareFx {
   /** Put this on the Flare component to control. */
-  ref: RefObject<View | null>;
+  ref: RefObject<ComponentRef<typeof View> | null>;
   /**
    * Play a preset on the element in the exit direction. Resolves with whether it ran to its end;
    * `false` at once when the ref is on no mounted Flare component, or the element is exiting.
@@ -44,7 +44,7 @@ export function bindFlareFx(host: object, handle: FxControls): () => void {
 
 /** Imperative effects on one Flare component: `<FlareView ref={fx.ref} />`, then `fx.play(preset)`. */
 export function useFlareFx(): FlareFx {
-  const ref = useRef<View>(null);
+  const ref = useRef<ComponentRef<typeof View>>(null);
   const fx = useRef<FlareFx | null>(null);
   fx.current ??= {
     ref,

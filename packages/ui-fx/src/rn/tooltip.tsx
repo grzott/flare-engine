@@ -1,4 +1,5 @@
 import {
+  type ComponentRef,
   cloneElement,
   Fragment,
   isValidElement,
@@ -35,7 +36,7 @@ function hinted(children: ReactNode, hint: string): ReactNode | null {
 }
 
 interface BubbleProps {
-  anchor: RefObject<View | null>;
+  anchor: RefObject<ComponentRef<typeof View> | null>;
   content: ReactNode;
   side: NonNullable<FlareTooltipProps['side']>;
   align: NonNullable<FlareTooltipProps['align']>;
@@ -48,8 +49,8 @@ interface BubbleProps {
 
 function Bubble(props: BubbleProps): ReactNode {
   const { anchor, content, side, align, offset, enter, exit, open, release } = props;
-  const layer = useRef<View>(null);
-  const slot = useRef<View>(null);
+  const layer = useRef<ComponentRef<typeof View>>(null);
+  const slot = useRef<ComponentRef<typeof View>>(null);
   // The layer is both the space the slot is laid out in and the room the bubble has.
   const place = useTooltipPlace(
     anchor,
@@ -122,7 +123,7 @@ export function FlareTooltip({
 }: FlareTooltipProps): ReactNode {
   const { overlay: Overlay } = useFlareContext();
   const web = Platform.OS === 'web';
-  const anchor = useRef<View>(null);
+  const anchor = useRef<ComponentRef<typeof View>>(null);
   const { open, mounted, release, on } = useTooltip(trigger, web, openDelay, closeDelay);
   const hint = typeof content === 'string' ? content : undefined;
   const withHint = hint === undefined ? null : hinted(children, hint);

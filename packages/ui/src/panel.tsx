@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { type StyleProp, View, type ViewStyle } from 'react-native';
 import { useTheme } from './theme.js';
 
@@ -12,7 +12,7 @@ export interface PanelProps {
   radius?: 'none' | 'sm' | 'md' | 'lg' | 'pill';
   style?: StyleProp<ViewStyle>;
   /** Passed to the root `View`. */
-  ref?: Ref<View>;
+  ref?: Ref<ComponentRef<typeof View>>;
 }
 
 export function Panel({

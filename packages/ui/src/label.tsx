@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { type StyleProp, Text, type TextProps, type TextStyle } from 'react-native';
 import { useTheme } from './theme.js';
 
@@ -16,7 +16,7 @@ export interface LabelProps {
   adjustsFontSizeToFit?: boolean;
   minimumFontScale?: number;
   /** Passed to the root `Text`. */
-  ref?: Ref<Text>;
+  ref?: Ref<ComponentRef<typeof Text>>;
 }
 
 export function Label({

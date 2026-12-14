@@ -4,6 +4,7 @@
 
 ```ts
 
+import { ComponentRef } from 'react';
 import { Context } from 'react';
 import { ReactNode } from 'react';
 import { Ref } from 'react';
@@ -30,7 +31,7 @@ export interface ButtonProps {
     label: string;
     // (undocumented)
     onPress?: () => void;
-    ref?: Ref<View>;
+    ref?: Ref<ComponentRef<typeof View>>;
     // (undocumented)
     style?: StyleProp<ViewStyle>;
     tabIndex?: number;
@@ -199,7 +200,7 @@ export interface LabelProps {
     mono?: boolean;
     // (undocumented)
     numberOfLines?: number;
-    ref?: Ref<Text_2>;
+    ref?: Ref<ComponentRef<typeof Text_2>>;
     // (undocumented)
     style?: StyleProp<TextStyle>;
     // (undocumented)
@@ -327,7 +328,7 @@ export interface PanelProps {
     children?: ReactNode;
     padding?: 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
     radius?: 'none' | 'sm' | 'md' | 'lg' | 'pill';
-    ref?: Ref<View>;
+    ref?: Ref<ComponentRef<typeof View>>;
     // (undocumented)
     style?: StyleProp<ViewStyle>;
     variant?: 'surface' | 'elevated';

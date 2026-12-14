@@ -13,7 +13,7 @@ import {
   placeFloatingInto,
   type RectLike,
 } from '../core/placement';
-import { emerge, fade } from '../core/presets';
+import { fade } from '../core/presets';
 import type { PresetRef } from '../core/registry';
 
 /** What opens a tooltip. `'auto'` is hover and focus on the web, and a long press on native. */
@@ -32,7 +32,7 @@ export interface FlareTooltipProps {
   offset?: number;
   /** What opens the bubble. Defaults to `'auto'`. */
   trigger?: TooltipTrigger;
-  /** Played by the bubble when it opens. Defaults to `emerge({ distance: 6 })`. */
+  /** Played by the bubble when it opens. Defaults to `fade()`. */
   enter?: PresetRef;
   /** Played by the bubble when it closes, before it is removed. Defaults to `fade()`. */
   exit?: PresetRef;
@@ -47,7 +47,7 @@ export const TOOLTIP_DEFAULTS = {
   align: 'center',
   offset: 8,
   trigger: 'auto',
-  enter: /* @__PURE__ */ emerge({ distance: 6 }),
+  enter: /* @__PURE__ */ fade(),
   exit: /* @__PURE__ */ fade(),
   openDelay: 0.4,
   closeDelay: 0.1,

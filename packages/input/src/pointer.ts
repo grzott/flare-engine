@@ -4,7 +4,10 @@ import type { Vec2 } from '@flare-engine/math';
 export interface Pointer {
   /** Current position in screen coordinates. */
   position: Vec2;
-  /** Position delta since last frame. */
+  /**
+   * Movement summed since the last frame reset. A new press does not count as movement: the jump
+   * from where the pointer last was to the press point is not added.
+   */
   delta: Vec2;
   /** Whether the pointer is currently held down. */
   isDown: boolean;
@@ -50,11 +53,13 @@ export function resetPointerFrame(pointer: Pointer): void {
 export function pointerDown(pointer: Pointer, x: number, y: number): void {
   const wasDown = pointer.isDown;
   pointer.isDown = true;
-  if (!wasDown) {
+  if (wasDown) {
+    pointer.delta.x += x - pointer.position.x;
+    pointer.delta.y += y - pointer.position.y;
+  } else {
+    // `position` still holds where the last gesture ended; that jump is not movement.
     pointer.justPressed = true;
   }
-  pointer.delta.x += x - pointer.position.x;
-  pointer.delta.y += y - pointer.position.y;
   pointer.position.x = x;
   pointer.position.y = y;
 }

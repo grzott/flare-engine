@@ -837,7 +837,7 @@ React error boundary + structured crash payloads for the OSS launch reliability 
 - Component is a class (required for `componentDidCatch` / `getDerivedStateFromError`). All other exports are plain functions.
 - Tests instantiate the class directly and stub `setState`; no DOM/JSDOM required.
 - `installGlobalErrorCapture` **chains** the previous React Native `ErrorUtils` handler rather than replacing it — that handler shows the dev red box and terminates the process on a fatal, so replacing it would turn a visible crash into a silent one. `uninstall()` restores it.
-- The pre-transport ring buffer exists because a reporter is usually initialised *after* boot, and boot is when the interesting crashes happen. It is bounded (oldest dropped) so a crash loop cannot grow memory; `bufferSize: 0` disables it.
+- The pre-transport buffer exists because a reporter is usually initialised *after* boot, and boot is when the interesting crashes happen. It is bounded so a crash loop cannot grow memory: once it holds `bufferSize` errors it keeps them and drops each new one, so the error that started a boot loop survives. `setTransport` drains it in arrival order; `bufferSize: 0` disables it.
 - Handlers never rethrow: a transport that throws is caught and logged, because the handler runs inside the platform's own crash path and throwing there would replace the real error with ours.
 
 ---

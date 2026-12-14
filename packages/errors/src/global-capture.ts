@@ -33,9 +33,10 @@ export interface GlobalCaptureOptions {
    */
   transport?: CrashTransport;
   /**
-   * How many pre-transport errors to retain. Default 20. The oldest is dropped
-   * once full: a boot loop should not grow memory without bound, and the first
-   * errors are the ones worth keeping.
+   * How many pre-transport errors to retain. Default 20. Once full, the buffer
+   * keeps what it holds and drops each new error: a boot loop should not grow
+   * memory without bound, and the first errors are the ones worth keeping.
+   * `0` or a negative value disables buffering.
    */
   bufferSize?: number;
   /** Context merged into every payload this capture produces. */
@@ -102,9 +103,8 @@ export function installGlobalErrorCapture(
   const emit = (error: unknown, extra?: Record<string, unknown>): void => {
     const payload = createCrashPayload(error, extra ? { ...context, ...extra } : { ...context });
     if (transport === null) {
-      if (bufferSize === 0) return;
-      if (pending.length === bufferSize) pending.shift();
-      pending.push(payload);
+      // Full (or disabled, at 0): the new error is the one dropped.
+      if (pending.length < bufferSize) pending.push(payload);
       return;
     }
     reportSafely(transport, payload, 'reporting');

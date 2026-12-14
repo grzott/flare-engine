@@ -319,7 +319,7 @@ while it plays `exit`. They differ in how the other rows close the gap:
 | | Peer | How the gap closes |
 |---|---|---|
 | `FlareFlatList` (`.`) | `react-native-reanimated` | Reanimated's `Animated.FlatList` with `LinearTransition`, single column only. On react-native-web a plain `FlatList`: the gap closes at once |
-| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.0 | At once, unless you configure a layout animation for that update, such as `LayoutAnimation.configureNext`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
+| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.1 | At once, unless you configure a layout animation for that update, such as `LayoutAnimation.configureNext`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
 | `FlareLegendList` (`./legend-list`) | `@legendapp/list` >= 3.7.2, `react-native-reanimated` | `itemLayoutAnimation`, which defaults to Reanimated's `LinearTransition` |
 
 `FlareLegendList` renders the `AnimatedLegendList` of `@legendapp/list/reanimated` and takes `data`
@@ -449,5 +449,5 @@ and entries use. `package.json` is the source of truth for the ranges:
 | `react-dom` | `>=19.0.0` | `./dom`, react-native-web |
 | `canvaskit-wasm` | `>=0.40.0` | `./fx` on the web |
 | `modern-screenshot` | `*` | `modernScreenshotRasterizer()` |
-| `@shopify/flash-list` | `>=2.0.0` | `./flash-list` |
+| `@shopify/flash-list` | `>=2.0.1` | `./flash-list` |
 | `@legendapp/list` | `>=3.7.2` | `./legend-list` |

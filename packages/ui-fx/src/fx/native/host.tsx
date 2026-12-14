@@ -62,6 +62,18 @@ export { CAPTURE_PADDING, FxCaptureRoot } from '../../native/capture-root';
 /** The capture of every element under a native host: of its `FxCaptureRoot`, padding included. */
 const captureElement: ElementCapture = (ref, maxPx) => captureView(ref, maxPx, CAPTURE_PADDING);
 
+/**
+ * How many more times a run asks for a capture that could not be taken, one animation frame
+ * apart, before it falls back. `makeImageFromView` fails on a view that has no size yet, which an
+ * element that has just mounted may not have for a frame or two.
+ */
+const CAPTURE_RETRIES = 5;
+
+const nextFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+
 /** What one run's layer draws from. Made once per run, on the JS thread. */
 export interface NativeRunState {
   preset: SnapshotPreset;
@@ -281,7 +293,13 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
     try {
       rect = await t.measure();
       if (rect !== null && rect.width > 0 && rect.height > 0) {
-        image = await t.capture(CAPTURE_MAX_PX);
+        for (let retries = 0; ; retries++) {
+          image = await t.capture(CAPTURE_MAX_PX).catch(() => null);
+          if (image !== null || retries === CAPTURE_RETRIES) break;
+          await nextFrame();
+          // `land` ends a run that was cancelled, or whose host went away, while it waited.
+          if (cancelled || !host.alive) break;
+        }
       }
     } catch {
       image = null;

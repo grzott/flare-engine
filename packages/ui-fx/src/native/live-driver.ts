@@ -71,10 +71,15 @@ interface DriverState {
  * A change of `resetKey` puts the driver back as it was made, with that render's
  * `hiddenUntilPlay`: nothing plays, no press is held, and the element is at rest. The play it
  * ends gets no `onEnd`. It happens in a layout effect, so a play started by a later one stays.
+ *
+ * With `hiddenAbove`, the style leaves `hidden` alone and its `opacity` is the pose's: a view
+ * around the element shows `hidden` instead. A capture of the element then holds it as it looks
+ * when shown, while it is hidden. Android multiplies a view's opacity into a capture of it.
  */
 export function useNativeLiveDriver(
   hiddenUntilPlay = false,
   resetKey: string | null = null,
+  hiddenAbove = false,
 ): {
   driver: LiveDriver;
   style: AnimatedStyle<ViewStyle>;
@@ -240,10 +245,10 @@ export function useNativeLiveDriver(
       { rotate: `${rotation}deg` },
       { scale },
     ];
-    const shown = hidden.value === 1 ? 0 : opacity;
+    const shown = !hiddenAbove && hidden.value === 1 ? 0 : opacity;
     if (!shadowed) return { opacity: shown, transform };
     return { opacity: shown, transform, filter: [{ brightness }] };
-  }, [progress]);
+  }, [progress, hiddenAbove]);
 
   const shadowStyle = useAnimatedStyle((): ViewStyle => {
     'worklet';

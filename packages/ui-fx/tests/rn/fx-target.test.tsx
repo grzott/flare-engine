@@ -9,7 +9,7 @@ import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../support/mock-skia';
 import { createMounts, frame, silenceWarnings } from '../support/rn-harness';
-import { settle } from '../support/run';
+import { settle, settleFrames } from '../support/run';
 
 installDom();
 const rn = installRnMock();
@@ -102,10 +102,19 @@ test('under a host a wrapper sits in a view Fabric may not flatten, padded by th
 
   expect(CAPTURE_PADDING).toBe(24);
   expect(props.collapsable).toBe(false);
-  // The margin takes back what the padding adds, so the element stays where it was.
-  expect(props.style).toEqual({ padding: CAPTURE_PADDING, margin: -CAPTURE_PADDING });
+  // The margin takes back what the padding adds, so the element stays where it was. The root
+  // fills the view around it, which has no layout style of its own.
+  expect(props.style).toEqual({
+    padding: CAPTURE_PADDING,
+    margin: -CAPTURE_PADDING,
+    flexGrow: 1,
+    flexShrink: 1,
+  });
   expect(props.pointerEvents).toBe('box-none');
   expect(root?.children).toHaveLength(1);
+  const around = root?.parentElement;
+  expect(reanimated.styleOf(rn.props(around ?? null).style)).toEqual({ opacity: 1 });
+  expect(around?.children).toHaveLength(1);
 });
 
 test('under a host a snapshot exit is captured once, of the padded view, and plays on the canvas', async () => {
@@ -152,7 +161,9 @@ test('the first frame of the overlay hides the element through its driver', asyn
   );
   r.rerender(underHost(<FlarePresence>{null}</FlarePresence>));
   await settle();
-  const style = (): unknown => reanimated.styleOf(rn.props(find(r, 'row')).style).opacity;
+  // Under a host the hide shows on the view around the capture root.
+  const around = (): Element | null => find(r, 'row')?.parentElement?.parentElement ?? null;
+  const style = (): unknown => reanimated.styleOf(rn.props(around()).style).opacity;
   expect(style()).toBe(1);
 
   frame(0);
@@ -187,13 +198,102 @@ test('a capture that cannot be taken falls back to the live preset', async () =>
 
   r.rerender(list(underHost, false, onExited));
   await settle();
+  // The run asks five more times, a frame apart, before it gives up.
+  await settleFrames(5);
 
-  expect(skia.captured).toHaveLength(1);
+  expect(skia.captured).toHaveLength(6);
   expect(skia.vertices.mounts).toBe(0);
   expect(reanimated.timings).toHaveLength(1);
 
   act(() => reanimated.flush());
   expect(onExited.mock.calls).toEqual([[true]]);
+});
+
+const entering = (onEntered?: () => void): ReactNode =>
+  underHost(<FlareView testID="box" enter={shatter()} onEntered={onEntered} />);
+
+/** The opacity the animated style of a host component gives it now. */
+const opacityOf = (node: Element | null | undefined): unknown =>
+  reanimated.styleOf(rn.props(node ?? null).style).opacity;
+
+test('under a host a pending enter is hidden above the capture root, and nothing in the capture is', async () => {
+  skia.nextImage = createMockImage(148, 88);
+  const r = mount(entering());
+  const box = find(r, 'box');
+  const root = box?.parentElement;
+  const wrapper = root?.parentElement;
+
+  // The enter has started and its capture is not taken yet. Android multiplies the opacity of
+  // the captured view, and of every view in it, into the image.
+  expect(rn.props(root ?? null).collapsable).toBe(false);
+  expect(rn.props(root ?? null).style).not.toHaveProperty('opacity');
+  expect(opacityOf(box)).toBe(1);
+  expect(root?.querySelectorAll('*')).toHaveLength(1);
+  // The element is hidden all the same, by the view around the root.
+  expect(opacityOf(wrapper)).toBe(0);
+  expect(rn.props(wrapper ?? null).pointerEvents).toBe('box-none');
+  expectSameNode(wrapper?.parentElement, r.container);
+
+  await settle();
+  expectSameNodes(skia.captured, [root]);
+  expect(skia.vertices.mounts).toBe(1);
+  expect(opacityOf(box)).toBe(1);
+  expect(opacityOf(wrapper)).toBe(0);
+
+  frame(0);
+  expect(opacityOf(wrapper)).toBe(0);
+  // The overlay's last frame shows the element.
+  frame(60);
+  expect(opacityOf(wrapper)).toBe(1);
+  expect(opacityOf(box)).toBe(1);
+});
+
+test('an enter whose first capture fails is captured again a frame later and plays its effect', async () => {
+  const onEntered = mock(() => {});
+  // `makeImageFromView` rejects, as it does on a view that has no size yet.
+  skia.nextImage = null;
+  mount(entering(onEntered));
+  await settle();
+
+  expect(skia.captured).toHaveLength(1);
+
+  skia.nextImage = createMockImage(148, 88);
+  await settleFrames(1);
+
+  expect(skia.captured).toHaveLength(2);
+  expect(skia.vertices.mounts).toBe(1);
+  // The live fallback never started.
+  expect(reanimated.timings).toEqual([]);
+
+  frame(0);
+  frame(60);
+  expect(onEntered).toHaveBeenCalledTimes(1);
+  expect(reanimated.timings).toEqual([]);
+});
+
+test('an enter whose every capture fails plays its live fallback once', async () => {
+  const onEntered = mock(() => {});
+  skia.nextImage = null;
+  const r = mount(entering(onEntered));
+  const around = find(r, 'box')?.parentElement?.parentElement;
+  await settle();
+  await settleFrames(4);
+  // Still waiting: nothing has played, and the element is hidden.
+  expect(reanimated.timings).toEqual([]);
+  expect(opacityOf(around)).toBe(0);
+
+  await settleFrames(1);
+  expect(skia.vertices.mounts).toBe(0);
+  expect(reanimated.timings).toHaveLength(1);
+  // The fallback's play clears the hide, and its pose shows the element from there.
+  expect(opacityOf(around)).toBe(1);
+
+  await settleFrames(2);
+  expect(skia.captured).toHaveLength(6);
+  expect(reanimated.timings).toHaveLength(1);
+
+  act(() => reanimated.flush());
+  expect(onEntered).toHaveBeenCalledTimes(1);
 });
 
 test('under a host useFlareFx().swap with a snapshot preset draws the old content before the update', async () => {

@@ -1,6 +1,7 @@
 import { act } from 'react';
 import type { SnapshotPreset } from '../../src/core/presets';
 import type { FxRun, FxRuntime, FxTarget } from '../../src/runtime/contracts';
+import { flushFrames } from './dom';
 import { createFakeTarget, type FakeTarget } from './fakes';
 
 /**
@@ -25,6 +26,17 @@ export const settleAll = async (): Promise<void> => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+};
+
+/**
+ * Runs `n` animation frames of the queue `installDom` puts in place, and after each lets the
+ * promises it resolved settle. A native run whose capture failed asks again a frame later.
+ */
+export const settleFrames = async (n: number): Promise<void> => {
+  for (let i = 0; i < n; i++) {
+    await flushFrames(1);
+    await settle();
+  }
 };
 
 export interface Started {

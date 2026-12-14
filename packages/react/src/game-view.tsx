@@ -27,7 +27,15 @@ import {
   useCanvasRef,
 } from '@shopify/react-native-skia';
 import type React from 'react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { GestureResponderEvent, LayoutChangeEvent, ViewStyle } from 'react-native';
 import { Dimensions, PixelRatio, Platform, StyleSheet, View } from 'react-native';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
@@ -201,7 +209,7 @@ export function GameView({
   // dropped with it because a GPU reset or a sleep loses every context, and the
   // capture's own canvas is out of reach to listen on. The shared value is
   // cleared because dispose() releases the image it holds.
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<ComponentRef<typeof View>>(null);
   const [canvasEpoch, setCanvasEpoch] = useState(0);
   const lossWatch = useMemo(
     () =>

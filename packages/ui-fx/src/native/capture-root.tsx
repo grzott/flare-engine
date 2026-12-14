@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useMemo } from 'react';
+import { type ComponentRef, type ReactNode, type Ref, useMemo } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -19,7 +19,7 @@ export function FxCaptureRoot({
   padding = CAPTURE_PADDING,
 }: {
   children?: ReactNode;
-  ref: Ref<View>;
+  ref: Ref<ComponentRef<typeof View>>;
   padding?: number;
 }): ReactNode {
   const style = useMemo(() => ({ padding, margin: -padding }), [padding]);
@@ -65,7 +65,7 @@ export function FxHiddenCaptureRoot({
   fills = false,
 }: {
   children?: ReactNode;
-  ref: Ref<View>;
+  ref: Ref<ComponentRef<typeof View>>;
   /** A shared value: 1 hides the element. */
   hidden: { value: number };
   /** The outer view gets `FILLS_PARENT`. Defaults to `false`. */

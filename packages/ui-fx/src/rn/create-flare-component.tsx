@@ -1,4 +1,5 @@
 import {
+  type ComponentRef,
   type ComponentType,
   type FunctionComponent,
   type JSXElementConstructor,
@@ -139,7 +140,8 @@ function parentTagOf(host: unknown): number | null {
   if (typeof host !== 'object' || host === null || !('parentElement' in host)) return null;
   const parent = host.parentElement;
   if (typeof parent !== 'object' || parent === null) return null;
-  return findNodeHandle(parent as Parameters<typeof findNodeHandle>[0]);
+  // The generated React Native types let `findNodeHandle` return `undefined` as well as `null`.
+  return findNodeHandle(parent as Parameters<typeof findNodeHandle>[0]) ?? null;
 }
 
 /**
@@ -303,7 +305,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       concealed,
     } = useLiveDriver(enter !== undefined && isPresent, recycleKey, capture !== null);
     const host = useRef<unknown>(null);
-    const captureRoot = useRef<View>(null);
+    const captureRoot = useRef<ComponentRef<typeof View>>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
     const [shadow, setShadow] = useState<LiveShadow | null>(null);

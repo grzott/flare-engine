@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useEffect, useId, useRef } from 'react';
+import { type ComponentRef, type ReactNode, type Ref, useEffect, useId, useRef } from 'react';
 import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useFocusedId, useFocusManager } from './focus-context.js';
 import { useTheme } from './theme.js';
@@ -21,8 +21,8 @@ export interface ButtonProps {
    */
   focusOnPress?: boolean;
   style?: StyleProp<ViewStyle>;
-  /** Passed to the root `Pressable`, whose instance is a `View`. */
-  ref?: Ref<View>;
+  /** Passed to the root `Pressable`, whose instance is the mounted view. */
+  ref?: Ref<ComponentRef<typeof View>>;
 }
 
 export function Button({

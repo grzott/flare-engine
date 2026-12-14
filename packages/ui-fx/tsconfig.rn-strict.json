@@ -1,0 +1,12 @@
+{
+  // React Native's generated types, which 0.88 exports by default and 0.83 ships under this
+  // condition. There a component such as `View` is a function, not a class, so a ref typed with
+  // the component's own name does not describe the mounted view (#880).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "customConditions": ["react-native-strict-api"]
+  },
+  "include": ["src", "tests/rn/fx-ref-assignability.tsx"]
+}

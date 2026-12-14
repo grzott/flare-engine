@@ -115,7 +115,8 @@
     "build": "tsdown",
     "test": "bun ../../scripts/test-isolated.mjs",
     "lint": "biome check src/",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e && bun run typecheck:rn-strict",
+    "typecheck:rn-strict": "tsc -p tsconfig.rn-strict.json",
     "e2e": "node e2e/run.mjs"
   },
   "devDependencies": {

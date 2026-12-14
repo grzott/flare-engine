@@ -9,7 +9,7 @@ import { createFakeTarget, createTestContext, staticReducedMotion } from '../../
 import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { createMockImage, installSkiaMock } from '../../support/mock-skia';
-import { settle, start } from '../../support/run';
+import { settle, settleFrames, start } from '../../support/run';
 import {
   cancel,
   displayMode,
@@ -46,6 +46,9 @@ afterEach(unmountAll);
 
 /** A host whose every preset draws with a layer that records itself in `layers`. */
 const mount = (): MountedHost => mountHost(<NativeFxHost effects={layerEffects()} />);
+
+/** How many more times a run asks for a capture that failed, a frame apart, before it falls back. */
+const RETRIES = 5;
 
 describe('FlareFxHost', () => {
   test('renders its children and one absolute-fill canvas that takes no touches', () => {
@@ -239,7 +242,9 @@ describe('a run', () => {
     };
     const { events } = start(fx, shatter(), { target });
     await settle();
+    await settleFrames(RETRIES);
 
+    expect(target.captures).toHaveLength(1 + RETRIES);
     expect(layers).toHaveLength(0);
     expect(events).toEqual(['fallback']);
   });
@@ -252,10 +257,102 @@ describe('a run', () => {
     skia.nextImage = null;
     const { events } = start(fx, shatter(), { target });
     await settle();
+    await settleFrames(RETRIES);
 
-    expect(skia.captured).toEqual([ref.current]);
+    expect(skia.captured).toEqual(Array(1 + RETRIES).fill(ref.current));
     expect(layers).toHaveLength(0);
     expect(events).toEqual(['fallback']);
+  });
+
+  test('a capture that fails once is taken again on the next frame, and the effect plays', async () => {
+    const { fx } = mount();
+    const target = createFakeTarget();
+    const capture = target.capture;
+    target.capture = (maxPx) => {
+      if (target.captures.length > 0) return capture(maxPx);
+      target.captures.push(maxPx);
+      return Promise.reject(new Error('the view has no size yet'));
+    };
+    const { events } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+
+    // The run waits for a frame: it has neither fallen back nor captured again.
+    expect(target.captures).toEqual([2048]);
+    expect(events).toEqual([]);
+    expect(layers).toHaveLength(0);
+
+    await settleFrames(1);
+    expect(target.captures).toEqual([2048, 2048]);
+    expect(target.measures).toBe(1);
+    expect(layers).toHaveLength(1);
+    expect(layers[0]!.run.image).toBe(target.images[0]!);
+
+    firstFrame(layers[0]!);
+    done(layers[0]!, true);
+    expect(events).toEqual(['handoff', 'end:true']);
+  });
+
+  test('a capture that fails on every frame is given up after five more, and falls back once', async () => {
+    const { fx } = mount();
+    const target = createFakeTarget();
+    target.capture = (maxPx) => {
+      target.captures.push(maxPx);
+      return Promise.reject(new Error('the capture failed'));
+    };
+    const { events } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+
+    for (let retry = 1; retry <= RETRIES; retry++) {
+      expect(events).toEqual([]);
+      await settleFrames(1);
+      expect(target.captures).toHaveLength(1 + retry);
+    }
+    expect(events).toEqual(['fallback']);
+    expect(layers).toHaveLength(0);
+
+    // Nothing is left waiting for a frame.
+    await settleFrames(2);
+    expect(target.captures).toHaveLength(1 + RETRIES);
+    expect(events).toEqual(['fallback']);
+  });
+
+  test('a run cancelled while it waits for a frame captures no more and ends unfinished', async () => {
+    const { fx } = mount();
+    const target = createFakeTarget();
+    target.capture = (maxPx) => {
+      target.captures.push(maxPx);
+      return Promise.resolve(null);
+    };
+    const { run, events } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+    expect(events).toEqual([]);
+
+    expect(cancel(run)).toBe(true);
+    // Not before the frame: the run ends when what it waits for lands, as with a capture.
+    expect(events).toEqual([]);
+    await settleFrames(1);
+
+    expect(target.captures).toEqual([2048]);
+    expect(layers).toHaveLength(0);
+    expect(events).toEqual(['end:false']);
+  });
+
+  test('the host unmounting while a run waits for a frame ends it once, and captures no more', async () => {
+    const { fx, view } = mount();
+    const target = createFakeTarget();
+    target.capture = (maxPx) => {
+      target.captures.push(maxPx);
+      return Promise.resolve(null);
+    };
+    const { events } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+
+    unmountNow(view);
+    expect(events).toEqual(['end:false']);
+    await settleFrames(1);
+
+    expect(target.captures).toEqual([2048]);
+    expect(events).toEqual(['end:false']);
   });
 
   test('a target that measures null is never captured and falls back', async () => {
@@ -292,8 +389,9 @@ describe('a run', () => {
     };
     const { events } = start(fx, shatter(), { target });
     await settle();
+    await settleFrames(RETRIES);
 
-    expect(target.captures).toEqual([2048]);
+    expect(target.captures).toHaveLength(1 + RETRIES);
     expect(layers).toHaveLength(0);
     expect(events).toEqual(['fallback']);
 

@@ -127,6 +127,30 @@ test('a play clears only the hide it was made with, never one set on hidden late
   expect(h.driver.hidden.value).toBe(1);
 });
 
+test('with hiddenAbove the style never shows hidden: its opacity is the pose alone', () => {
+  let live: ReturnType<typeof useNativeLiveDriver> | null = null;
+  function Probe(): ReactNode {
+    live = useNativeLiveDriver(true, null, true);
+    return null;
+  }
+  mounter.mount(<Probe />);
+  const { driver, style } = live!;
+  const opacity = (): unknown => reanimated.styleOf(style).opacity;
+
+  // The hide is still there for the view around the element to show.
+  expect(driver.hidden.value).toBe(1);
+  expect(opacity()).toBe(1);
+
+  act(() => driver.play(compiled(fade()), 1, { onEnd() {} }));
+  expect(driver.hidden.value).toBe(0);
+  expect(opacity()).toBe(0);
+  act(() => reanimated.flush());
+  expect(opacity()).toBe(1);
+
+  driver.hidden.value = 1;
+  expect(opacity()).toBe(1);
+});
+
 test('a driver made without it shows its rest pose before any play', () => {
   const h = mount(false);
   expect(h.style().opacity).toBe(1);

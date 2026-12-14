@@ -28,7 +28,7 @@ import type { Vec2Out } from '../core/conventions';
 import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
 import { exitA11yProps, moveAccessibilityFocus } from '../native/a11y';
-import { FxCaptureRoot } from '../native/capture-root';
+import { FxHiddenCaptureRoot } from '../native/capture-root';
 import { useNativeLiveDriver } from '../native/live-driver';
 import type { LiveDriver } from '../runtime/contracts';
 import {
@@ -200,8 +200,11 @@ type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
  * react-native-web: the driver is made from the mounted node instead, so a render owns none and
  * Reanimated is never asked for a style.
  */
-const useNoLiveDriver = (_hiddenUntilPlay: boolean, _resetKey: string | null): HostLive =>
-  NO_HOST_LIVE;
+const useNoLiveDriver = (
+  _hiddenUntilPlay: boolean,
+  _resetKey: string | null,
+  _hiddenAbove: boolean,
+): HostLive => NO_HOST_LIVE;
 
 const isAnimatable = (host: unknown): host is HTMLElement =>
   typeof host === 'object' &&
@@ -239,9 +242,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     : createAnimatedComponent(
         component as unknown as FunctionComponent<HostProps>,
       )) as unknown as ComponentType<HostProps>;
-  const useLiveDriver: (hiddenUntilPlay: boolean, resetKey: string | null) => HostLive = web
-    ? useNoLiveDriver
-    : useNativeLiveDriver;
+  const useLiveDriver: (
+    hiddenUntilPlay: boolean,
+    resetKey: string | null,
+    hiddenAbove: boolean,
+  ) => HostLive = web ? useNoLiveDriver : useNativeLiveDriver;
   // A `Text` lays its children out as text and an `Image` takes none: neither can hold an overlay.
   const overlaid = (component as unknown) !== Text && (component as unknown) !== Image;
   const Shadow = (web ? View : Animated.View) as unknown as ShadowView;
@@ -273,17 +278,18 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     } = props;
 
     const [isPresent] = usePresence();
+    const { capture } = useFlareContext();
     const underPresence = useContext(PresenceContext) !== null;
     const recycleKey = useContext(RecycleKeyContext);
     // `useFlareElement` starts the enter under this condition, from a layout effect, so the host
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
+    // Under an FX host the view around the capture root shows the hide, not the host's style.
     const {
       driver,
       style: animated,
       shadowStyle,
-    } = useLiveDriver(enter !== undefined && isPresent, recycleKey);
-    const { capture } = useFlareContext();
+    } = useLiveDriver(enter !== undefined && isPresent, recycleKey, capture !== null);
     const host = useRef<unknown>(null);
     const captureRoot = useRef<View>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
@@ -482,10 +488,12 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
           );
     // Only under an FX host, so an app without one keeps the layout it has.
     const rooted =
-      web || capture === null ? (
+      driver === null || capture === null ? (
         element
       ) : (
-        <FxCaptureRoot ref={captureRoot}>{element}</FxCaptureRoot>
+        <FxHiddenCaptureRoot ref={captureRoot} hidden={driver.hidden}>
+          {element}
+        </FxHiddenCaptureRoot>
       );
     // The row's content is not started over with the row, so no element in it sees the key.
     const keyed =
@@ -527,11 +535,14 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * shadow overlay of a live emerge is a plain `View` there, drawn by the same driver as a gradient
  * at the preset's angle.
  *
- * Under a `FlareFxHost` on native, `C` is rendered inside one more view, the one a snapshot
- * effect captures: it is `collapsable={false}`, lets touches through, and is larger than `C` by
- * the capture padding on every side, with a negative margin of the same size. A style that places
- * `C` against its parent, such as `flex` or `position: 'absolute'`, then places it against that
- * view. Without a host, and on react-native-web, nothing is rendered around `C`.
+ * Under a `FlareFxHost` on native, `C` is rendered inside two more views. The inner one is what a
+ * snapshot effect captures: it is `collapsable={false}`, lets touches through, and is larger than
+ * `C` by the capture padding on every side, with a negative margin of the same size. A style that
+ * places `C` against its parent, such as `flex` or `position: 'absolute'`, then places it against
+ * that view. The outer one has no layout style and lets touches through; the inner one fills it.
+ * It hides `C` until its enter plays and while a snapshot effect draws in its place, through an
+ * opacity of 0, so the animated style's `opacity` is then the preset's alone. Without a host, and
+ * on react-native-web, nothing is rendered around `C` and the animated style hides it.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

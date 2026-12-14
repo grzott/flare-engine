@@ -85,13 +85,35 @@ describe('fragmentMesh', () => {
   });
 
   test('a 360x64 element at 3x with cell 4 has at most 3,000 cells: the cell grows to 9', () => {
-    const preset = disintegrate();
-    expect(preset.maxFragments).toBe(3000);
+    const preset = disintegrate({ maxFragments: 3000 });
     const mesh = fragmentMesh(preset, 360, 64, null, 3);
     expect(mesh.count).toBe(120 * 22);
     expect(mesh.vertices).toEqual(
       generateFracture({ ...preset.fragment, cell: 9 }, 1080, 192).vertices,
     );
+  });
+
+  test('a 96x64 element at pixel ratio 2.625 has 864 grains by default: the cell grows to 7', () => {
+    const preset = disintegrate();
+    // 252 by 168 image pixels. 4 px cells would be 63 by 42, which is 2,646.
+    const mesh = fragmentMesh(preset, 96, 64, null, 2.625);
+    expect(mesh.count).toBe(36 * 24);
+    expect(mesh.vertices).toEqual(
+      generateFracture({ ...preset.fragment, cell: 7 }, 252, 168).vertices,
+    );
+  });
+
+  test('a cell or a count asking for more than the default 1,000 needs a higher maxFragments', () => {
+    const cells = disintegrate({ maxFragments: 3000 });
+    expect(fragmentMesh(cells, 96, 64, null, 2.625).count).toBe(63 * 42);
+
+    // A grid has at most `count` pieces, near-square for the element's aspect.
+    const grid = { pattern: 'grid', count: 2000 } as const;
+    const lowered = fragmentMesh(disintegrate({ fragment: grid }), 100, 80, null, 1).count;
+    expect(lowered).toBeGreaterThan(900);
+    expect(lowered).toBeLessThanOrEqual(1000);
+    const raised = disintegrate({ fragment: grid, maxFragments: 3000 });
+    expect(fragmentMesh(raised, 100, 80, null, 1).count).toBe(50 * 40);
   });
 
   test.each([1, 7, 500, 2999])(

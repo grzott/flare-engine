@@ -240,6 +240,8 @@ export type FragmentPresetOptions<P> = DeepPartial<Omit<P, 'kind'>> &
 
 const SHARD_CAP = 300;
 const CELL_CAP = 3000;
+/** The `maxFragments` of a `disintegrate` that names none; `CELL_CAP` is the most it accepts. */
+const CELL_DEFAULT = 1000;
 
 /**
  * Seconds a preset runs when it has neither a `duration` nor a spring. The factories and
@@ -627,7 +629,7 @@ const DISINTEGRATE_BODY: FragmentBody = {
   ...SHATTER_BODY,
   fragment: { ...SHATTER_BODY.fragment, pattern: 'cells', cell: 4 },
   release: { ...SHATTER_BODY.release, order: 'sweep', angle: 90, duration: 0.5 },
-  maxFragments: CELL_CAP,
+  maxFragments: CELL_DEFAULT,
 };
 
 function fragmentBodyOf(
@@ -748,7 +750,12 @@ export function shatter(
 
 /**
  * {@link shatter} with grain-sized pieces: `pattern 'cells'` at `cell 4` px, released by a 0.5 s
- * sweep travelling at 90°, `maxFragments 3000`.
+ * sweep travelling at 90°, `maxFragments 1000`.
+ *
+ * `maxFragments` and `fragment.count` each accept up to 3000, but a run makes at most
+ * `maxFragments` pieces, so asking for more than 1,000 needs a higher `maxFragments` too. Without
+ * it a `cell` that would give more grows a pixel at a time until the grid fits, and a `count`
+ * above it (read by every pattern but `'cells'`) is lowered to it.
  */
 export function disintegrate(
   opts: FragmentPresetOptions<DisintegratePreset> = {},

@@ -86,6 +86,25 @@ describe('runMigrations', () => {
     expect(() => runMigrations({}, 0, 3, migrations)).toThrow(/gap/);
   });
 
+  test('a version with no step before the first listed step passes through', () => {
+    const out = runMigrations({ shape: 'v1' }, 1, 3, [
+      { version: 3, migrate: (d) => ({ ...(d as object), v3: true }) },
+    ]);
+    expect(out).toEqual({ shape: 'v1', v3: true });
+  });
+
+  test('a version with no step after the last listed step passes through', () => {
+    const out = runMigrations({ shape: 'v1' }, 1, 3, [
+      { version: 2, migrate: (d) => ({ ...(d as object), v2: true }) },
+    ]);
+    expect(out).toEqual({ shape: 'v1', v2: true });
+  });
+
+  test('an empty migrations list returns the data unchanged', () => {
+    const data = { shape: 'v1' };
+    expect(runMigrations(data, 1, 3, [])).toBe(data);
+  });
+
   test('throws when highest migration version exceeds target', () => {
     const migrations: Migration[] = [
       { version: 1, migrate: (d) => d },

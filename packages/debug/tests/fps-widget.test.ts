@@ -52,15 +52,14 @@ describe('FpsWidget', () => {
     expect(widget.line).toBe('60 FPS | 16.7ms | e:42');
   });
 
-  test('showEntities: false alone appends the draw segment with no " | " separator', () => {
+  test('showEntities: false alone separates the draw segment with " | "', () => {
     const widget = createFpsWidget({ showEntities: false });
     const tracker = createStatsTracker();
     tracker.updateFromClock(60, 1 / 60, 1 / 60, 1);
     tracker.setEntityCount(42);
     tracker.setDrawCalls(8);
     widget.update(tracker.stats);
-    // Pins what the source emits today; the draw segment only carries a space of its own.
-    expect(widget.line).toBe('60 FPS | 16.7ms d:8');
+    expect(widget.line).toBe('60 FPS | 16.7ms | d:8');
   });
 
   test('multi-line breakdown exposes every stat', () => {

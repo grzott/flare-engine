@@ -215,6 +215,22 @@ test('a long press opens it once it has been held for openDelay', () => {
   expect(exiting()).toBe(true);
 });
 
+test('a tooltip that names no enter plays fade(): from transparent, with no movement and no shadow', () => {
+  mount(tree({ trigger: 'press' }));
+  click();
+
+  const [transform, paint] = waapi.liveOn(bubble());
+  expect(waapi.liveOn(bubble())).toHaveLength(2);
+  expect(paint!.keyframes[0]!.opacity).toBe(0);
+  expect(paint!.keyframes.at(-1)!.opacity).toBe(1);
+  for (const keyframe of transform!.keyframes) {
+    expect(keyframe.transform).toBe('translate(0px, 0px) rotate(0deg) scale(1)');
+  }
+  // A live emerge darkens the bubble twice: with a brightness, and with an overlay child.
+  for (const keyframe of paint!.keyframes) expect(keyframe.filter).toBeUndefined();
+  expectSameNode(bubble().querySelector('[data-flare-shadow]'), null);
+});
+
 test('Escape closes it, and it is removed once its exit has played', async () => {
   mount(tree({ trigger: 'press' }));
   click();

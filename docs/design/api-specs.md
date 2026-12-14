@@ -650,7 +650,7 @@ A toast is a `FlareView` (DOM: `FlareDiv`) around its message, with no styling o
 | `align` | `'center'` | `'start' \| 'center' \| 'end'`. |
 | `offset` | `8` | Pixels between the anchor and the bubble. |
 | `trigger` | `'auto'` | `TooltipTrigger = 'auto' \| 'press' \| 'long-press' \| 'hover' \| 'focus'`. `'auto'` is hover and focus on the web, and a long press on native. |
-| `enter` | `emerge({ distance: 6 })` | Played by the bubble when it opens. |
+| `enter` | `fade()` | Played by the bubble when it opens. |
 | `exit` | `fade()` | Played by the bubble when it closes, before it is removed. |
 | `openDelay` | `0.4` | Seconds a hover lasts, or a long press is held, before the bubble opens. |
 | `closeDelay` | `0.1` | Seconds the bubble stays once the hover or the long press has ended. |

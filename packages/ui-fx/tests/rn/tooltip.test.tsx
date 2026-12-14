@@ -386,6 +386,23 @@ test('on the web a long press that is cancelled before openDelay never opens it'
   expect(exiting()).toBe(true);
 });
 
+test('a tooltip that names no enter plays fade(): from transparent, with no movement and no shadow', () => {
+  mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+
+  const entering = reanimated.styleOf(rn.props(bubble()).style);
+  expect(entering.opacity).toBe(0);
+  expect(entering.transform).toContainEqual({ translateX: 0 });
+  expect(entering.transform).toContainEqual({ translateY: 0 });
+  // A live emerge darkens the bubble twice: with a brightness, and with an overlay child.
+  expect(entering.filter).toBeUndefined();
+  expect([...bubble().children]).toEqual([tip()!]);
+
+  act(() => reanimated.flush());
+  expect(reanimated.styleOf(rn.props(bubble()).style).opacity).toBe(1);
+  expect([...bubble().children]).toEqual([tip()!]);
+});
+
 test('without a provider the bubble is drawn in place', () => {
   const r = mount(tooltip({ trigger: 'press' }));
   fire('onTouchEnd');

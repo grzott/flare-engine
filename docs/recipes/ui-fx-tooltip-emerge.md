@@ -1,12 +1,12 @@
 # A tooltip that emerges from shadow
 
-How to tune the `emerge` preset a `@flare-engine/ui-fx` tooltip opens with, and when to switch it to the shader variant.
+How to make a `@flare-engine/ui-fx` tooltip open with the `emerge` preset in place of its default fade, and which of the preset's two variants suits the bubble.
 
 ---
 
-## The default is already an emerge
+## The default is a fade
 
-`FlareTooltip` shows `content` in a bubble beside its `children`. Out of the box the bubble enters with `emerge({ distance: 6 })` and exits with `fade()`. It has no styling of its own, so the bubble is whatever you pass as `content`.
+`FlareTooltip` shows `content` in a bubble beside its `children`. Out of the box the bubble enters and exits with `fade()`. It has no styling of its own, so the bubble is whatever you pass as `content`. To make it emerge from shadow, pass an `emerge` preset as `enter`.
 
 ```tsx
 import { FlareTooltip } from '@flare-engine/ui-fx';
@@ -15,7 +15,8 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 const styles = StyleSheet.create({
-  bubble: { padding: 8, borderRadius: 6, backgroundColor: '#1f2430' },
+  // Square corners: on native the live variant's shadow is a rectangle the size of the bubble.
+  bubble: { padding: 8, backgroundColor: '#1f2430' },
   bubbleText: { color: '#ffffff' },
 });
 
@@ -60,11 +61,13 @@ What opens the bubble is `trigger`. The default, `'auto'`, is a long press of `o
 |---|---|---|
 | What moves | The bubble's own style, a translation and a brightness, plus a shadow overlay child | A capture of the bubble, drawn by the emerge shader on the FX overlay |
 | Needs | Nothing beyond `FlareProvider` | A `FlareFxHost` above the tooltip, and on the web a rasterizer |
-| Shadow on native | A view in the shadow colour over the bubble, whose opacity animates. No angled edge | An edge that crosses the bubble along `angle` |
+| Shadow on native | A view in the shadow colour over the bubble, whose opacity animates: a rectangle the size of the bubble. No angled edge | An edge that crosses the bubble along `angle` |
 | Shadow on the web | A gradient at the preset's `angle` | The same shader as native |
 | `shadow.length`, `sheen` | Not read | The long shadow and the sheen band |
 
 So the live variant needs no host, and the shader variant is for when the moving edge has to read on native, or for the long shadow and the sheen.
+
+The shape of the bubble decides too. On native the live variant's shadow is a rectangle the size of the bubble: the view fills the element the tooltip animates, which is the wrapper around `content` and has no corner radius. It suits a square bubble, as above. Over a bubble with a `borderRadius` it shows dark square corners while the shadow is visible. The shader variant darkens the capture by its own alpha, so its shadow follows the bubble's own pixels, rounded corners included.
 
 ```tsx
 import { emerge } from '@flare-engine/ui-fx/core';

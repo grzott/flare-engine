@@ -88,9 +88,8 @@ describe('an oversized element', () => {
   const CARD = { x: 0, y: 100, width: 360, height: 64 };
 
   test('a 360x64 element at 3x with cell 4 draws at most 3,000 sprites, from larger cells', async () => {
-    const preset = disintegrate();
+    const preset = disintegrate({ maxFragments: 3000 });
     expect(preset.fragment.cell).toBe(4);
-    expect(preset.maxFragments).toBe(3000);
     // 4 px cells would be 270 by 48 of them.
     expect(Math.ceil((CARD.width * 3) / 4) * Math.ceil((CARD.height * 3) / 4)).toBe(12960);
 
@@ -320,7 +319,7 @@ describe('a 3,000-cell run', () => {
   // 60 by 50 cells of 4 px.
   const BOX = { x: 0, y: 0, width: 240, height: 200 };
 
-  const preset = disintegrate();
+  const preset = disintegrate({ maxFragments: 3000 });
   const playBox = (fx: FxRuntime): Promise<Played> =>
     play(preset, { fx, rect: BOX, pixelRatio: 1 });
 

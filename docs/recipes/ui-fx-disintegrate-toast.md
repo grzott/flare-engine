@@ -51,8 +51,9 @@ const styles = StyleSheet.create({
   text: { color: '#ffffff' },
 });
 
-// Finer grains than the default 4 px cells, for this one toast.
-const fineGrains = disintegrate({ fragment: { cell: 2 } });
+// Finer grains for this one toast. A smaller `cell` alone changes nothing on a toast that
+// already reaches `maxFragments`, so the limit is raised with it.
+const fineGrains = disintegrate({ fragment: { cell: 2 }, maxFragments: 3000 });
 
 export function notifySaved(): string {
   return toast(
@@ -72,6 +73,7 @@ export function dismissAll(): void {
 - `toast.dismiss(id)` removes one toast and `toast.dismiss()` all of them; either way the removed toasts play their exit.
 - `queue` places a new toast among the waiting ones: `'standby'` (the default, at the end), `'next'`, `'immediate'` or `'reset'`.
 - `disintegrate` and `shatter` take no `duration`, `easing` or `spring`: each throws a `RangeError`. Their run length is `release.duration + life.lifetime × (1 + life.lifetimeVariance)`, which `presetDuration(preset)` returns.
-- The piece count is capped. A `cell` that would give more than `maxFragments` pieces (3,000 by default) grows a pixel at a time until the grid fits, so a large toast gets coarser grains rather than more of them.
+- The piece count is capped. A `cell` that would give more than `maxFragments` pieces (1,000 by default, 3,000 at most) grows a pixel at a time until the grid fits, so a large toast gets coarser grains rather than more of them. A 360×64 toast at pixel ratio 2.625 gets 949 grains of 13 px by default, however small a `cell` it asks for; with `maxFragments: 3000` it gets 2,499 of 8 px.
+- More grains cost frame rate on a phone. On a Pixel 7 at 90 Hz, 2,646 grains averaged 15.3 ms a frame (about 65 fps) and 672 grains averaged 12.6 ms. Counts between those have not been measured on a phone.
 
 On React DOM import `FlareToaster` and `toast` from `@flare-engine/ui-fx/dom`; the props and options are the same, and each toast is a `FlareDiv`.

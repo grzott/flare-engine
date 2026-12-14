@@ -7,7 +7,7 @@ import { radialGlassPolygons } from './radial-glass';
 import { trianglePolygons } from './triangles';
 import type { FractureCache, FractureMesh, FracturePolygons } from './types';
 
-/** The `'cells'` cap (the default of `disintegrate`); the cell grows until the grid fits it. */
+/** The `'cells'` cap (the most `disintegrate` accepts); the cell grows until the grid fits it. */
 const MAX_CELLS = 3000;
 
 const _measure = { x: 0, y: 0, area: 0 };

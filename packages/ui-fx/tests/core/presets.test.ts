@@ -141,7 +141,7 @@ describe('defaults', () => {
       kind: 'disintegrate',
       fragment: { ...SHATTER_DEFAULTS.fragment, pattern: 'cells', cell: 4 },
       release: { ...SHATTER_DEFAULTS.release, order: 'sweep', angle: 90, duration: 0.5 },
-      maxFragments: 3000,
+      maxFragments: 1000,
     });
   });
 
@@ -839,6 +839,11 @@ describe('validation', () => {
     [
       'disintegrate fragment.count 3000',
       () => disintegrate({ fragment: { pattern: 'grid', count: 3000 } }).fragment.count,
+      3000,
+    ],
+    [
+      'disintegrate maxFragments 3000, above its default of 1000',
+      () => disintegrate({ maxFragments: 3000 }).maxFragments,
       3000,
     ],
     [

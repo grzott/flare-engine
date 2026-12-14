@@ -265,19 +265,20 @@ describe('installGlobalErrorCapture — early-error buffer', () => {
     expect(transport.seen.map((p) => p.message)).toEqual(['boot 1', 'boot 2']);
   });
 
-  test('the buffer is bounded and drops oldest first', () => {
+  test('a full buffer keeps the first bufferSize errors, in order', () => {
     const target = fakeWebTarget();
     const capture = installGlobalErrorCapture(target, { bufferSize: 2 });
 
     target.fire('error', { error: new Error('a') });
     target.fire('error', { error: new Error('b') });
     target.fire('error', { error: new Error('c') });
+    target.fire('error', { error: new Error('d') });
     expect(capture.buffered).toBe(2);
 
     const transport = recorder();
     capture.setTransport(transport);
-    // 'a' evicted — a boot loop must not grow memory without bound.
-    expect(transport.seen.map((p) => p.message)).toEqual(['b', 'c']);
+    // 'c' and 'd' dropped — in a boot loop the error that started it is the one to keep.
+    expect(transport.seen.map((p) => p.message)).toEqual(['a', 'b']);
   });
 
   test('the default buffer holds 20 errors', () => {

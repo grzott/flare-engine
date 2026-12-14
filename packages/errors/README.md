@@ -103,9 +103,10 @@ const capture = installGlobalErrorCapture(globalThis, {
 capture.uninstall();
 ```
 
-The transport can attach **after** installing. Errors raised in between are held in a small ring
-buffer (default 20, oldest dropped) and drained on attach, so the crashes that happen during boot —
-usually the interesting ones — are not lost while your reporter is still initialising:
+The transport can attach **after** installing. Errors raised in between are held in a small
+buffer (the first 20 by default; later ones are dropped) and drained on attach, so the crashes that
+happen during boot — usually the interesting ones — are not lost while your reporter is still
+initialising:
 
 ```ts
 import { installGlobalErrorCapture, createClientTransport } from '@flare-engine/errors';

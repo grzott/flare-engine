@@ -654,7 +654,7 @@ A toast is a `FlareView` (DOM: `FlareDiv`) around its message, with no styling o
 | `openDelay` | `0.4` | Seconds a hover lasts, or a long press is held, before the bubble opens. |
 | `closeDelay` | `0.1` | Seconds the bubble stays once the hover or the long press has ended. |
 
-The bubble is placed when it opens and whenever the tooltip renders, not when the anchor scrolls. Where there is a `document`, Escape closes an open bubble.
+The bubble is placed when it opens and whenever the tooltip renders, not when the anchor scrolls. It keeps its place when the new one is on the same side and less than half a layout pixel away on both axes. Where there is a `document`, Escape closes an open bubble.
 
 #### `./fx` — the snapshot-effect host
 

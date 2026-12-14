@@ -19,6 +19,8 @@ const { FlareProvider, FlareTooltip } = await import('../../src/index');
 const { Text, View } = await import('react-native');
 
 const BUBBLE = { width: 120, height: 40 };
+/** The width the bubble measures when its slot is laid out at `left`. */
+let bubbleWidth: (left: number) => number;
 // The overlay layer, in window coordinates: below a status bar, as when the provider is.
 const LAYER: RectLike = { x: 0, y: 24, width: 400, height: 800 };
 
@@ -33,7 +35,8 @@ layOutElements((element) => {
     return new DOMRect(anchorRect.x, anchorRect.y, anchorRect.width, anchorRect.height);
   }
   if (holds(element, ':scope > * > [data-testid="tip"]')) {
-    return new DOMRect(0, 0, BUBBLE.width, BUBBLE.height);
+    const { left } = rn.props(element).style as { left: number };
+    return new DOMRect(0, 0, bubbleWidth(left), BUBBLE.height);
   }
   if (holds(element, ':scope > * > * > [data-testid="tip"]')) {
     return new DOMRect(LAYER.x, LAYER.y, LAYER.width, LAYER.height);
@@ -83,6 +86,7 @@ beforeEach(() => {
   rn.reset();
   reanimated.reset();
   anchorRect = { x: 200, y: 300, width: 80, height: 30 };
+  bubbleWidth = () => BUBBLE.width;
 });
 
 afterEach(() => {
@@ -128,6 +132,31 @@ test('it flips below an anchor at the top of the layer', () => {
   mount(tree({ trigger: 'press' }));
   fire('onTouchEnd');
   expect(slotStyle().top).toBe(40 + 30 + 8 - LAYER.y);
+});
+
+test('a bubble whose width flips by a pixel with its position settles on one place', () => {
+  // Android lays views out on whole pixels, so the width of a centred bubble depends on where
+  // it starts: 193.90 puts it at 68.76, where it measures 193.52, which puts it at 68.95.
+  anchorRect = { x: 145.71, y: 300, width: 40, height: 30 };
+  bubbleWidth = (left) => (Math.abs(left - 68.76) < 0.01 ? 193.52 : 193.9);
+  mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle().left).toBeCloseTo(68.76, 5);
+  expect(slotStyle().top).toBe(300 - 8 - BUBBLE.height - LAYER.y);
+});
+
+test('an anchor that moved by a pixel moves the bubble', () => {
+  const r = mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle()).toMatchObject({ left: 180, top: 252 - LAYER.y });
+
+  anchorRect = { ...anchorRect, x: anchorRect.x + 1 };
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle()).toMatchObject({ left: 181, top: 252 - LAYER.y });
+
+  anchorRect = { ...anchorRect, y: anchorRect.y + 1 };
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle()).toMatchObject({ left: 181, top: 253 - LAYER.y });
 });
 
 test('by default a long press opens it, and lifting the finger closes it after closeDelay', () => {

@@ -99,8 +99,9 @@ function forwardPoseInto(
  *
  * With `phys[COLLIDE]` set by `initCollisionInto`, the position and rotation come from fixed
  * steps kept in `state`, which this then writes to. Any `t` in any order still gives the same
- * pose, but an earlier `t` than the last costs every step from the piece's release again, as a
- * rewind does on each frame.
+ * pose. An earlier `t` than the last, which a rewind asks for on each frame, is stepped from the
+ * piece's last checkpoint before it when `state` has room for checkpoints, and from its release
+ * when it has none.
  */
 export function fragmentPoseInto(
   state: Float32Array,

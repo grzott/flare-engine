@@ -3,7 +3,7 @@ import { createFractureCache } from '../core/fracture/cache';
 import { cellGridFor } from '../core/fracture/cells';
 import { generateFracture } from '../core/fracture/generate';
 import type { FractureMesh } from '../core/fracture/types';
-import { fragmentStateLength, initCollisionInto } from '../core/motion/collide';
+import { checkpointedStateLength, initCollisionInto } from '../core/motion/collide';
 import { initFragmentsInto, packPhysicsInto } from '../core/motion/init';
 import { PHYS_LEN, REVERSE_MODE, TOTAL } from '../core/motion/layout';
 import type { FragmentPose } from '../core/motion/pose';
@@ -24,7 +24,8 @@ export interface FragmentRun {
   mesh: FractureMesh;
   /**
    * `FRAG_STRIDE` floats per piece, in layout pixels from the element's top left corner. A
-   * colliding run has its collision block after them, which `fragmentPoseInto` writes to.
+   * colliding run has its collision block and its checkpoints after them, which
+   * `fragmentPoseInto` writes to.
    */
   state: Float32Array;
   /** The `PHYS_LEN` physics block, with `REVERSE_MODE` set for the run's direction. */
@@ -107,7 +108,9 @@ export function createFragmentRun(
   press: Vec2Out | null,
 ): FragmentRun {
   const { collide } = p.physics;
-  const state = new Float32Array(fragmentStateLength(mesh.count, collide));
+  // No piece lives longer than this, so a rewind finds a checkpoint before any time it asks for.
+  const longest = p.life.lifetime * (1 + p.life.lifetimeVariance);
+  const state = new Float32Array(checkpointedStateLength(mesh.count, collide, longest));
   initFragmentsInto(mesh, p, width, height, press, state);
   const phys = packPhysicsInto(p, new Float32Array(PHYS_LEN));
   // Anything else, an unknown word from a JSON preset included, keeps the closed form.

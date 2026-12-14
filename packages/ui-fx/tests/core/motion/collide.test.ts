@@ -1,26 +1,43 @@
 import { describe, expect, test } from 'bun:test';
-import { fragmentStateLength, initCollisionInto } from '../../../src/core/motion/collide';
+import {
+  CHECKPOINT_STEPS,
+  CHECKPOINT_STRIDE,
+  checkpointedStateLength,
+  collidePoseInto,
+  fragmentStateLength,
+  initCollisionInto,
+} from '../../../src/core/motion/collide';
 import { packPhysicsInto } from '../../../src/core/motion/init';
 import {
+  A0,
+  ADRAG,
   COLLIDE,
   DELAY,
   DRAG,
   FRAG_STRIDE,
+  GX,
   GY,
   HX,
   HY,
+  LIFE,
+  OMEGA,
   PHYS_LEN,
   REVERSE_MODE,
   SIM,
   SIM_HEADER,
+  SIM_OMEGA,
+  SIM_ROTATION,
   SIM_STEPS,
   SIM_STRIDE,
   SIM_VX,
   SIM_VY,
+  SIM_X,
   SIM_Y,
   TOTAL,
+  VX,
+  VY,
 } from '../../../src/core/motion/layout';
-import { fragmentPoseInto } from '../../../src/core/motion/pose';
+import { type FragmentPose, fragmentPoseInto } from '../../../src/core/motion/pose';
 import { type PhysicsSpec, type ShatterPreset, shatter } from '../../../src/core/presets';
 import { buildFragments, newPose, physOf, stateOf } from '../../support/motion';
 
@@ -372,4 +389,287 @@ describe("collide: 'bounds'", () => {
     expect(out.x).toBe(100);
     expect(out.y).toBe(50);
   });
+});
+
+describe('checkpointedStateLength', () => {
+  test('without collision there is nothing to checkpoint', () => {
+    expect(checkpointedStateLength(40, 'none', 3)).toBe(40 * FRAG_STRIDE);
+  });
+
+  test('a checkpoint block follows the collision block: its size, then a row per piece', () => {
+    // 1.125 s is 135 steps, so 8 checkpoints of 16 steps.
+    const row = 1 + 8 * CHECKPOINT_STRIDE;
+    expect(checkpointedStateLength(40, 'floor', 1.125)).toBe(
+      fragmentStateLength(40, 'floor') + 1 + 40 * row,
+    );
+    expect(checkpointedStateLength(40, 'bounds', 1.125)).toBe(
+      fragmentStateLength(40, 'bounds') + 1 + 40 * row,
+    );
+  });
+
+  test('a life shorter than one checkpoint keeps none', () => {
+    expect(checkpointedStateLength(40, 'floor', 0.1)).toBe(fragmentStateLength(40, 'floor') + 41);
+  });
+});
+
+/**
+ * `collidePoseInto` as it was before it kept checkpoints: an earlier `tau` than the last starts
+ * again from the release. Its buffer is `fragmentStateLength` floats.
+ */
+const releasePoseInto = (
+  state: Float32Array,
+  i: number,
+  tau: number,
+  phys: Float32Array,
+  out: FragmentPose,
+): void => {
+  const RESTITUTION = 0.35;
+  const FRICTION = 0.8;
+  const walls = phys[SIM]!;
+  const s = walls + SIM_HEADER + i * SIM_STRIDE;
+  const left = state[walls]!;
+  const top = state[walls + 1]!;
+  const right = state[walls + 2]!;
+  const bottom = state[walls + 3]!;
+  const target = Math.floor(tau * 120);
+
+  let steps = state[s + SIM_STEPS]!;
+  if (steps < 0 || target < steps) {
+    const o = i * FRAG_STRIDE;
+    state[s + SIM_X] = state[o + HX]!;
+    state[s + SIM_Y] = state[o + HY]!;
+    state[s + SIM_VX] = state[o + VX]!;
+    state[s + SIM_VY] = state[o + VY]!;
+    state[s + SIM_ROTATION] = state[o + A0]!;
+    state[s + SIM_OMEGA] = state[o + OMEGA]!;
+    steps = 0;
+  }
+  let x = state[s + SIM_X]!;
+  let y = state[s + SIM_Y]!;
+  let vx = state[s + SIM_VX]!;
+  let vy = state[s + SIM_VY]!;
+  let rotation = state[s + SIM_ROTATION]!;
+  let omega = state[s + SIM_OMEGA]!;
+
+  if (steps < target) {
+    const dvx = phys[GX]! * DT;
+    const dvy = phys[GY]! * DT;
+    const keep = phys[DRAG]! * DT < 1 ? 1 - phys[DRAG]! * DT : 0;
+    const keepSpin = phys[ADRAG]! * DT < 1 ? 1 - phys[ADRAG]! * DT : 0;
+    const restX = dvx < 0 ? -dvx : dvx;
+    const restY = dvy < 0 ? -dvy : dvy;
+    for (; steps < target; steps++) {
+      vx = Math.fround(vx * keep + dvx);
+      vy = Math.fround(vy * keep + dvy);
+      omega = Math.fround(omega * keepSpin);
+      x = Math.fround(x + vx * DT);
+      y = Math.fround(y + vy * DT);
+      rotation = Math.fround(rotation + omega * DT);
+      if (x < left || x > right) {
+        x = x < left ? left : right;
+        if (x === left ? vx < 0 : vx > 0) {
+          vx = Math.fround(-vx * RESTITUTION);
+          if (vx <= restX && vx >= -restX) vx = 0;
+          vy = Math.fround(vy * FRICTION);
+          omega = Math.fround(omega * FRICTION);
+        }
+      }
+      if (y < top || y > bottom) {
+        y = y < top ? top : bottom;
+        if (y === top ? vy < 0 : vy > 0) {
+          vy = Math.fround(-vy * RESTITUTION);
+          if (vy <= restY && vy >= -restY) vy = 0;
+          vx = Math.fround(vx * FRICTION);
+          omega = Math.fround(omega * FRICTION);
+        }
+      }
+    }
+    state[s + SIM_X] = x;
+    state[s + SIM_Y] = y;
+    state[s + SIM_VX] = vx;
+    state[s + SIM_VY] = vy;
+    state[s + SIM_ROTATION] = rotation;
+    state[s + SIM_OMEGA] = omega;
+  }
+  state[s + SIM_STEPS] = steps;
+
+  const rest = tau - steps * DT;
+  x += vx * rest;
+  y += vy * rest;
+  out.x = x < left ? left : x > right ? right : x;
+  out.y = y < top ? top : y > bottom ? bottom : y;
+  out.rotation = rotation + omega * rest;
+};
+
+describe('checkpoints', () => {
+  type Walls = Exclude<PhysicsSpec['collide'], 'none'>;
+
+  /**
+   * The run of `from` in a buffer with `extra` more floats than `fragmentStateLength`, which
+   * `initCollisionInto` turns into checkpoints.
+   */
+  const withRoom = (from: Built, collide: Walls, extra: number): Built => {
+    const rows = from.count * FRAG_STRIDE;
+    const state = new Float32Array(fragmentStateLength(from.count, collide) + extra);
+    state.set(from.state.subarray(0, rows));
+    const phys = Float32Array.from(from.phys);
+    initCollisionInto(collide, from.count, W, H, state, phys);
+    return { state, phys, count: from.count };
+  };
+
+  /** `from` with a checkpoint each `CHECKPOINT_STEPS` steps of a life of `seconds`. */
+  const checkpointed = (from: Built, collide: Walls, seconds: number): Built =>
+    withRoom(
+      from,
+      collide,
+      checkpointedStateLength(from.count, collide, seconds) -
+        fragmentStateLength(from.count, collide),
+    );
+
+  /** Checkpoints per piece that `run` has room for. */
+  const keptBy = (run: Built): number =>
+    run.state[run.phys[SIM]! + SIM_HEADER + run.count * SIM_STRIDE] ?? 0;
+
+  test('initCollisionInto keeps as many checkpoints per piece as the buffer has room for', () => {
+    const plain = dropped('floor', 100, 50, 120, 0);
+    expect(keptBy(plain)).toBe(0);
+    // 3 s is 360 steps.
+    expect(keptBy(checkpointed(plain, 'floor', 3))).toBe(22);
+    // One float short of a third checkpoint.
+    expect(keptBy(withRoom(plain, 'floor', 2 + 3 * CHECKPOINT_STRIDE - 1))).toBe(2);
+    expect(keptBy(withRoom(plain, 'floor', 2 + 3 * CHECKPOINT_STRIDE))).toBe(3);
+    expect(keptBy(withRoom(plain, 'floor', 1))).toBe(0);
+  });
+
+  test('a buffer used before starts its next run with no checkpoint taken', () => {
+    const run = checkpointed(dropped('floor', 100, 50, 120, 0), 'floor', 3);
+    const fresh = checkpointed(dropped('floor', 200, 50, 120, 0), 'floor', 3);
+    const out = newPose();
+    fragmentPoseInto(run.state, 0, 2.9, run.phys, out);
+    // The same buffer, for a piece dropped from somewhere else.
+    run.state[HX] = 200;
+    initCollisionInto('floor', 1, W, H, run.state, run.phys);
+    fragmentPoseInto(run.state, 0, 2.9, run.phys, out);
+    expect(fragmentPoseInto(run.state, 0, 1.37, run.phys, out)).toEqual(
+      fragmentPoseInto(fresh.state, 0, 1.37, fresh.phys, newPose()),
+    );
+  });
+
+  // Each step rounds with Math.fround six times, and three more times on a contact. This piece
+  // slides sideways with no gravity and a floor has no side walls, so it never makes one.
+  const sliding = (life: number): Built => {
+    const run = dropped('floor', 100, 50, 120, 0, 2);
+    run.state[LIFE] = life;
+    run.phys[GY] = 0;
+    run.phys[TOTAL] = life;
+    run.phys[REVERSE_MODE] = 1;
+    return run;
+  };
+
+  /** The steps each frame of the rewind `run` takes for its one piece, at 90 frames a second. */
+  const stepsPerFrame = (run: Built): number[] => {
+    const round = Math.fround;
+    const out = newPose();
+    const steps: number[] = [];
+    let calls = 0;
+    Math.fround = (value: number): number => {
+      calls++;
+      return round(value);
+    };
+    try {
+      const frames = Math.round(run.phys[TOTAL]! * 90);
+      for (let frame = 0; frame <= frames; frame++) {
+        calls = 0;
+        fragmentPoseInto(run.state, 0, frame / 90, run.phys, out);
+        steps.push(calls / 6);
+      }
+    } finally {
+      Math.fround = round;
+    }
+    return steps;
+  };
+
+  test('a frame of a rewind steps less than one checkpoint spacing, however long the run', () => {
+    for (const life of [3, 12]) {
+      const steps = stepsPerFrame(checkpointed(sliding(life), 'floor', life));
+      // The first frame is the end of the run: every step of it, which takes the checkpoints.
+      expect(steps[0]).toBe(life * 120);
+      const later = steps.slice(1);
+      expect(Math.max(...later)).toBeLessThan(CHECKPOINT_STEPS);
+      // Not because nothing is stepped at all.
+      expect(Math.max(...later)).toBeGreaterThan(0);
+    }
+  });
+
+  test('without room for checkpoints each frame of a rewind steps from the release', () => {
+    const steps = stepsPerFrame(sliding(3));
+    expect(steps[0]).toBe(360);
+    // 3 − 1/90 s is 358.67 steps.
+    expect(steps[1]).toBe(358);
+    expect(steps[135]).toBe(180);
+  });
+
+  test('past the last checkpoint a frame steps on from it', () => {
+    // Checkpoints for the first second of three: the last is at 112 steps.
+    const steps = stepsPerFrame(checkpointed(sliding(3), 'floor', 1));
+    expect(steps[1]).toBe(358 - 112);
+    // The last third of the rewind is the first second of the run.
+    expect(Math.max(...steps.slice(181))).toBeLessThan(CHECKPOINT_STEPS);
+  });
+
+  /** Times from 0 to `life`: forward in uneven frames, backward, then in no order. */
+  const timesWithin = (life: number): number[] => {
+    const times: number[] = [];
+    for (let t = 0; t <= life; t += 0.0137) times.push(t);
+    for (let t = life; t >= 0; t -= 0.0111) times.push(t);
+    let seed = 7;
+    for (let n = 0; n < 400; n++) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      times.push((seed / 2147483648) * life);
+    }
+    // On a step, and on a checkpoint.
+    for (const steps of [0, 1, 15, 16, 17, 32, 160, 352, 359, 360]) times.push(steps / 120);
+    return times;
+  };
+
+  for (const collide of ['floor', 'bounds'] as const) {
+    test(`'${collide}' poses equal those stepped from the release, at any time in any order`, () => {
+      const life = 3;
+      const p = shatter({ physics: { collide }, life: { lifetime: life, lifetimeVariance: 0 } });
+      const reference = built(p);
+      const count = Math.min(reference.count, 12);
+      const times = timesWithin(life);
+      const want = newPose();
+      const got = newPose();
+      // Checkpoints for the whole life, for the first third of it, and none.
+      const runs = [
+        checkpointed(reference, collide, life),
+        checkpointed(reference, collide, 1),
+        withRoom(reference, collide, 0),
+      ];
+      expect(runs.map(keptBy)).toEqual([22, 7, 0]);
+
+      const different: string[] = [];
+      let onFloor = 0;
+      for (const run of runs) {
+        for (let i = 0; i < count; i++) {
+          for (const tau of times) {
+            releasePoseInto(reference.state, i, tau, reference.phys, want);
+            collidePoseInto(run.state, i, tau, run.phys, got);
+            if (
+              !Object.is(got.x, want.x) ||
+              !Object.is(got.y, want.y) ||
+              !Object.is(got.rotation, want.rotation)
+            ) {
+              different.push(`piece ${i} at ${tau} with ${keptBy(run)} checkpoints`);
+            }
+            if (want.y === H) onFloor++;
+          }
+        }
+      }
+      expect(different).toEqual([]);
+      // The pieces do land, so the steps compared include contacts.
+      expect(onFloor).toBeGreaterThan(times.length);
+    });
+  }
 });

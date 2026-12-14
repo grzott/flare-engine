@@ -200,7 +200,8 @@ describe('createFragmentRun', () => {
   test('a colliding run carries its collision block and keeps every piece above the floor', () => {
     const p = shatter({ physics: { collide: 'floor' }, life: { lifetime: 3 } });
     const run = createFragmentRun(p, mesh, 100, 40, -1, null);
-    expect(run.state).toHaveLength(fragmentStateLength(mesh.count, 'floor'));
+    // A checkpoint each 16 steps of the longest life: 3 × 1.25 s is 450 steps.
+    expect(run.state).toHaveLength(fragmentStateLength(mesh.count, 'floor') + 1 + mesh.count * 169);
     expect(run.phys[COLLIDE]).toBe(1);
     expect(run.phys[SIM]).toBe(mesh.count * FRAG_STRIDE);
     const out = newPose();

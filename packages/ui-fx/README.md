@@ -319,7 +319,7 @@ while it plays `exit`. They differ in how the other rows close the gap:
 | | Peer | How the gap closes |
 |---|---|---|
 | `FlareFlatList` (`.`) | `react-native-reanimated` | Reanimated's `Animated.FlatList` with `LinearTransition`, single column only. On react-native-web a plain `FlatList`: the gap closes at once |
-| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.1 | At once, unless you configure a layout animation for that update, such as `LayoutAnimation.configureNext`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
+| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.1 | At once, when the removed row is released: the row plays its exit first. The release is an update of the list's own, and the adapter has no callback for it. For rows that slide into the gap use `FlareLegendList` or a single-column `FlareFlatList`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
 | `FlareLegendList` (`./legend-list`) | `@legendapp/list` >= 3.7.2, `react-native-reanimated` | `itemLayoutAnimation`, which defaults to Reanimated's `LinearTransition` |
 
 `FlareLegendList` renders the `AnimatedLegendList` of `@legendapp/list/reanimated` and takes `data`
@@ -432,6 +432,25 @@ What the rows do and do not show:
 - `press` was played as an enter and through `play()`. The `press` prop, driven by a pointer, is
   not part of the run.
 - `FlareFlashList` and `FlareLegendList` are not in the fixtures.
+
+### Where a snapshot effect draws
+
+A snapshot effect draws on the canvas of its `FlareFxHost`, and the toasts and tooltips are drawn
+elsewhere. So the order the two stack in depends on the platform:
+
+- **React Native.** `FlareProvider` renders its overlay layer, with the toasts and tooltips in it,
+  above its children, and `FlareFxHost` is one of those children. So the shards of a toast that
+  leaves fly behind the toasts and tooltips still showing, and above the rest of the screen. Seen
+  on Android ([#679](https://github.com/grzott/flare-engine/issues/679)). iOS renders the same
+  tree and has not been run.
+- **React DOM.** Read from the source, not checked in a browser. The host's canvas is a fixed
+  element appended to `document.body` with no `z-index`, and the toaster's stack and the tooltip's
+  bubble take the largest `z-index` there is. So the shards should draw behind the toasts and
+  tooltips here too. A page element with a positive `z-index` should draw over the shards as well.
+- **react-native-web.** Read from the source, not checked in a browser. The overlay layer is a
+  view inside the app's root, and the canvas is appended to `document.body` after it. A
+  react-native-web view has a `z-index` of 0, so the shards should draw above the toasts and
+  tooltips, unlike on native.
 
 ## Peer dependencies
 

@@ -33,6 +33,8 @@ Where it is mounted matters twice:
 - The stack is drawn in the overlay layer of the nearest `FlareProvider`, so it sits above the app whatever its place in the tree.
 - The toasts play their snapshot presets on the `FlareFxHost` above the **toaster**. A toaster mounted outside the host has none, and falls back.
 
+The grains are drawn on the host's canvas, not in the overlay layer. On React Native the overlay layer is above the provider's children, and the host is one of them, so the grains of a toast that leaves fly behind the toasts and tooltips still showing, and above the rest of the screen. That was seen on Android; iOS has not been run. On the web the order is read from the source, not checked in a browser: on React DOM the toasts and tooltips take the largest `z-index`, so the grains should fly behind them, and on react-native-web the canvas is appended to `document.body` after the app's root, so they should fly above them.
+
 A native modal covers that overlay layer. `FlareModal` therefore carries a provider and a host of its own: a toaster that should show over a modal is mounted inside it.
 
 ---

@@ -56,3 +56,54 @@ test('without recycleItems a row scrolled to is mounted anew', () => {
   expect(scrolled(false)).toBe('c');
   expect(rowMounts).toBe(2);
 });
+
+/** Renders a list of `data` and records each `renderItem` call as `<id>` or `<index>:<id>`. */
+const recorded = (readsIndex: boolean) => {
+  const calls: string[] = [];
+  const of = (data: Item[], extraData?: unknown): ReactNode => (
+    <AnimatedLegendList
+      data={data}
+      keyExtractor={keyOf}
+      extraData={extraData}
+      renderItem={(info: { item: Item; index: number }) => {
+        calls.push(readsIndex ? `${info.index}:${info.item.id}` : info.item.id);
+        return <i data-row={info.item.id} />;
+      }}
+    />
+  );
+  return { calls, of };
+};
+
+test('a row whose item is the one it had is not rendered again, though data and renderItem are new', () => {
+  const [a, b] = items('a', 'b') as [Item, Item];
+  const { calls, of } = recorded(false);
+  const r = mount(of([a, b]));
+  r.rerender(of([a, b]));
+  expect(calls).toEqual(['a', 'b']);
+
+  r.rerender(of([a, { id: 'b' }]));
+  expect(calls).toEqual(['a', 'b', 'b']);
+});
+
+test('a new extraData renders every row again, and the same one renders none', () => {
+  const data = items('a', 'b');
+  const extraData = {};
+  const { calls, of } = recorded(false);
+  const r = mount(of(data, extraData));
+  r.rerender(of(data, extraData));
+  expect(calls).toEqual(['a', 'b']);
+
+  r.rerender(of(data, {}));
+  expect(calls).toEqual(['a', 'b', 'a', 'b']);
+});
+
+test('a row whose index changed is rendered again only when renderItem read the index', () => {
+  const [a, b] = items('a', 'b') as [Item, Item];
+  const blind = recorded(false);
+  mount(blind.of([a, b])).rerender(blind.of([b]));
+  expect(blind.calls).toEqual(['a', 'b']);
+
+  const reading = recorded(true);
+  mount(reading.of([a, b])).rerender(reading.of([b]));
+  expect(reading.calls).toEqual(['0:a', '1:b', '0:b']);
+});

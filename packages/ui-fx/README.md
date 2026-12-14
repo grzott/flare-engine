@@ -325,6 +325,20 @@ while it plays `exit`. They differ in how the other rows close the gap:
 `FlareLegendList` renders the `AnimatedLegendList` of `@legendapp/list/reanimated` and takes `data`
 and `renderItem`, not `children`. On React DOM the keyed list is `FlareList` from `./dom`.
 
+Legend List renders a row again only when its item, its key or `extraData` changes, so
+`FlareLegendList` gives the list an `extraData` of its own, which changes when a row arrives,
+starts to exit or is released, and when your `extraData` changes. Your `renderItem` and
+`overrideItemLayout` are still given your `extraData`.
+
+With `recycleItems` and an `itemLayoutAnimation`, the container of a removed row can be reused at
+once for a row further down, and the layout animation then moves it across the list from the
+removed row's place. This was seen on a Pixel 7 with Legend List 3.8.0
+([#876](https://github.com/grzott/flare-engine/issues/876)). The adapter cannot prevent it: Legend
+List picks the container for a row and applies `itemLayoutAnimation` to it, and the adapter sets
+only the list's props. Legend List 3.9.2 leaves the layout animation off a container in the render
+where its row changes; `FlareLegendList` has not been run on a device with that version. Leaving
+`recycleItems` off avoids it, since a container is then never given another row.
+
 ## Recipes
 
 Task-sized guides, each with code that is typechecked against this package's source by

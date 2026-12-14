@@ -155,7 +155,7 @@ test('the first frame of the overlay hides the element through its driver', asyn
   const r = mount(
     underHost(
       <FlarePresence>
-        <FlareView testID="row" exit={shatter()} holdSpace />
+        <FlareView key="row" testID="row" exit={shatter()} holdSpace />
       </FlarePresence>,
     ),
   );

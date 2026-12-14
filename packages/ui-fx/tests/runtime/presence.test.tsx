@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from 'bun:test';
-import { act, type ReactNode, useEffect } from 'react';
+import { afterEach, expect, spyOn, test } from 'bun:test';
+import { act, type ReactNode, useEffect, useState } from 'react';
 import { FlarePresence, usePresence } from '../../src/runtime/presence';
 import { createDiscardedTransition } from '../support/discarded-transition';
 import {
@@ -203,31 +203,39 @@ test('removed text leaves at once: only an element can be kept', () => {
   expect(mounts).toEqual(['a']);
 });
 
-// `Children.toArray` gives an element without a key one from its place among its siblings, so
-// the presence tells it apart and keeps it as it keeps a keyed child.
-test('a removed element without a key is kept by its place, until its release runs', () => {
-  const tree = (show: boolean): ReactNode => (
-    <FlarePresence>
-      {show ? <Item id="a" /> : null}
-      <Item id="b" />
-    </FlarePresence>
-  );
-  const r = mount(tree(true));
+// `Children.toArray` gives an element without a key one from its place among its siblings, which
+// says nothing of which element it is, so the presence does not keep it.
+test('a removed element without a key unmounts at once and warns once', () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const tree = (show: boolean): ReactNode => (
+      <FlarePresence>
+        {show ? <Item id="a" /> : null}
+        <Item id="b" />
+      </FlarePresence>
+    );
+    const r = mount(tree(true));
+    r.rerender(tree(true));
+    expect(warn).not.toHaveBeenCalled();
 
-  r.rerender(tree(false));
-  expect(ids(r)).toEqual(['a', 'b']);
-  expect(presentOf(r, 'a')).toBe('false');
-  expect(presentOf(r, 'b')).toBe('true');
-  expect(unmounts).toEqual([]);
+    r.rerender(tree(false));
+    expect(ids(r)).toEqual(['b']);
+    expect(presentOf(r, 'b')).toBe('true');
+    expect(unmounts).toEqual(['a']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('`key`');
 
-  release('a');
-  expect(ids(r)).toEqual(['b']);
-  expect(unmounts).toEqual(['a']);
+    r.rerender(tree(true));
+    r.rerender(tree(false));
+    expect(ids(r)).toEqual(['b']);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+  }
 });
 
-// Only a release lets a removed child go. A child that reads no presence never asks for one, so
-// it stays for as long as the presence does.
-test('a removed child that never calls usePresence stays mounted until the presence unmounts', () => {
+// Only a reader can ask for a release, so a removed child with none has nothing to wait for.
+test('a removed child that never calls usePresence unmounts at once', () => {
   const tree = (show: boolean): ReactNode => (
     <FlarePresence>
       {show ? <div key="plain" data-id="plain" /> : null}
@@ -238,12 +246,60 @@ test('a removed child that never calls usePresence stays mounted until the prese
   const plain = r.container.querySelector('[data-id="plain"]');
 
   r.rerender(tree(false));
-  r.rerender(tree(false));
-  expect(ids(r)).toEqual(['plain', 'a']);
-  expectSameNode(r.container.querySelector('[data-id="plain"]'), plain);
+  expect(ids(r)).toEqual(['a']);
+  expect(mounts).toEqual(['a']);
 
-  r.rerender(null);
-  expect(ids(r)).toEqual([]);
+  r.rerender(tree(true));
+  expect(ids(r)).toEqual(['plain', 'a']);
+  expectNotSameNode(r.container.querySelector('[data-id="plain"]'), plain);
+});
+
+let setInner: (show: boolean) => void = () => {};
+
+function Shell(): ReactNode {
+  const [show, set] = useState(true);
+  setInner = set;
+  return <div data-id="shell">{show ? <Item id="inner" /> : null}</div>;
+}
+
+const shelled = (show: boolean): ReactNode => (
+  <FlarePresence>
+    {show ? <Shell key="shell" /> : null}
+    <Item key="a" id="a" />
+  </FlarePresence>
+);
+
+test('a kept child whose only reader unmounts is released then', () => {
+  const r = mount(shelled(true));
+
+  r.rerender(shelled(false));
+  expect(ids(r)).toEqual(['shell', 'inner', 'a']);
+  expect(presentOf(r, 'inner')).toBe('false');
+
+  act(() => setInner(false));
+  expect(ids(r)).toEqual(['a']);
+  expect(unmounts).toEqual(['inner']);
+});
+
+test('a child removed in the update that unmounts its only reader unmounts at once', () => {
+  const r = mount(shelled(true));
+
+  act(() => {
+    setInner(false);
+    r.rerender(shelled(false));
+  });
+  expect(ids(r)).toEqual(['a']);
+  expect(unmounts).toEqual(['inner']);
+});
+
+test('a present child whose only reader unmounts stays', () => {
+  const r = mount(shelled(true));
+
+  act(() => setInner(false));
+  expect(ids(r)).toEqual(['shell', 'a']);
+
+  r.rerender(shelled(false));
+  expect(ids(r)).toEqual(['a']);
 });
 
 const { Transitions, transitionTo, tick } = createDiscardedTransition((shown) => list(...shown));

@@ -8,6 +8,10 @@ import type { LocaleCode } from './types.js';
  * The sign of the count is ignored, and a non-integer count follows CLDR's
  * visible-fraction rules: a JS number shows fraction digits only when it is
  * not an integer, so CLDR's `v = 0` is `Number.isInteger(n)`.
+ *
+ * Whole millions: in `fr`, `es`, `it`, `pt` and `pt-PT` a count that is a
+ * non-zero integer multiple of 1,000,000 is `many` ("1 million de joueurs").
+ * Every other count in those locales keeps the category of the base rule.
  */
 
 export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
@@ -19,6 +23,15 @@ const ENGLISH: PluralRule = (n) => (n === 1 ? 'one' : 'other');
 
 // CLDR `i = 0,1`: the integer part decides, so 0.5 and 1.5 are `one`.
 const FRENCH: PluralRule = (n) => (n < 2 ? 'one' : 'other');
+
+// CLDR `i != 0 and i % 1000000 = 0 and v = 0`. A zero remainder implies an integer.
+const withWholeMillions =
+  (base: PluralRule): PluralRule =>
+  (n) =>
+    n !== 0 && n % 1_000_000 === 0 ? 'many' : base(n);
+
+const ENGLISH_MILLIONS = withWholeMillions(ENGLISH);
+const FRENCH_MILLIONS = withWholeMillions(FRENCH);
 
 const POLISH: PluralRule = (n) => {
   if (!Number.isInteger(n)) return 'other';
@@ -56,11 +69,11 @@ const JAPANESE: PluralRule = () => 'other';
 const RULES: Record<string, PluralRule> = {
   en: ENGLISH,
   de: ENGLISH,
-  es: ENGLISH,
-  fr: FRENCH,
-  it: ENGLISH,
-  pt: FRENCH,
-  'pt-pt': ENGLISH,
+  es: ENGLISH_MILLIONS,
+  fr: FRENCH_MILLIONS,
+  it: ENGLISH_MILLIONS,
+  pt: FRENCH_MILLIONS,
+  'pt-pt': ENGLISH_MILLIONS,
   nl: ENGLISH,
   pl: POLISH,
   ru: RUSSIAN,
@@ -85,7 +98,8 @@ function ruleFor(locale: LocaleCode): PluralRule {
  * Plural category of `n` in `locale`. The sign of `n` is ignored, a
  * non-integer follows CLDR's visible-fraction rules, and `NaN` or an infinity
  * is `other`. A region with its own entry (`pt-PT`) is looked up before its
- * language; an unknown locale uses the English rule.
+ * language; an unknown locale uses the English rule. In `fr`, `es`, `it`, `pt`
+ * and `pt-PT` a non-zero whole multiple of 1,000,000 is `many`.
  */
 export function pluralCategory(locale: LocaleCode, n: number): PluralCategory {
   if (!Number.isFinite(n)) return 'other';

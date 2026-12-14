@@ -45,6 +45,46 @@ describe('pluralCategory', () => {
   });
 });
 
+describe('pluralCategory: whole millions', () => {
+  // [locale, category of 0]: CLDR's `one` covers 0 in fr and pt only.
+  const MILLIONS_LOCALES = [
+    ['fr', 'one'],
+    ['es', 'other'],
+    ['it', 'other'],
+    ['pt', 'one'],
+    ['pt-PT', 'other'],
+  ] as const;
+
+  for (const [locale, zero] of MILLIONS_LOCALES) {
+    test(`${locale}: a non-zero whole multiple of 1,000,000 → many`, () => {
+      expect(pluralCategory(locale, 1_000_000)).toBe('many');
+      expect(pluralCategory(locale, 2_000_000)).toBe('many');
+      expect(pluralCategory(locale, -1_000_000)).toBe('many');
+    });
+
+    test(`${locale}: 0, 999,999 and 1,000,000.5 keep their category`, () => {
+      expect(pluralCategory(locale, 0)).toBe(zero);
+      expect(pluralCategory(locale, 999_999)).toBe('other');
+      expect(pluralCategory(locale, 1_000_000.5)).toBe('other');
+    });
+  }
+
+  test('en and de have no many: 1,000,000 → other', () => {
+    expect(pluralCategory('en', 1_000_000)).toBe('other');
+    expect(pluralCategory('de', 1_000_000)).toBe('other');
+  });
+
+  test('nl and an unknown locale keep the English rule at 1,000,000', () => {
+    expect(pluralCategory('nl', 1_000_000)).toBe('other');
+    expect(pluralCategory('xx', 1_000_000)).toBe('other');
+  });
+
+  test('a region without its own entry inherits the rule', () => {
+    expect(pluralCategory('fr_CA', 1_000_000)).toBe('many');
+    expect(pluralCategory('pt-BR', 1_000_000)).toBe('many');
+  });
+});
+
 // Every key of the RULES table in src/plurals.ts.
 const SUPPORTED = [
   'en',

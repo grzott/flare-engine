@@ -37,6 +37,22 @@ describe('formatMessage', () => {
     expect(formatMessage(tpl, { n: 7 }, 'en')).toBe('7');
   });
 
+  test('plural: French whole million takes the `many` branch', () => {
+    const tpl = '{n, plural, one {# joueur} many {# de joueurs} other {# joueurs}}';
+    expect(formatMessage(tpl, { n: 1_000_000 }, 'fr')).toBe('1000000 de joueurs');
+    expect(formatMessage(tpl, { n: 999_999 }, 'fr')).toBe('999999 joueurs');
+  });
+
+  test('plural: an exact branch wins over `many`', () => {
+    const tpl = '{n, plural, =1000000 {un million} many {# de joueurs} other {# joueurs}}';
+    expect(formatMessage(tpl, { n: 1_000_000 }, 'fr')).toBe('un million');
+  });
+
+  test('plural: French whole million takes `other` when the message has no `many`', () => {
+    const tpl = '{n, plural, one {# joueur} other {# joueurs}}';
+    expect(formatMessage(tpl, { n: 1_000_000 }, 'fr')).toBe('1000000 joueurs');
+  });
+
   test('plural with a missing or non-numeric count takes `other` and renders # empty', () => {
     const tpl = '{n, plural, one {# item} other {# items}}';
     expect(formatMessage(tpl, {}, 'en')).toBe(' items');

@@ -14,7 +14,7 @@ export interface ToastStackOptions {
 
 /**
  * Write the y (top edge) of each of the first `count` toasts to `out` and return how many are
- * visible: `count` capped by `o.visible`.
+ * visible: `count` capped by `o.visible`. A `NaN` `o.visible` counts as 0.
  *
  * Toast 0 is the one nearest the viewport edge; later ones stack away from it, downward for the
  * top positions and upward for the bottom ones. A toast past the visible count is not given a
@@ -36,7 +36,8 @@ export function layoutToastStackInto(
       `layoutToastStackInto: count ${count} exceeds heights (${heights.length}) or out (${out.length})`,
     );
   }
-  const visible = Math.max(0, Math.min(count, Math.floor(o.visible)));
+  // `|| 0` turns a NaN `visible` into 0; without it the NaN passes through min and max.
+  const visible = Math.max(0, Math.min(count, Math.floor(o.visible) || 0));
   const fromTop = o.position === 'top' || o.position === 'top-left' || o.position === 'top-right';
 
   // `edge` is the side of the current slot that faces the viewport edge: its top when stacking

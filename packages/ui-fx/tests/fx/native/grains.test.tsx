@@ -189,7 +189,10 @@ describe('the grains of a run', () => {
     frame(0);
     frame(0.2);
 
-    expect(atlasProp<string>('blendMode')).toBe('modulate');
+    expect(atlasProp<string>('colorBlendMode')).toBe('modulate');
+    // `blendMode` would be the blend of the draw onto the canvas, not of the colours (#873).
+    expect(atlasProp<unknown>('blendMode')).toBeUndefined();
+    expect(atlasProp<unknown>('paint')).toBeUndefined();
     const tints = colors();
     expect(tints).toHaveLength(SPRITE_POOL_CAPACITY);
     const count = drawn();

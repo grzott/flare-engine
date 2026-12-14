@@ -1,4 +1,12 @@
-import { ImageShader, type SkImage, Vertices } from '@shopify/react-native-skia';
+import {
+  FilterMode,
+  MipmapMode,
+  type SkImage,
+  Skia,
+  type SkPaint,
+  TileMode,
+  Vertices,
+} from '@shopify/react-native-skia';
 import { type ComponentType, type ReactNode, useLayoutEffect, useMemo } from 'react';
 import {
   type SharedValue,
@@ -44,8 +52,8 @@ interface ShardVerticesProps {
   textures: Point[];
   indices: number[];
   colors: SharedValue<Float32Array[]>;
-  blendMode: 'multiply';
-  children?: ReactNode;
+  blendMode: 'modulate';
+  paint: SkPaint;
 }
 
 // The workspace builds against an older RN-Skia than the peer floor, 2.14, which types `colors`
@@ -103,6 +111,22 @@ function shardGeometry(mesh: FractureMesh, rect: RectLike, image: FxImage): Shar
 }
 
 /**
+ * The paint a shard layer draws with: the capture as its shader, in image pixels as the texture
+ * coordinates are, and nothing past its edge. `captureView` puts an `SkImage` in `handle`.
+ */
+function shardPaint(image: FxImage): SkPaint {
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  const capture = image.handle as SkImage | null;
+  if (capture !== null) {
+    paint.setShader(
+      capture.makeShaderOptions(TileMode.Decal, TileMode.Decal, FilterMode.Linear, MipmapMode.None),
+    );
+  }
+  return paint;
+}
+
+/**
  * The shards of one run, drawn as textured triangles straight from the capture (C43): nothing is
  * baked, and no pool sprite is used.
  */
@@ -115,6 +139,7 @@ function ShardLayer({
   const { rect, image, hidden, held, startTime, progress, direction } = run;
   const { mesh, state, phys, delay, duration } = fragments;
   const geometry = useMemo(() => shardGeometry(mesh, rect, image), [mesh, rect, image]);
+  const paint = useMemo(() => shardPaint(image), [image]);
   const { home } = geometry;
   const { count, vertexStart } = mesh;
   const total = vertexStart[count]!;
@@ -192,12 +217,12 @@ function ShardLayer({
       textures={geometry.textures}
       indices={geometry.indices}
       colors={colors}
-      // With an image shader, `modulate` and the default blend draw nothing (C43).
-      blendMode="multiply"
-    >
-      {/* `captureView` puts an `SkImage` in `handle`. */}
-      <ImageShader image={image.handle as SkImage | null} />
-    </ShardVertices>
+      // How a vertex colour meets the capture: the capture's own colour, at the piece's alpha.
+      // RN-Skia would set this blend on the paint of the draw too, where `modulate` draws
+      // nothing on a clear canvas. Given a `paint`, it uses that one as it is (C43).
+      blendMode="modulate"
+      paint={paint}
+    />
   );
 }
 

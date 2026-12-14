@@ -11,6 +11,7 @@ import {
   useRSXformBuffer,
 } from '@shopify/react-native-skia';
 import {
+  type ComponentProps,
   type ComponentType,
   type Dispatch,
   memo,
@@ -305,6 +306,11 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
   };
 }
 
+// The workspace builds against an older RN-Skia than the peer floor, 2.14, whose `<Atlas>` has
+// no `colorBlendMode` in its types.
+const SpriteAtlas: ComponentType<ComponentProps<typeof Atlas> & { colorBlendMode: 'modulate' }> =
+  Atlas;
+
 /** The pool's one `<Atlas>`. Its props never change, so it mounts once and never re-renders. */
 const PoolAtlas = memo(function PoolAtlas({
   pool,
@@ -336,13 +342,15 @@ const PoolAtlas = memo(function PoolAtlas({
     color[3] = buffer[o + 3]!;
   });
   return (
-    <Atlas
+    <SpriteAtlas
       image={image}
       sprites={sprites}
       transforms={xforms}
       colors={tints}
-      // The native default, dstOver, would ignore the colours.
-      blendMode="modulate"
+      // How a sprite takes its colour: the native default, dstOver, would ignore the colours.
+      // `blendMode` is not that. It is the blend of the draw itself, and `modulate` there draws
+      // nothing on a clear canvas.
+      colorBlendMode="modulate"
     />
   );
 });

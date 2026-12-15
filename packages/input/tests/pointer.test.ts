@@ -129,6 +129,21 @@ describe('Pointer', () => {
     expect(p.delta).toEqual({ x: 3, y: 4 });
   });
 
+  it('a release and a new press in one frame keep only the movement before the release', () => {
+    const p = createPointer();
+    pointerDown(p, 10, 20);
+    resetPointerFrame(p);
+
+    pointerMove(p, 13, 24);
+    pointerUp(p, 15, 27);
+    pointerDown(p, 400, 300);
+    expect(p.delta).toEqual({ x: 5, y: 7 });
+    expect(p.position).toEqual({ x: 400, y: 300 });
+    expect(p.isDown).toBe(true);
+    expect(p.justPressed).toBe(true);
+    expect(p.justReleased).toBe(true);
+  });
+
   it('pointerUp without a prior pointerDown still sets justReleased', () => {
     const p = createPointer();
     pointerUp(p, 10, 20);

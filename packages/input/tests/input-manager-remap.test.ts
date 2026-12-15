@@ -204,6 +204,32 @@ describe('InputManager gamepad remap', () => {
     expect(input.gamepad(0).buttons[1]?.justReleased).toBe(true);
   });
 
+  test('an axis is clamped after its remap scale is applied', () => {
+    const input = new InputManager();
+    input.setGamepadDeadZone(0);
+    input.setGamepadRemap(0, {
+      buttons: [0],
+      axes: [
+        { index: 0, invert: false, scale: 2 },
+        { index: 0, invert: true, scale: 2 },
+      ],
+    });
+    const source = queueSource([
+      [makeSnapshot([false], [0.25])],
+      [makeSnapshot([false], [0.5])],
+      [makeSnapshot([false], [0.75])],
+      [makeSnapshot([false], [1])],
+      [makeSnapshot([false], [-0.75])],
+    ]);
+    const expected = [0.5, 1, 1, 1, -1];
+    for (let i = 0; i < expected.length; i++) {
+      input.pollGamepads(source);
+      expect(input.gamepad(0).axes[0]).toBe(expected[i] as number);
+      expect(input.gamepad(0).axes[1]).toBe(-(expected[i] as number));
+      input.update();
+    }
+  });
+
   test('pollGamepads does one Map lookup per pad', () => {
     const input = new InputManager();
     input.setGamepadRemap(0, swap);

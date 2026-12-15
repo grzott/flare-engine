@@ -304,6 +304,36 @@ describe('installGlobalErrorCapture — early-error buffer', () => {
     expect(transport.seen.length).toBe(0);
   });
 
+  test('a NaN bufferSize disables buffering like a negative value', () => {
+    const target = fakeWebTarget();
+    const capture = installGlobalErrorCapture(target, { bufferSize: Number.NaN });
+    target.fire('error', { error: new Error('dropped') });
+    expect(capture.buffered).toBe(0);
+
+    const transport = recorder();
+    capture.setTransport(transport);
+    expect(transport.seen.length).toBe(0);
+  });
+
+  test('an Infinity bufferSize never drops an error', () => {
+    const target = fakeWebTarget();
+    const capture = installGlobalErrorCapture(target, {
+      bufferSize: Number.POSITIVE_INFINITY,
+    });
+
+    // Well past the default of 20, so a fallback to it would show.
+    const messages: string[] = [];
+    for (let i = 1; i <= 100; i++) {
+      messages.push(`boot ${i}`);
+      target.fire('error', { error: new Error(`boot ${i}`) });
+    }
+    expect(capture.buffered).toBe(100);
+
+    const transport = recorder();
+    capture.setTransport(transport);
+    expect(transport.seen.map((p) => p.message)).toEqual(messages);
+  });
+
   test('bufferSize 0 disables buffering entirely', () => {
     const target = fakeWebTarget();
     const capture = installGlobalErrorCapture(target, { bufferSize: 0 });

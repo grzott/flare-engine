@@ -105,8 +105,8 @@ Each tile opens the live demo. Most have a guide that rebuilds them from first p
 The React Native path requires the New Architecture (Reanimated 4). The browser runs are recorded in
 the [manual test protocol](docs/plans/manual-test-protocol.md).
 
-The packages need TypeScript 5.5 or later. CI typechecks every package's published type declarations
-with TypeScript 5.5 (`bun run check:ts-floor`).
+The packages need TypeScript 5.5 or later. `bun run check:ts-floor` typechecks every package's
+published type declarations with TypeScript 5.5.
 
 ## Project status
 

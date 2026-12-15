@@ -7,6 +7,8 @@ import {
   extractReport,
   judgeApi,
   parseReport,
+  parseWidens,
+  readWidens,
   reportNameFor,
   reportsOf,
   resolveApiBase,
@@ -196,6 +198,118 @@ describe('diffReports', () => {
       expect(diffReports(renamed('a'), renamed('b')).changed).toEqual(['export Body']);
       expect(diffReports(renamed('a'), renamed('a')).changed).toEqual([]);
     });
+  });
+});
+
+describe('Widens: lines', () => {
+  const PATCH = "---\n'@flare-engine/math': patch\n---\n\nlerp takes an optional easing.\n";
+  const lerp = (signature: string) => report(`export function lerp(${signature}): number;`);
+  const base = lerp('a: number, b: number, t: number');
+  const widenedHead = lerp('a: number, b: number, t: number, ease?: Ease');
+  const judge = (baseReport: string, headReport: string, changeset: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-api-widens-'));
+    try {
+      writeFileSync(join(dir, 'widen.md'), changeset);
+      const entries = listChangesetFiles(dir);
+      return judgeApi({
+        stale: [],
+        diffs: [{ report: 'api/math.api.md', ...diffReports(baseReport, headReport) }],
+        pending: readPending(dir, entries),
+        widens: readWidens(dir, entries),
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('reads the report name up to the first colon and keeps colons in the key', () => {
+    expect(
+      parseWidens(
+        `${PATCH}\nWidens: math: function lerp\nWidens:  ui:   Shape.(scale: number): Shape;  \n`,
+      ),
+    ).toEqual([
+      { report: 'math', key: 'function lerp' },
+      { report: 'ui', key: 'Shape.(scale: number): Shape;' },
+    ]);
+    expect(parseWidens(PATCH)).toEqual([]);
+    expect(parseWidens('Widens: function lerp\n')).toEqual([{ report: 'function lerp', key: '' }]);
+  });
+
+  it('passes a changed key that a patch changeset names', () => {
+    const verdict = judge(base, widenedHead, `${PATCH}\nWidens: math: function lerp\n`);
+    expect(verdict.allowed).toBe(true);
+    expect(verdict.raised).toEqual([]);
+    expect(verdict.breaks).toEqual(['api/math.api.md: changed function lerp']);
+    expect(verdict.widened).toEqual(['api/math.api.md: changed function lerp']);
+    expect(verdict.refused).toEqual([]);
+    expect(verdict.unmatched).toEqual([]);
+  });
+
+  it('refuses a changed key no line names, and gives the line that would allow it', () => {
+    const verdict = judge(base, widenedHead, PATCH);
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.refused).toEqual([
+      { text: 'api/math.api.md: changed function lerp', hint: 'Widens: math: function lerp' },
+    ]);
+
+    // Naming one changed key leaves the other refused.
+    const two = (signature: string) =>
+      report(
+        `export function lerp(${signature}): number;\nexport function clamp(${signature}): number;`,
+      );
+    const partly = judge(
+      two('a: number'),
+      two('a: number, b?: number'),
+      `${PATCH}\nWidens: math: function lerp\n`,
+    );
+    expect(partly.allowed).toBe(false);
+    expect(partly.widened).toEqual(['api/math.api.md: changed function lerp']);
+    expect(partly.refused.map((r) => r.hint)).toEqual(['Widens: math: function clamp']);
+  });
+
+  it('refuses a removed key even when a line names it', () => {
+    const verdict = judge(base, report(''), `${PATCH}\nWidens: math: function lerp\n`);
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.refused).toEqual([
+      { text: 'api/math.api.md: removed function lerp', hint: null },
+    ]);
+    expect(verdict.widened).toEqual([]);
+    expect(verdict.unmatched).toEqual(['widen.md: Widens: math: function lerp']);
+  });
+
+  it('refuses a line that matches no changed key', () => {
+    const typo = judge(base, widenedHead, `${PATCH}\nWidens: math: function lrep\n`);
+    expect(typo.allowed).toBe(false);
+    expect(typo.unmatched).toEqual(['widen.md: Widens: math: function lrep']);
+
+    const otherReport = judge(base, widenedHead, `${PATCH}\nWidens: ecs: function lerp\n`);
+    expect(otherReport.unmatched).toEqual(['widen.md: Widens: ecs: function lerp']);
+
+    // A leftover line is refused with nothing else wrong, and under a minor changeset too.
+    const leftover = judge(base, base, `${PATCH}\nWidens: math: function lerp\n`);
+    expect(leftover.breaks).toEqual([]);
+    expect(leftover.allowed).toBe(false);
+    const minor =
+      "---\n'@flare-engine/math': minor\n---\n\nADR-0042.\n\nWidens: math: function lerp\n";
+    const raised = judge(base, base, minor);
+    expect(raised.raised).toEqual(['widen.md']);
+    expect(raised.allowed).toBe(false);
+  });
+
+  it('leaves out the lines a changeset already has at the base', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-api-widens-'));
+    try {
+      const merged = `${PATCH}\nWidens: math: function lerp\n`;
+      writeFileSync(join(dir, 'old.md'), `${merged}Widens: math: function clamp\n`);
+      writeFileSync(join(dir, 'new.md'), `${PATCH}\nWidens: ecs: World.spawn\n`);
+      const baseSourceOf = (name: string) => (name === 'old.md' ? merged : undefined);
+      expect(readWidens(dir, ['new.md', 'old.md'], baseSourceOf)).toEqual([
+        { name: 'new.md', report: 'ecs', key: 'World.spawn' },
+        { name: 'old.md', report: 'math', key: 'function clamp' },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

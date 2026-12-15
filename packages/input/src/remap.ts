@@ -12,6 +12,13 @@ import type { GamepadSnapshot } from './gamepad.js';
 export interface AxisMap {
   index: number;
   invert: boolean;
+  /**
+   * Multiplier applied to the raw axis. `applyRemap` / `applyRemapInto` do not
+   * clamp the product, but `updateGamepadFromSnapshot` (and so
+   * `InputManager.pollGamepads`) clamps each axis to `[-1, 1]` afterwards: a
+   * `scale` above 1 makes the axis reach 1 or -1 sooner and never go past it.
+   * To make movement faster, multiply the value that is read.
+   */
   scale: number;
 }
 

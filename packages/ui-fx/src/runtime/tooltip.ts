@@ -212,13 +212,25 @@ const VIEWPORT: RectLike = { x: 0, y: 0, width: 0, height: 0 };
 const OPTIONS: PlacementOptions = { ...TOOLTIP_PLACEMENT, side: 'top', align: 'center', offset: 0 };
 const PLACED: Placement = { x: 0, y: 0, side: 'top', arrowOffset: 0 };
 
-/** Half a layout pixel: a place on the same side that is nearer than this on both axes is kept. */
-const SETTLED = 0.5;
+/** What a place was computed from. */
+interface PlacedFrom {
+  anchor: RectLike;
+  viewport: RectLike;
+  side: PlacementOptions['side'];
+  align: PlacementOptions['align'];
+  offset: number;
+  width: number;
+  height: number;
+}
+
+const sameRect = (a: RectLike, b: RectLike): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
- * The place of a mounted bubble against its anchor, or `null` before the first measurement. A
- * new measurement replaces it when the side changed or either coordinate moved by half a layout
- * pixel or more.
+ * The place of a mounted bubble against its anchor, or `null` before the first measurement. It
+ * is kept while the anchor, the viewport, `side`, `align` and `offset` are what it was computed
+ * from, and the bubble's width and height are each within one layout pixel of the size it was
+ * computed from.
  *
  * It is measured in a layout effect after every render of the bubble, so the first place is in
  * the same paint as the bubble: `anchor` and `bubble` through `getBoundingClientRect()`, and the
@@ -234,28 +246,43 @@ export function useTooltipPlace(
   offset: number,
 ): TooltipPlace | null {
   const [place, setPlace] = useState<TooltipPlace | null>(null);
+  const placedFrom = useRef<PlacedFrom | null>(null);
 
   useLayoutEffect(() => {
     if (!measureInto(anchor.current, ANCHOR) || !measureInto(bubble.current, BUBBLE)) return;
     if (!viewport(VIEWPORT)) return;
+    // Storing a place renders the bubble, which measures it again. Android lays views out on
+    // whole pixels, so a bubble can measure a pixel larger at one place than at the next, and
+    // two places would then store each other for ever. The size compared with is the one the
+    // place was computed from, not the last one measured, so a bubble that grows by less than
+    // a pixel at a time is still placed again.
+    const from = placedFrom.current;
+    if (
+      from !== null &&
+      from.side === side &&
+      from.align === align &&
+      from.offset === offset &&
+      sameRect(from.anchor, ANCHOR) &&
+      sameRect(from.viewport, VIEWPORT) &&
+      Math.abs(from.width - BUBBLE.width) <= 1 &&
+      Math.abs(from.height - BUBBLE.height) <= 1
+    ) {
+      return;
+    }
+    placedFrom.current = {
+      anchor: { ...ANCHOR },
+      viewport: { ...VIEWPORT },
+      side,
+      align,
+      offset,
+      width: BUBBLE.width,
+      height: BUBBLE.height,
+    };
     OPTIONS.side = side;
     OPTIONS.align = align;
     OPTIONS.offset = offset;
     placeFloatingInto(ANCHOR, BUBBLE.width, BUBBLE.height, VIEWPORT, OPTIONS, PLACED);
-    const x = PLACED.x - VIEWPORT.x;
-    const y = PLACED.y - VIEWPORT.y;
-    const placedSide = PLACED.side;
-    // Storing a place renders the bubble, which measures it again. Android lays views out on
-    // whole pixels, so a bubble can measure a pixel wider at one place than at the next, and
-    // two places would then store each other for ever.
-    setPlace((current) =>
-      current !== null &&
-      current.side === placedSide &&
-      Math.abs(current.x - x) < SETTLED &&
-      Math.abs(current.y - y) < SETTLED
-        ? current
-        : { x, y, side: placedSide },
-    );
+    setPlace({ x: PLACED.x - VIEWPORT.x, y: PLACED.y - VIEWPORT.y, side: PLACED.side });
   });
 
   return place;

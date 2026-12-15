@@ -56,7 +56,7 @@ export type Circle = {
     radius: number;
 };
 
-// @public (undocumented)
+// @public
 export const Circle: {
     readonly contains: (c: Circle, p: Vec2) => boolean;
     readonly intersects: (a: Circle, b: Circle) => boolean;
@@ -77,7 +77,7 @@ export type Color = {
     a: number;
 };
 
-// @public (undocumented)
+// @public
 export const Color: {
     readonly WHITE: Color;
     readonly BLACK: Color;
@@ -101,97 +101,97 @@ export const Color: {
 // @public
 export function degToRad(degrees: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInBack(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInBounce(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInCirc(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInCubic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInElastic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInExpo(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutBack(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutBounce(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutCirc(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutCubic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutElastic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutExpo(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutQuad(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutQuart(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutQuint(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInOutSine(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInQuad(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInQuart(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInQuint(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeInSine(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutBack(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutBounce(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutCirc(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutCubic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutElastic(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutExpo(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutQuad(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutQuart(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutQuint(t: number): number;
 
-// @public (undocumented)
+// @public
 export function easeOutSine(t: number): number;
 
-// @public (undocumented)
+// @public
 export type EasingFn = (t: number) => number;
 
 // @public
@@ -203,7 +203,7 @@ export function inverseLerp(a: number, b: number, value: number): number;
 // @public
 export function lerp(a: number, b: number, t: number): number;
 
-// @public (undocumented)
+// @public
 export function linear(t: number): number;
 
 // @public
@@ -218,7 +218,7 @@ export function map(value: number, inMin: number, inMax: number, outMin: number,
 // @public
 export type Mat3 = Float32Array;
 
-// @public (undocumented)
+// @public
 export const Mat3: {
     readonly create: () => Mat3;
     readonly identity: (m: Mat3) => Mat3;
@@ -279,7 +279,7 @@ export type Rect = {
     height: number;
 };
 
-// @public (undocumented)
+// @public
 export const Rect: {
     readonly contains: (r: Rect, p: Vec2) => boolean;
     readonly intersects: (a: Rect, b: Rect) => boolean;
@@ -333,7 +333,7 @@ export function sign(value: number): number;
 // @public
 export function smoothStep(edge0: number, edge1: number, x: number): number;
 
-// @public (undocumented)
+// @public
 export function step(t: number): number;
 
 // @public
@@ -343,7 +343,7 @@ export type Transform2D = {
     scale: Vec2;
 };
 
-// @public (undocumented)
+// @public
 export const Transform2D: {
     readonly identity: () => Transform2D;
     readonly create: (x?: number, y?: number, rotation?: number, scaleX?: number, scaleY?: number) => Transform2D;
@@ -358,7 +358,7 @@ export type Vec2 = {
     y: number;
 };
 
-// @public (undocumented)
+// @public
 export const Vec2: {
     readonly zero: () => Vec2;
     readonly one: () => Vec2;

@@ -17,12 +17,9 @@ export function createWebVibrationProvider(vibrate?: WebVibrate): HapticsProvide
 
 // @public
 export interface ExpoHapticsModule {
-    // (undocumented)
     impactAsync(style?: string): Promise<void>;
-    // (undocumented)
     notificationAsync(type?: string): Promise<void>;
     performAndroidHapticsAsync?(type: string): Promise<void>;
-    // (undocumented)
     selectionAsync(): Promise<void>;
 }
 

@@ -6,10 +6,10 @@
 
 import { Vec2 } from '@flare-engine/math';
 
-// @public (undocumented)
+// @public
 export function addBody(world: World, body: Body_2): Body_2;
 
-// @public (undocumented)
+// @public
 interface Body_2 {
     angle: number;
     angularVelocity: number;
@@ -23,30 +23,23 @@ interface Body_2 {
 }
 export { Body_2 as Body }
 
-// @public (undocumented)
+// @public
 export interface BodyOptions {
-    // (undocumented)
     angle?: number;
-    // (undocumented)
     angularVelocity?: number;
     density?: number;
-    // (undocumented)
     friction?: number;
-    // (undocumented)
     half: Vec2;
-    // (undocumented)
     position: Vec2;
-    // (undocumented)
     restitution?: number;
     static?: boolean;
-    // (undocumented)
     velocity?: Vec2;
 }
 
-// @public (undocumented)
+// @public
 export function createBody(opts: BodyOptions): Body_2;
 
-// @public (undocumented)
+// @public
 export function createTimeline(elementCount: number, dt: number, opts?: TimelineOptions): Timeline;
 
 // @public
@@ -58,10 +51,10 @@ export function isAtRest(world: World): boolean;
 // @public
 export function isSleeping(world: World, body: Body_2): boolean;
 
-// @public (undocumented)
+// @public
 export function isStatic(b: Body_2): boolean;
 
-// @public (undocumented)
+// @public
 export interface SleepOptions {
     angularThreshold: number;
     linearThreshold: number;
@@ -77,7 +70,7 @@ export function stepUntil(world: World, dt: number, opts: StepUntilOptions): Ste
 // @public
 export function stepUntilInto(world: World, dt: number, opts: StepUntilOptions, out: StepUntilResult): StepUntilResult;
 
-// @public (undocumented)
+// @public
 export interface StepUntilOptions {
     budgetMs: number;
     done?: () => boolean;
@@ -85,16 +78,15 @@ export interface StepUntilOptions {
     now?: () => number;
 }
 
-// @public (undocumented)
+// @public
 export interface StepUntilResult {
     complete: boolean;
     steps: number;
 }
 
-// @public (undocumented)
+// @public
 export interface Timeline {
     readonly duration: number;
-    // (undocumented)
     readonly elementCount: number;
     readonly frameCount: number;
     record(writer: TimelineWriter, until?: () => boolean): void;
@@ -113,17 +105,14 @@ export type TimelineWriter = (buf: Float32Array, frameBase: number) => void;
 // @public
 export function wakeBody(world: World, body: Body_2): void;
 
-// @public (undocumented)
+// @public
 export interface World {
-    // (undocumented)
     bodies: Body_2[];
-    // (undocumented)
     gravity: Vec2;
-    // (undocumented)
     iterations: number;
 }
 
-// @public (undocumented)
+// @public
 export interface WorldOptions {
     gravity?: Vec2;
     iterations?: number;

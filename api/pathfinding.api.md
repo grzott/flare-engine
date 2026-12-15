@@ -6,16 +6,16 @@
 
 import { Vec2 } from '@flare-engine/math';
 
-// @public (undocumented)
+// @public
 export function chebyshevDistance(ax: number, ay: number, bx: number, by: number): number;
 
-// @public (undocumented)
+// @public
 export function createGrid(config: GridConfig): Grid;
 
-// @public (undocumented)
+// @public
 export function createNavMesh(polygons: NavMeshPolygon[]): NavMesh;
 
-// @public (undocumented)
+// @public
 export function euclideanDistance(ax: number, ay: number, bx: number, by: number): number;
 
 // @public
@@ -27,78 +27,71 @@ export function findPath(grid: Grid, startX: number, startY: number, endX: numbe
 // @public
 export function findPathJPS(grid: Grid, startX: number, startY: number, endX: number, endY: number, options?: JpsOptions): PathResult | null;
 
-// @public (undocumented)
+// @public
 export function findPolygonAt(mesh: NavMesh, x: number, y: number): number;
 
-// @public (undocumented)
+// @public
 export function getCost(grid: Grid, x: number, y: number): number;
 
 // @public
 export interface Grid {
-    // (undocumented)
     readonly data: Uint8Array;
-    // (undocumented)
     readonly height: number;
-    // (undocumented)
     readonly width: number;
 }
 
-// @public (undocumented)
+// @public
 export interface GridConfig {
     data?: Uint8Array;
     defaultCost?: number;
-    // (undocumented)
     height: number;
-    // (undocumented)
     width: number;
 }
 
-// @public (undocumented)
+// @public
 export function inBounds(grid: Grid, x: number, y: number): boolean;
 
-// @public (undocumented)
+// @public
 export function isWalkable(grid: Grid, x: number, y: number): boolean;
 
-// @public (undocumented)
+// @public
 export interface JpsOptions {
     heuristic?: (ax: number, ay: number, bx: number, by: number) => number;
     maxIterations?: number;
 }
 
-// @public (undocumented)
+// @public
 export function manhattanDistance(ax: number, ay: number, bx: number, by: number): number;
 
-// @public (undocumented)
+// @public
 export interface NavMesh {
-    // (undocumented)
     readonly polygons: readonly NavMeshPolygon[];
 }
 
-// @public (undocumented)
+// @public
 export interface NavMeshPathResult {
     corridor: number[];
     path: Vec2[];
 }
 
-// @public (undocumented)
+// @public
 export interface NavMeshPolygon {
-    // (undocumented)
     readonly id: number;
     readonly portals: readonly Portal[];
     readonly vertices: readonly Vec2[];
 }
 
-// @public (undocumented)
+// @public
 export function octileDistance(ax: number, ay: number, bx: number, by: number): number;
 
-// @public (undocumented)
+// @public
 export interface PathOptions {
     diagonal?: boolean;
     heuristic?: (ax: number, ay: number, bx: number, by: number) => number;
     maxIterations?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface PathResult {
     cost: number;
     explored: number;
@@ -108,17 +101,17 @@ export interface PathResult {
     }[];
 }
 
-// @public (undocumented)
+// @public
 export interface Portal {
     a: Vec2;
     b: Vec2;
     neighborId: number;
 }
 
-// @public (undocumented)
+// @public
 export function setCost(grid: Grid, x: number, y: number, cost: number): void;
 
-// @public (undocumented)
+// @public
 export function setWalkable(grid: Grid, x: number, y: number, walkable: boolean): void;
 
 // (No @packageDocumentation comment for this package)

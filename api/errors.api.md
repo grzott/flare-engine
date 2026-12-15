@@ -8,7 +8,7 @@ import { Component } from 'react';
 import { ErrorInfo } from 'react';
 import { ReactNode } from 'react';
 
-// @public (undocumented)
+// @public
 export function composeTransports(...transports: CrashTransport[]): CrashTransport;
 
 // @public
@@ -23,7 +23,6 @@ export interface CrashPayload {
 // @public
 export interface CrashTransport {
     close?(): Promise<void>;
-    // (undocumented)
     report(payload: CrashPayload): void | Promise<void>;
 }
 
@@ -39,26 +38,20 @@ export function createCrashPayload(error: unknown, context?: Record<string, unkn
 // @public
 export function createNoopTransport(): CrashTransport;
 
-// @public (undocumented)
+// @public
 export function createSentryTransport(opts: SentryTransportOptions): CrashTransport;
 
 // @public
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-    // (undocumented)
     componentDidCatch(error: unknown, info: ErrorInfo): void;
-    // (undocumented)
     static getDerivedStateFromError(error: unknown): ErrorBoundaryState;
-    // (undocumented)
     render(): ReactNode;
-    // (undocumented)
     reset: () => void;
-    // (undocumented)
     state: ErrorBoundaryState;
 }
 
-// @public (undocumented)
+// @public
 export interface ErrorBoundaryProps {
-    // (undocumented)
     children: ReactNode;
     context?: Record<string, unknown>;
     fallback: (payload: CrashPayload, reset: () => void) => ReactNode;
@@ -68,15 +61,12 @@ export interface ErrorBoundaryProps {
 
 // @public
 export interface ErrorClientLike {
-    // (undocumented)
     captureException(error: unknown, hint?: unknown): unknown;
 }
 
 // @public
 export interface ErrorUtilsLike {
-    // (undocumented)
     getGlobalHandler?(): ((error: unknown, isFatal?: boolean) => void) | undefined;
-    // (undocumented)
     setGlobalHandler(handler: (error: unknown, isFatal?: boolean) => void): void;
 }
 
@@ -96,11 +86,8 @@ export interface GlobalCaptureOptions {
 
 // @public
 export interface GlobalErrorTarget {
-    // (undocumented)
     addEventListener?(type: string, listener: (event: unknown) => void): void;
-    // (undocumented)
     ErrorUtils?: ErrorUtilsLike;
-    // (undocumented)
     removeEventListener?(type: string, listener: (event: unknown) => void): void;
 }
 
@@ -109,22 +96,16 @@ export function installGlobalErrorCapture(target: GlobalErrorTarget, options?: G
 
 // @public
 export interface SentryIntegrationLike {
-    // (undocumented)
     name: string;
 }
 
-// @public (undocumented)
+// @public
 export interface SentryTransportOptions {
-    // (undocumented)
     dsn?: string;
-    // (undocumented)
     enabled?: boolean;
-    // (undocumented)
     environment?: string;
     integrations?: (kept: SentryIntegrationLike[], defaults: SentryIntegrationLike[]) => SentryIntegrationLike[];
-    // (undocumented)
     release?: string;
-    // (undocumented)
     sampleRate?: number;
 }
 

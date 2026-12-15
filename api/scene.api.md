@@ -47,13 +47,13 @@ export class SceneManager {
     update(dt: number): void;
 }
 
-// @public (undocumented)
+// @public
 export interface ScenePopOptions {
     data?: unknown;
     keep?: boolean;
 }
 
-// @public (undocumented)
+// @public
 export interface ScenePushOptions {
     overlay?: boolean;
 }

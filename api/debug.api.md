@@ -6,13 +6,13 @@
 
 import { Clock } from '@flare-engine/core';
 
-// @public (undocumented)
+// @public
 export type BootEntry = {
     readonly name: string;
     readonly t: number;
 };
 
-// @public (undocumented)
+// @public
 export type BootTraceHandle = {
     mark(name: string): void;
     dump(): string | null;
@@ -20,51 +20,40 @@ export type BootTraceHandle = {
     getEntries(): readonly BootEntry[];
 };
 
-// @public (undocumented)
+// @public
 export function createBootTrace(label?: string): BootTraceHandle;
 
 // @public
 export function createFpsWidget(options?: FpsWidgetOptions): FpsWidget;
 
-// @public (undocumented)
+// @public
 export function createFrameBudget(opts: FrameBudgetOpts): FrameBudgetHandle;
 
-// @public (undocumented)
+// @public
 export function createPerfRecorder(opts?: PerfRecorderOpts): PerfRecorderHandle;
 
 // @public
 export function createStatsTracker(): StatsTrackerHandle;
 
-// @public (undocumented)
+// @public
 export interface DebugCircle {
-    // (undocumented)
     color: string;
-    // (undocumented)
     radius: number;
-    // (undocumented)
     readonly type: 'circle';
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export type DebugDrawCommand = DebugRect | DebugCircle | DebugLine;
 
-// @public (undocumented)
+// @public
 export interface DebugLine {
-    // (undocumented)
     color: string;
-    // (undocumented)
     readonly type: 'line';
-    // (undocumented)
     x1: number;
-    // (undocumented)
     x2: number;
-    // (undocumented)
     y1: number;
-    // (undocumented)
     y2: number;
 }
 
@@ -90,17 +79,11 @@ export interface DebugOverlayOptions {
 
 // @public
 export interface DebugRect {
-    // (undocumented)
     color: string;
-    // (undocumented)
     height: number;
-    // (undocumented)
     readonly type: 'rect';
-    // (undocumented)
     width: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -114,7 +97,7 @@ export interface DebugStats {
     rawDt: number;
 }
 
-// @public (undocumented)
+// @public
 export function emitPerfReport(report: PerfReport): void;
 
 // @public
@@ -131,7 +114,7 @@ export interface FpsWidgetOptions {
     showEntities?: boolean;
 }
 
-// @public (undocumented)
+// @public
 export type FrameBudgetHandle = {
     recordFrame(dtSec: number): void;
     recordCounters(snapshot: FrameBudgetSnapshot): void;
@@ -140,10 +123,10 @@ export type FrameBudgetHandle = {
     resetFpsRing(): void;
 };
 
-// @public (undocumented)
+// @public
 export type FrameBudgetLimits = Record<string, number>;
 
-// @public (undocumented)
+// @public
 export type FrameBudgetOpts = {
     limits: FrameBudgetLimits;
     fpsThreshold?: number;
@@ -152,7 +135,7 @@ export type FrameBudgetOpts = {
     debug?: boolean;
 };
 
-// @public (undocumented)
+// @public
 export type FrameBudgetSnapshot = Record<string, number>;
 
 // @public
@@ -163,10 +146,10 @@ export interface OverlayFlags {
     showVelocityVectors: boolean;
 }
 
-// @public (undocumented)
+// @public
 export const PERF_BENCH_TAG = "[perf-bench]";
 
-// @public (undocumented)
+// @public
 export type PerfCounterStats = {
     readonly name: string;
     readonly count: number;
@@ -176,7 +159,7 @@ export type PerfCounterStats = {
     readonly mean: number;
 };
 
-// @public (undocumented)
+// @public
 export type PerfRecorderHandle = {
     beginSection(name: string): void;
     endSection(name: string): void;
@@ -185,13 +168,13 @@ export type PerfRecorderHandle = {
     reset(): void;
 };
 
-// @public (undocumented)
+// @public
 export type PerfRecorderOpts = {
     label?: string;
     ringSize?: number;
 };
 
-// @public (undocumented)
+// @public
 export type PerfReport = {
     readonly label: string;
     readonly durationMs: number;
@@ -200,7 +183,7 @@ export type PerfReport = {
     readonly counters: readonly PerfCounterStats[];
 };
 
-// @public (undocumented)
+// @public
 export type PerfSectionStats = {
     readonly name: string;
     readonly count: number;

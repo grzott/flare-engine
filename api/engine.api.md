@@ -112,11 +112,8 @@ import { World } from '@flare-engine/ecs';
 
 // @public
 export interface AchievementRule {
-    // (undocumented)
     readonly event: string;
-    // (undocumented)
     readonly kind: 'achievement';
-    // (undocumented)
     readonly map: (...args: readonly unknown[]) => string | readonly string[] | null;
 }
 
@@ -124,9 +121,7 @@ export { addBody }
 
 // @public
 export interface AnalyticsRule {
-    // (undocumented)
     readonly event: string;
-    // (undocumented)
     readonly kind: 'analytics';
     readonly map: (...args: readonly unknown[]) => {
         readonly event: string;
@@ -252,11 +247,8 @@ export { GrayscaleFlashUniforms }
 
 // @public
 export interface LeaderboardRule {
-    // (undocumented)
     readonly event: string;
-    // (undocumented)
     readonly kind: 'leaderboard';
-    // (undocumented)
     readonly map: (...args: readonly unknown[]) => {
         readonly id: string;
         readonly score: number;
@@ -317,50 +309,40 @@ export { SkOffscreenSurfaceLike }
 
 export { step }
 
-// @public (undocumented)
+// @public
 export interface Tier2AchievementsLike {
-    // (undocumented)
     unlock(id: string): void | Promise<void>;
 }
 
 // @public
 export interface Tier2AnalyticsLike {
-    // (undocumented)
     track(event: string, props?: Record<string, unknown>): void | Promise<void>;
 }
 
 // @public
 export interface Tier2EventSource {
-    // (undocumented)
     on(event: string, handler: (...args: readonly unknown[]) => void): () => void;
 }
 
-// @public (undocumented)
+// @public
 export interface Tier2LeaderboardsLike {
-    // (undocumented)
     submitScore(id: string, score: number): void | Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface Tier2Providers {
-    // (undocumented)
     readonly achievements?: Tier2AchievementsLike;
-    // (undocumented)
     readonly analytics?: Tier2AnalyticsLike;
-    // (undocumented)
     readonly leaderboards?: Tier2LeaderboardsLike;
 }
 
-// @public (undocumented)
+// @public
 export type Tier2Rule = AnalyticsRule | LeaderboardRule | AchievementRule;
 
-// @public (undocumented)
+// @public
 export interface Tier2WiringOptions {
-    // (undocumented)
     readonly events: Tier2EventSource;
-    // (undocumented)
     readonly providers: Tier2Providers;
-    // (undocumented)
     readonly rules: readonly Tier2Rule[];
 }
 

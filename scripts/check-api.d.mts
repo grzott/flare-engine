@@ -99,6 +99,8 @@ export declare function reportsOf(
   manifest: Record<string, unknown>,
 ): ReportTarget[];
 
+export declare function stripUndocumented(report: string): string;
+
 export declare function extractReport(options: ExtractOptions): ExtractResult;
 
 export declare function parseReport(markdown: string): Map<string, Set<string>>;

@@ -10,36 +10,28 @@ import { SpriteSheet } from '@flare-engine/assets';
 
 // @public
 export interface AnnulusSpec extends BaseSpec {
-    // (undocumented)
     readonly endAngle?: number;
-    // (undocumented)
     readonly kind: 'annulus';
-    // (undocumented)
     readonly rInner: number;
-    // (undocumented)
     readonly rOuter: number;
     readonly startAngle?: number;
 }
 
-// @public (undocumented)
+// @public
 export function applyFriendlyGlow(canvas: ShapeAtlasCanvas, paint: ShapeAtlasPaint, cx: number, cy: number, r: number): void;
 
 // @public
 export function applyGlow(canvas: ShapeAtlasCanvas, paint: ShapeAtlasPaint, cx: number, cy: number, r: number, color: number, width: number): void;
 
-// @public (undocumented)
+// @public
 export function applyHazardGlow(canvas: ShapeAtlasCanvas, paint: ShapeAtlasPaint, cx: number, cy: number, r: number): void;
 
 // @public
 export interface ArcSpec extends BaseSpec {
-    // (undocumented)
     readonly endAngle: number;
-    // (undocumented)
     readonly kind: 'arc';
-    // (undocumented)
     readonly r: number;
     readonly sector?: boolean;
-    // (undocumented)
     readonly startAngle: number;
 }
 
@@ -49,33 +41,27 @@ export function argbTo(out: Float32Array, argb: number): void;
 // @public
 export function bakeShapeAtlas(Skia: ShapeAtlasSkia, specs: readonly ShapeSpec[], scale: number, options?: ShapeAtlasOptions): ShapeAtlas;
 
-// @public (undocumented)
+// @public
 export interface BaseSpec {
-    // (undocumented)
     readonly fill?: number;
     readonly glow?: GlowSpec;
     readonly ox?: number;
-    // (undocumented)
     readonly oy?: number;
     readonly rot?: number;
-    // (undocumented)
     readonly stroke?: number;
-    // (undocumented)
     readonly strokeWidth?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface CircleSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'circle';
-    // (undocumented)
     readonly r: number;
 }
 
 // @public
 export function drawBakedShape(batch: ShapeBatchLike, atlas: ShapeAtlas, index: number, x: number, y: number, rot?: number, scale?: number, color?: number, alpha?: number): void;
 
-// @public (undocumented)
+// @public
 export function drawShape(Skia: ShapeDrawSkia, canvas: ShapeAtlasCanvas, paint: ShapeAtlasPaint, spec: ShapeSpec, x: number, y: number, rot: number): void;
 
 // @public
@@ -83,75 +69,56 @@ export function friendlyGlowArgb(): number;
 
 // @public
 export interface GlowSpec {
-    // (undocumented)
     readonly color: number;
-    // (undocumented)
     readonly width: number;
 }
 
-// @public (undocumented)
+// @public
 export interface GradientRectSpec extends BaseSpec {
     readonly axis: 0 | 1;
-    // (undocumented)
     readonly colorA: number;
-    // (undocumented)
     readonly colorB: number;
-    // (undocumented)
     readonly h: number;
-    // (undocumented)
     readonly kind: 'gradient-rect';
-    // (undocumented)
     readonly w: number;
 }
 
 // @public
 export function hazardGlowArgb(): number;
 
-// @public (undocumented)
+// @public
 export interface NgonSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'ngon';
-    // (undocumented)
     readonly n: number;
-    // (undocumented)
     readonly r: number;
 }
 
 // @public
 export interface PathSpec extends BaseSpec {
     readonly boundsR: number;
-    // (undocumented)
     readonly d: string;
-    // (undocumented)
     readonly kind: 'path';
 }
 
-// @public (undocumented)
+// @public
 export interface PolylineSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'polyline';
-    // (undocumented)
     readonly points: readonly number[];
 }
 
 // @public
 export function rebakeShapeAtlas(Skia: ShapeAtlasSkia, atlas: ShapeAtlas, scale: number): ShapeAtlas;
 
-// @public (undocumented)
+// @public
 export interface RectSpec extends BaseSpec {
-    // (undocumented)
     readonly h: number;
-    // (undocumented)
     readonly kind: 'rect';
-    // (undocumented)
     readonly w: number;
 }
 
-// @public (undocumented)
+// @public
 export interface RingSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'ring';
-    // (undocumented)
     readonly r: number;
 }
 
@@ -162,11 +129,8 @@ export const SHAPE_ATLAS_MAX_CELL = 2048;
 export interface ShapeAtlas {
     readonly cells: readonly ShapeAtlasCell[];
     readonly height: number;
-    // (undocumented)
     readonly image: SkImageLike;
-    // (undocumented)
     readonly maxWidth: number;
-    // (undocumented)
     readonly padding: number;
     readonly scale: number;
     readonly sheet: SpriteSheet;
@@ -176,23 +140,14 @@ export interface ShapeAtlas {
 
 // @public
 export interface ShapeAtlasCanvas {
-    // (undocumented)
     clear(color: Float32Array): void;
-    // (undocumented)
     drawCircle(cx: number, cy: number, r: number, paint: ShapeAtlasPaint): void;
-    // (undocumented)
     drawPath(path: unknown, paint: ShapeAtlasPaint): void;
-    // (undocumented)
     drawRect(rect: unknown, paint: ShapeAtlasPaint): void;
-    // (undocumented)
     restore(): void;
-    // (undocumented)
     rotate(degrees: number, rx: number, ry: number): void;
-    // (undocumented)
     save(): unknown;
-    // (undocumented)
     scale(sx: number, sy: number): void;
-    // (undocumented)
     translate(dx: number, dy: number): void;
 }
 
@@ -217,18 +172,14 @@ export interface ShapeAtlasOptions {
 
 // @public
 export interface ShapeAtlasPaint {
-    // (undocumented)
     setColor(color: Float32Array): void;
-    // (undocumented)
     setStrokeWidth(width: number): void;
     setStyle(style: number): void;
 }
 
 // @public
 export interface ShapeAtlasSkia extends ShapeDrawSkia {
-    // (undocumented)
     Paint(): ShapeAtlasPaint;
-    // (undocumented)
     Surface: {
         Make(width: number, height: number): ShapeAtlasSurface | null;
     };
@@ -237,27 +188,20 @@ export interface ShapeAtlasSkia extends ShapeDrawSkia {
 // @public
 export interface ShapeAtlasSurface {
     dispose?(): void;
-    // (undocumented)
     getCanvas(): ShapeAtlasCanvas;
-    // (undocumented)
     makeImageSnapshot(): SkImageLike;
 }
 
 // @public
 export interface ShapeBatchLike {
-    // (undocumented)
     draw(image: SkImageLike, frame: SpriteFrame, dstX: number, dstY: number, dstW?: number, dstH?: number, effect?: undefined, anchorX?: number, anchorY?: number, alpha?: number, rotation?: number, stretch?: boolean, blend?: 'normal' | 'additive', flipX?: boolean, flipY?: boolean, color?: number): void;
 }
 
 // @public
 export interface ShapeBoundsBox {
-    // (undocumented)
     maxX: number;
-    // (undocumented)
     maxY: number;
-    // (undocumented)
     minX: number;
-    // (undocumented)
     minY: number;
 }
 
@@ -272,7 +216,6 @@ export function shapeBoundsRadius(specs: readonly ShapeSpec[]): number;
 
 // @public
 export interface ShapeDrawSkia {
-    // (undocumented)
     Path: {
         Make(): unknown;
         MakeFromSVGString(d: string): unknown;
@@ -286,22 +229,17 @@ export interface ShapeDrawSkia {
             detach(): unknown;
         };
     };
-    // (undocumented)
     XYWHRect(x: number, y: number, w: number, h: number): unknown;
 }
 
-// @public (undocumented)
+// @public
 export type ShapeSpec = CircleSpec | RectSpec | TriangleSpec | NgonSpec | StarSpec | RingSpec | PolylineSpec | GradientRectSpec | ArcSpec | AnnulusSpec | TrapezoidSpec | PathSpec | ShipSpec;
 
 // @public
 export interface ShipSpec extends BaseSpec {
-    // (undocumented)
     readonly engine: SquareSpec;
-    // (undocumented)
     readonly hull: ShapeSpec;
-    // (undocumented)
     readonly kind: 'ship';
-    // (undocumented)
     readonly weapons: readonly RectSpec[];
 }
 
@@ -310,41 +248,29 @@ export function singleShapeRadius(spec: ShapeSpec): number;
 
 // @public
 export interface SquareSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'square';
-    // (undocumented)
     readonly size: number;
 }
 
-// @public (undocumented)
+// @public
 export interface StarSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'star';
-    // (undocumented)
     readonly points: number;
-    // (undocumented)
     readonly rInner: number;
-    // (undocumented)
     readonly rOuter: number;
 }
 
 // @public
 export interface TrapezoidSpec extends BaseSpec {
-    // (undocumented)
     readonly botW: number;
-    // (undocumented)
     readonly h: number;
-    // (undocumented)
     readonly kind: 'trapezoid';
-    // (undocumented)
     readonly topW: number;
 }
 
-// @public (undocumented)
+// @public
 export interface TriangleSpec extends BaseSpec {
-    // (undocumented)
     readonly kind: 'triangle';
-    // (undocumented)
     readonly size: number;
 }
 

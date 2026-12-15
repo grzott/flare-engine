@@ -4,58 +4,45 @@
 
 ```ts
 
-// @public (undocumented)
+// @public
 export function createFocusKeyboardDriver(manager: FocusManager, keys: FocusKeySource, options?: FocusKeyboardDriverOptions): FocusKeyboardDriver;
 
-// @public (undocumented)
+// @public
 export function createFocusManager(opts?: FocusManagerOptions): FocusManager;
 
-// @public (undocumented)
+// @public
 export interface FocusKeyboardDriver {
     update(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusKeyboardDriverOptions {
-    // (undocumented)
     activate?: readonly string[];
-    // (undocumented)
     next?: readonly string[];
-    // (undocumented)
     prev?: readonly string[];
 }
 
 // @public
 export interface FocusKeySource {
-    // (undocumented)
     wasPressed(code: string): boolean;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusManager {
-    // (undocumented)
     activate(): void;
-    // (undocumented)
     blur(): void;
-    // (undocumented)
     focus(id: string): void;
     focusFirst(): void;
-    // (undocumented)
     getFocused(): string | null;
-    // (undocumented)
     getOrder(): readonly string[];
-    // (undocumented)
     next(): void;
-    // (undocumented)
     prev(): void;
     register(node: FocusNode): () => void;
-    // (undocumented)
     subscribe(listener: (focusedId: string | null) => void): () => void;
-    // (undocumented)
     unregister(id: string): void;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusManagerOptions {
     refocusOnUnregister?: boolean;
 }
@@ -63,7 +50,6 @@ export interface FocusManagerOptions {
 // @public
 export interface FocusNode {
     disabled?: boolean;
-    // (undocumented)
     id: string;
     onActivate?: () => void;
     onBlur?: () => void;

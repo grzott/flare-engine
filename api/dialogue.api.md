@@ -9,84 +9,72 @@ import { Signal } from '@flare-engine/events';
 // @public
 export type ActionHandler = (key: string) => void | Promise<void>;
 
-// @public (undocumented)
+// @public
 export interface ActionNode {
     readonly action: string;
-    // (undocumented)
     readonly kind: 'action';
     readonly next: string | null;
 }
 
-// @public (undocumented)
+// @public
 export interface ActiveOption {
-    // (undocumented)
     readonly index: number;
-    // (undocumented)
     readonly next: string;
-    // (undocumented)
     readonly text: string;
 }
 
-// @public (undocumented)
+// @public
 export interface BranchArm {
     readonly condition: string;
     readonly next: string;
 }
 
-// @public (undocumented)
+// @public
 export interface BranchNode {
-    // (undocumented)
     readonly arms: readonly BranchArm[];
     readonly fallback: string | null;
-    // (undocumented)
     readonly kind: 'branch';
 }
 
-// @public (undocumented)
+// @public
 export interface ChoiceNode {
-    // (undocumented)
     readonly kind: 'choice';
-    // (undocumented)
     readonly options: readonly ChoiceOption[];
     readonly prompt?: string;
     readonly speaker?: string;
 }
 
-// @public (undocumented)
+// @public
 export interface ChoiceOption {
     readonly condition?: string;
     readonly next: string;
     readonly text: string;
 }
 
-// @public (undocumented)
+// @public
 export function completeTextReveal(state: TextRevealState): void;
 
-// @public (undocumented)
+// @public
 export type ConditionResolver = (key: string) => boolean;
 
-// @public (undocumented)
+// @public
 export function createDialogueGraph(id: string, start: string, nodes: Record<string, DialogueNode>): DialogueGraph;
 
-// @public (undocumented)
+// @public
 export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueRunner;
 
-// @public (undocumented)
+// @public
 export function createTextReveal(text: string): TextRevealState;
 
-// @public (undocumented)
+// @public
 export interface DialogueChoiceEvent {
-    // (undocumented)
     readonly nodeId: string;
-    // (undocumented)
     readonly options: readonly ActiveOption[];
-    // (undocumented)
     readonly prompt: string | undefined;
-    // (undocumented)
     readonly speaker: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export class DialogueError extends Error {
     constructor(code: DialogueErrorCode, message: string, detail: {
         nodeId: string;
@@ -94,89 +82,70 @@ export class DialogueError extends Error {
         chain?: readonly string[];
     });
     readonly chain?: readonly string[];
-    // (undocumented)
     readonly code: DialogueErrorCode;
     readonly missingId?: string;
     readonly nodeId: string;
 }
 
-// @public (undocumented)
+// @public
 export type DialogueErrorCode = 'missing-node' | 'cycle';
 
-// @public (undocumented)
+// @public
 export interface DialogueGraph {
     readonly id: string;
     readonly nodes: Record<string, DialogueNode>;
     readonly start: string;
 }
 
-// @public (undocumented)
+// @public
 export interface DialogueLineEvent {
-    // (undocumented)
     readonly nodeId: string;
-    // (undocumented)
     readonly speaker: string;
     readonly speakerPortraitKey?: string;
-    // (undocumented)
     readonly text: string;
 }
 
-// @public (undocumented)
+// @public
 export type DialogueNode = LineNode | ChoiceNode | BranchNode | ActionNode | EndNode;
 
-// @public (undocumented)
+// @public
 export interface DialogueRunner {
-    // (undocumented)
     advance(): void;
-    // (undocumented)
     readonly currentNodeId: string | null;
-    // (undocumented)
     readonly graphId: string | null;
-    // (undocumented)
     readonly onAction: Signal<string>;
-    // (undocumented)
     readonly onChoice: Signal<DialogueChoiceEvent>;
-    // (undocumented)
     readonly onEnd: Signal<string>;
-    // (undocumented)
     readonly onLine: Signal<DialogueLineEvent>;
-    // (undocumented)
     selectChoice(index: number): void;
-    // (undocumented)
     start(graph: DialogueGraph, variables?: VariableBag): void;
-    // (undocumented)
     readonly state: DialogueRunnerState;
-    // (undocumented)
     stop(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface DialogueRunnerOptions {
-    // (undocumented)
     actions?: ActionHandler;
-    // (undocumented)
     conditions?: ConditionResolver;
     onError?: (err: DialogueError) => void;
 }
 
-// @public (undocumented)
+// @public
 export type DialogueRunnerState = 'idle' | 'running' | 'waiting-choice' | 'ended';
 
-// @public (undocumented)
+// @public
 export interface EndNode {
-    // (undocumented)
     readonly kind: 'end';
 }
 
-// @public (undocumented)
+// @public
 export function getNode(graph: DialogueGraph, nodeId: string): DialogueNode | undefined;
 
-// @public (undocumented)
+// @public
 export function interpolate(template: string, vars: VariableBag): string;
 
 // @public
 export interface LineNode {
-    // (undocumented)
     readonly kind: 'line';
     readonly next: string | null;
     readonly speaker: string;
@@ -184,10 +153,10 @@ export interface LineNode {
     readonly text: string;
 }
 
-// @public (undocumented)
+// @public
 export function resetTextReveal(state: TextRevealState, newText?: string): void;
 
-// @public (undocumented)
+// @public
 export interface TextRevealOptions {
     punctuationDelay?: number;
     speed?: number;
@@ -202,10 +171,10 @@ export interface TextRevealState {
     visibleText: string;
 }
 
-// @public (undocumented)
+// @public
 export function updateTextReveal(state: TextRevealState, dt: number, options?: TextRevealOptions): void;
 
-// @public (undocumented)
+// @public
 export type VariableBag = Record<string, string | number>;
 
 // (No @packageDocumentation comment for this package)

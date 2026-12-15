@@ -4,24 +4,23 @@
 
 ```ts
 
-// @public (undocumented)
+// @public
 export function base64ToBytes(input: string): Uint8Array;
 
-// @public (undocumented)
+// @public
 export function bytesToBase64(bytes: Uint8Array): string;
 
-// @public (undocumented)
+// @public
 export interface CaptureOptions {
     format?: ImageFormat;
     quality?: number;
 }
 
-// @public (undocumented)
+// @public
 export function captureScreenshot(source: CaptureSource, options?: CaptureOptions): Screenshot | null;
 
 // @public
 export interface CaptureSource {
-    // (undocumented)
     makeImageSnapshot(): SkiaImageLike | null;
 }
 
@@ -31,29 +30,26 @@ export function createExpoShareTransport(sharing: ExpoSharingLike, files: ShareF
 // @public
 export function createNativeShareTransport(rnShare: NativeShareLike): ShareTransport;
 
-// @public (undocumented)
+// @public
 export function createScreenshotScene(options: ScreenshotSceneOptions): ScreenshotScene;
 
-// @public (undocumented)
+// @public
 export function createWebClipboardTransport(nav: WebNavigatorLike): ShareTransport;
 
-// @public (undocumented)
+// @public
 export function createWebShareTransport(nav: WebNavigatorLike, fileCtor?: FileCtorLike): ShareTransport;
 
-// @public (undocumented)
+// @public
 export interface ExpoSharingLike {
-    // (undocumented)
     isAvailableAsync(): Promise<boolean>;
-    // (undocumented)
     shareAsync(uri: string, options?: {
         dialogTitle?: string;
         mimeType?: string;
     }): Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface FileCtorLike {
-    // (undocumented)
     new (parts: BlobPart[], name: string, options?: {
         type?: string;
     }): File;
@@ -62,9 +58,8 @@ export interface FileCtorLike {
 // @public
 export type ImageFormat = 'png' | 'jpeg';
 
-// @public (undocumented)
+// @public
 export interface NativeShareLike {
-    // (undocumented)
     share(content: {
         title?: string;
         message?: string;
@@ -74,37 +69,29 @@ export interface NativeShareLike {
     }>;
 }
 
-// @public (undocumented)
+// @public
 export interface Screenshot {
-    // (undocumented)
     base64: string;
-    // (undocumented)
     bytes: Uint8Array;
-    // (undocumented)
     format: ImageFormat;
-    // (undocumented)
     height: number;
-    // (undocumented)
     width: number;
 }
 
-// @public (undocumented)
+// @public
 export interface ScreenshotResult {
-    // (undocumented)
     readonly screenshot: Screenshot;
-    // (undocumented)
     readonly target: ScreenshotTarget;
 }
 
-// @public (undocumented)
+// @public
 export interface ScreenshotScene {
     capture(id: string): Promise<ScreenshotResult | null>;
     captureAll(): Promise<readonly ScreenshotResult[]>;
-    // (undocumented)
     readonly targets: readonly ScreenshotTarget[];
 }
 
-// @public (undocumented)
+// @public
 export interface ScreenshotSceneOptions {
     readonly defaults?: CaptureOptions;
     readonly setup?: (target: ScreenshotTarget) => void | Promise<void>;
@@ -112,7 +99,7 @@ export interface ScreenshotSceneOptions {
     readonly targets: readonly ScreenshotTarget[];
 }
 
-// @public (undocumented)
+// @public
 export interface ScreenshotTarget {
     readonly format?: ImageFormat;
     readonly height: number;
@@ -123,19 +110,16 @@ export interface ScreenshotTarget {
 
 // @public
 export interface ShareFileWriterLike {
-    // (undocumented)
     writeBase64File(name: string, base64: string): Promise<string>;
 }
 
-// @public (undocumented)
+// @public
 export class ShareManager {
-    // (undocumented)
     register(t: ShareTransport): this;
-    // (undocumented)
     share(payload: SharePayload): Promise<ShareResult>;
 }
 
-// @public (undocumented)
+// @public
 export interface SharePayload {
     message?: string;
     screenshot?: Screenshot;
@@ -143,7 +127,7 @@ export interface SharePayload {
     url?: string;
 }
 
-// @public (undocumented)
+// @public
 export interface ShareResult {
     dispatched: boolean;
     via: 'web-share' | 'web-clipboard' | 'native' | 'noop';
@@ -151,37 +135,27 @@ export interface ShareResult {
 
 // @public
 export interface ShareTransport {
-    // (undocumented)
     canShare(payload: SharePayload): boolean;
-    // (undocumented)
     readonly name: ShareResult['via'];
-    // (undocumented)
     share(payload: SharePayload): Promise<ShareResult>;
 }
 
 // @public
 export interface SkiaImageLike {
-    // (undocumented)
     encodeToBase64?(format?: number, quality?: number): string | null;
-    // (undocumented)
     encodeToBytes?(format?: number, quality?: number): Uint8Array | null;
-    // (undocumented)
     height(): number;
-    // (undocumented)
     width(): number;
 }
 
-// @public (undocumented)
+// @public
 export interface WebNavigatorLike {
-    // (undocumented)
     canShare?(data: {
         files?: File[];
     }): boolean;
-    // (undocumented)
     clipboard?: {
         writeText(text: string): Promise<void>;
     };
-    // (undocumented)
     share?(data: {
         title?: string;
         text?: string;

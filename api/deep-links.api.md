@@ -11,7 +11,7 @@ export function createMemorySource(initialUrl?: string | null): DeepLinkSource &
     push(url: string): void;
 };
 
-// @public (undocumented)
+// @public
 export function createNativeSource(linking: LinkingLike): DeepLinkSource;
 
 // @public
@@ -19,45 +19,34 @@ export function createWebSource(win: WebWindowLike): DeepLinkSource & {
     notify(url: string): void;
 };
 
-// @public (undocumented)
+// @public
 export class DeepLinkManager {
     constructor(options: DeepLinkManagerOptions);
-    // (undocumented)
     get current(): DeepLinkMatch | null;
-    // (undocumented)
     handle(url: string): DeepLinkMatch | null;
-    // (undocumented)
     readonly onMatch: Signal<DeepLinkMatch>;
-    // (undocumented)
     readonly onUnmatched: Signal<string>;
-    // (undocumented)
     start(): Promise<void>;
-    // (undocumented)
     stop(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface DeepLinkManagerOptions {
-    // (undocumented)
     router: DeepLinkRouter;
-    // (undocumented)
     source: DeepLinkSource;
 }
 
-// @public (undocumented)
+// @public
 export interface DeepLinkMatch {
     params: Params;
     scene: string;
     url: string;
 }
 
-// @public (undocumented)
+// @public
 export class DeepLinkRouter {
-    // (undocumented)
     match(url: string): DeepLinkMatch | null;
-    // (undocumented)
     register(pattern: string, scene: string): this;
-    // (undocumented)
     registerAll(defs: readonly RouteDefinition[]): this;
 }
 
@@ -69,53 +58,43 @@ export interface DeepLinkSource {
 
 // @public
 export interface LinkingLike {
-    // (undocumented)
     addEventListener(type: 'url', handler: (event: {
         url: string;
     }) => void): {
         remove: () => void;
     };
-    // (undocumented)
     getInitialURL(): Promise<string | null>;
 }
 
-// @public (undocumented)
+// @public
 export type Params = Record<string, ParamValue>;
 
-// @public (undocumented)
+// @public
 export type ParamValue = string;
 
 // @public
 export interface ParsedUrl {
     host: string | null;
-    // (undocumented)
     query: Params;
-    // (undocumented)
     scheme: string | null;
-    // (undocumented)
     segments: string[];
 }
 
-// @public (undocumented)
+// @public
 export function parseUrl(url: string): ParsedUrl | null;
 
 // @public
 export interface RouteDefinition {
-    // (undocumented)
     pattern: string;
-    // (undocumented)
     scene: string;
 }
 
 // @public
 export interface WebWindowLike {
-    // (undocumented)
     addEventListener: (type: string, listener: () => void) => void;
-    // (undocumented)
     location: {
         href: string;
     };
-    // (undocumented)
     removeEventListener: (type: string, listener: () => void) => void;
 }
 

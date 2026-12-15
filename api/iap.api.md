@@ -7,47 +7,44 @@
 import { Context } from 'react';
 import { Signal } from '@flare-engine/events';
 
-// @public (undocumented)
+// @public
 export function canAccessContent(spec: ContentSpec, entitlements: EntitlementStore): boolean;
 
-// @public (undocumented)
+// @public
 export interface CatalogEntry {
     readonly grants: readonly EntitlementKey[];
     readonly label?: string;
-    // (undocumented)
     readonly productId: ProductId;
     readonly type?: NonNullable<Product['type']>;
 }
 
-// @public (undocumented)
+// @public
 export interface ContentSpec {
     readonly requiresEntitlement?: string;
 }
 
-// @public (undocumented)
+// @public
 export function createEntitlementStore(catalog: ProductCatalog, options?: EntitlementStoreOptions): EntitlementStore;
 
-// @public (undocumented)
+// @public
 export function createProductCatalog(entries: readonly CatalogEntry[]): ProductCatalog;
 
-// @public (undocumented)
+// @public
 export type EntitlementKey = string;
 
-// @public (undocumented)
+// @public
 export interface EntitlementStore {
     attachProvider(provider: IAPProvider): Unsubscribe;
     grant(key: EntitlementKey): void;
     grantProduct(productId: ProductId): void;
-    // (undocumented)
     isEntitled(key: EntitlementKey): boolean;
-    // (undocumented)
     readonly onChange: Signal<void>;
     restoreOnBoot(provider: IAPProvider): Promise<void>;
     revoke(key: EntitlementKey): void;
     snapshot(): readonly EntitlementKey[];
 }
 
-// @public (undocumented)
+// @public
 export interface EntitlementStoreOptions {
     readonly initial?: readonly EntitlementKey[];
 }
@@ -63,13 +60,9 @@ export const IAPContext: Context<IAPProvider>;
 
 // @public
 export interface IAPProvider {
-    // (undocumented)
     getProducts(ids: readonly ProductId[]): Promise<readonly Product[]>;
-    // (undocumented)
     onTransaction(cb: (tx: Transaction) => void): Unsubscribe;
-    // (undocumented)
     purchase(id: ProductId): Promise<PurchaseResult>;
-    // (undocumented)
     restore(): Promise<readonly PurchaseResult[]>;
 }
 
@@ -78,23 +71,17 @@ export const NoopIAPProvider: IAPProvider;
 
 // @public
 export interface Product {
-    // (undocumented)
     currency?: string;
-    // (undocumented)
     description: string;
-    // (undocumented)
     id: ProductId;
     priceDisplay: string;
     priceMicros?: number | null;
-    // (undocumented)
     title: string;
-    // (undocumented)
     type?: 'consumable' | 'non-consumable' | 'subscription';
 }
 
-// @public (undocumented)
+// @public
 export interface ProductCatalog {
-    // (undocumented)
     readonly entries: readonly CatalogEntry[];
 }
 
@@ -103,21 +90,15 @@ export type ProductId = string;
 
 // @public
 export interface PurchaseResult {
-    // (undocumented)
     error?: Error;
-    // (undocumented)
     status: 'purchased' | 'cancelled' | 'failed';
-    // (undocumented)
     transaction?: Transaction;
 }
 
 // @public
 export interface Transaction {
-    // (undocumented)
     id: string;
-    // (undocumented)
     productId: ProductId;
-    // (undocumented)
     purchasedAt: number;
     raw?: unknown;
 }

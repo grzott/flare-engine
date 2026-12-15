@@ -30,13 +30,9 @@ export function createOrphanCullSystem(world: World, onOrphan: (entity: number, 
 
 // @public
 export interface CullBounds {
-    // (undocumented)
     readonly maxX: number;
-    // (undocumented)
     readonly maxY: number;
-    // (undocumented)
     readonly minX: number;
-    // (undocumented)
     readonly minY: number;
 }
 
@@ -82,7 +78,6 @@ export const Position: ComponentDef<Vec2>;
 
 // @public
 export interface Prefab {
-    // (undocumented)
     readonly name: string;
     spawn(world: World): number;
 }
@@ -101,9 +96,7 @@ export abstract class Query {
 export class QueryBuilder {
     constructor(register: (q: Query) => void);
     build(): Query;
-    // (undocumented)
     with(...components: ComponentDef<unknown>[]): this;
-    // (undocumented)
     without(...components: ComponentDef<unknown>[]): this;
 }
 
@@ -117,21 +110,15 @@ export const Scale: ComponentDef<Vec2>;
 
 // @public
 export interface State<C = undefined> {
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     onEnter?(context: C): void;
-    // (undocumented)
     onExit?(context: C): void;
-    // (undocumented)
     onUpdate?(dt: number, context: C): void;
 }
 
 // @public
 export interface SystemDef {
-    // (undocumented)
     readonly fn: SystemFn;
-    // (undocumented)
     readonly query: Query;
     readonly worldFn: (world: World, dt: number) => void;
 }

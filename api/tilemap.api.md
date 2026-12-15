@@ -35,15 +35,13 @@ export function getTileSourceRectInto(tileset: TilesetRef, gid: number, out: Rec
 // @public
 export const GID_FLIP_MASK = 536870911;
 
-// @public (undocumented)
+// @public
 export interface LDtkEntity {
     fields: Record<string, unknown>;
-    // (undocumented)
     height: number;
     id: string;
     width: number;
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -52,7 +50,6 @@ export type MapLayer = TileLayer | ObjectLayer;
 
 // @public
 export interface MapObject {
-    // (undocumented)
     height: number;
     id: number;
     name: string;
@@ -61,7 +58,6 @@ export interface MapObject {
     type: string;
     width: number;
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -71,7 +67,6 @@ export interface ObjectLayer {
     objects: MapObject[];
     opacity: number;
     properties: Record<string, unknown>;
-    // (undocumented)
     readonly type: 'object';
     visible: boolean;
 }
@@ -82,7 +77,7 @@ export function parseLDtk(json: unknown, options?: ParseLDtkOptions): TilemapDat
 // @public
 export function parseLDtkEntities(map: TilemapData): LDtkEntity[];
 
-// @public (undocumented)
+// @public
 export interface ParseLDtkOptions {
     intGridSolid?: (value: number) => boolean;
 }
@@ -110,17 +105,13 @@ export interface TileCollider {
     row: number;
     shape: AABBShape;
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface TileFlipFlags {
-    // (undocumented)
     diagonal: boolean;
-    // (undocumented)
     horizontal: boolean;
-    // (undocumented)
     vertical: boolean;
 }
 
@@ -129,12 +120,10 @@ export interface TileLayer {
     height: number;
     name: string;
     offsetX: number;
-    // (undocumented)
     offsetY: number;
     opacity: number;
     properties: Record<string, unknown>;
     readonly tiles: Uint32Array;
-    // (undocumented)
     readonly type: 'tile';
     visible: boolean;
     width: number;
@@ -153,11 +142,8 @@ export interface TilemapData {
 
 // @public
 export interface TilemapDrawOptions {
-    // (undocumented)
     alphaScale?: number;
-    // (undocumented)
     effect?: AnySpriteEffect;
-    // (undocumented)
     time?: number;
 }
 

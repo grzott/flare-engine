@@ -16,7 +16,9 @@
  * `mainEntryPointFilePath` per config.
  *
  *   1. Every committed report must equal the built surface, with no report
- *      missing and none left over. `--local` rewrites them instead.
+ *      missing and none left over. `--local` rewrites them instead. The
+ *      extractor's `(undocumented)` notice is removed first, so adding JSDoc
+ *      to a member leaves its report as it is.
  *   2. Each report is compared with the same file at the base commit. A
  *      declaration or member that is gone, or whose text changed, needs a
  *      pending changeset above `patch`; `check:bump` then holds that changeset
@@ -51,7 +53,15 @@
  *   bun scripts/check-api.mjs --local   # rewrite the reports, then gate
  * Exit codes: 0 = allowed · 1 = refused.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Extractor, ExtractorConfig } from '@microsoft/api-extractor';
@@ -86,9 +96,23 @@ export function reportsOf(packageDir, manifest) {
 }
 
 /**
+ * A report without API Extractor's `(undocumented)` notice. The extractor
+ * writes it above each member that has no JSDoc, so documenting a member would
+ * change the report although no signature moved (#929). A comment line that is
+ * only the notice goes; one that also holds a release tag
+ * (`// @public (undocumented)`) keeps the tag. Code lines are left alone.
+ */
+export function stripUndocumented(report) {
+  return report
+    .replace(/^[ \t]*\/\/ \(undocumented\)\r?\n/gm, '')
+    .replace(/^([ \t]*\/\/ .*\S) \(undocumented\)(?=\r?$)/gm, '$1');
+}
+
+/**
  * Run API Extractor on one built entry. Writes `<reportName>.api.md` into
- * `tempFolder`, compares it with the one in `reportFolder`, and with `local`
- * copies it there when they differ. `projectFolder` must hold a `package.json`.
+ * `tempFolder`, removes the `(undocumented)` notices, compares the result with
+ * the report in `reportFolder` (whitespace aside), and with `local` writes it
+ * there when they differ. `projectFolder` must hold a `package.json`.
  * Returns `{ ok, changed, messages }`: `changed` is true when the committed
  * report was missing or different; `ok` is false on an extractor error or, when
  * not `local`, on `changed`.
@@ -126,7 +150,9 @@ export function extractReport({
       apiReport: {
         enabled: true,
         reportFileName: reportName,
-        reportFolder,
+        // Both folders are the temp one: the extractor only generates. Its own comparison
+        // would count the `(undocumented)` notices, so the comparison is made below.
+        reportFolder: tempFolder,
         reportTempFolder: tempFolder,
       },
       docModel: { enabled: false },
@@ -159,11 +185,22 @@ export function extractReport({
     messages.push(err instanceof Error ? err.message : String(err));
     return { ok: false, changed: false, messages };
   }
-  return {
-    ok: result.succeeded && messages.length === 0,
-    changed: result.apiReportChanged,
-    messages,
-  };
+  // A failure with no error text must still be a finding: the caller reads `messages`.
+  if (!result.succeeded && messages.length === 0)
+    messages.push(`API Extractor failed on ${entry} without an error message.`);
+  if (messages.length > 0) return { ok: false, changed: false, messages };
+
+  const file = `${reportName}${REPORT_SUFFIX}`;
+  const built = stripUndocumented(readFileSync(join(tempFolder, file), 'utf8'));
+  const committedPath = join(reportFolder, file);
+  const changed =
+    !existsSync(committedPath) ||
+    normalize(readFileSync(committedPath, 'utf8')) !== normalize(built);
+  if (changed && local) {
+    mkdirSync(reportFolder, { recursive: true });
+    writeFileSync(committedPath, built);
+  }
+  return { ok: local || !changed, changed, messages };
 }
 
 const normalize = (text) => text.replace(/\s+/g, ' ').trim();

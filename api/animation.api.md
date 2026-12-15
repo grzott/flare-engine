@@ -23,10 +23,10 @@ export function clearTweens(mgr: TweenManager): void;
 // @public
 export function createSpriteAnimator(sheet: SpriteSheet): SpriteAnimatorState;
 
-// @public (undocumented)
+// @public
 export function createStepSequence(steps: readonly StepSequenceStep[]): StepSequence;
 
-// @public (undocumented)
+// @public
 export function createTimedModifier<T>(value: T, duration: number, combine: (base: T, modifier: T) => T): TimedModifier<T>;
 
 // @public
@@ -35,7 +35,7 @@ export function createTweenManager(): TweenManager;
 // @public
 export function getCurrentFrame(state: SpriteAnimatorState): SpriteFrame | null;
 
-// @public (undocumented)
+// @public
 export function isModifierActive<T>(mod: TimedModifier<T>): boolean;
 
 // @public
@@ -63,7 +63,7 @@ export function resetPeriodicTween(tw: PeriodicTween): void;
 // @public
 export function resetSpring(s: Spring, value: number): void;
 
-// @public (undocumented)
+// @public
 export function resetStepSequence(seq: StepSequence): void;
 
 // @public
@@ -104,38 +104,31 @@ export interface SpriteAnimatorState {
     sheet: SpriteSheet;
 }
 
-// @public (undocumented)
+// @public
 export interface StepSequence {
-    // (undocumented)
     current: number;
-    // (undocumented)
     elapsed: number;
-    // (undocumented)
     readonly steps: readonly StepSequenceStep[];
 }
 
-// @public (undocumented)
+// @public
 export interface StepSequenceStep {
-    // (undocumented)
     readonly duration: number;
 }
 
 // @public
 export function stopAnimation(state: SpriteAnimatorState): void;
 
-// @public (undocumented)
+// @public
 export function tickModifier<T>(mod: TimedModifier<T>, dt: number): void;
 
-// @public (undocumented)
+// @public
 export function tickStepSequence(seq: StepSequence, dt: number): number;
 
-// @public (undocumented)
+// @public
 export interface TimedModifier<T> {
-    // (undocumented)
     readonly combine: (base: T, modifier: T) => T;
-    // (undocumented)
     remaining: number;
-    // (undocumented)
     readonly value: T;
 }
 

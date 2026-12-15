@@ -17,11 +17,8 @@ export const LeaderboardsContext: Context<LeaderboardsProvider>;
 
 // @public
 export interface LeaderboardsProvider {
-    // (undocumented)
     getPlayerRank(id: LeaderboardId): Promise<number | null>;
-    // (undocumented)
     getTopN(id: LeaderboardId, n: number): Promise<readonly ScoreEntry[]>;
-    // (undocumented)
     submitScore(id: LeaderboardId, score: number, meta?: Record<string, unknown>): Promise<void>;
 }
 
@@ -37,27 +34,18 @@ export const NoopLeaderboardsProvider: LeaderboardsProvider;
 
 // @public
 export interface ScoreEntry {
-    // (undocumented)
     displayName: string;
-    // (undocumented)
     meta?: Record<string, unknown>;
-    // (undocumented)
     playerId: string;
-    // (undocumented)
     rank: number;
-    // (undocumented)
     score: number;
 }
 
 // @public
 export interface SeedScore {
-    // (undocumented)
     displayName: string;
-    // (undocumented)
     meta?: Record<string, unknown>;
-    // (undocumented)
     playerId: string;
-    // (undocumented)
     score: number;
 }
 

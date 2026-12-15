@@ -9,44 +9,34 @@ import { SeededRNG } from '@flare-engine/math';
 // @public
 export type AccelFn = (count: number, px: Float32Array, py: Float32Array, vx: Float32Array, vy: Float32Array, ax: Float32Array, ay: Float32Array) => void;
 
-// @public (undocumented)
+// @public
 export interface AgentField {
-    // (undocumented)
     readonly count: number;
-    // (undocumented)
     forEachAgent(cb: (x: number, y: number) => void, stride?: number): void;
-    // (undocumented)
     readonly heading: Float32Array;
-    // (undocumented)
     readonly px: Float32Array;
-    // (undocumented)
     readonly py: Float32Array;
-    // (undocumented)
     resize(width: number, height: number): void;
-    // (undocumented)
     update(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface ClosestPair {
-    // (undocumented)
     i: number;
-    // (undocumented)
     j: number;
-    // (undocumented)
     sep: number;
 }
 
-// @public (undocumented)
+// @public
 export function createNBodySystem(capacity: number): NBodySystem;
 
-// @public (undocumented)
+// @public
 export function createRipplePool(capacity: number): RipplePool;
 
-// @public (undocumented)
+// @public
 export function createScalarField(width: number, height: number, cellSize: number, edgeMode?: 'toroidal' | 'clamp'): ScalarField;
 
-// @public (undocumented)
+// @public
 export function createStigmergy(field: ScalarField, config: StigmergyConfig, rng: SeededRNG): AgentField;
 
 // @public
@@ -55,7 +45,7 @@ export function decideTurn(left: number, center: number, right: number, rand: nu
 // @public
 export function leapfrogInto(count: number, px: Float32Array, py: Float32Array, vx: Float32Array, vy: Float32Array, dt: number, accel: AccelFn, ax: Float32Array, ay: Float32Array): void;
 
-// @public (undocumented)
+// @public
 export interface NBodySystem {
     absorb(into: number, victim: number): void;
     add(x: number, y: number, vx: number, vy: number, m: number, tag?: number): number;
@@ -66,26 +56,20 @@ export interface NBodySystem {
     }): void;
     closestPair(out: ClosestPair): void;
     readonly count: number;
-    // (undocumented)
     readonly mass: Float32Array;
     maxMass(): number;
-    // (undocumented)
     readonly px: Float32Array;
-    // (undocumented)
     readonly py: Float32Array;
     step(dt: number, g: number, softening: number, gr?: number, rs?: number): void;
     readonly tag: Float32Array;
     totalEnergy(g: number, softening: number, gr?: number, rs?: number): number;
     translate(dx: number, dy: number): void;
-    // (undocumented)
     readonly vx: Float32Array;
-    // (undocumented)
     readonly vy: Float32Array;
 }
 
-// @public (undocumented)
+// @public
 export interface RipplePool {
-    // (undocumented)
     readonly capacity: number;
     clear(): void;
     readonly count: number;
@@ -94,66 +78,52 @@ export interface RipplePool {
     prune(now: number): void;
 }
 
-// @public (undocumented)
+// @public
 export interface ScalarField {
-    // (undocumented)
     readonly cell: number;
-    // (undocumented)
     readonly cols: number;
     deposit(x: number, y: number, amount: number): void;
-    // (undocumented)
     readonly edge: 'toroidal' | 'clamp';
     erode(x: number, y: number, radiusPx: number, mul: number): void;
     gradient(x: number, y: number, out: {
         x: number;
         y: number;
     }): void;
-    // (undocumented)
     readonly h: number;
     localMean(x: number, y: number, radiusPx: number): number;
     maxValue(stride: number): number;
     meanValue(stride: number): number;
-    // (undocumented)
     resize(width: number, height: number): void;
-    // (undocumented)
     readonly rows: number;
     sample(x: number, y: number): number;
     step(diffuseRate: number, decayRate: number, maxVal: number): void;
     toRGBA(out: Uint8Array, norm: number, low: readonly number[], mid: readonly number[], hi: readonly number[], knot: readonly number[]): void;
-    // (undocumented)
     readonly w: number;
 }
 
-// @public (undocumented)
+// @public
 export const SENSE_DEFAULTS: SenseConfig;
 
 // @public
 export function senseAt(field: ScalarField, x: number, y: number, heading: number, offset: number, dist: number): number;
 
-// @public (undocumented)
+// @public
 export interface SenseConfig {
     rotateAngle: number;
     sensorAngle: number;
     sensorDist: number;
 }
 
-// @public (undocumented)
+// @public
 export interface StigmergyConfig {
-    // (undocumented)
     chaos: number;
-    // (undocumented)
     count: number;
-    // (undocumented)
     depositAmount: number;
     onMove?: (index: number, x: number, y: number, heading: number) => void;
     onSense?: (index: number, x: number, y: number, heading: number) => number;
-    // (undocumented)
     rotateAngle: number;
-    // (undocumented)
     sensorAngle: number;
-    // (undocumented)
     sensorDist: number;
-    // (undocumented)
     stepSize: number;
 }
 

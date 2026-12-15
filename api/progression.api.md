@@ -42,62 +42,48 @@ export interface DagNode {
 
 // @public
 export interface DropEntry<K extends string> {
-    // (undocumented)
     readonly item: K;
-    // (undocumented)
     readonly weight: number;
 }
 
 // @public
 export type DropPity<K extends string> = Record<K, number>;
 
-// @public (undocumented)
+// @public
 export interface DropRollOut<K extends string> {
-    // (undocumented)
     item: K | 'none';
-    // (undocumented)
     pity: DropPity<K>;
 }
 
 // @public
 export interface DropTable<K extends string> {
-    // (undocumented)
     readonly entries: readonly DropEntry<K>[];
     rollInto(rollTable01: number, rollChance01: number, chancePerRoll: number, pity: DropPity<K>, thresholds: Partial<Record<K, number>>, isAllowed: (item: K) => boolean, out: DropRollOut<K>): void;
 }
 
-// @public (undocumented)
+// @public
 export interface GameClock {
     readonly absoluteMinutes: number;
     advanceMinutes(n: number): void;
     readonly day: number;
-    // (undocumented)
     readonly held: boolean;
     hold(): void;
     readonly hour: number;
     readonly minute: number;
-    // (undocumented)
     pause(): void;
-    // (undocumented)
     readonly paused: boolean;
-    // (undocumented)
     readonly phase: string;
-    // (undocumented)
     release(): void;
-    // (undocumented)
     resume(): void;
-    // (undocumented)
     readonly segment: string;
     serialize(): GameClockState;
     skipTo(segmentName: string): void;
     update(dt: number): void;
 }
 
-// @public (undocumented)
+// @public
 export interface GameClockConfig {
-    // (undocumented)
     readonly onPhaseChange?: (phase: string, previous: string) => void;
-    // (undocumented)
     readonly onSegmentChange?: (segment: string, previous: string) => void;
     readonly segments: readonly GameClockSegment[];
 }
@@ -110,11 +96,9 @@ export interface GameClockSegment {
     readonly startMinute: number;
 }
 
-// @public (undocumented)
+// @public
 export interface GameClockState {
-    // (undocumented)
     readonly absoluteMinutes: number;
-    // (undocumented)
     readonly paused: boolean;
 }
 
@@ -133,30 +117,25 @@ export interface TierEntry<T> {
     readonly tier: T;
 }
 
-// @public (undocumented)
+// @public
 export interface UnlockDag {
     allUnlocked(cleared: ReadonlySet<string>): readonly string[];
     frontier(cleared: ReadonlySet<string>): readonly string[];
     isUnlocked(cleared: ReadonlySet<string>, id: string): boolean;
-    // (undocumented)
     readonly nodes: ReadonlyMap<string, DagNode>;
 }
 
-// @public (undocumented)
+// @public
 export interface UpgradeBuyResult {
-    // (undocumented)
     readonly level: number;
-    // (undocumented)
     readonly ok: boolean;
-    // (undocumented)
     readonly wallet: number;
 }
 
-// @public (undocumented)
+// @public
 export interface UpgradeTrack {
     buy(wallet: number, currentLevel: number): UpgradeBuyResult;
     canBuy(wallet: number, currentLevel: number): boolean;
-    // (undocumented)
     readonly config: UpgradeTrackConfig;
     price(currentLevel: number): number;
     resolveStats<K extends string>(base: Record<K, number>, deltas: Record<K, number>, getLevel: (key: K) => number): Record<K, number>;

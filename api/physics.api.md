@@ -15,7 +15,6 @@ export function AABB(width: number, height: number): AABBShape;
 export interface AABBShape {
     readonly hh: number;
     readonly hw: number;
-    // (undocumented)
     readonly type: 'aabb';
 }
 
@@ -27,9 +26,7 @@ function CircleShape(radius: number): CircleShape;
 
 // @public
 interface CircleShape {
-    // (undocumented)
     readonly radius: number;
-    // (undocumented)
     readonly type: 'circle';
 }
 export { CircleShape }
@@ -45,9 +42,7 @@ export interface Collider {
 
 // @public
 export interface CollisionPair {
-    // (undocumented)
     readonly entityA: number;
-    // (undocumented)
     readonly entityB: number;
 }
 
@@ -59,13 +54,9 @@ export class CollisionWorld {
     clear(): void;
     getColliderBounds(entity: number): Rect | null;
     getColliderBoundsInto(entity: number, out: Rect): Rect | null;
-    // (undocumented)
     readonly onCollisionEnd: Signal<CollisionPair>;
-    // (undocumented)
     readonly onCollisionStart: Signal<CollisionPair>;
-    // (undocumented)
     readonly onTriggerEnter: Signal<CollisionPair>;
-    // (undocumented)
     readonly onTriggerExit: Signal<CollisionPair>;
     raycast(ox: number, oy: number, dx: number, dy: number, maxDist: number, mask?: number): RaycastHit | null;
     remove(entity: number): void;
@@ -115,33 +106,21 @@ export function maskOverlapsSweptBox(m: MaskShape, p: MaskPose, x0: number, y0: 
 
 // @public
 export interface MaskPose {
-    // (undocumented)
     cos: number;
-    // (undocumented)
     px: number;
-    // (undocumented)
     py: number;
-    // (undocumented)
     sin: number;
-    // (undocumented)
     unit: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface MaskShape {
-    // (undocumented)
     readonly h: number;
-    // (undocumented)
     readonly w: number;
-    // (undocumented)
     readonly words: ArrayLike<number>;
-    // (undocumented)
     readonly x: number;
-    // (undocumented)
     readonly y: number;
 }
 
@@ -155,14 +134,13 @@ export function moveAndSlideInto(grid: SolidGrid, x: number, y: number, dx: numb
 export interface Overlap {
     depth: number;
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export function overlap(shapeA: Shape, ax: number, ay: number, shapeB: Shape, bx: number, by: number): Overlap | null;
 
-// @public (undocumented)
+// @public
 export function overlapInto(shapeA: Shape, ax: number, ay: number, shapeB: Shape, bx: number, by: number, out: Overlap): Overlap | null;
 
 // @public
@@ -178,13 +156,9 @@ export interface RaycastHit {
 
 // @public
 export interface RaycastTarget {
-    // (undocumented)
     entity: number;
-    // (undocumented)
     shape: Shape;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -211,19 +185,14 @@ export function shapeOverlap(shapeA: Shape, ax: number, ay: number, shapeB: Shap
 
 // @public
 export interface SolidGrid {
-    // (undocumented)
     readonly height: number;
-    // (undocumented)
     readonly outside: SolidGridOutside;
-    // (undocumented)
     readonly solid: Uint8Array;
-    // (undocumented)
     readonly tileSize: number;
-    // (undocumented)
     readonly width: number;
 }
 
-// @public (undocumented)
+// @public
 export interface SolidGridOptions {
     readonly outside?: SolidGridOutside;
 }
@@ -233,9 +202,7 @@ export type SolidGridOutside = 'solid' | 'open';
 
 // @public
 export interface SolidTile {
-    // (undocumented)
     readonly col: number;
-    // (undocumented)
     readonly row: number;
 }
 

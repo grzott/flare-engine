@@ -17,13 +17,9 @@ export type AnySpriteEffect = TintEffect | FlashEffect | GrayscaleEffect | Outli
 
 // @public
 export interface BatchCullBounds {
-    // (undocumented)
     readonly maxX: number;
-    // (undocumented)
     readonly maxY: number;
-    // (undocumented)
     readonly minX: number;
-    // (undocumented)
     readonly minY: number;
 }
 
@@ -58,27 +54,21 @@ export class Camera2D {
     worldToScreen(worldX: number, worldY: number): Vec2;
     worldToScreenInto(worldX: number, worldY: number, out: Vec2): Vec2;
     x: number;
-    // (undocumented)
     y: number;
     zoom: number;
 }
 
 // @public
 export interface CanvasLike {
-    // (undocumented)
     clear(color: number): void;
-    // (undocumented)
     restore(): void;
     rotate(degrees: number, cx: number, cy: number): void;
-    // (undocumented)
     save(): number;
-    // (undocumented)
     scale(sx: number, sy: number): void;
-    // (undocumented)
     translate(x: number, y: number): void;
 }
 
-// @public (undocumented)
+// @public
 export const CAVE_INTERIOR_SKSL = "\nuniform float2 resolution;\nuniform float3 caveColor;\nuniform float3 glowColor;\nuniform float scrollOffsetY;\nuniform float stalactiteCount;\n\nfloat hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }\n\nfloat stalactite(float2 uv, float count) {\n  float col = floor(uv.x * count);\n  float tip = 0.1 + 0.2 * hash(col);\n  float w = 0.3 + 0.3 * hash(col + 5.0);\n  float dx = abs(fract(uv.x * count) - 0.5) / (w * 0.5);\n  float shape = step(dx, 1.0) * step(uv.y, tip * (1.0 - clamp(dx, 0.0, 1.0)));\n  return shape;\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  uv.y = 1.0 - uv.y;\n  uv.y = uv.y + scrollOffsetY / max(resolution.y, 1.0);\n  float stalac = stalactite(uv, stalactiteCount);\n  float glow = smoothstep(0.8, 1.0, uv.y) * (1.0 - stalac);\n  half3 col = mix(half3(caveColor.r, caveColor.g, caveColor.b),\n                  half3(glowColor.r, glowColor.g, glowColor.b),\n                  half(glow));\n  col = mix(col, half3(caveColor.r, caveColor.g, caveColor.b) * half(0.3), half(stalac));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -93,27 +83,18 @@ export function caveInterior(opts: {
 
 // @public
 export interface CaveInteriorEffect extends SpriteEffect {
-    // (undocumented)
     readonly caveColor: SpriteColor;
-    // (undocumented)
     readonly glowColor: SpriteColor;
-    // (undocumented)
     readonly resolutionH: number;
-    // (undocumented)
     readonly resolutionW: number;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly stalactiteCount: number;
-    // (undocumented)
     readonly type: 'cave-interior';
 }
 
 // @public
 export interface ColorFilterFactoryLike {
-    // (undocumented)
     MakeBlend(color: Float32Array, mode: number): unknown;
-    // (undocumented)
     MakeMatrix(matrix: number[]): unknown;
 }
 
@@ -131,11 +112,8 @@ export function custom(shader: CompiledShader, uniforms: ShaderUniforms): Custom
 
 // @public
 export interface CustomShaderEffect extends SpriteEffect {
-    // (undocumented)
     readonly shader: CompiledShader;
-    // (undocumented)
     readonly type: 'custom';
-    // (undocumented)
     readonly uniforms: ShaderUniforms;
 }
 
@@ -152,22 +130,15 @@ export function drawOrderCompare(a: Drawable, b: Drawable): number;
 
 // @public
 export interface DrawSurfaceLike {
-    // (undocumented)
     clear(color: Float32Array): void;
     drawAtlas(image: unknown, srcRects: RectLike[], dstXforms: RSXformLike[], paint: PaintLike, blendMode?: number, colors?: Float32Array[], sampling?: SamplingOptionsLike): void;
-    // (undocumented)
     drawImageRect(image: unknown, src: RectLike, dst: RectLike, paint: PaintLike): void;
     drawImageRectOptions?(image: unknown, src: RectLike, dst: RectLike, filterMode: number, mipmapMode: number, paint?: PaintLike | null): void;
-    // (undocumented)
     drawRect(rect: RectLike, paint: PaintLike): void;
-    // (undocumented)
     restore(): void;
     rotate(degrees: number, cx: number, cy: number): void;
-    // (undocumented)
     save(): number;
-    // (undocumented)
     scale(sx: number, sy: number): void;
-    // (undocumented)
     translate(x: number, y: number): void;
 }
 
@@ -188,7 +159,6 @@ export interface DropShadowEffect extends SpriteEffect {
     readonly color: SpriteColor;
     readonly offsetX: number;
     readonly offsetY: number;
-    // (undocumented)
     readonly type: 'drop-shadow';
 }
 
@@ -200,20 +170,15 @@ export function fire(opts: {
     intensity?: number;
 }): FireEffect;
 
-// @public (undocumented)
+// @public
 export const FIRE_SKSL = "\nuniform float2 resolution;\nuniform float3 color;\nuniform float3 tipColor;\nuniform float speed;\nuniform float intensity;\nuniform float time;\n\nfloat hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n\nfloat vnoise(float2 p) {\n  float2 i = floor(p);\n  float2 f = fract(p);\n  float2 u = f * f * (3.0 - 2.0 * f);\n  float a = hash(i);\n  float b = hash(i + float2(1.0, 0.0));\n  float c = hash(i + float2(0.0, 1.0));\n  float d = hash(i + float2(1.0, 1.0));\n  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);\n}\n\nfloat fbm(float2 p) {\n  return 0.5 * vnoise(p) + 0.25 * vnoise(p * 2.0);\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  float2 np = float2(uv.x * 4.0, uv.y * 6.0 - time * speed * 2.0);\n  float n = fbm(np);\n  float flameMask = smoothstep(0.0, intensity, n * (1.0 - uv.y));\n  float3 fireRgb = mix(color, tipColor, uv.y);\n  return half4(fireRgb.r, fireRgb.g, fireRgb.b, flameMask);\n}\n";
 
 // @public
 export interface FireEffect extends SpriteEffect {
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly intensity: number;
-    // (undocumented)
     readonly speed: number;
-    // (undocumented)
     readonly tipColor: SpriteColor;
-    // (undocumented)
     readonly type: 'fire';
 }
 
@@ -222,13 +187,9 @@ export function flash(color: SpriteColor, durationSec: number): FlashEffect;
 
 // @public
 export interface FlashEffect extends SpriteEffect {
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly duration: number;
-    // (undocumented)
     readonly elapsed: number;
-    // (undocumented)
     readonly type: 'flash';
 }
 
@@ -238,20 +199,15 @@ export function flashIntensity(effect: FlashEffect): number;
 // @public
 export function fog(color: SpriteColor, density?: number, speed?: number, scale?: number): FogEffect;
 
-// @public (undocumented)
+// @public
 export const FOG_SKSL = "\nuniform float2 resolution;\nuniform float3 color;\nuniform float density;\nuniform float speed;\nuniform float scale;\nuniform float time;\n\nfloat hash(float2 p) {\n  return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);\n}\n\nfloat valueNoise(float2 p) {\n  float2 i = floor(p);\n  float2 f = fract(p);\n  float2 u = f * f * (3.0 - 2.0 * f);\n  float a = hash(i);\n  float b = hash(i + float2(1.0, 0.0));\n  float c = hash(i + float2(0.0, 1.0));\n  float d = hash(i + float2(1.0, 1.0));\n  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);\n}\n\nfloat fbm(float2 p) {\n  float value = 0.0;\n  float amplitude = 0.5;\n  for (int i = 0; i < 4; i++) {\n    value += amplitude * valueNoise(p);\n    p *= 2.0;\n    amplitude *= 0.5;\n  }\n  return value;\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  float2 drift = float2(time * speed, 0.3 * time * speed);\n  float n = clamp(fbm(uv * scale + drift), 0.0, 1.0);\n  return half4(color.r, color.g, color.b, clamp(density * n, 0.0, 1.0));\n}\n";
 
 // @public
 export interface FogEffect extends SpriteEffect {
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly density: number;
-    // (undocumented)
     readonly scale: number;
-    // (undocumented)
     readonly speed: number;
-    // (undocumented)
     readonly type: 'fog';
 }
 
@@ -262,7 +218,7 @@ export interface FollowOptions {
     smoothing?: number;
 }
 
-// @public (undocumented)
+// @public
 export const FOREST_CANOPY_SKSL = "\nuniform float2 resolution;\nuniform float3 skyColor;\nuniform float3 leafColor;\nuniform float scrollOffsetY;\nuniform float density;\n\nfloat hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n\nfloat valueNoise(float2 p) {\n  float2 i = floor(p);\n  float2 f = fract(p);\n  float2 u = f * f * (3.0 - 2.0 * f);\n  return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), u.x),\n             mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x), u.y);\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  uv.y = uv.y + scrollOffsetY / max(resolution.y, 1.0);\n  float n = valueNoise(float2(uv.x * density, uv.y * 3.0));\n  float treeLine = 0.55 + 0.25 * valueNoise(float2(uv.x * density * 0.5, 0.0));\n  float canopy = step(uv.y, treeLine) * smoothstep(0.3, 0.7, n);\n  half3 col = mix(half3(skyColor.r, skyColor.g, skyColor.b),\n                  half3(leafColor.r, leafColor.g, leafColor.b),\n                  half(canopy));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -277,47 +233,32 @@ export function forestCanopy(opts: {
 
 // @public
 export interface ForestCanopyEffect extends SpriteEffect {
-    // (undocumented)
     readonly density: number;
-    // (undocumented)
     readonly leafColor: SpriteColor;
-    // (undocumented)
     readonly resolutionH: number;
-    // (undocumented)
     readonly resolutionW: number;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly skyColor: SpriteColor;
-    // (undocumented)
     readonly type: 'forest-canopy';
 }
 
 // @public
 export interface FrameRenderer {
-    // (undocumented)
     beginFrame(viewportWidth: number, viewportHeight: number, time?: number, pixelDensity?: number): void;
-    // (undocumented)
     buildPostFxPasses(runtime: FrameRendererPostFxRuntime | null, chain: FrameRendererPostFxChain | null, width: number, height: number): readonly FrameRendererPostFxDescriptor[];
-    // (undocumented)
     readonly canvas: CanvasLike;
     compilePostFxPasses(runtime: FrameRendererPostFxRuntime | null, chain: FrameRendererPostFxChain | null, width: number, height: number): readonly FrameRendererCompiledPass[];
     drawAtlas(image: SkImageLike, commands: SpriteDrawCommand[], colors?: Uint32Array): void;
-    // (undocumented)
     endFrame(): PictureLike | null;
     hasPostFxBinding(): boolean;
     setImageSampling(image: SkImageLike, sampling: ImageSampling): void;
-    // (undocumented)
     setPostFxBinding(runtime: FrameRendererPostFxRuntime | null, chain: FrameRendererPostFxChain | null): void;
 }
 
 // @public
 export interface FrameRendererCompiledPass {
-    // (undocumented)
     readonly children: readonly unknown[];
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     readonly shader: {
         makeShaderWithChildren(uniforms: Float32Array | number[], children: unknown[]): unknown | null;
         getUniformCount?(): number;
@@ -328,51 +269,36 @@ export interface FrameRendererCompiledPass {
             slot: number;
         };
     };
-    // (undocumented)
     readonly uniforms: Float32Array;
 }
 
 // @public
 export interface FrameRendererModule {
-    // (undocumented)
     ColorFilter: ColorFilterFactoryLike;
-    // (undocumented)
     ImageFilter?: ImageFilterFactoryLike;
-    // (undocumented)
     Paint(): PaintLike;
-    // (undocumented)
     PictureRecorder(): PictureRecorderLike;
-    // (undocumented)
     RSXform(scos: number, ssin: number, tx: number, ty: number): RSXformLike;
-    // (undocumented)
     RuntimeEffect?: RuntimeEffectFactoryLike;
-    // (undocumented)
     XYWHRect(x: number, y: number, w: number, h: number): RectLike;
 }
 
 // @public
 export interface FrameRendererPostFxChain {
-    // (undocumented)
     enabled(): Iterable<unknown>;
 }
 
 // @public
 export interface FrameRendererPostFxDescriptor {
-    // (undocumented)
     readonly children: readonly unknown[];
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     readonly source: unknown;
-    // (undocumented)
     readonly uniforms: Record<string, number | readonly number[]>;
 }
 
 // @public
 export interface FrameRendererPostFxRuntime {
-    // (undocumented)
     buildPass?(chain: FrameRendererPostFxChain, width: number, height: number): readonly FrameRendererCompiledPass[];
-    // (undocumented)
     readonly supported: boolean;
 }
 
@@ -387,17 +313,13 @@ export function getXformCounters(): {
 
 // @public
 export interface Glyph {
-    // (undocumented)
     height: number;
     id: number;
-    // (undocumented)
     width: number;
     x: number;
     xAdvance: number;
     xOffset: number;
-    // (undocumented)
     y: number;
-    // (undocumented)
     yOffset: number;
 }
 
@@ -406,15 +328,12 @@ export function grayscale(amount: number): GrayscaleEffect;
 
 // @public
 export interface GrayscaleEffect extends SpriteEffect {
-    // (undocumented)
     readonly amount: number;
-    // (undocumented)
     readonly type: 'grayscale';
 }
 
 // @public
 export interface ImageFilterFactoryLike {
-    // (undocumented)
     MakeDropShadow(dx: number, dy: number, sigmaX: number, sigmaY: number, color: Float32Array, input: null): unknown;
 }
 
@@ -423,18 +342,15 @@ export type ImageSampling = 'nearest' | 'linear';
 
 // @public
 export interface KerningPair {
-    // (undocumented)
     amount: number;
-    // (undocumented)
     first: number;
-    // (undocumented)
     second: number;
 }
 
 // @public
 export function measureText(font: BitmapFont, text: string): number;
 
-// @public (undocumented)
+// @public
 export const MOON_CRATER_SKSL = "\nuniform float2 resolution;\nuniform float3 moonColor;\nuniform float3 craterColor;\nuniform float scrollOffsetY;\nuniform float craterCount;\n\nfloat hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n\nfloat crater(float2 uv, float2 center, float r) {\n  float d = length(uv - center);\n  float rim = smoothstep(r, r * 0.85, d) - smoothstep(r * 0.85, r * 0.65, d);\n  float floor_ = smoothstep(r * 0.65, r * 0.4, d);\n  return rim * 0.6 + floor_ * 0.25;\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  uv.y = uv.y + scrollOffsetY / max(resolution.y, 1.0);\n  float c = 0.0;\n  for (int i = 0; i < 6; i++) {\n    float fi = float(i);\n    float2 center = float2(hash(float2(fi, 0.0)), hash(float2(fi, 1.0)));\n    float r = 0.04 + 0.07 * hash(float2(fi, 2.0));\n    c += crater(fract(uv), center, r) * step(fi, craterCount - 1.0);\n  }\n  c = clamp(c, 0.0, 1.0);\n  half3 col = mix(half3(moonColor.r, moonColor.g, moonColor.b),\n                  half3(craterColor.r, craterColor.g, craterColor.b),\n                  half(c));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -449,23 +365,16 @@ export function moonCrater(opts: {
 
 // @public
 export interface MoonCraterEffect extends SpriteEffect {
-    // (undocumented)
     readonly craterColor: SpriteColor;
-    // (undocumented)
     readonly craterCount: number;
-    // (undocumented)
     readonly moonColor: SpriteColor;
-    // (undocumented)
     readonly resolutionH: number;
-    // (undocumented)
     readonly resolutionW: number;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly type: 'moon-crater';
 }
 
-// @public (undocumented)
+// @public
 export const MOUNTAIN_HILLS_SKSL = "\nuniform float2 resolution;\nuniform float3 skyColor;\nuniform float3 hillColor;\nuniform float scrollOffsetY;\nuniform float ridgeScale;\n\nfloat hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }\n\nfloat heightField(float x, float scale) {\n  float h = 0.0;\n  float amp = 0.5;\n  float freq = scale;\n  for (int i = 0; i < 4; i++) {\n    float ix = floor(x * freq);\n    float fx = fract(x * freq);\n    fx = fx * fx * (3.0 - 2.0 * fx);\n    h += amp * mix(hash(ix), hash(ix + 1.0), fx);\n    freq *= 2.0;\n    amp *= 0.5;\n  }\n  return h;\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  float scroll = scrollOffsetY / max(resolution.y, 1.0);\n  float horizon = 0.4 + 0.3 * heightField(uv.x + scroll * 0.3, ridgeScale);\n  float mountains = step(uv.y, horizon);\n  half3 col = mix(half3(skyColor.r, skyColor.g, skyColor.b),\n                  half3(hillColor.r, hillColor.g, hillColor.b),\n                  half(mountains));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -480,19 +389,12 @@ export function mountainHills(opts: {
 
 // @public
 export interface MountainHillsEffect extends SpriteEffect {
-    // (undocumented)
     readonly hillColor: SpriteColor;
-    // (undocumented)
     readonly resolutionH: number;
-    // (undocumented)
     readonly resolutionW: number;
-    // (undocumented)
     readonly ridgeScale: number;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly skyColor: SpriteColor;
-    // (undocumented)
     readonly type: 'mountain-hills';
 }
 
@@ -501,26 +403,18 @@ export function outline(color: SpriteColor, width: number): OutlineEffect;
 
 // @public
 export interface OutlineEffect extends SpriteEffect {
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly type: 'outline';
-    // (undocumented)
     readonly width: number;
 }
 
 // @public
 export interface PaintLike {
-    // (undocumented)
     setAlphaf(alpha: number): void;
     setBlendMode?(mode: number): void;
-    // (undocumented)
     setColor?(color: Float32Array): void;
-    // (undocumented)
     setColorFilter(filter: unknown): void;
-    // (undocumented)
     setImageFilter(filter: unknown): void;
-    // (undocumented)
     setShader(shader: unknown): void;
 }
 
@@ -532,31 +426,22 @@ export type PictureLike = object;
 
 // @public
 export interface PictureRecorderLike {
-    // (undocumented)
     beginRecording(bounds: RectLike): DrawSurfaceLike;
-    // (undocumented)
     finishRecordingAsPicture(): PictureLike;
 }
 
 // @public
 export interface PositionData {
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface RectLike {
-    // (undocumented)
     height: number;
-    // (undocumented)
     setXYWH(x: number, y: number, w: number, h: number): void;
-    // (undocumented)
     width: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -588,7 +473,7 @@ export interface RenderSystem {
 // @public
 export function resetXformCounters(): void;
 
-// @public (undocumented)
+// @public
 export const RIVER_WAVE_SKSL = "\nuniform float2 resolution;\nuniform float3 waterColor;\nuniform float3 foamColor;\nuniform float scrollOffsetY;\nuniform float waveScale;\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  float scroll = scrollOffsetY / max(resolution.y, 1.0);\n  float2 p = float2(uv.x, uv.y + scroll);\n  float w1 = sin(p.x * 6.2832 * waveScale + p.y * 4.0) * 0.04;\n  float w2 = sin(p.x * 6.2832 * waveScale * 1.7 - p.y * 2.5 + 1.2) * 0.02;\n  float surface = 0.5 + w1 + w2;\n  float inWater = step(uv.y, surface);\n  float crest = smoothstep(surface - 0.015, surface, uv.y) * (1.0 - inWater) +\n                smoothstep(surface + 0.015, surface, uv.y) * inWater;\n  half3 base = mix(half3(foamColor.r, foamColor.g, foamColor.b),\n                   half3(waterColor.r, waterColor.g, waterColor.b),\n                   half(inWater));\n  half3 col = mix(base, half3(foamColor.r, foamColor.g, foamColor.b), half(crest * 0.6));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -603,23 +488,16 @@ export function riverWave(opts: {
 
 // @public
 export interface RiverWaveEffect extends SpriteEffect {
-    // (undocumented)
     readonly foamColor: SpriteColor;
-    // (undocumented)
     readonly resolutionH: number;
-    // (undocumented)
     readonly resolutionW: number;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly type: 'river-wave';
-    // (undocumented)
     readonly waterColor: SpriteColor;
-    // (undocumented)
     readonly waveScale: number;
 }
 
-// @public (undocumented)
+// @public
 export const ROOFS_CITY_SKSL = "\nuniform float2 resolution;\nuniform float3 skyColor;\nuniform float3 roofColor;\nuniform float scrollOffsetY;\nuniform float density;\n\nfloat hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }\n\nfloat buildingTop(float2 uv, float density) {\n  float col = floor(uv.x * density);\n  float h = 0.35 + 0.35 * hash(col);\n  float w = 0.6 + 0.3 * hash(col + 7.3);\n  float edge = step(abs(fract(uv.x * density) - 0.5), w * 0.5);\n  return edge * step(uv.y, h);\n}\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  uv.y = uv.y + scrollOffsetY / max(resolution.y, 1.0);\n  uv.y = fract(uv.y);\n  float buildings = buildingTop(uv, density);\n  half3 col = mix(half3(skyColor.r, skyColor.g, skyColor.b),\n                  half3(roofColor.r, roofColor.g, roofColor.b),\n                  half(buildings));\n  return half4(col, 1.0);\n}\n";
 
 // @public
@@ -634,63 +512,45 @@ export function roofsCity(opts: {
 
 // @public
 export interface RoofsCityEffect extends SpriteEffect {
-    // (undocumented)
     readonly density: number;
     readonly resolutionH: number;
     readonly resolutionW: number;
-    // (undocumented)
     readonly roofColor: SpriteColor;
-    // (undocumented)
     readonly scrollOffsetY: number;
-    // (undocumented)
     readonly skyColor: SpriteColor;
-    // (undocumented)
     readonly type: 'roofs-city';
 }
 
 // @public
 export interface RSXformLike {
-    // (undocumented)
     scos: number;
-    // (undocumented)
     set(scos: number, ssin: number, tx: number, ty: number): void;
-    // (undocumented)
     ssin: number;
-    // (undocumented)
     tx: number;
-    // (undocumented)
     ty: number;
 }
 
 // @public
 export interface RuntimeEffectFactoryLike {
-    // (undocumented)
     Make(sksl: string): RuntimeEffectLike | null;
 }
 
 // @public
 export interface RuntimeEffectLike {
-    // (undocumented)
     getUniform(index: number): {
         columns: number;
         rows: number;
         slot: number;
     };
-    // (undocumented)
     getUniformCount(): number;
-    // (undocumented)
     getUniformFloatCount(): number;
-    // (undocumented)
     getUniformName(index: number): string;
-    // (undocumented)
     makeShader(uniforms: number[]): unknown;
 }
 
 // @public
 export interface SamplingOptionsLike {
-    // (undocumented)
     filter: number;
-    // (undocumented)
     mipmap?: number;
 }
 
@@ -705,9 +565,7 @@ export const Sprite: ComponentDef<SpriteData>;
 
 // @public
 export interface SpriteAnchor {
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -726,13 +584,9 @@ export class SpriteBatch {
 
 // @public
 export interface SpriteColor {
-    // (undocumented)
     readonly a: number;
-    // (undocumented)
     readonly b: number;
-    // (undocumented)
     readonly g: number;
-    // (undocumented)
     readonly r: number;
 }
 
@@ -744,17 +598,12 @@ export interface SpriteData {
     effect?: AnySpriteEffect;
     flipX?: boolean;
     flipY?: boolean;
-    // (undocumented)
     frame: SpriteFrame;
-    // (undocumented)
     height?: number;
-    // (undocumented)
     image: SkImageLike;
     rotation?: number;
     stretch?: boolean;
-    // (undocumented)
     width?: number;
-    // (undocumented)
     z: number;
 }
 
@@ -764,31 +613,24 @@ export interface SpriteDrawCommand {
     anchorX: number;
     anchorY: number;
     blend: 'normal' | 'additive';
-    // (undocumented)
     dstH: number;
-    // (undocumented)
     dstW: number;
     dstX: number;
-    // (undocumented)
     dstY: number;
     effect: AnySpriteEffect | undefined;
     flipX: boolean;
     flipY: boolean;
     image: SkImageLike;
     rotation: number;
-    // (undocumented)
     srcH: number;
-    // (undocumented)
     srcW: number;
     srcX: number;
-    // (undocumented)
     srcY: number;
     stretch: boolean;
 }
 
 // @public
 export interface SpriteEffect {
-    // (undocumented)
     readonly type: string;
 }
 
@@ -797,11 +639,8 @@ export function tint(color: SpriteColor, amount: number): TintEffect;
 
 // @public
 export interface TintEffect extends SpriteEffect {
-    // (undocumented)
     readonly amount: number;
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly type: 'tint';
 }
 
@@ -811,20 +650,15 @@ export function updateEffect(effect: AnySpriteEffect, dt: number): AnySpriteEffe
 // @public
 export function water(color: SpriteColor, foamColor: SpriteColor, waveSpeed: number, waveAmplitude: number): WaterEffect;
 
-// @public (undocumented)
+// @public
 export const WATER_SKSL = "\nuniform float2 resolution;\nuniform float3 color;\nuniform float3 foamColor;\nuniform float waveSpeed;\nuniform float waveAmplitude;\nuniform float time;\n\nhalf4 main(float2 coord) {\n  float2 uv = coord / max(resolution, float2(1.0));\n  float waveDeriv = cos(uv.x * 6.2832 * 3.0 + time * waveSpeed * 2.0) * waveAmplitude * 2.0\n                  + cos(uv.x * 6.2832 * 5.0 - time * waveSpeed * 1.3 + 1.5) * waveAmplitude;\n  float foam = smoothstep(waveAmplitude * 0.6, waveAmplitude * 1.5, waveDeriv);\n  half3 tinted = half3(color.r, color.g, color.b);\n  half3 final = mix(tinted, half3(foamColor.r, foamColor.g, foamColor.b), half(foam));\n  return half4(final, 1.0);\n}\n";
 
 // @public
 export interface WaterEffect extends SpriteEffect {
-    // (undocumented)
     readonly color: SpriteColor;
-    // (undocumented)
     readonly foamColor: SpriteColor;
-    // (undocumented)
     readonly type: 'water';
-    // (undocumented)
     readonly waveAmplitude: number;
-    // (undocumented)
     readonly waveSpeed: number;
 }
 

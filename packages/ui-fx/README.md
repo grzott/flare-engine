@@ -319,7 +319,7 @@ while it plays `exit`. They differ in how the other rows close the gap:
 | | Peer | How the gap closes |
 |---|---|---|
 | `FlareFlatList` (`.`) | `react-native-reanimated` | Reanimated's `Animated.FlatList` with `LinearTransition`, single column only. On react-native-web a plain `FlatList`: the gap closes at once |
-| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.1 | At once, when the removed row is released: the row plays its exit first. The release is an update of the list's own, and the adapter has no callback for it. For rows that slide into the gap use `FlareLegendList` or a single-column `FlareFlatList`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
+| `FlareFlashList` (`./flash-list`) | `@shopify/flash-list` >= 2.0.1 | At once, when the removed row is released: the row plays its exit first. The release is an update of the list's own, and the adapter has no callback for it. For rows that slide into the gap use `FlareLegendList` or, on native, a single-column `FlareFlatList`. The adapter calls `prepareForLayoutAnimationRender()` itself before a render that adds or drops a row |
 | `FlareLegendList` (`./legend-list`) | `@legendapp/list` >= 3.7.2, `react-native-reanimated` | `itemLayoutAnimation`, which defaults to Reanimated's `LinearTransition` |
 
 `FlareLegendList` renders the `AnimatedLegendList` of `@legendapp/list/reanimated` and takes `data`

@@ -15,7 +15,8 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 const styles = StyleSheet.create({
-  // Square corners: on native the live variant's shadow is a rectangle the size of the bubble.
+  // Square corners: on native and React DOM the live variant's shadow is a rectangle the size of
+  // the bubble.
   bubble: { padding: 8, backgroundColor: '#1f2430' },
   bubbleText: { color: '#ffffff' },
 });
@@ -67,7 +68,7 @@ What opens the bubble is `trigger`. The default, `'auto'`, is a long press of `o
 
 So the live variant needs no host, and the shader variant is for when the moving edge has to read on native, or for the long shadow and the sheen.
 
-The shape of the bubble decides too. On native the live variant's shadow is a rectangle the size of the bubble: the view fills the element the tooltip animates, which is the wrapper around `content` and has no corner radius. It suits a square bubble, as above. Over a bubble with a `borderRadius` it shows dark square corners while the shadow is visible. The shader variant darkens the capture by its own alpha, so its shadow follows the bubble's own pixels, rounded corners included.
+The shape of the bubble decides too. On native and React DOM the live variant's shadow is a rectangle the size of the bubble: the overlay fills the element the tooltip animates, which is the wrapper around `content` and has no corner radius. It suits a square bubble, as above. Over a bubble with a `borderRadius` it shows dark square corners while the shadow is visible. The shader variant darkens the capture by its own alpha, so its shadow follows the bubble's own pixels, rounded corners included.
 
 ```tsx
 import { emerge } from '@flare-engine/ui-fx/core';

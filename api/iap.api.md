@@ -21,7 +21,6 @@ export interface CatalogEntry {
 
 // @public (undocumented)
 export interface ContentSpec {
-    // (undocumented)
     readonly requiresEntitlement?: string;
 }
 

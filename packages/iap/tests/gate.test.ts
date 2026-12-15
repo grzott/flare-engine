@@ -21,11 +21,22 @@ describe('canAccessContent', () => {
     expect(canAccessContent({ requiresEntitlement: 'zones.premium' }, store)).toBe(false);
   });
 
-  // Pins what the source does today: the key is tested for truthiness, so '' reads as
-  // "no entitlement required" and the store is never asked.
-  test('empty-string requiresEntitlement → returns true without an entitlement for it', () => {
+  test('requiresEntitlement: undefined → returns true', () => {
+    const store = createEntitlementStore(catalog);
+    expect(canAccessContent({ requiresEntitlement: undefined }, store)).toBe(true);
+  });
+
+  test('empty-string requiresEntitlement → returns false without an entitlement for it', () => {
     const store = createEntitlementStore(catalog);
     expect(store.isEntitled('')).toBe(false);
+    expect(canAccessContent({ requiresEntitlement: '' }, store)).toBe(false);
+  });
+
+  test("empty-string requiresEntitlement → follows the store's answer for ''", () => {
+    const store = createEntitlementStore(catalog);
+    store.grant('');
     expect(canAccessContent({ requiresEntitlement: '' }, store)).toBe(true);
+    store.revoke('');
+    expect(canAccessContent({ requiresEntitlement: '' }, store)).toBe(false);
   });
 });

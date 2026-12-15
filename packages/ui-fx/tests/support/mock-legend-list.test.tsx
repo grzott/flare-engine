@@ -107,3 +107,27 @@ test('a row whose index changed is rendered again only when renderItem read the 
   mount(reading.of([a, b])).rerender(reading.of([b]));
   expect(reading.calls).toEqual(['0:a', '1:b', '0:b']);
 });
+
+test('a read of the index after the render gives the index the row has by then, and counts', () => {
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const given: { index: number }[] = [];
+  const of = (data: Item[]): ReactNode => (
+    <AnimatedLegendList
+      data={data}
+      keyExtractor={keyOf}
+      renderItem={(info: { item: Item; index: number }) => {
+        given.push(info);
+        return <i data-row={info.item.id} />;
+      }}
+    />
+  );
+  const r = mount(of([c]));
+  r.rerender(of([b, c]));
+  expect(given).toHaveLength(2);
+  expect(given[0]!.index).toBe(1);
+
+  // That read was one, so the next change of the row's index renders it again.
+  r.rerender(of([a, b, c]));
+  expect(given).toHaveLength(4);
+  expect(given[0]!.index).toBe(2);
+});

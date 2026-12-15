@@ -326,8 +326,10 @@ while it plays `exit`. They differ in how the other rows close the gap:
 and `renderItem`, not `children`. On React DOM the keyed list is `FlareList` from `./dom`.
 
 Legend List renders a row again only when its item, its key or `extraData` changes, so
-`FlareLegendList` gives the list an `extraData` of its own, which changes when a row arrives,
-starts to exit or is released, and when your `extraData` changes. Your `renderItem` and
+`FlareLegendList` gives the list an `extraData` of its own. It changes when a row starts to exit,
+when an exiting row is released or comes back, and when your `extraData` changes, and Legend List
+then calls `renderItem` for every row on screen. A new `data` array alone does not change it, nor
+does a row that arrives: only the rows whose item or key is new are rendered. Your `renderItem` and
 `overrideItemLayout` are still given your `extraData`.
 
 With `recycleItems` and an `itemLayoutAnimation`, the container of a removed row can be reused at

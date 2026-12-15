@@ -183,6 +183,96 @@ test('with recycleItems a removed row exits too', () => {
   expect(rows(r)).toEqual(['a', 'c']);
 });
 
+test('a row that comes back before its exit ends is present again and stays', () => {
+  const options = { exit: fade() };
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const r = mount(tree([a, b, c], options));
+  const atRest = rn.props(hostOf(r, 'b')).pointerEvents;
+  expect(atRest).not.toBe('none');
+
+  r.rerender(tree([a, c], options));
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
+
+  // The same item under the same key: only the list's `extraData` has Legend List render it.
+  r.rerender(tree([a, b, c], options));
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe(atRest);
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  expect((legendList.lists.at(-1)!.data as Item[]).map(keyOf)).toEqual(['a', 'b', 'c']);
+});
+
+/** A list that records the row of every `renderItem` call, and what the call was given. */
+const counted = () => {
+  const calls: string[] = [];
+  const given: { index: number }[] = [];
+  const of = (data: Item[], options: ListOptions = {}): ReactNode => (
+    <FlareContext.Provider value={ctx}>
+      <FlareLegendList
+        data={data}
+        keyExtractor={keyOf}
+        renderItem={(info) => {
+          calls.push(info.item.id);
+          given.push(info);
+          return <Text testID={`row-${info.item.id}`}>{info.item.id}</Text>;
+        }}
+        {...options}
+      />
+    </FlareContext.Provider>
+  );
+  return { calls, given, of };
+};
+
+test('a new data array renders only the rows whose item is new', () => {
+  const data = items('a', 'b', 'c', 'd');
+  const { calls, of } = counted();
+  const r = mount(of(data));
+  expect(calls).toEqual(['a', 'b', 'c', 'd']);
+  calls.length = 0;
+
+  r.rerender(of([...data]));
+  expect(calls).toEqual([]);
+
+  const replaced = [data[0]!, { id: 'b' }, data[2]!, data[3]!];
+  r.rerender(of(replaced));
+  expect(calls).toEqual(['b']);
+  calls.length = 0;
+
+  r.rerender(of([...replaced, { id: 'e' }]));
+  expect(calls).toEqual(['e']);
+});
+
+test('a row that starts to exit renders every row again, and so does its release', () => {
+  const options = { exit: fade() };
+  const data = items('a', 'b', 'c');
+  const { calls, of } = counted();
+  const r = mount(of(data, options));
+  calls.length = 0;
+
+  r.rerender(of(data.slice(0, 2), options));
+  expect(new Set(calls)).toEqual(new Set(['a', 'b', 'c']));
+  calls.length = 0;
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect(calls).toEqual(['a', 'b']);
+});
+
+test('the index given to renderItem answers a read after the render with the row’s index then', () => {
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const { given, of } = counted();
+  const r = mount(of([b, c]));
+  // What a handler made in the first render closed over.
+  const [ofB, ofC] = given as [{ index: number }, { index: number }];
+
+  r.rerender(of([a, b, c]));
+  expect(ofB.index).toBe(1);
+  expect(ofC.index).toBe(2);
+
+  r.rerender(of([c]));
+  expect(ofC.index).toBe(0);
+});
+
 test('the extraData of the list changes only when a row or the caller’s extraData does', () => {
   const data = items('a', 'b');
   const own = { selected: 'a' };

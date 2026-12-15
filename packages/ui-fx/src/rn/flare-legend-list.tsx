@@ -47,9 +47,11 @@ const keyOfKeyed = <T,>(keyed: Keyed<T>): string => keyed.key;
  * `itemLayoutAnimation` defaults to Reanimated's `LinearTransition`, which moves the other rows
  * into the gap. With `recycleItems` a container that is given another row starts that row over.
  *
- * The list is given an `extraData` of the adapter's own, which changes when a row arrives, starts
- * to exit or is released, and when the `extraData` prop changes. `renderItem` and
- * `overrideItemLayout` are given the `extraData` prop.
+ * The list is given an `extraData` of the adapter's own, which changes when a row starts to exit,
+ * when an exiting row is released or comes back, and when the `extraData` prop changes. Legend
+ * List then calls `renderItem` for every row on screen. A new `data` array alone does not change
+ * it, nor does a row that arrives. `renderItem` and `overrideItemLayout` are given the
+ * `extraData` prop.
  *
  * The rows are rebuilt whenever `data` or `keyExtractor` changes identity, so keep `keyExtractor`
  * stable across renders.
@@ -80,8 +82,18 @@ export function FlareLegendList<T>(props: FlareLegendListProps<T>): ReactNode {
   const idAt = useCallback((_: T, index: number) => rowIds[index] ?? String(index), [rowIds]);
 
   // Legend List renders a row again only when its item, its key or `extraData` changes. A row
-  // that starts to exit keeps its item and its key, so `entries` has to be part of `extraData`.
-  const listExtraData = useMemo(() => ({ entries, extraData }), [entries, extraData]);
+  // that starts to exit, or comes back while it exits, keeps its item and its key, so which rows
+  // are exiting has to be part of `extraData`. `entries` itself is new with every `data` array.
+  // Every row id ends in a serial of its own, so no two sets of rows join to the same string.
+  const exiting = useMemo(
+    () =>
+      entries
+        .filter((entry) => entry.phase === 'exit')
+        .map(rowId)
+        .join('\n'),
+    [entries],
+  );
+  const listExtraData = useMemo(() => ({ exiting, extraData }), [exiting, extraData]);
   const overrideLayout = useMemo((): typeof overrideItemLayout => {
     if (overrideItemLayout === undefined) return undefined;
     return (layout, item, index, maxColumns) =>

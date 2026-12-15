@@ -1,5 +1,5 @@
 import { mock } from 'bun:test';
-import { createElement, type ReactNode, useMemo } from 'react';
+import { createElement, type ReactNode, useMemo, useRef } from 'react';
 import { rn } from './mock-rn';
 
 /** What the tests read. */
@@ -34,6 +34,13 @@ interface ContainerProps {
   data: readonly unknown[];
   extraData: unknown;
   renderItem: ListProps['renderItem'];
+  state: ListState;
+}
+
+/** What a list keeps between renders. */
+interface ListState {
+  /** The index of every row of the last render, on screen or not, by key. */
+  indexByKey: Map<string, number>;
 }
 
 interface RenderCache {
@@ -47,9 +54,12 @@ interface RenderCache {
  * One container, which calls `renderItem` as the `Container` of Legend List does: again only when
  * its key, its item or `extraData` changes, or when its index changes and `renderItem` read
  * `index` the last time. A new `renderItem` or a new `data` array alone renders nothing again.
+ *
+ * A read of `index` once `renderItem` has returned, as an event handler does, gives the index the
+ * row has by then, and counts as a read.
  */
 function Container(props: ContainerProps): ReactNode {
-  const { itemKey, item, index, data, extraData, renderItem } = props;
+  const { itemKey, item, index, data, extraData, renderItem, state } = props;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a change in any of the three empties the cache
   const cache = useMemo<RenderCache>(
     () => ({ rendered: false, readsIndex: false, index: -1, value: null }),
@@ -59,15 +69,17 @@ function Container(props: ContainerProps): ReactNode {
     cache.rendered = true;
     cache.readsIndex = false;
     cache.index = index;
+    let rendering = true;
     cache.value = renderItem?.({
       data,
       extraData,
       item,
       get index() {
         cache.readsIndex = true;
-        return index;
+        return rendering ? index : (state.indexByKey.get(itemKey) ?? index);
       },
     });
+    rendering = false;
   }
   return cache.value;
 }
@@ -81,10 +93,13 @@ function Rows(props: ListProps): ReactNode {
   const { renderItem, keyExtractor, extraData, recycleItems, testID } = props;
   const data = Array.from(props.data ?? []);
   const window = rn.listWindow;
+  const state = useRef<ListState>({ indexByKey: new Map() }).current;
+  state.indexByKey = new Map();
   const containers: ReactNode[] = [];
   data.forEach((item, index) => {
-    if (window !== null && (index < window.first || index > window.last)) return;
     const itemKey = keyExtractor === undefined ? String(index) : keyExtractor(item, index);
+    state.indexByKey.set(itemKey, index);
+    if (window !== null && (index < window.first || index > window.last)) return;
     containers.push(
       createElement(Container, {
         key: recycleItems === true ? `container-${containers.length}` : itemKey,
@@ -94,6 +109,7 @@ function Rows(props: ListProps): ReactNode {
         data,
         extraData,
         renderItem,
+        state,
       }),
     );
   });
@@ -112,7 +128,7 @@ function AnimatedLegendList(props: Record<string, unknown>): ReactNode {
  * off. With `recycleItems` it keeps its containers mounted and hands each one the row now at its
  * place, as `mock-flash-list` does with its cells. Either way a row whose key and item are the
  * ones it had is rendered again only when `extraData` changes, or when its index changes and
- * `renderItem` read it.
+ * `renderItem` read it. The `index` it was given answers a later read with the row's index then.
  */
 export const installLegendListMock = (): typeof legendList => {
   mock.module('@legendapp/list/reanimated', () => ({ AnimatedLegendList }));

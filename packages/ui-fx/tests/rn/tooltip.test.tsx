@@ -21,6 +21,8 @@ const { Text, View } = await import('react-native');
 const BUBBLE = { width: 120, height: 40 };
 /** The width the bubble measures when its slot is laid out at `left`. */
 let bubbleWidth: (left: number) => number;
+/** The height it measures when its slot is laid out at `top`. */
+let bubbleHeight: (top: number) => number;
 // The overlay layer, in window coordinates: below a status bar, as when the provider is.
 const LAYER: RectLike = { x: 0, y: 24, width: 400, height: 800 };
 
@@ -35,8 +37,8 @@ layOutElements((element) => {
     return new DOMRect(anchorRect.x, anchorRect.y, anchorRect.width, anchorRect.height);
   }
   if (holds(element, ':scope > * > [data-testid="tip"]')) {
-    const { left } = rn.props(element).style as { left: number };
-    return new DOMRect(0, 0, bubbleWidth(left), BUBBLE.height);
+    const { left, top } = rn.props(element).style as { left: number; top: number };
+    return new DOMRect(0, 0, bubbleWidth(left), bubbleHeight(top));
   }
   if (holds(element, ':scope > * > * > [data-testid="tip"]')) {
     return new DOMRect(LAYER.x, LAYER.y, LAYER.width, LAYER.height);
@@ -87,6 +89,7 @@ beforeEach(() => {
   reanimated.reset();
   anchorRect = { x: 200, y: 300, width: 80, height: 30 };
   bubbleWidth = () => BUBBLE.width;
+  bubbleHeight = () => BUBBLE.height;
 });
 
 afterEach(() => {
@@ -143,6 +146,39 @@ test('a bubble whose width flips by a pixel with its position settles on one pla
   fire('onTouchEnd');
   expect(slotStyle().left).toBeCloseTo(68.76, 5);
   expect(slotStyle().top).toBe(300 - 8 - BUBBLE.height - LAYER.y);
+});
+
+test('a bubble that fits above its anchor at one height and not at the other settles', () => {
+  // The room above is 82.3 less the offset and the padding, 66.30. The bubble measures 66.52
+  // above the anchor, which does not fit, and 66.07 below it, which would.
+  anchorRect = { x: 200, y: LAYER.y + 82.3, width: 80, height: 30 };
+  bubbleHeight = (top) => (top < 82.3 ? 66.52 : 66.07);
+  mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle().top).toBeCloseTo(82.3 + 30 + 8, 5);
+});
+
+test('a bubble on the left whose height flips by a pixel with its position settles', () => {
+  // Centred on the anchor, 41 high puts it at 270.5, where it measures 40, which puts it at 271.
+  bubbleHeight = (top) => (top === 270.5 ? 40 : 41);
+  mount(tree({ trigger: 'press', side: 'left' }));
+  fire('onTouchEnd');
+  expect(slotStyle()).toMatchObject({ left: 200 - 8 - BUBBLE.width, top: 270.5 });
+});
+
+test('a bubble that grows slowly is placed again once it is over a pixel larger', () => {
+  const r = mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle().top).toBe(252 - LAYER.y);
+
+  bubbleHeight = () => BUBBLE.height + 0.6;
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle().top).toBe(252 - LAYER.y);
+
+  // 0.6 more than it last measured, and 1.2 more than it was placed with.
+  bubbleHeight = () => BUBBLE.height + 1.2;
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle().top).toBeCloseTo(252 - 1.2 - LAYER.y, 5);
 });
 
 test('an anchor that moved by a pixel moves the bubble', () => {

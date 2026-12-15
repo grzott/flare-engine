@@ -34,6 +34,41 @@ back to the merge-base of `HEAD` and `origin/main`.
 The comparison is by report text, so it is strict about signatures (a new optional parameter counts
 as a change) and blind to behaviour.
 
+### Naming a widened signature
+
+A signature that only widened is a change to the gate, but not a break. A `patch` changeset can name
+it, one line per key in its body:
+
+```md
+---
+'@flare-engine/math': patch
+---
+
+`lerp` takes an optional easing.
+
+Widens: math: function lerp
+```
+
+The line is `Widens: <report>: <key>`: the report's file name without `api/` and `.api.md`, then the
+key as `check:api` prints it. When the gate refuses a changed key it prints the line that would allow
+it.
+
+Use it only when every existing caller and reader still compiles: a new optional parameter, a
+parameter type that accepts more. These do not qualify, because code that reads the value can stop
+compiling:
+
+- a union member added to a returned type;
+- a required member made optional.
+
+The gate does not check which of the two a change is, so the owner approves every use: `api/**` is a
+held path.
+
+- Only a changed key can be named. A removed key is refused whatever the line says.
+- A changed key that no line names is still refused.
+- A line that matches no changed key in the pull request is refused, so a typo or a leftover line is
+  caught. A line a changeset already had at the base is not read again: the changeset waits in
+  `.changeset/` until the release.
+
 ## Releasing
 
 Releases run in CI (`.github/workflows/release.yml`), never from a laptop:

@@ -29,6 +29,13 @@
  * `.d.mts` at all. The report diff is in the pull request for the reviewer, and
  * `api/**` is a held path.
  *
+ * **A widening can be named.** A changeset this change adds may carry a line
+ * `Widens: <report>: <key>` (`Widens: math: function lerp`) for a changed key
+ * whose old callers and readers still compile. That key then passes at `patch`.
+ * A removed key never passes this way, and a line that matches no changed key
+ * is refused. The gate cannot tell a widening from a break; the owner reads
+ * the report diff.
+ *
  * **A re-export's origin is compared.** `export { step }` of an imported name
  * carries the module and the source name it is imported from, so the same name
  * from another package, or aliasing another symbol, is a change. That includes
@@ -280,24 +287,102 @@ export function diffReports(baseMarkdown, headMarkdown) {
   return { removed: removed.sort(), changed: changed.sort(), added: added.sort() };
 }
 
+const WIDENS_LINE = /^Widens:(.*)$/gm;
+
+/** The line that names `key` of the report `report` (`math`) as a widening. */
+export const widensLine = (report, key) => `Widens: ${report}: ${key}`;
+
+/**
+ * The `Widens:` lines of one changeset, as `{ report, key }`. The report name
+ * ends at the first colon, so a key may hold colons. A line with no report or
+ * no key keeps what it has and matches nothing.
+ */
+export function parseWidens(source) {
+  const lines = [];
+  for (const match of source.matchAll(WIDENS_LINE)) {
+    const rest = match[1];
+    const colon = rest.indexOf(':');
+    lines.push(
+      colon === -1
+        ? { report: normalize(rest), key: '' }
+        : { report: normalize(rest.slice(0, colon)), key: normalize(rest.slice(colon + 1)) },
+    );
+  }
+  return lines;
+}
+
+/**
+ * The `Widens:` lines this change brings: `{ name, report, key }` per line of
+ * each named changeset, without the lines the same file already has at the
+ * base. `baseSourceOf(name)` is that file's text there, or `undefined`. A
+ * changeset waits in `.changeset/` until the release, and by then its lines
+ * name keys that no longer differ from the base.
+ */
+export function readWidens(changesetDir, entries, baseSourceOf = () => undefined) {
+  const widens = [];
+  for (const name of entries) {
+    const baseSource = baseSourceOf(name);
+    const atBase = new Set(
+      baseSource === undefined
+        ? []
+        : parseWidens(baseSource).map((w) => widensLine(w.report, w.key)),
+    );
+    for (const w of parseWidens(readFileSync(join(changesetDir, name), 'utf8')))
+      if (!atBase.has(widensLine(w.report, w.key))) widens.push({ name, ...w });
+  }
+  return widens;
+}
+
+/** `api/math.api.md` → `math`, the name a `Widens:` line uses. */
+const reportNameOf = (report) => {
+  const file = basename(report);
+  return file.endsWith(REPORT_SUFFIX) ? file.slice(0, -REPORT_SUFFIX.length) : file;
+};
+
 /**
  * The gate's decision. `stale` names reports that do not match the built
  * surface (or have no entry behind them); `diffs` is one `{ report, removed,
- * changed, added }` per report; `pending` is `readPending`'s output. `breaks`
- * lists every removal and change; they are allowed only when a pending
- * changeset is above `patch`.
+ * changed, added }` per report; `pending` is `readPending`'s output; `widens`
+ * is `readWidens`' output. `breaks` lists every removal and change. `widened`
+ * are the changes a `Widens:` line names, and `refused` the other breaks, each
+ * `{ text, hint }` where `hint` is the line that would allow a change; they are
+ * allowed only when a pending changeset is above `patch`. `unmatched` are the
+ * `Widens:` lines that name no changed key, refused at any level.
  */
-export function judgeApi({ stale, diffs, pending }) {
+export function judgeApi({ stale, diffs, pending, widens = [] }) {
+  const named = new Set(widens.map((w) => widensLine(w.report, w.key)));
+  const changedLines = new Set();
   const breaks = [];
+  const widened = [];
+  const refused = [];
   for (const d of diffs) {
-    for (const key of d.removed) breaks.push(`${d.report}: removed ${key}`);
-    for (const key of d.changed) breaks.push(`${d.report}: changed ${key}`);
+    const report = reportNameOf(d.report);
+    for (const key of d.removed) {
+      const text = `${d.report}: removed ${key}`;
+      breaks.push(text);
+      refused.push({ text, hint: null });
+    }
+    for (const key of d.changed) {
+      const text = `${d.report}: changed ${key}`;
+      const line = widensLine(report, key);
+      changedLines.add(line);
+      breaks.push(text);
+      if (named.has(line)) widened.push(text);
+      else refused.push({ text, hint: line });
+    }
   }
+  const unmatched = widens
+    .filter((w) => !changedLines.has(widensLine(w.report, w.key)))
+    .map((w) => `${w.name}: ${widensLine(w.report, w.key)}`);
   const raised = raisedAbovePatch(pending).map((p) => p.name);
   return {
-    allowed: stale.length === 0 && (breaks.length === 0 || raised.length > 0),
+    allowed:
+      stale.length === 0 && unmatched.length === 0 && (refused.length === 0 || raised.length > 0),
     stale,
     breaks,
+    widened,
+    refused,
+    unmatched,
     raised,
   };
 }
@@ -396,8 +481,15 @@ if (import.meta.main) {
   }
 
   const changesetDir = join(REPO_ROOT, '.changeset');
-  const pending = readPending(changesetDir, listChangesetFiles(changesetDir));
-  const verdict = judgeApi({ stale, diffs, pending });
+  const changesets = listChangesetFiles(changesetDir);
+  const pending = readPending(changesetDir, changesets);
+  const changesetsAtBase = new Set(
+    gitLines('ls-tree', '--name-only', base, '.changeset/').map((p) => basename(p)),
+  );
+  const widens = readWidens(changesetDir, changesets, (name) =>
+    changesetsAtBase.has(name) ? git('show', `${base}:.changeset/${name}`) : undefined,
+  );
+  const verdict = judgeApi({ stale, diffs, pending, widens });
 
   if (verdict.stale.length > 0) {
     console.error('\ncheck-api: FAILED — the built surface differs from a committed report:');
@@ -407,29 +499,47 @@ if (import.meta.main) {
         `${REPORT_DIR}/, and commit it with the change.\n`,
     );
   }
-  if (verdict.breaks.length > 0 && verdict.raised.length === 0) {
+  if (verdict.refused.length > 0 && verdict.raised.length === 0) {
     console.error(
       '\ncheck-api: FAILED — the public API lost or changed a declaration, and every pending ' +
         'changeset is `patch`:',
     );
-    for (const b of verdict.breaks) console.error(`  - ${b}`);
+    for (const r of verdict.refused) {
+      console.error(`  - ${r.text}`);
+      if (r.hint !== null) console.error(`      if it only widened: ${r.hint}`);
+    }
     console.error(
       '\nA removal or a changed signature breaks a consumer who compiles against it. Either keep' +
         '\nthe old declaration (deprecate it), or ship the break in a `minor` changeset that cites' +
         '\nan accepted ADR — `check:bump` holds it to that. ' +
-        `${SCOPE}* versions are lockstep.\n`,
+        `${SCOPE}* versions are lockstep.` +
+        '\nA change that leaves every existing caller and reader compiling can ride on a `patch`' +
+        '\nchangeset instead: put its `Widens:` line, as printed above, in the changeset body.\n',
+    );
+  }
+  if (verdict.unmatched.length > 0) {
+    console.error('\ncheck-api: FAILED — a `Widens:` line names no changed key in this change:');
+    for (const u of verdict.unmatched) console.error(`  - ${u}`);
+    console.error(
+      '\nA `Widens:` line allows one changed key, written `Widens: <report>: <key>` as the gate' +
+        '\nprints it. It never allows a removal. Correct the line or delete it.\n',
     );
   }
   if (!verdict.allowed) process.exit(1);
 
   const added = diffs.reduce((n, d) => n + d.added.length, 0);
   const authorised =
-    verdict.breaks.length > 0
-      ? ` ${verdict.breaks.length} removal(s) or change(s) ride on ${verdict.raised.join(', ')}.`
+    verdict.refused.length > 0
+      ? ` ${verdict.refused.length} removal(s) or change(s) ride on ${verdict.raised.join(', ')}.`
+      : '';
+  const widened =
+    verdict.widened.length > 0
+      ? ` ${verdict.widened.length} change(s) named by a \`Widens:\` line.`
       : '';
   console.log(
     `check-api: OK — ${expected.size} report(s) match the built surface; against ` +
-      `${base.slice(0, 8)}: ${added} addition(s), ${verdict.breaks.length} break(s).${authorised}`,
+      `${base.slice(0, 8)}: ${added} addition(s), ${verdict.breaks.length} break(s).` +
+      `${authorised}${widened}`,
   );
   process.exit(0);
 }

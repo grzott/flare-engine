@@ -48,14 +48,49 @@ export interface NamedReportDiff extends ReportDiff {
   report: string;
 }
 
+export interface Widening {
+  /** Report base name, without `api/` and `.api.md`. */
+  report: string;
+  /** The key as `check:api` prints it. */
+  key: string;
+}
+
+export interface NamedWidening extends Widening {
+  /** File name of the changeset that carries the line. */
+  name: string;
+}
+
+export interface RefusedBreak {
+  /** The line in `breaks`. */
+  text: string;
+  /** The `Widens:` line that would allow a change; null for a removal. */
+  hint: string | null;
+}
+
 export interface ApiJudgement {
   allowed: boolean;
   stale: string[];
   /** One line per removal or change, prefixed with its report. */
   breaks: string[];
+  /** The changes a `Widens:` line names. */
+  widened: string[];
+  /** The breaks no `Widens:` line allows; they need a changeset above `patch`. */
+  refused: RefusedBreak[];
+  /** `Widens:` lines that name no changed key, prefixed with their changeset. */
+  unmatched: string[];
   /** File names of the pending changesets above `patch`. */
   raised: string[];
 }
+
+export declare function widensLine(report: string, key: string): string;
+
+export declare function parseWidens(source: string): Widening[];
+
+export declare function readWidens(
+  changesetDir: string,
+  entries: readonly string[],
+  baseSourceOf?: (name: string) => string | undefined,
+): NamedWidening[];
 
 export declare function reportNameFor(packageDir: string, typesEntry: string): string;
 
@@ -77,6 +112,7 @@ export declare function judgeApi(input: {
   stale: readonly string[];
   diffs: readonly NamedReportDiff[];
   pending: readonly PendingBump[];
+  widens?: readonly NamedWidening[];
 }): ApiJudgement;
 
 export declare function resolveApiBase(

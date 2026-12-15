@@ -94,7 +94,10 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
  * `collapsable={false}`, has no layout style and lets touches through, and the row fills it. The
  * render that gives a recycled cell a row with an `enter` to play gives that view an opacity of 0,
  * so the row is hidden in the commit that shows its content. The opacity goes once the UI thread
- * has what that commit wrote to the row's driver, which hides or moves the row from there.
+ * has what that commit wrote to the row's driver and one whole frame has ended after that: the
+ * frame in which Reanimated has run the row's animated style on those writes at the latest. The
+ * driver hides or moves the row from there. The row's enter starts with the commit, so about its
+ * first two frames play under the hide.
  *
  * Before every render that gives FlashList a row it did not have, or drops one it had, the list
  * calls `prepareForLayoutAnimationRender()` on it, which keeps FlashList from recycling cells in

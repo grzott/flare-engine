@@ -83,9 +83,14 @@ interface DrivenRow {
  * That reset writes shared values, and a write from the JS thread reaches the UI thread after the
  * commit it was made in. So `concealed` is `true` from the first render of a new `resetKey` with
  * `hiddenUntilPlay`, for a plain style on a view above the element to hide it in that same commit.
- * It is `false` again once the UI thread has run the writes of that commit's layout effects: the
- * reset, and a play one of them started. From there `hidden` and the pose show the element, as
- * for a driver made hidden. It waits for no play, so it ends whether or not one comes. The answer
+ * It is `false` again once the UI thread has answered, and it answers from the second frame it
+ * starts after it ran the writes of that commit's layout effects: the reset, and a play one of
+ * them started. A write does not change the view. The animated style does, and Reanimated can run
+ * it as late as the end of the next frame, after the callbacks of that frame. So the hide waits
+ * for one whole frame to end after the writes, which takes two `requestAnimationFrame` callbacks,
+ * one inside the other: the second is called in the frame after. From there `hidden` and the pose
+ * show the element, as for a driver made hidden, and a play that started with the reset has been
+ * running for those frames. It waits for no play, so it ends whether or not one comes. The answer
  * of the UI thread for an earlier key ends nothing. It is `false` for the key the driver was made
  * with, and for a key rendered without `hiddenUntilPlay`.
  *
@@ -228,7 +233,7 @@ export function useNativeLiveDriver(
   }, [reset, resetKey, hiddenUntilPlay]);
 
   // Declared after the reset above, so the UI thread runs this behind its writes. The writes of
-  // the layout effects that follow go to it in the same batch, so the answer comes after those too.
+  // the layout effects that follow go to it in the same batch, so it runs after those too.
   useLayoutEffect(() => {
     if (!current.concealed) return;
     const reveal = (): void => {
@@ -236,7 +241,16 @@ export function useNativeLiveDriver(
     };
     scheduleOnUI(() => {
       'worklet';
-      scheduleOnRN(reveal);
+      // Reanimated can run the animated styles once per frame, after that frame's callbacks. The
+      // first callback is then ahead of the styles that read the writes, and the second, a frame
+      // later, is behind them.
+      requestAnimationFrame(() => {
+        'worklet';
+        requestAnimationFrame(() => {
+          'worklet';
+          scheduleOnRN(reveal);
+        });
+      });
     });
   }, [current]);
 

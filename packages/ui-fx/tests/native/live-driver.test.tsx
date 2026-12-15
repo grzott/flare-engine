@@ -53,6 +53,8 @@ interface Harness {
   style(): Style;
   /** The style of the shadow overlay, evaluated now. */
   shadowStyle(): { opacity: number };
+  /** The style as the view has it: only `reanimated.frame` brings it up to date. */
+  shown(): Style;
   /** The `concealed` of the last render. */
   concealed(): boolean;
   /** Renders again, with the arguments the hook was mounted with unless others are given. */
@@ -78,6 +80,7 @@ function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
     drivers,
     style: () => reanimated.styleOf(styleProp) as unknown as Style,
     shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as { opacity: number },
+    shown: () => reanimated.shownStyleOf(styleProp) as unknown as Style,
     concealed: () => hides,
     rerender: (hide = hiddenUntilPlay, reset = resetKey) =>
       r.rerender(<Probe hide={hide} reset={reset} />),
@@ -632,12 +635,52 @@ test('a new reset key takes the hiddenUntilPlay of its render: hidden until the 
   expect(h.driver.hidden.value).toBe(0);
 });
 
+/**
+ * The UI thread up to its answer: the first `count` worklets given to it, or all, then the frame
+ * that runs the animated styles, and the frame after it.
+ */
+const answerUI = (count?: number): void => {
+  act(() => {
+    reanimated.runUI(count);
+    reanimated.frame();
+    reanimated.frame();
+  });
+};
+
 test('a driver is not concealed when it is made: its first style already hides it', () => {
   const h = mount(true, 'a');
   expect(h.concealed()).toBe(false);
   expect(h.style().opacity).toBe(0);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(h.concealed()).toBe(false);
+});
+
+// The UI thread having the reset is not the view having the pose: the animated style can run
+// only at the end of a frame, after that frame's callbacks.
+test('a new reset key is concealed until a frame after the one that ran the style on the reset', () => {
+  const h = mount(true, 'a');
+  act(() => h.driver.play(compiled(fade()), 1, { onEnd() {} }));
+  act(() => reanimated.flush());
+  act(() => reanimated.frame());
+  expect(h.shown().opacity).toBe(1);
+
+  h.rerender(true, 'b');
+  expect(h.concealed()).toBe(true);
+  expect(h.shown().opacity).toBe(1);
+
+  // The UI thread has the reset. The view is still at rest, as the last frame left it.
+  act(() => reanimated.runUI());
+  expect(h.shown().opacity).toBe(1);
+  expect(h.concealed()).toBe(true);
+
+  // This frame runs the style, after its callbacks: none of them may answer yet.
+  act(() => reanimated.frame());
+  expect(h.shown().opacity).toBe(0);
+  expect(h.concealed()).toBe(true);
+
+  act(() => reanimated.frame());
+  expect(h.concealed()).toBe(false);
+  expect(h.shown().opacity).toBe(0);
 });
 
 test('a new reset key with hiddenUntilPlay is concealed until the UI thread has the reset', () => {
@@ -647,7 +690,7 @@ test('a new reset key with hiddenUntilPlay is concealed until the UI thread has 
   expect(h.driver.hidden.value).toBe(1);
 
   // No play came. The hide the reset wrote is on the UI thread, and holds from here.
-  act(() => reanimated.runUI());
+  answerUI();
   expect(h.concealed()).toBe(false);
   expect(h.driver.hidden.value).toBe(1);
   expect(h.style().opacity).toBe(0);
@@ -661,7 +704,7 @@ test('a play does not end the concealment: only the answer of the UI thread does
   act(() => reanimated.flush());
   expect(h.concealed()).toBe(true);
 
-  act(() => reanimated.runUI());
+  answerUI();
   expect(h.concealed()).toBe(false);
 });
 
@@ -673,7 +716,7 @@ test('a new reset key without hiddenUntilPlay is not concealed, and asks the UI 
   // Had `b` asked, its answer would be the one worklet run here, and `c` would stay concealed.
   h.rerender(true, 'c');
   expect(h.concealed()).toBe(true);
-  act(() => reanimated.runUI(1));
+  answerUI(1);
   expect(h.concealed()).toBe(false);
 });
 
@@ -681,9 +724,9 @@ test('the answer for an earlier reset key does not end the concealment of the cu
   const h = mount(true, 'a');
   h.rerender(true, 'b');
   h.rerender(true, 'c');
-  act(() => reanimated.runUI(1));
+  answerUI(1);
   expect(h.concealed()).toBe(true);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(h.concealed()).toBe(false);
 });
 
@@ -692,7 +735,7 @@ test('a reset key rendered again without hiddenUntilPlay stays concealed until t
   h.rerender(true, 'b');
   h.rerender(false, 'b');
   expect(h.concealed()).toBe(true);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(h.concealed()).toBe(false);
 });
 

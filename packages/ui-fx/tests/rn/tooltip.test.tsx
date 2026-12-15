@@ -25,6 +25,8 @@ let bubbleWidth: (left: number) => number;
 let bubbleHeight: (top: number) => number;
 // The overlay layer, in window coordinates: below a status bar, as when the provider is.
 const LAYER: RectLike = { x: 0, y: 24, width: 400, height: 800 };
+/** What the overlay layer answers `getBoundingClientRect()` with. */
+let layer: RectLike;
 
 /** What the anchor answers `getBoundingClientRect()` with. */
 let anchorRect: RectLike;
@@ -41,7 +43,7 @@ layOutElements((element) => {
     return new DOMRect(0, 0, bubbleWidth(left), bubbleHeight(top));
   }
   if (holds(element, ':scope > * > * > [data-testid="tip"]')) {
-    return new DOMRect(LAYER.x, LAYER.y, LAYER.width, LAYER.height);
+    return new DOMRect(layer.x, layer.y, layer.width, layer.height);
   }
   return new DOMRect(0, 0, 0, 0);
 });
@@ -88,6 +90,7 @@ beforeEach(() => {
   rn.reset();
   reanimated.reset();
   anchorRect = { x: 200, y: 300, width: 80, height: 30 };
+  layer = LAYER;
   bubbleWidth = () => BUBBLE.width;
   bubbleHeight = () => BUBBLE.height;
 });
@@ -193,6 +196,37 @@ test('an anchor that moved by a pixel moves the bubble', () => {
   anchorRect = { ...anchorRect, y: anchorRect.y + 1 };
   r.rerender(tree({ trigger: 'press' }));
   expect(slotStyle()).toMatchObject({ left: 181, top: 253 - LAYER.y });
+});
+
+test('another side, align or offset moves the open bubble', () => {
+  const r = mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle()).toMatchObject({ left: 180, top: 252 - LAYER.y });
+
+  r.rerender(tree({ trigger: 'press', side: 'bottom' }));
+  expect(slotStyle()).toMatchObject({ left: 180, top: 300 + 30 + 8 - LAYER.y });
+
+  r.rerender(tree({ trigger: 'press', side: 'bottom', align: 'start' }));
+  expect(slotStyle()).toMatchObject({ left: 200, top: 300 + 30 + 8 - LAYER.y });
+
+  r.rerender(tree({ trigger: 'press', side: 'bottom', align: 'start', offset: 20 }));
+  expect(slotStyle()).toMatchObject({ left: 200, top: 300 + 30 + 20 - LAYER.y });
+});
+
+test('an overlay layer at another place or of another size moves the open bubble', () => {
+  const r = mount(tree({ trigger: 'press' }));
+  fire('onTouchEnd');
+  expect(slotStyle()).toMatchObject({ left: 180, top: 252 - LAYER.y });
+
+  // The bubble stays where it is in the window, so it is 20 nearer the layer's corner.
+  layer = { ...LAYER, y: LAYER.y + 20 };
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle()).toMatchObject({ left: 180, top: 252 - LAYER.y - 20 });
+
+  // Centred on the anchor it ends at 300, which a layer 280 wide has no room for.
+  layer = { ...layer, width: 280 };
+  r.rerender(tree({ trigger: 'press' }));
+  expect(slotStyle()).toMatchObject({ left: 280 - 8 - BUBBLE.width, top: 252 - LAYER.y - 20 });
 });
 
 test('by default a long press opens it, and lifting the finger closes it after closeDelay', () => {

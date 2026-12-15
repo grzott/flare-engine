@@ -54,13 +54,15 @@
  * still unknown to snippets.
  *
  * Bun-runnable plain ESM. Exit 1 if any checked snippet fails to typecheck; exit 2
- * on a harness error (tsc semantic pass never ran).
+ * on a harness error (a paths mapping whose target does not exist, or a tsc
+ * semantic pass that never ran).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findMissingPathTargets, srcBaseFor } from './lib/readme-paths.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // bun-types arrives through the root devDependency @types/bun, so resolve it from there.
@@ -84,24 +86,6 @@ const toPosix = (p) => p.replace(/\\/g, '/');
 // the generated tsconfig's own directory.
 const ROOT_FROM_GEN = toPosix(relative(GEN_DIR, ROOT));
 
-// Reverse a package export target (`./dist/headless.d.mts`) to its src file base
-// (`headless`). Falls back to the export key, then to `index`.
-const srcBaseFor = (key, entry) => {
-  const target =
-    typeof entry === 'string'
-      ? entry
-      : (entry?.import?.types ??
-        entry?.require?.types ??
-        entry?.types ??
-        entry?.import?.default ??
-        entry?.default);
-  if (typeof target === 'string') {
-    const m = target.match(/dist\/(.+?)\.(?:d\.m?ts|d\.cts|m?js|cjs)$/);
-    if (m) return m[1];
-  }
-  return key === '.' ? 'index' : key.replace(/^\.\//, '');
-};
-
 // Public specifier for an export key: bare name for '.', name/sub otherwise.
 const specFor = (name, key) => (key === '.' ? name : `${name}/${key.slice(2)}`);
 
@@ -122,8 +106,8 @@ for (const dir of readdirSync(PACKAGES_DIR).sort()) {
 // Build the paths map from every package's declared export entries. A ROOT ('.')
 // key whose src is missing falls back to index.ts (every package has one); a
 // SUBPATH key whose src is missing is left pointing at the derived (missing) path
-// so a broken subpath import honestly fails as TS2307 rather than being silently
-// remapped onto index.ts (which could mask it as a false PASS).
+// rather than being silently remapped onto index.ts (which could mask it as a
+// false PASS), and the target check below stops the run on it.
 const paths = {};
 for (const pkg of packages) {
   const ex = pkg.exports;
@@ -137,14 +121,27 @@ for (const pkg of packages) {
   for (const key of keys) {
     const base = srcBaseFor(key, ex && typeof ex === 'object' ? ex[key] : ex);
     let rel = join('packages', pkg.dir, 'src', `${base}.ts`);
-    if (!existsSync(join(ROOT, rel))) {
-      console.error(
-        `check-readme: WARN ${specFor(pkg.name, key)} -> ${toPosix(rel)} does not exist`,
-      );
-      if (key === '.') rel = join('packages', pkg.dir, 'src', 'index.ts');
+    if (key === '.' && !existsSync(join(ROOT, rel))) {
+      console.error(`check-readme: WARN ${pkg.name} -> ${toPosix(rel)} does not exist`);
+      rel = join('packages', pkg.dir, 'src', 'index.ts');
     }
     paths[specFor(pkg.name, key)] = [`${ROOT_FROM_GEN}/${toPosix(rel)}`];
   }
+}
+
+// TypeScript does not report a `paths` target that is missing: it resolves the
+// import through node_modules instead, which links to the workspace package and
+// its built `dist`, so the snippets would be checked against the last build and
+// still come out green. Each target is therefore checked as written, from the
+// directory the tsconfig is written to.
+const missingTargets = findMissingPathTargets(paths, GEN_DIR);
+if (missingTargets.length > 0) {
+  console.error('check-readme: HARNESS ERROR — a paths mapping points at a file that does not');
+  console.error('exist, so TypeScript would check that import against built files instead:\n');
+  for (const { specifier, target, resolved } of missingTargets) {
+    console.error(`  ${specifier} -> ${target} (${toPosix(relative(ROOT, resolved))})`);
+  }
+  process.exit(2);
 }
 
 // Also typecheck the ts/tsx fences in the top-level docs: the design doc

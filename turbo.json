@@ -17,6 +17,14 @@
     "test": {
       "dependsOn": ["build"]
     },
+    "@flare-engine/cli#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/create/src/manifest.ts"]
+    },
+    "@flare-engine/ui-fx#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/animation/src/spring.ts"]
+    },
     "@flare-engine-apps/bench-dashboard#build": {
       "dependsOn": ["^build"],
       "outputs": ["out/**", ".next/**", "!.next/cache/**"],

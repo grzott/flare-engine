@@ -29,6 +29,12 @@ interface Running {
 
 type StyleWorklet = () => Record<string, unknown>;
 
+/** One mounted `useAnimatedStyle`: its latest worklet, and what the worklet last gave the view. */
+interface AnimatedStyleRecord {
+  worklet: StyleWorklet;
+  shown: Record<string, unknown>;
+}
+
 const linear = (x: number): number => x;
 
 interface FrameInfo {
@@ -41,6 +47,38 @@ const running = new Map<object, Running>();
 const frameCallbacks = new Set<{ current: (info: FrameInfo) => void }>();
 const worklets = new WeakMap<object, StyleWorklet>();
 const uiJobs: (() => void)[] = [];
+const styleRecords = new WeakMap<object, AnimatedStyleRecord>();
+const mountedStyles = new Set<AnimatedStyleRecord>();
+const uiFrameRequests: FrameRequestCallback[] = [];
+/** The `requestAnimationFrame` of the JS thread, while the UI thread runs. */
+let jsRequestFrame: typeof requestAnimationFrame | null = null;
+
+// A worklet reads `requestAnimationFrame` from the global of the runtime it runs on. Here both
+// threads share one global, so it is swapped for as long as UI thread code runs.
+function onUI(run: () => void): void {
+  jsRequestFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => uiFrameRequests.push(callback);
+  try {
+    run();
+  } finally {
+    globalThis.requestAnimationFrame = jsRequestFrame;
+    jsRequestFrame = null;
+  }
+}
+
+function onRN(run: () => void): void {
+  if (jsRequestFrame === null) {
+    run();
+    return;
+  }
+  const uiRequestFrame = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = jsRequestFrame;
+  try {
+    run();
+  } finally {
+    globalThis.requestAnimationFrame = uiRequestFrame;
+  }
+}
 
 const isTimingRequest = (value: unknown): value is TimingRequest =>
   typeof value === 'object' && value !== null && 'isTiming' in value;
@@ -124,14 +162,25 @@ export const reanimated = {
       }
     }
   },
-  /** One UI frame at `timestamp` milliseconds: calls every mounted `useFrameCallback`. */
-  frame(timestamp: number): void {
+  /**
+   * One UI frame at `timestamp` milliseconds. It calls what the UI thread gave
+   * `requestAnimationFrame` before this frame, then every mounted `useFrameCallback`, and runs
+   * every mounted animated style last, as Reanimated 4.7 does. A callback requested during the
+   * frame waits for the next one.
+   */
+  frame(timestamp = 0): void {
     const info = { timestamp, timeSincePreviousFrame: null, timeSinceFirstFrame: 0 };
-    for (const callback of [...frameCallbacks]) callback.current(info);
+    onUI(() => {
+      for (const request of uiFrameRequests.splice(0)) request(timestamp);
+      for (const callback of [...frameCallbacks]) callback.current(info);
+      for (const record of mountedStyles) record.shown = record.worklet();
+    });
   },
   /** Runs the worklets given to `scheduleOnUI` and not run yet, oldest first: `count` of them, or all. */
   runUI(count = Number.POSITIVE_INFINITY): void {
-    for (const job of uiJobs.splice(0, count)) job();
+    onUI(() => {
+      for (const job of uiJobs.splice(0, count)) job();
+    });
   },
   /** The animated part of a `style` prop, evaluated now. */
   styleOf(style: unknown): Record<string, unknown> {
@@ -143,9 +192,24 @@ export const reanimated = {
     }
     throw new Error('mock-reanimated: the style prop holds no animated style');
   },
+  /**
+   * The animated part of a `style` prop as the view has it: what its worklet returned in the
+   * render that mounted it, or at the end of the last `frame` since. A write to a shared value
+   * does not change it, and neither does a later render.
+   */
+  shownStyleOf(style: unknown): Record<string, unknown> {
+    const parts = Array.isArray(style) ? style.flat(Number.POSITIVE_INFINITY) : [style];
+    for (const part of parts) {
+      if (typeof part !== 'object' || part === null) continue;
+      const record = styleRecords.get(part);
+      if (record !== undefined) return record.shown;
+    }
+    throw new Error('mock-reanimated: the style prop holds no animated style');
+  },
   reset(): void {
     running.clear();
     uiJobs.length = 0;
+    uiFrameRequests.length = 0;
     reanimated.timings = [];
     reanimated.lists = [];
     reanimated.styleRenders = 0;
@@ -170,6 +234,17 @@ const reanimatedModule = {
     reanimated.styleRenders++;
     const style = worklet();
     worklets.set(style, worklet);
+    const ref = useRef<AnimatedStyleRecord | null>(null);
+    ref.current ??= { worklet, shown: style };
+    const record = ref.current;
+    record.worklet = worklet;
+    styleRecords.set(style, record);
+    useEffect(() => {
+      mountedStyles.add(record);
+      return () => {
+        mountedStyles.delete(record);
+      };
+    }, [record]);
     return style;
   },
   useDerivedValue<T>(worklet: () => T): { readonly value: T } {
@@ -212,7 +287,7 @@ const reanimatedModule = {
 
 const workletsModule = {
   scheduleOnRN<A extends unknown[]>(fn: (...args: A) => void, ...args: A): void {
-    fn(...args);
+    onRN(() => fn(...args));
   },
   scheduleOnUI(worklet: () => void): void {
     uiJobs.push(worklet);
@@ -227,6 +302,10 @@ const workletsModule = {
  * `advance` or `flush`; `scheduleOnRN` calls straight through, and a worklet given to
  * `scheduleOnUI` waits for `runUI`. A derived value runs its worklet on every read, and a frame
  * callback runs on `reanimated.frame`. `Animated.FlatList` renders the `FlatList` of `mock-rn`.
+ *
+ * `styleOf` evaluates an animated style now. `shownStyleOf` gives what the view has, which only
+ * `reanimated.frame` brings up to date. While `runUI` or `frame` runs, the global
+ * `requestAnimationFrame` is the UI thread's: its callbacks wait for the next `frame`.
  */
 export const installReanimatedMock = (): typeof reanimated => {
   mock.module('react-native-reanimated', () => reanimatedModule);

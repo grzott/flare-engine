@@ -345,6 +345,18 @@ const cellStyleOf = (r: Rendered, id: string): unknown => rn.props(cellViewOf(r,
 
 const HIDES = { opacity: 0 };
 
+/**
+ * The UI thread up to its answer: the first `count` worklets given to it, or all, then the frame
+ * that runs the animated styles, and the frame after it.
+ */
+const answerUI = (count?: number): void => {
+  act(() => {
+    reanimated.runUI(count);
+    reanimated.frame();
+    reanimated.frame();
+  });
+};
+
 /** One cell on screen, holding `a`, in a list whose third row, `c`, has not been on screen. */
 const oneCell = (options: ListOptions): { r: Rendered; data: Item[] } => {
   const data = items('a', 'b', 'c', 'd');
@@ -364,14 +376,14 @@ test('the commit that gives a recycled cell a new row hides it through a plain s
   scrollTo(r, 2, data, options);
   expect(hostOf(r, 'c')!.textContent).toBe('c');
   expect(cellStyleOf(r, 'c')).toEqual(HIDES);
-  expect(rn.props(cellViewOf(r, 'c'))).toMatchObject({
-    collapsable: false,
-    pointerEvents: 'box-none',
-  });
+  // One by one: when a match on the whole props object fails, bun prints the React tree in them.
+  const view = rn.props(cellViewOf(r, 'c'));
+  expect(view.collapsable).toBe(false);
+  expect(view.pointerEvents).toBe('box-none');
   expect(reanimated.timings).toHaveLength(1);
 
   // The UI thread has the reset and the start of the enter: the driver shows the row from here.
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'c')).toBeUndefined();
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
   act(() => reanimated.flush());
@@ -379,6 +391,34 @@ test('the commit that gives a recycled cell a new row hides it through a plain s
   expect(cellStyleOf(r, 'c')).toBeUndefined();
   expect(reanimated.timings).toHaveLength(1);
   expect(rowMounts).toBe(1);
+});
+
+// The pose a view has is the one its animated style last gave it, and that style can run only at
+// the end of a frame. Until one has, the view shows the row the cell held before, at rest.
+test('a recycled row stays hidden until a frame has run the animated styles after the reset', () => {
+  const options = { enter: fade(), renderItem: renderCounted };
+  const { r, data } = oneCell(options);
+  const shown = (id: string): unknown =>
+    reanimated.shownStyleOf(rn.props(hostOf(r, id)).style).opacity;
+  expect(shown('a')).toBe(1);
+
+  scrollTo(r, 2, data, options);
+  expect(cellStyleOf(r, 'c')).toEqual(HIDES);
+  expect(shown('c')).toBe(1);
+
+  // The UI thread has the reset and the start of the enter, and no frame has run the style.
+  act(() => reanimated.runUI());
+  expect(shown('c')).toBe(1);
+  expect(cellStyleOf(r, 'c')).toEqual(HIDES);
+
+  // This frame runs the style after its callbacks, so the row is still hidden when it is drawn.
+  act(() => reanimated.frame());
+  expect(shown('c')).toBe(0);
+  expect(cellStyleOf(r, 'c')).toEqual(HIDES);
+
+  act(() => reanimated.frame());
+  expect(cellStyleOf(r, 'c')).toBeUndefined();
+  expect(shown('c')).toBe(0);
 });
 
 test('without an FX host the view that hides a recycled row is the only one around it', () => {
@@ -393,7 +433,7 @@ test('without an FX host the view that hides a recycled row is the only one arou
   expectSameNodes([hostOf(r, 'c')!.parentElement], [view]);
   expect(cellStyleOf(r, 'c')).toEqual(HIDES);
 
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'c')).toBeUndefined();
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(0);
 });
@@ -419,7 +459,7 @@ test('a recycled cell does not hide a row that has no enter to play', () => {
   const options = { enter: fade(), renderItem: renderCounted };
   const { r, data } = oneCell(options);
   scrollTo(r, 2, data, options);
-  act(() => reanimated.runUI());
+  answerUI();
   act(() => reanimated.flush());
 
   // `a` has been on screen, so it does not enter again.
@@ -427,7 +467,7 @@ test('a recycled cell does not hide a row that has no enter to play', () => {
   expect(rows(r)).toEqual(['a']);
   expect(cellStyleOf(r, 'a')).toBeUndefined();
   expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'a')).toBeUndefined();
   expect(reanimated.timings).toHaveLength(1);
 });
@@ -437,7 +477,7 @@ test('a list without an enter never hides a recycled row', () => {
   const { r, data } = oneCell(options);
   scrollTo(r, 2, data, options);
   expect(cellStyleOf(r, 'c')).toBeUndefined();
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'c')).toBeUndefined();
 });
 
@@ -457,9 +497,9 @@ test('a cell recycled again before the UI thread answers stays hidden until its 
   expect(cellStyleOf(r, 'd')).toEqual(HIDES);
 
   // The answer for `c` is late: the UI thread does not have the reset for `d` yet.
-  act(() => reanimated.runUI(1));
+  answerUI(1);
   expect(cellStyleOf(r, 'd')).toEqual(HIDES);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'd')).toBeUndefined();
 });
 
@@ -471,7 +511,7 @@ test('a late answer for a row with an enter does not hide the row at rest that r
 
   scrollTo(r, 0, data, options);
   expect(cellStyleOf(r, 'a')).toBeUndefined();
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'a')).toBeUndefined();
   expect(reanimated.styleOf(rn.props(hostOf(r, 'a')).style).opacity).toBe(1);
 });
@@ -487,7 +527,7 @@ test('the plain hide of a recycled row ends though its enter never plays on the 
   expect(fx.runs).toHaveLength(1);
   expect(reanimated.timings).toHaveLength(0);
 
-  act(() => reanimated.runUI());
+  answerUI();
   const view = cellViewOf(r, 'c');
   expect(rn.props(view).style).toBeUndefined();
   expect(reanimated.styleOf(rn.props(view.children[0]!).style).opacity).toBe(0);
@@ -505,7 +545,7 @@ test('with reduced motion the plain hide of a recycled row ends the same way', (
   expect(cellStyleOf(r, 'c')).toEqual(HIDES);
   expect(fx.runs).toHaveLength(0);
 
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'c')).toBeUndefined();
   act(() => reanimated.flush());
   expect(reanimated.styleOf(rn.props(hostOf(r, 'c')).style).opacity).toBe(1);
@@ -519,7 +559,7 @@ test('a row whose key leaves while its cell hides it is shown again to play its 
 
   r.rerender(tree(items('a', 'b', 'd'), options));
   expect(rows(r)).toEqual(['c']);
-  act(() => reanimated.runUI());
+  answerUI();
   expect(cellStyleOf(r, 'c')).toBeUndefined();
 });
 
@@ -528,7 +568,7 @@ test('the answer of the UI thread for a list that has unmounted changes nothing'
   const { r, data } = oneCell(options);
   scrollTo(r, 2, data, options);
   unmountNow(r);
-  expect(() => act(() => reanimated.runUI())).not.toThrow();
+  expect(() => answerUI()).not.toThrow();
 });
 
 // A transition whose render suspends is thrown away by React, and a later urgent render starts

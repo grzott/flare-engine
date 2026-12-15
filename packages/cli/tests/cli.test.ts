@@ -185,6 +185,52 @@ describe('flare pack-atlas argument parsing', () => {
     );
   });
 
+  test.each(['4px', '2048.5', '-3', ''])(
+    'rejects --padding %p, which is not a whole number in digits',
+    async (value) => {
+      await expect(runFlare(['pack-atlas', MISSING_DIR, '--padding', value])).rejects.toThrow(
+        `invalid integer: ${value}`,
+      );
+    },
+  );
+
+  test.each(['4px', '2048.5', '-3', ''])(
+    'rejects --max-size %p, which is not a whole number in digits',
+    async (value) => {
+      await expect(runFlare(['pack-atlas', MISSING_DIR, '--max-size', value])).rejects.toThrow(
+        `invalid integer: ${value}`,
+      );
+    },
+  );
+
+  test('rejects digits too large to be an exact integer', async () => {
+    await expect(
+      runFlare(['pack-atlas', MISSING_DIR, '--padding', '9007199254740993']),
+    ).rejects.toThrow('invalid integer: 9007199254740993');
+  });
+
+  test('rejects a --max-size of 0', async () => {
+    await expect(runFlare(['pack-atlas', MISSING_DIR, '--max-size', '0'])).rejects.toThrow(
+      'invalid --max-size: 0 (expected an integer of at least 1)',
+    );
+  });
+
+  test('accepts a --padding of 0 and a whole-number --max-size', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'flare-cli-args-'));
+    tempDirs.push(base);
+    const inDir = join(base, 'in');
+    await mkdir(inDir);
+    const sprite = { width: 4, height: 4, channels: 4 as const, background: '#ff0000' };
+    await sharp({ create: sprite }).png().toFile(join(inDir, 'a.png'));
+    await sharp({ create: sprite }).png().toFile(join(inDir, 'b.png'));
+
+    await runFlare(['pack-atlas', inDir, '--padding', '0', '--max-size', '8']);
+
+    const json = JSON.parse(await readFile(join(inDir, 'atlas.json'), 'utf8'));
+    // No padding, so the two 4px sprites sit edge to edge inside the 8px limit.
+    expect([json.meta.size.w, json.meta.size.h].sort((a, b) => a - b)).toEqual([4, 8]);
+  });
+
   test('rejects a --format other than png or webp', async () => {
     await expect(runFlare(['pack-atlas', MISSING_DIR, '--format', 'jpeg'])).rejects.toThrow(
       'invalid --format: jpeg',

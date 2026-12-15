@@ -4,9 +4,20 @@ import { version } from '../package.json';
 import { packAtlas } from './pack-atlas.js';
 import { convertTiled } from './tiled-to-flare.js';
 
+const WHOLE_NUMBER = /^\d+$/;
+
 function parseIntArg(value: string, _prev: number): number {
-  const n = Number.parseInt(value, 10);
-  if (!Number.isFinite(n)) throw new Error(`invalid integer: ${value}`);
+  const n = Number(value);
+  // Digits past 2^53 round to another integer, or to Infinity.
+  if (!WHOLE_NUMBER.test(value) || !Number.isSafeInteger(n)) {
+    throw new Error(`invalid integer: ${value}`);
+  }
+  return n;
+}
+
+function parseMaxSizeArg(value: string, prev: number): number {
+  const n = parseIntArg(value, prev);
+  if (n < 1) throw new Error(`invalid --max-size: ${value} (expected an integer of at least 1)`);
   return n;
 }
 
@@ -64,7 +75,7 @@ export function buildProgram(): Command {
     .option('-o, --out <dir>', 'output directory (defaults to <input>)')
     .option('-n, --name <name>', 'base filename for the atlas pair', 'atlas')
     .option('-p, --padding <n>', 'pixel padding between sprites', parseIntArg, 2)
-    .option('-m, --max-size <n>', 'maximum atlas side length in px', parseIntArg, 2048)
+    .option('-m, --max-size <n>', 'maximum atlas side length in px', parseMaxSizeArg, 2048)
     .option('-f, --format <fmt>', 'output image format (png|webp)', parseFormatArg, 'png')
     .action(async (input: string, opts) => {
       const result = await packAtlas({

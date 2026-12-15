@@ -202,6 +202,28 @@ test('a row that comes back before its exit ends is present again and stays', ()
   expect((legendList.lists.at(-1)!.data as Item[]).map(keyOf)).toEqual(['a', 'b', 'c']);
 });
 
+test('a row that comes back while another starts to exit is present again, and the other exits', () => {
+  const options = { exit: fade() };
+  const [a, b, c] = items('a', 'b', 'c') as [Item, Item, Item];
+  const r = mount(tree([a, b, c], options));
+  const atRest = rn.props(hostOf(r, 'b')).pointerEvents;
+  expect(atRest).not.toBe('none');
+
+  r.rerender(tree([a, c], options));
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe('none');
+  expect(rn.props(hostOf(r, 'c')).pointerEvents).toBe(atRest);
+
+  // One row is exiting before and after, so only which row it is tells the two apart.
+  r.rerender(tree([a, b], options));
+  expect(rows(r)).toEqual(['a', 'b', 'c']);
+  expect(rn.props(hostOf(r, 'b')).pointerEvents).toBe(atRest);
+  expect(rn.props(hostOf(r, 'c')).pointerEvents).toBe('none');
+
+  act(() => reanimated.flush());
+  expect(rows(r)).toEqual(['a', 'b']);
+  expect((legendList.lists.at(-1)!.data as Item[]).map(keyOf)).toEqual(['a', 'b']);
+});
+
 /** A list that records the row of every `renderItem` call, and what the call was given. */
 const counted = () => {
   const calls: string[] = [];
@@ -273,7 +295,7 @@ test('the index given to renderItem answers a read after the render with the row
   expect(ofC.index).toBe(0);
 });
 
-test('the extraData of the list changes only when a row or the caller’s extraData does', () => {
+test('the extraData of the list changes only when a row starts or stops exiting, or the caller’s extraData changes', () => {
   const data = items('a', 'b');
   const own = { selected: 'a' };
   const r = mount(tree(data, { exit: fade(), extraData: own }));

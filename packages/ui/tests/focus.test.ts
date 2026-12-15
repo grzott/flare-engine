@@ -433,6 +433,25 @@ describe('FocusManager — next() / prev() from a disabled focused node', () => 
     expect(m.getFocused()).toBe('d');
   });
 
+  test('a disabled node before the focused one does not count towards its place', () => {
+    const make = (): FocusManager => {
+      const m = createFocusManager();
+      m.register({ id: 'a', tabIndex: 0 });
+      m.register({ id: 'x', tabIndex: 1, disabled: true });
+      m.register({ id: 'b', tabIndex: 2 });
+      m.register({ id: 'c', tabIndex: 3 });
+      disableFocused(m, 'b', 2);
+      return m;
+    };
+    const forward = make();
+    expect(forward.getOrder()).toEqual(['a', 'c']);
+    forward.next();
+    expect(forward.getFocused()).toBe('c');
+    const back = make();
+    back.prev();
+    expect(back.getFocused()).toBe('a');
+  });
+
   test('with no enabled node, next() / prev() clear focus as before', () => {
     const m = createFocusManager();
     m.register({ id: 'a', tabIndex: 0 });

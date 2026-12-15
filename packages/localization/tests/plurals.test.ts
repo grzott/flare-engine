@@ -67,6 +67,13 @@ describe('pluralCategory: whole millions', () => {
       expect(pluralCategory(locale, 999_999)).toBe('other');
       expect(pluralCategory(locale, 1_000_000.5)).toBe('other');
     });
+
+    test(`${locale}: 1,000, 500,000, 1,500,000 and 1,000,001 keep their category`, () => {
+      expect(pluralCategory(locale, 1_000)).toBe('other');
+      expect(pluralCategory(locale, 500_000)).toBe('other');
+      expect(pluralCategory(locale, 1_500_000)).toBe('other');
+      expect(pluralCategory(locale, 1_000_001)).toBe('other');
+    });
   }
 
   test('en and de have no many: 1,000,000 → other', () => {

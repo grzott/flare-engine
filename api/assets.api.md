@@ -45,9 +45,7 @@ export interface AtlasRowLayout {
 
 // @public
 export interface AtlasRowPosition {
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -83,13 +81,9 @@ export type FetchLike = (path: string) => Promise<FetchResponseLike>;
 
 // @public
 export interface FetchResponseLike {
-    // (undocumented)
     arrayBuffer(): Promise<ArrayBuffer>;
-    // (undocumented)
     json(): Promise<unknown>;
-    // (undocumented)
     readonly ok: boolean;
-    // (undocumented)
     readonly status: number;
 }
 
@@ -160,35 +154,28 @@ export interface ProceduralFrameSpec {
 
 // @public
 export interface SkCanvasLike {
-    // (undocumented)
     drawRect(rect: SkRectLike, paint: SkPaintLike): void;
 }
 
 // @public
 export interface SkDataLike {
-    // (undocumented)
     readonly __skData: unique symbol;
 }
 
 // @public
 export interface SkiaAtlasModuleLike {
-    // (undocumented)
     Paint(): SkPaintLike;
-    // (undocumented)
     Surface: {
         Make(width: number, height: number): SkSurfaceLike | null;
     };
-    // (undocumented)
     XYWHRect(x: number, y: number, w: number, h: number): SkRectLike;
 }
 
 // @public
 export interface SkiaImageDecodeModuleLike {
-    // (undocumented)
     Data: {
         fromBytes(bytes: Uint8Array): SkDataLike;
     };
-    // (undocumented)
     Image: {
         MakeImageFromEncoded(data: SkDataLike): SkImageLike | null;
     };
@@ -196,51 +183,37 @@ export interface SkiaImageDecodeModuleLike {
 
 // @public
 export interface SkImageInfoLike {
-    // (undocumented)
     alphaType: unknown;
-    // (undocumented)
     colorSpace?: unknown;
-    // (undocumented)
     colorType: unknown;
-    // (undocumented)
     height: number;
-    // (undocumented)
     width: number;
 }
 
 // @public
 export interface SkImageLike {
-    // (undocumented)
     height(): number;
     makeNonTextureImage?(): SkImageLike;
     readPixels(srcX?: number, srcY?: number, imageInfo?: SkImageInfoLike): Float32Array | Uint8Array | null;
-    // (undocumented)
     width(): number;
 }
 
 // @public
 export interface SkPaintLike {
-    // (undocumented)
     setColor(color: SkColorLike): void;
 }
 
 // @public
 export interface SkRectLike {
-    // (undocumented)
     readonly height: number;
-    // (undocumented)
     readonly width: number;
-    // (undocumented)
     readonly x: number;
-    // (undocumented)
     readonly y: number;
 }
 
 // @public
 export interface SkSurfaceLike {
-    // (undocumented)
     getCanvas(): SkCanvasLike;
-    // (undocumented)
     makeImageSnapshot(): SkImageLike;
 }
 

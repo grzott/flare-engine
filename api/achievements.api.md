@@ -14,11 +14,8 @@ export const AchievementsContext: Context<AchievementsProvider>;
 
 // @public
 export interface AchievementsProvider {
-    // (undocumented)
     getAll(): Promise<readonly AchievementState[]>;
-    // (undocumented)
     getState(id: AchievementId): Promise<AchievementState>;
-    // (undocumented)
     unlock(id: AchievementId, progress?: number): Promise<void>;
 }
 
@@ -30,12 +27,9 @@ export interface AchievementsStore {
 
 // @public
 export interface AchievementState {
-    // (undocumented)
     id: AchievementId;
     progress: number;
-    // (undocumented)
     unlocked: boolean;
-    // (undocumented)
     unlockedAt?: number;
 }
 

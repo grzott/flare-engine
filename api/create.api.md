@@ -18,7 +18,7 @@ export function installSpawnSpec(pm: 'bun' | 'npm' | 'pnpm', platform: NodeJS.Pl
     shell: boolean;
 };
 
-// @public (undocumented)
+// @public
 export function isTemplateId(value: string): value is TemplateId;
 
 // @public
@@ -46,7 +46,7 @@ export interface ScaffoldResult {
     template: TemplateId;
 }
 
-// @public (undocumented)
+// @public
 export type TemplateId = keyof typeof TEMPLATES;
 
 // @public

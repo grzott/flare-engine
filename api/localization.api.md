@@ -12,7 +12,7 @@ export function formatMessage(template: string, values: MessageValues | undefine
 // @public
 export function formatTimestamp(ts: number, locale: LocaleCode, options?: FormatTimestampOptions): string;
 
-// @public (undocumented)
+// @public
 export interface FormatTimestampOptions {
     dateStyle?: 'full' | 'long' | 'medium' | 'short';
     fallback?: string;
@@ -25,38 +25,28 @@ export type LocaleCode = string;
 // @public
 export class LocalizationManager {
     constructor(options: LocalizationManagerOptions);
-    // (undocumented)
     availableLocales(): LocaleCode[];
-    // (undocumented)
     get fallback(): LocaleCode;
-    // (undocumented)
     has(key: string): boolean;
-    // (undocumented)
     get locale(): LocaleCode;
     negotiateLocale(requested: readonly LocaleCode[]): LocaleCode;
-    // (undocumented)
     readonly onChange: Signal<string>;
-    // (undocumented)
     setLocale(locale: LocaleCode): void;
     setTable(locale: LocaleCode, table: StringTable): void;
-    // (undocumented)
     t(key: string, values?: MessageValues): string;
 }
 
-// @public (undocumented)
+// @public
 export interface LocalizationManagerOptions {
-    // (undocumented)
     fallbackLocale: LocaleCode;
-    // (undocumented)
     initialLocale: LocaleCode;
-    // (undocumented)
     tables: Record<LocaleCode, StringTable>;
 }
 
-// @public (undocumented)
+// @public
 export type MessageValue = string | number;
 
-// @public (undocumented)
+// @public
 export type MessageValues = Record<string, MessageValue>;
 
 // @public
@@ -68,7 +58,7 @@ export function pluralCategory(locale: LocaleCode, n: number): PluralCategory;
 // @public
 export function resolveLocale(requested: readonly LocaleCode[], available: readonly LocaleCode[], fallback: LocaleCode): LocaleCode;
 
-// @public (undocumented)
+// @public
 export type StringTable = Record<string, string>;
 
 // (No @packageDocumentation comment for this package)

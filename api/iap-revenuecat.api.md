@@ -6,98 +6,69 @@
 
 import { IAPProvider } from '@flare-engine/iap';
 
-// @public (undocumented)
+// @public
 export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider;
 
-// @public (undocumented)
+// @public
 export interface RevenueCatConfig {
-    // (undocumented)
     apiKeyAndroid: string;
-    // (undocumented)
     apiKeyIos: string;
-    // (undocumented)
     appUserId?: string;
     onError?: (err: unknown) => void;
     productCategory?: string;
 }
 
-// @public (undocumented)
+// @public
 export interface RevenueCatCustomerInfo {
-    // (undocumented)
     entitlements?: {
         all?: Record<string, RevenueCatEntitlement>;
         active?: Record<string, RevenueCatEntitlement>;
     };
-    // (undocumented)
     nonSubscriptionTransactions?: RevenueCatNonSubscriptionTransaction[];
-    // (undocumented)
     originalPurchaseDate?: string | null;
 }
 
-// @public (undocumented)
+// @public
 export interface RevenueCatEntitlement {
-    // (undocumented)
     expirationDate?: string | null;
-    // (undocumented)
     identifier: string;
-    // (undocumented)
     latestPurchaseDate?: string;
-    // (undocumented)
     latestPurchaseDateMillis?: number;
-    // (undocumented)
     productIdentifier: string;
 }
 
-// @public (undocumented)
+// @public
 export interface RevenueCatNonSubscriptionTransaction {
-    // (undocumented)
     productIdentifier: string;
-    // (undocumented)
     purchaseDate?: string;
-    // (undocumented)
     purchaseDateMillis?: number;
-    // (undocumented)
     transactionIdentifier: string;
 }
 
 // @public
 export interface RevenueCatPurchasesModule {
-    // (undocumented)
     addCustomerInfoUpdateListener(listener: (info: RevenueCatCustomerInfo) => void): void;
-    // (undocumented)
     configure(params: {
         apiKey: string;
         appUserID: string | null;
     }): void;
-    // (undocumented)
     getProducts(ids: string[], type?: string): Promise<RevenueCatStoreProduct[]>;
-    // (undocumented)
     purchaseStoreProduct(product: RevenueCatStoreProduct): Promise<{
         customerInfo: RevenueCatCustomerInfo;
     }>;
-    // (undocumented)
     removeCustomerInfoUpdateListener(listener: (info: RevenueCatCustomerInfo) => void): void;
-    // (undocumented)
     restorePurchases(): Promise<RevenueCatCustomerInfo>;
 }
 
-// @public (undocumented)
+// @public
 export interface RevenueCatStoreProduct {
-    // (undocumented)
     currencyCode: string;
-    // (undocumented)
     description: string;
-    // (undocumented)
     identifier: string;
-    // (undocumented)
     price: number;
-    // (undocumented)
     priceString: string;
-    // (undocumented)
     productCategory?: string;
-    // (undocumented)
     productType?: string;
-    // (undocumented)
     title: string;
 }
 

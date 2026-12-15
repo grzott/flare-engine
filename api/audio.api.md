@@ -4,63 +4,44 @@
 
 ```ts
 
-// @public (undocumented)
+// @public
 export interface AudioBufferLike {
-    // (undocumented)
     readonly duration: number;
-    // (undocumented)
     readonly length: number;
-    // (undocumented)
     readonly numberOfChannels: number;
-    // (undocumented)
     readonly sampleRate: number;
 }
 
-// @public (undocumented)
+// @public
 export interface AudioBufferSourceNodeLike {
-    // (undocumented)
     buffer: AudioBufferLike | null;
-    // (undocumented)
     connect(dest: GainNodeLike | AudioDestinationNodeLike): void;
-    // (undocumented)
     disconnect(): void;
-    // (undocumented)
     loop: boolean;
     onEnded?: ((ev: unknown) => void) | null;
-    // (undocumented)
     onended: ((this: AudioBufferSourceNodeLike, ev: unknown) => void) | null;
     readonly playbackRate?: {
         value: number;
     };
-    // (undocumented)
     start(when?: number): void;
-    // (undocumented)
     stop(when?: number): void;
 }
 
-// @public (undocumented)
+// @public
 export interface AudioContextLike {
-    // (undocumented)
     close(): Promise<void>;
     createBuffer?(numberOfChannels: number, length: number, sampleRate: number): PCMBufferLike;
     createBufferSource(): AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>;
-    // (undocumented)
     createGain(): GainNodeLike;
-    // (undocumented)
     readonly currentTime: number;
-    // (undocumented)
     readonly destination: AudioDestinationNodeLike;
-    // (undocumented)
     resume(): Promise<void>;
-    // (undocumented)
     readonly state: 'suspended' | 'running' | 'closed';
-    // (undocumented)
     suspend(): Promise<void>;
 }
 
 // @public
 export interface AudioDestinationNodeLike {
-    // (undocumented)
     readonly channelCount: number;
 }
 
@@ -75,13 +56,10 @@ export class AudioManager {
     suspend(): Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface AudioParamLike {
-    // (undocumented)
     linearRampToValueAtTime(value: number, time: number): void;
-    // (undocumented)
     setValueAtTime(value: number, time: number): void;
-    // (undocumented)
     value: number;
 }
 
@@ -90,7 +68,6 @@ export type AudioState = 'uninitialized' | 'running' | 'suspended' | 'closed';
 
 // @public
 export interface Channel {
-    // (undocumented)
     readonly name: string;
     readonly node: GainNodeLike;
     volume: number;
@@ -105,13 +82,10 @@ export function createChannels(ctx: AudioContextLike): Map<ChannelName, Channel>
 // @public
 export function fillPCMBuffer(buffer: PCMBufferLike, pcm: Float32Array): void;
 
-// @public (undocumented)
+// @public
 export interface GainNodeLike {
-    // (undocumented)
     connect(dest: AudioDestinationNodeLike | GainNodeLike): void;
-    // (undocumented)
     disconnect(): void;
-    // (undocumented)
     readonly gain: AudioParamLike;
 }
 
@@ -127,7 +101,6 @@ export class Music {
 
 // @public
 export interface PCMBufferLike extends AudioBufferLike {
-    // (undocumented)
     copyToChannel(source: Float32Array, channelNumber: number, startInChannel?: number): void;
 }
 
@@ -160,7 +133,7 @@ export class SFXPool {
     unregister(name: string): void;
 }
 
-// @public (undocumented)
+// @public
 export interface SynthEnvelope {
     attack: number;
     decay: number;
@@ -171,7 +144,7 @@ export interface SynthEnvelope {
 // @public
 export function synthSampleCount(duration: number, sampleRate: number): number;
 
-// @public (undocumented)
+// @public
 export interface SynthSound {
     duration: number;
     endFrequency?: number;
@@ -179,11 +152,10 @@ export interface SynthSound {
     frequency: number;
     seed?: number;
     volume?: number;
-    // (undocumented)
     wave: SynthWaveform;
 }
 
-// @public (undocumented)
+// @public
 export type SynthWaveform = 'sine' | 'square' | 'saw' | 'noise';
 
 // (No @packageDocumentation comment for this package)

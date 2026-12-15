@@ -114,42 +114,31 @@ export type RenderHook = (ctx: GameContextValue, canvas: unknown) => void;
 // @public
 export interface RenderShapesOpts {
     readonly clearColor: number;
-    // (undocumented)
     readonly height: number;
-    // (undocumented)
     readonly shapes: readonly ShapeRect[];
-    // (undocumented)
     readonly width: number;
 }
 
 // @public
 export function renderShapesToImage(skia: SkiaModuleLike, opts: RenderShapesOpts): SkImageLike | null;
 
-// @public (undocumented)
+// @public
 export interface SafeArea {
-    // (undocumented)
     bottom: number;
-    // (undocumented)
     left: number;
-    // (undocumented)
     right: number;
-    // (undocumented)
     top: number;
 }
 
-// @public (undocumented)
+// @public
 export const SafeAreaContext: Context<SafeArea | null>;
 
 // @public
 export interface ShapeRect {
     readonly color: number;
-    // (undocumented)
     readonly h: number;
-    // (undocumented)
     readonly w: number;
-    // (undocumented)
     readonly x: number;
-    // (undocumented)
     readonly y: number;
 }
 
@@ -175,26 +164,20 @@ export type SkiaModuleLike = FrameRendererModule & {
 
 // @public
 export interface SkOffscreenCanvasLike {
-    // (undocumented)
     clear(color: unknown): void;
-    // (undocumented)
     drawImageRect(image: unknown, src: unknown, dst: unknown, paint: unknown): void;
-    // (undocumented)
     drawPicture(picture: unknown): void;
-    // (undocumented)
     drawRect(rect: unknown, paint: unknown): void;
 }
 
 // @public
 export interface SkOffscreenSurfaceLike {
     flush(): void;
-    // (undocumented)
     getCanvas(): SkOffscreenCanvasLike;
-    // (undocumented)
     makeImageSnapshot(): SkImageLike;
 }
 
-// @public (undocumented)
+// @public
 export function useCountUp(target: number, durationMs?: number): number;
 
 // @public
@@ -206,13 +189,13 @@ export function useGame(): GameContextValue;
 // @public
 export function useGameLoop(callback: (dt: number) => void): void;
 
-// @public (undocumented)
+// @public
 export function useOverlayFade(visible: boolean, durationMs?: number): number;
 
-// @public (undocumented)
+// @public
 export function useSafeArea(): SafeArea;
 
-// @public (undocumented)
+// @public
 export function useSignalState<T>(signal: Signal<T>, initial: T): T;
 
 // @public

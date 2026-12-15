@@ -4,7 +4,7 @@
 
 ```ts
 
-// @public (undocumented)
+// @public
 export function createDocumentStore<T>(options: DocumentStoreOptions<T>): DocumentStore<T>;
 
 // @public
@@ -16,13 +16,13 @@ export function createMemoryAdapter(): StorageAdapter;
 // @public
 export function createMmkvAdapter(mmkv: MMKVLike): StorageAdapter;
 
-// @public (undocumented)
+// @public
 export function createStorage<T, H = unknown>(options: StorageOptions<T, H>): Storage_2<T, H>;
 
 // @public
 export function defineMigrationChain(steps: readonly MigrationStep[]): Migration[];
 
-// @public (undocumented)
+// @public
 export interface DocumentStore<T> {
     exportJSON(): string;
     get(): T;
@@ -31,9 +31,8 @@ export interface DocumentStore<T> {
     save(doc: T): Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface DocumentStoreOptions<T> {
-    // (undocumented)
     adapter: StorageAdapter;
     key: string;
     migrations?: readonly Migration[];
@@ -42,38 +41,28 @@ export interface DocumentStoreOptions<T> {
     version: number;
 }
 
-// @public (undocumented)
+// @public
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
 // @public
 export interface Migration {
-    // (undocumented)
     migrate: (old: unknown) => unknown;
-    // (undocumented)
     version: number;
 }
 
-// @public (undocumented)
+// @public
 export interface MigrationStep {
-    // (undocumented)
     from: number;
-    // (undocumented)
     migrate: (data: unknown) => unknown;
-    // (undocumented)
     to: number;
 }
 
 // @public
 export interface MMKVLike {
-    // (undocumented)
     clearAll(): void;
-    // (undocumented)
     delete(key: string): void;
-    // (undocumented)
     getAllKeys(): string[];
-    // (undocumented)
     getString(key: string): string | undefined;
-    // (undocumented)
     set(key: string, value: string): void;
 }
 
@@ -89,7 +78,7 @@ export type ParseResult<T> = {
 // @public
 export function runMigrations(data: unknown, from: number, to: number, migrations: readonly Migration[]): unknown;
 
-// @public (undocumented)
+// @public
 export const s: {
     string(): Schema<string>;
     number(): Schema<number>;
@@ -118,7 +107,7 @@ export const san: {
 type Sanitizer_2<T> = (input: unknown) => T;
 export { Sanitizer_2 as Sanitizer }
 
-// @public (undocumented)
+// @public
 export interface Schema<T> {
     parse(input: unknown): T;
     safeParse(input: unknown): ParseResult<T>;
@@ -127,7 +116,6 @@ export interface Schema<T> {
 // @public
 export interface SlotHeader<H> {
     header: H | null;
-    // (undocumented)
     name: string;
     version: number | null;
 }
@@ -156,9 +144,8 @@ export interface StorageAdapter {
     set(key: string, value: string): Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface StorageOptions<T, H = unknown> {
-    // (undocumented)
     adapter: StorageAdapter;
     migrations?: readonly Migration[];
     parseHeader?: Sanitizer_2<H>;

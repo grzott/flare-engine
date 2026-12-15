@@ -15,7 +15,6 @@ export function drawParticles(pool: ParticlePool, batch: ParticleBatchLike, imag
 // @public
 export interface DrawParticlesOptions {
     anchorX?: number;
-    // (undocumented)
     anchorY?: number;
     color?: boolean;
     effect?: unknown;
@@ -23,37 +22,28 @@ export interface DrawParticlesOptions {
 
 // @public
 export interface EmitterCircleShape {
-    // (undocumented)
     kind: 'circle';
     radial?: boolean;
-    // (undocumented)
     radius: number;
 }
 
 // @public
 export interface EmitterConeShape {
-    // (undocumented)
     angle: number;
-    // (undocumented)
     kind: 'cone';
     radial?: boolean;
-    // (undocumented)
     radius: number;
 }
 
 // @public
 export interface EmitterConfig {
     angularVelocity?: number;
-    // (undocumented)
     angularVelocityMax?: number;
     direction: number;
-    // (undocumented)
     endAlpha?: number;
     endColor?: Color;
-    // (undocumented)
     endSize?: number;
     gravityX?: number;
-    // (undocumented)
     gravityY?: number;
     lifetime: number;
     lifetimeMax?: number;
@@ -76,28 +66,21 @@ export interface EmitterOptions {
 
 // @public
 export interface EmitterPointShape {
-    // (undocumented)
     kind: 'point';
 }
 
 // @public
 export interface EmitterRectShape {
-    // (undocumented)
     height: number;
-    // (undocumented)
     kind: 'rect';
-    // (undocumented)
     width: number;
 }
 
 // @public
 export interface EmitterRingShape {
-    // (undocumented)
     kind: 'ring';
     radial?: boolean;
-    // (undocumented)
     radius: number;
-    // (undocumented)
     thickness?: number;
 }
 
@@ -111,37 +94,27 @@ export function hasRadialNormal(shape: EmitterShape): boolean;
 export interface Particle {
     active: boolean;
     angularVelocity: number;
-    // (undocumented)
     endAlpha: number;
-    // (undocumented)
     endB: number;
-    // (undocumented)
     endG: number;
-    // (undocumented)
     endR: number;
-    // (undocumented)
     endSize: number;
     life: number;
     maxLife: number;
     rotation: number;
     startAlpha: number;
-    // (undocumented)
     startB: number;
-    // (undocumented)
     startG: number;
     startR: number;
     startSize: number;
     vx: number;
-    // (undocumented)
     vy: number;
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface ParticleBatchLike {
-    // (undocumented)
     drawRaw(image: unknown, srcX: number, srcY: number, srcW: number, srcH: number, dstX: number, dstY: number, dstW: number, dstH: number, effect?: unknown, anchorX?: number, anchorY?: number, alpha?: number, rotation?: number, stretch?: boolean, blend?: 'normal' | 'additive', flipX?: boolean, flipY?: boolean, color?: number): void;
 }
 
@@ -149,28 +122,21 @@ export interface ParticleBatchLike {
 export class ParticleEmitter {
     constructor(config: EmitterConfig, opts?: EmitterOptions);
     burst(count: number): void;
-    // (undocumented)
     readonly config: EmitterConfig;
     emitting: boolean;
-    // (undocumented)
     readonly pool: ParticlePool;
     reseed(seed: number): void;
     reset(): void;
     update(dt: number): void;
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface ParticleFrameLike {
-    // (undocumented)
     h: number;
-    // (undocumented)
     w: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
@@ -195,13 +161,9 @@ export function sampleEmitterShape(shape: EmitterShape, rand: () => number, out:
 
 // @public
 export interface ShapeSample {
-    // (undocumented)
     nx: number;
-    // (undocumented)
     ny: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 

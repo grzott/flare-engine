@@ -18,21 +18,18 @@ export function attachKeyboardListeners(kb: KeyboardState, target: KeyboardEvent
 
 // @public
 export interface AxisMap {
-    // (undocumented)
     index: number;
-    // (undocumented)
     invert: boolean;
-    // (undocumented)
     scale: number;
 }
 
 // @public
 export function createButtonState(): VirtualButtonState;
 
-// @public (undocumented)
+// @public
 export function createGamepadState(index?: number, buttonCount?: number, axisCount?: number): GamepadState;
 
-// @public (undocumented)
+// @public
 export function createIdentityRemap(buttonCount?: number, axisCount?: number): RemapTable;
 
 // @public
@@ -55,7 +52,7 @@ export const GamepadAxis: {
     readonly RightY: 3;
 };
 
-// @public (undocumented)
+// @public
 export type GamepadAxisId = (typeof GamepadAxis)[keyof typeof GamepadAxis];
 
 // @public
@@ -80,53 +77,40 @@ const GamepadButton_2: {
 };
 export { GamepadButton_2 as GamepadButton }
 
-// @public (undocumented)
+// @public
 export type GamepadButtonId = (typeof GamepadButton_2)[keyof typeof GamepadButton_2];
 
-// @public (undocumented)
+// @public
 export interface GamepadButtonState {
     justPressed: boolean;
     justReleased: boolean;
-    // (undocumented)
     pressed: boolean;
-    // (undocumented)
     value: number;
 }
 
 // @public
 export interface GamepadSnapshot {
-    // (undocumented)
     axes: number[];
-    // (undocumented)
     buttons: {
         pressed: boolean;
         value: number;
     }[];
-    // (undocumented)
     id: string;
-    // (undocumented)
     index: number;
-    // (undocumented)
     timestamp: number;
 }
 
 // @public
 export interface GamepadSource {
-    // (undocumented)
     poll(): (GamepadSnapshot | null)[];
 }
 
-// @public (undocumented)
+// @public
 export interface GamepadState {
-    // (undocumented)
     axes: number[];
-    // (undocumented)
     buttons: GamepadButtonState[];
-    // (undocumented)
     connected: boolean;
-    // (undocumented)
     id: string;
-    // (undocumented)
     index: number;
     timestamp: number;
 }
@@ -143,13 +127,9 @@ export interface GestureConfig {
 // @public
 export class GestureDetector {
     constructor(config?: GestureConfig);
-    // (undocumented)
     readonly onLongPress: Signal<Vec2>;
-    // (undocumented)
     readonly onPinch: Signal<PinchEvent>;
-    // (undocumented)
     readonly onSwipe: Signal<SwipeEvent>;
-    // (undocumented)
     readonly onTap: Signal<Vec2>;
     pinchEnd(): void;
     pinchUpdate(t1: Vec2, t2: Vec2): void;
@@ -158,7 +138,7 @@ export class GestureDetector {
     update(dt: number, currentX: number, currentY: number): void;
 }
 
-// @public (undocumented)
+// @public
 export function getAxis(state: GamepadState, axis: number): number;
 
 // @public
@@ -179,7 +159,7 @@ export class InputManager {
 // @public
 export function isActionDown(kb: KeyboardState, bindings: KeyBindings, action: string): boolean;
 
-// @public (undocumented)
+// @public
 export function isButtonDown(state: GamepadState, button: number): boolean;
 
 // @public
@@ -187,18 +167,14 @@ export type KeyBindings = Readonly<Record<string, readonly string[]>>;
 
 // @public
 export interface KeyboardEventLike {
-    // (undocumented)
     readonly code: string;
     preventDefault?(): void;
-    // (undocumented)
     readonly type: string;
 }
 
 // @public
 export interface KeyboardEventTargetLike {
-    // (undocumented)
     addEventListener(type: string, handler: (ev: KeyboardEventLike) => void): void;
-    // (undocumented)
     removeEventListener(type: string, handler: (ev: KeyboardEventLike) => void): void;
 }
 
@@ -216,9 +192,8 @@ export interface KeyboardState {
 // @public
 export function loadRemap(store: RemapStore, key: string): Promise<RemapTable | null>;
 
-// @public (undocumented)
+// @public
 export interface NavigatorLike {
-    // (undocumented)
     getGamepads?: () => (WebGamepad | null)[];
 }
 
@@ -257,17 +232,13 @@ export function releaseJoystick(state: VirtualJoystickState): void;
 
 // @public
 export interface RemapStore {
-    // (undocumented)
     get(key: string): Promise<string | null>;
-    // (undocumented)
     set(key: string, value: string): Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface RemapTable {
-    // (undocumented)
     axes: AxisMap[];
-    // (undocumented)
     buttons: number[];
 }
 
@@ -289,9 +260,7 @@ export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
 // @public
 export interface SwipeEvent {
     direction: SwipeDirection;
-    // (undocumented)
     distance: number;
-    // (undocumented)
     duration: number;
 }
 
@@ -335,28 +304,22 @@ export function wasActionPressed(kb: KeyboardState, bindings: KeyBindings, actio
 // @public
 export function wasActionReleased(kb: KeyboardState, bindings: KeyBindings, action: string): boolean;
 
-// @public (undocumented)
+// @public
 export function wasButtonPressed(state: GamepadState, button: number): boolean;
 
-// @public (undocumented)
+// @public
 export function wasButtonReleased(state: GamepadState, button: number): boolean;
 
-// @public (undocumented)
+// @public
 export interface WebGamepad {
-    // (undocumented)
     axes: readonly number[];
-    // (undocumented)
     buttons: readonly {
         pressed: boolean;
         value: number;
     }[];
-    // (undocumented)
     connected: boolean;
-    // (undocumented)
     id: string;
-    // (undocumented)
     index: number;
-    // (undocumented)
     timestamp: number;
 }
 

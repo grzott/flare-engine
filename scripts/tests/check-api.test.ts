@@ -12,6 +12,7 @@ import {
   reportNameFor,
   reportsOf,
   resolveApiBase,
+  stripUndocumented,
 } from '../check-api.mjs';
 import { judgePending, listChangesetFiles, readPending } from '../check-bump-level.mjs';
 
@@ -89,6 +90,42 @@ describe('parseReport', () => {
 
   it('returns an empty surface for text with no report block', () => {
     expect(parseReport('not a report').size).toBe(0);
+  });
+});
+
+describe('stripUndocumented', () => {
+  it('removes a line that is only the notice and keeps a release tag beside it', () => {
+    const report = [
+      '// @public (undocumented)',
+      'export interface Shape {',
+      '    // (undocumented)',
+      '    side: number;',
+      '    // @deprecated (undocumented)',
+      '    label: string;',
+      '}',
+      '',
+    ].join('\n');
+    expect(stripUndocumented(report)).toBe(
+      [
+        '// @public',
+        'export interface Shape {',
+        '    side: number;',
+        '    // @deprecated',
+        '    label: string;',
+        '}',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves the words alone outside a comment footer', () => {
+    const report = [
+      'export const NOTE = "(undocumented)";',
+      'export type Tag = "// (undocumented)" | "x";',
+      '// @public',
+      '',
+    ].join('\n');
+    expect(stripUndocumented(report)).toBe(report);
   });
 });
 
@@ -457,6 +494,62 @@ describe('check:api on a built package', () => {
     // check:bump is the half that holds the minor to its ADR.
     expect(judgePending(pending, design).allowed).toBe(true);
     expect(judgePending(pending, join(root, 'no-design')).allowed).toBe(false);
+  });
+
+  // #929: the extractor marks a member without JSDoc; documenting it must not move the report.
+  describe('JSDoc added to a declaration', () => {
+    const BARE = [
+      'export interface Shape {',
+      '  side: number;',
+      '}',
+      '/** @public */',
+      'export declare function area(s: Shape): number;',
+      '',
+    ].join('\n');
+    const DOCUMENTED = [
+      '/** A regular polygon. */',
+      'export interface Shape {',
+      '  /** Length of one side. */',
+      '  side: number;',
+      '}',
+      '/**',
+      ' * The area of a shape.',
+      ' * @public',
+      ' */',
+      'export declare function area(s: Shape): number;',
+      '',
+    ].join('\n');
+
+    it('leaves the report as it is, and keeps the release tag', () => {
+      build(BARE);
+      expect(extract(true).ok).toBe(true);
+      const bare = readFileSync(reportPath(), 'utf8');
+      // The extractor did write its notice: the raw report in the temp folder has it.
+      expect(readFileSync(join(temp, 'fixture.api.md'), 'utf8')).toContain('(undocumented)');
+      expect(bare).not.toContain('(undocumented)');
+      expect(bare).toContain('// @public\nexport function area');
+
+      build(DOCUMENTED);
+      expect(extract(false)).toEqual({ ok: true, changed: false, messages: [] });
+      expect(extract(true).ok).toBe(true);
+      expect(readFileSync(reportPath(), 'utf8')).toBe(bare);
+    });
+
+    it('still finds a changed signature stale', () => {
+      build(BARE);
+      expect(extract(true).ok).toBe(true);
+      build(DOCUMENTED.replace('side: number;', 'side: string;'));
+      const stale = extract(false);
+      expect(stale.ok).toBe(false);
+      expect(stale.changed).toBe(true);
+    });
+
+    it('finds a committed report that still carries the notice stale', () => {
+      build(BARE);
+      expect(extract(true).ok).toBe(true);
+      writeFileSync(reportPath(), readFileSync(join(temp, 'fixture.api.md'), 'utf8'));
+      expect(extract(false).changed).toBe(true);
+    });
   });
 
   it('passes a new export with the refreshed report at patch', () => {

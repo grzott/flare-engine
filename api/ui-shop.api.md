@@ -15,118 +15,78 @@ export type LocalizeFn = (key: string) => string;
 // @public
 export function PaywallModal(input: PaywallModalProps): React.ReactNode;
 
-// @public (undocumented)
+// @public
 export interface PaywallModalProps {
-    // (undocumented)
     readonly entitlementStore: EntitlementStore;
-    // (undocumented)
     readonly localize: LocalizeFn;
-    // (undocumented)
     readonly onDismiss: () => void;
-    // (undocumented)
     readonly onError?: (error: Error) => void;
-    // (undocumented)
     readonly onPurchased?: (result: PurchaseResult) => void;
-    // (undocumented)
     readonly productId: ProductId;
-    // (undocumented)
     readonly strings: PaywallStrings;
-    // (undocumented)
     readonly visible: boolean;
 }
 
-// @public (undocumented)
+// @public
 export interface PaywallStrings {
-    // (undocumented)
     bodyKey: string;
-    // (undocumented)
     ctaKey: string;
-    // (undocumented)
     dismissKey: string;
-    // (undocumented)
     errorKey: string;
-    // (undocumented)
     headingKey: string;
-    // (undocumented)
     loadingKey: string;
 }
 
-// @public (undocumented)
+// @public
 export function RestorePurchasesButton(input: RestorePurchasesButtonProps): React.ReactNode;
 
-// @public (undocumented)
+// @public
 export interface RestorePurchasesButtonProps {
-    // (undocumented)
     readonly entitlementStore: EntitlementStore;
-    // (undocumented)
     readonly localize: LocalizeFn;
-    // (undocumented)
     readonly onComplete?: (results: readonly PurchaseResult[]) => void;
-    // (undocumented)
     readonly onError?: (error: Error) => void;
-    // (undocumented)
     readonly strings: RestoreStrings;
 }
 
-// @public (undocumented)
+// @public
 export interface RestoreStrings {
-    // (undocumented)
     ctaKey: string;
-    // (undocumented)
     emptyKey: string;
-    // (undocumented)
     errorKey: string;
-    // (undocumented)
     loadingKey: string;
-    // (undocumented)
     successKey: string;
 }
 
 // @public
 export interface ShopItemCopy {
-    // (undocumented)
     ctaKey: string;
-    // (undocumented)
     descriptionKey: string;
-    // (undocumented)
     ownedLabelKey: string;
-    // (undocumented)
     titleKey: string;
 }
 
-// @public (undocumented)
+// @public
 export interface ShopPanelStrings {
-    // (undocumented)
     availableSectionKey: string;
-    // (undocumented)
     emptyKey: string;
-    // (undocumented)
     errorKey: string;
-    // (undocumented)
     headingKey: string;
-    // (undocumented)
     loadingKey: string;
-    // (undocumented)
     ownedSectionKey: string;
 }
 
-// @public (undocumented)
+// @public
 export function ShopScreen(input: ShopScreenProps): React.ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ShopScreenProps {
     readonly catalog: ProductCatalog;
-    // (undocumented)
     readonly copy: Record<ProductId, ShopItemCopy>;
-    // (undocumented)
     readonly entitlementStore: EntitlementStore;
-    // (undocumented)
     readonly localize: LocalizeFn;
-    // (undocumented)
     readonly onError?: (error: Error) => void;
-    // (undocumented)
     readonly onPurchase?: (productId: ProductId, result: PurchaseResult) => void;
-    // (undocumented)
     readonly strings: ShopPanelStrings;
 }
 

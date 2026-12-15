@@ -62,7 +62,6 @@ export class GameLoop {
     constructor(config?: GameLoopConfig);
     get alpha(): number;
     cancelTick: ((id: number) => void) | undefined;
-    // (undocumented)
     readonly clock: Clock;
     get isPaused(): boolean;
     get isRunning(): boolean;

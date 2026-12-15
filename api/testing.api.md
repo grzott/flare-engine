@@ -13,60 +13,55 @@ import { SeededRNG } from '@flare-engine/math';
 import { SpriteSheet } from '@flare-engine/assets';
 import { World } from '@flare-engine/ecs';
 
-// @public (undocumented)
+// @public
 export interface BenchSession {
     done(): void;
     end(): void;
-    // (undocumented)
     getFlag(name: string): boolean;
-    // (undocumented)
     readonly rng: SeededRNG;
-    // (undocumented)
     setFlag(name: string, value: boolean): void;
-    // (undocumented)
     readonly whenDone: Promise<void>;
 }
 
-// @public (undocumented)
+// @public
 export interface BenchSessionOptions {
-    // (undocumented)
     seed?: number;
 }
 
 // @public
 export function createBenchSession(opts?: BenchSessionOptions): BenchSession;
 
-// @public (undocumented)
+// @public
 export function createFakeClock(): FakeClock;
 
 // @public
 export function createHeadlessContext(options?: CreateHeadlessContextOptions): HeadlessContext;
 
-// @public (undocumented)
+// @public
 export function createHeadlessContext<S>(options: CreateHeadlessContextOptions<S> & {
     scenes: S;
 }): HeadlessContext<S>;
 
-// @public (undocumented)
+// @public
 export interface CreateHeadlessContextOptions<S = undefined> extends CreateTestWorldOptions {
     scenes?: S;
     viewportHeight?: number;
     viewportWidth?: number;
 }
 
-// @public (undocumented)
+// @public
 export function createMockInputManager(): MockInputManager;
 
 // @public
 export function createTestWorld(options?: CreateTestWorldOptions): TestWorld;
 
-// @public (undocumented)
+// @public
 export interface CreateTestWorldOptions {
     fixedDt?: number;
     maxDt?: number;
 }
 
-// @public (undocumented)
+// @public
 export function defineSnapshot<S extends SnapshotSchema>(schema: S): (world: World) => { readonly [K in keyof S]: readonly unknown[]; };
 
 // @public
@@ -78,7 +73,7 @@ export interface FakeClock {
     reset(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface HeadlessContext<S = undefined> extends TestWorld {
     readonly assets: AssetManager;
     readonly camera: Camera2D;
@@ -95,41 +90,35 @@ export class MockInputManager extends InputManager {
     tap(x: number, y: number, id?: number): void;
 }
 
-// @public (undocumented)
+// @public
 export interface SceneSnapshot {
-    // (undocumented)
     entities: SceneSnapshotEntity[];
 }
 
 // @public
 export interface SceneSnapshotEntity {
-    // (undocumented)
     components: Record<string, unknown>;
-    // (undocumented)
     id: number;
 }
 
 // @public
 export function serializeScene(world: World, components: readonly ComponentDef<unknown>[]): SceneSnapshot;
 
-// @public (undocumented)
+// @public
 export interface SnapshotProjector {
-    // (undocumented)
     project(world: World, id: number): unknown;
-    // (undocumented)
     readonly query: readonly ComponentDef<unknown>[];
 }
 
-// @public (undocumented)
+// @public
 export interface SnapshotSchema {
-    // (undocumented)
     readonly [key: string]: SnapshotProjector;
 }
 
 // @public
 export function snapshotsEqual(a: SceneSnapshot, b: SceneSnapshot): boolean;
 
-// @public (undocumented)
+// @public
 export interface TestWorld {
     readonly clock: FakeClock;
     readonly loop: GameLoop;

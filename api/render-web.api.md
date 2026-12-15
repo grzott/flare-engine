@@ -39,7 +39,6 @@ export interface LoadCanvasKitOptions {
 export interface PostFxSurface {
     clear(bgRgb: readonly number[]): void;
     composite(globalIntensity?: number): void;
-    // (undocumented)
     dispose(): void;
     fadeTrail(bgRgb: readonly number[], alpha: number): void;
     flush(): void;
@@ -53,58 +52,39 @@ export interface PostFxSurface {
 
 // @public
 export interface WebShapeCanvas {
-    // (undocumented)
     clear(color: Float32Array): void;
-    // (undocumented)
     drawCircle(cx: number, cy: number, r: number, paint: WebShapePaint): void;
-    // (undocumented)
     drawPath(path: WebShapePath, paint: WebShapePaint): void;
-    // (undocumented)
     drawRect(rect: Float32Array, paint: WebShapePaint): void;
-    // (undocumented)
     restore(): void;
-    // (undocumented)
     rotate(degrees: number, rx: number, ry: number): void;
-    // (undocumented)
     save(): number;
-    // (undocumented)
     scale(sx: number, sy: number): void;
-    // (undocumented)
     translate(dx: number, dy: number): void;
 }
 
 // @public
 export interface WebShapePaint {
-    // (undocumented)
     setColor(color: Float32Array): void;
-    // (undocumented)
     setStrokeWidth(width: number): void;
-    // (undocumented)
     setStyle(style: number): void;
 }
 
 // @public
 export interface WebShapePath {
-    // (undocumented)
     addArc(oval: Float32Array, startDeg: number, sweepDeg: number): void;
-    // (undocumented)
     close(): void;
-    // (undocumented)
     lineTo(x: number, y: number): void;
-    // (undocumented)
     moveTo(x: number, y: number): void;
 }
 
 // @public
 export interface WebShapeSkia {
-    // (undocumented)
     Paint(): WebShapePaint;
-    // (undocumented)
     Path: {
         Make(): WebShapePath;
         MakeFromSVGString(d: string): WebShapePath | null;
     };
-    // (undocumented)
     Surface: {
         Make(width: number, height: number): WebShapeSurface | null;
     };
@@ -114,7 +94,6 @@ export interface WebShapeSkia {
 // @public
 export interface WebShapeSurface {
     dispose(): void;
-    // (undocumented)
     getCanvas(): WebShapeCanvas;
     makeImageSnapshot(): Parameters<FrameRenderer['drawAtlas']>[0];
 }

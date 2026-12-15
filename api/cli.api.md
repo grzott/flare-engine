@@ -45,149 +45,94 @@ export interface TiledConvertOptions {
     out?: string;
 }
 
-// @public (undocumented)
+// @public
 export type TiledLayer = TiledTileLayer | TiledObjectLayer;
 
 // @public
 export interface TiledMap {
-    // (undocumented)
     height: number;
-    // (undocumented)
     layers: TiledLayer[];
-    // (undocumented)
     tileheight: number;
-    // (undocumented)
     tilesets: TiledTileset[];
-    // (undocumented)
     tilewidth: number;
-    // (undocumented)
     width: number;
 }
 
 // @public
 export interface TiledObject {
-    // (undocumented)
     class?: string;
-    // (undocumented)
     height: number;
-    // (undocumented)
     id: number;
-    // (undocumented)
     name?: string;
-    // (undocumented)
     properties?: TiledProperty[];
-    // (undocumented)
     rotation?: number;
-    // (undocumented)
     type?: string;
-    // (undocumented)
     visible?: boolean;
-    // (undocumented)
     width: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
 // @public
 export interface TiledObjectLayer {
-    // (undocumented)
     name: string;
-    // (undocumented)
     objects: TiledObject[];
-    // (undocumented)
     opacity: number;
-    // (undocumented)
     properties?: TiledProperty[];
-    // (undocumented)
     type: 'objectgroup';
-    // (undocumented)
     visible: boolean;
 }
 
 // @public
 export interface TiledProperty {
-    // (undocumented)
     name: string;
-    // (undocumented)
     type?: string;
-    // (undocumented)
     value: string | number | boolean;
 }
 
 // @public
 export interface TiledResult {
-    // (undocumented)
     layers: TiledLayer[];
-    // (undocumented)
     map: TiledMap;
-    // (undocumented)
     outPath: string;
-    // (undocumented)
     tilesets: TiledTileset[];
 }
 
 // @public
 export interface TiledTile {
-    // (undocumented)
     class?: string;
-    // (undocumented)
     id: number;
-    // (undocumented)
     properties?: TiledProperty[];
-    // (undocumented)
     type?: string;
 }
 
 // @public
 export interface TiledTileLayer {
-    // (undocumented)
     data: number[];
-    // (undocumented)
     height: number;
-    // (undocumented)
     name: string;
-    // (undocumented)
     offsetx?: number;
-    // (undocumented)
     offsety?: number;
-    // (undocumented)
     opacity: number;
-    // (undocumented)
     properties?: TiledProperty[];
-    // (undocumented)
     type: 'tilelayer';
-    // (undocumented)
     visible: boolean;
-    // (undocumented)
     width: number;
 }
 
 // @public
 export interface TiledTileset {
-    // (undocumented)
     columns: number;
-    // (undocumented)
     firstgid: number;
-    // (undocumented)
     image: string;
-    // (undocumented)
     imageheight: number;
-    // (undocumented)
     imagewidth: number;
-    // (undocumented)
     name: string;
-    // (undocumented)
     properties?: TiledProperty[];
     source?: string;
-    // (undocumented)
     tilecount: number;
-    // (undocumented)
     tileheight: number;
-    // (undocumented)
     tiles?: TiledTile[];
-    // (undocumented)
     tilewidth: number;
 }
 

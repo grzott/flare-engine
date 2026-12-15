@@ -15,45 +15,39 @@ import { TextStyle } from 'react-native';
 import { View } from 'react-native';
 import { ViewStyle } from 'react-native';
 
-// @public (undocumented)
+// @public
 export type AlignItems = 'start' | 'end' | 'center' | 'stretch';
 
-// @public (undocumented)
+// @public
 export function Button(input: ButtonProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ButtonProps {
-    // (undocumented)
     disabled?: boolean;
     focusId?: string;
     focusOnPress?: boolean;
-    // (undocumented)
     label: string;
-    // (undocumented)
     onPress?: () => void;
     ref?: Ref<ComponentRef<typeof View>>;
-    // (undocumented)
     style?: StyleProp<ViewStyle>;
     tabIndex?: number;
-    // (undocumented)
     variant?: ButtonVariant;
 }
 
-// @public (undocumented)
+// @public
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
-// @public (undocumented)
+// @public
 export function createFocusKeyboardDriver(manager: FocusManager, keys: FocusKeySource, options?: FocusKeyboardDriverOptions): FocusKeyboardDriver;
 
-// @public (undocumented)
+// @public
 export function createFocusManager(opts?: FocusManagerOptions): FocusManager;
 
-// @public (undocumented)
+// @public
 export const darkTheme: Theme;
 
-// @public (undocumented)
+// @public
 export interface DialogueChoice {
-    // (undocumented)
     readonly disabled?: boolean;
     readonly label: string;
     readonly onPress: () => void;
@@ -62,13 +56,12 @@ export interface DialogueChoice {
 // @public
 export function DialoguePanel(input: DialoguePanelProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface DialoguePanelProps {
     readonly choices?: readonly DialogueChoice[];
     readonly onAdvance?: () => void;
     readonly portrait?: ReactNode;
     readonly speaker: string;
-    // (undocumented)
     readonly style?: StyleProp<ViewStyle>;
     readonly text: string;
 }
@@ -76,63 +69,48 @@ export interface DialoguePanelProps {
 // @public
 export type FlexDirection = 'row' | 'column';
 
-// @public (undocumented)
+// @public
 export const FocusContext: Context<FocusContextValue | null>;
 
-// @public (undocumented)
+// @public
 export interface FocusContextValue {
-    // (undocumented)
     focusedId: string | null;
-    // (undocumented)
     manager: FocusManager;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusKeyboardDriver {
     update(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusKeyboardDriverOptions {
-    // (undocumented)
     activate?: readonly string[];
-    // (undocumented)
     next?: readonly string[];
-    // (undocumented)
     prev?: readonly string[];
 }
 
 // @public
 export interface FocusKeySource {
-    // (undocumented)
     wasPressed(code: string): boolean;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusManager {
-    // (undocumented)
     activate(): void;
-    // (undocumented)
     blur(): void;
-    // (undocumented)
     focus(id: string): void;
     focusFirst(): void;
-    // (undocumented)
     getFocused(): string | null;
-    // (undocumented)
     getOrder(): readonly string[];
-    // (undocumented)
     next(): void;
-    // (undocumented)
     prev(): void;
     register(node: FocusNode): () => void;
-    // (undocumented)
     subscribe(listener: (focusedId: string | null) => void): () => void;
-    // (undocumented)
     unregister(id: string): void;
 }
 
-// @public (undocumented)
+// @public
 export interface FocusManagerOptions {
     refocusOnUnregister?: boolean;
 }
@@ -140,7 +118,6 @@ export interface FocusManagerOptions {
 // @public
 export interface FocusNode {
     disabled?: boolean;
-    // (undocumented)
     id: string;
     onActivate?: () => void;
     onBlur?: () => void;
@@ -151,144 +128,111 @@ export interface FocusNode {
 // @public
 export function FocusProvider(input: FocusProviderProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface FocusProviderProps {
     autoFocus?: boolean;
-    // (undocumented)
     children: ReactNode;
-    // (undocumented)
     manager?: FocusManager;
 }
 
-// @public (undocumented)
+// @public
 export function HUDBar(input: HUDBarProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export type HUDBarKind = 'hp' | 'mp' | 'xp' | 'custom';
 
-// @public (undocumented)
+// @public
 export interface HUDBarProps {
     fillColor?: string;
-    // (undocumented)
     kind?: HUDBarKind;
-    // (undocumented)
     label: string;
-    // (undocumented)
     max: number;
     showNumbers?: boolean;
-    // (undocumented)
     value: number;
 }
 
-// @public (undocumented)
+// @public
 export type JustifyContent = 'start' | 'end' | 'center' | 'space-between' | 'space-around' | 'space-evenly';
 
-// @public (undocumented)
+// @public
 export function Label(input: LabelProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface LabelProps {
-    // (undocumented)
     adjustsFontSizeToFit?: boolean;
-    // (undocumented)
     children?: ReactNode;
-    // (undocumented)
     ellipsizeMode?: TextProps['ellipsizeMode'];
-    // (undocumented)
     minimumFontScale?: number;
-    // (undocumented)
     mono?: boolean;
-    // (undocumented)
     numberOfLines?: number;
     ref?: Ref<ComponentRef<typeof Text_2>>;
-    // (undocumented)
     style?: StyleProp<TextStyle>;
-    // (undocumented)
     tone?: LabelTone;
-    // (undocumented)
     variant?: LabelVariant;
 }
 
-// @public (undocumented)
+// @public
 export type LabelTone = 'default' | 'muted' | 'accent' | 'danger' | 'success' | 'warning';
 
-// @public (undocumented)
+// @public
 export type LabelVariant = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
-// @public (undocumented)
+// @public
 export interface LayoutChild {
     basis?: number;
     crossSize?: number;
     grow?: number;
 }
 
-// @public (undocumented)
+// @public
 export interface LayoutContainer {
-    // (undocumented)
     alignItems?: AlignItems;
-    // (undocumented)
     direction: FlexDirection;
-    // (undocumented)
     gap?: number;
-    // (undocumented)
     height: number;
-    // (undocumented)
     justifyContent?: JustifyContent;
-    // (undocumented)
     padding?: Partial<Padding>;
-    // (undocumented)
     width: number;
 }
 
-// @public (undocumented)
+// @public
 export interface LayoutRect {
-    // (undocumented)
     height: number;
-    // (undocumented)
     width: number;
-    // (undocumented)
     x: number;
-    // (undocumented)
     y: number;
 }
 
-// @public (undocumented)
+// @public
 export const lightTheme: Theme;
 
 // @public
 export function List(input: ListProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ListProps {
-    // (undocumented)
     children?: ReactNode;
-    // (undocumented)
     direction?: 'column' | 'row';
     gap?: number;
-    // (undocumented)
     style?: StyleProp<ViewStyle>;
 }
 
-// @public (undocumented)
+// @public
 export interface MainMenuItem {
-    // (undocumented)
     readonly disabled?: boolean;
     readonly id: string;
     readonly label: string;
-    // (undocumented)
     readonly onPress: () => void;
-    // (undocumented)
     readonly variant?: ButtonVariant;
 }
 
 // @public
 export function MainMenuKit(input: MainMenuKitProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface MainMenuKitProps {
     readonly footer?: ReactNode;
     readonly items: readonly MainMenuItem[];
-    // (undocumented)
     readonly style?: StyleProp<ViewStyle>;
     readonly subtitle?: string;
     readonly title: string;
@@ -297,165 +241,120 @@ export interface MainMenuKitProps {
 // @public
 export function Modal(input: ModalProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ModalProps {
     backdropOpacity?: number;
-    // (undocumented)
     children?: ReactNode;
     onBackdropPress?: () => void;
-    // (undocumented)
     visible: boolean;
 }
 
-// @public (undocumented)
+// @public
 export interface Padding {
-    // (undocumented)
     bottom: number;
-    // (undocumented)
     left: number;
-    // (undocumented)
     right: number;
-    // (undocumented)
     top: number;
 }
 
-// @public (undocumented)
+// @public
 export function Panel(input: PanelProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface PanelProps {
-    // (undocumented)
     children?: ReactNode;
     padding?: 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
     radius?: 'none' | 'sm' | 'md' | 'lg' | 'pill';
     ref?: Ref<ComponentRef<typeof View>>;
-    // (undocumented)
     style?: StyleProp<ViewStyle>;
     variant?: 'surface' | 'elevated';
 }
 
-// @public (undocumented)
+// @public
 export function ProgressBar(input: ProgressBarProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ProgressBarProps {
     fillColor?: string;
     height?: number;
-    // (undocumented)
     style?: StyleProp<ViewStyle>;
     trackColor?: string;
     value: number;
 }
 
-// @public (undocumented)
+// @public
 export function resolveLayout(container: LayoutContainer, children: readonly LayoutChild[]): LayoutRect[];
 
-// @public (undocumented)
+// @public
 export interface Theme {
-    // (undocumented)
     colors: ThemeColors;
-    // (undocumented)
     name: string;
-    // (undocumented)
     radii: ThemeRadii;
-    // (undocumented)
     spacing: ThemeSpacing;
-    // (undocumented)
     typography: ThemeTypography;
 }
 
-// @public (undocumented)
+// @public
 export interface ThemeColors {
-    // (undocumented)
     accent: string;
-    // (undocumented)
     accentText: string;
-    // (undocumented)
     bg: string;
-    // (undocumented)
     border: string;
-    // (undocumented)
     danger: string;
-    // (undocumented)
     focus: string;
-    // (undocumented)
     success: string;
-    // (undocumented)
     surface: string;
-    // (undocumented)
     surfaceAlt: string;
-    // (undocumented)
     text: string;
-    // (undocumented)
     textMuted: string;
-    // (undocumented)
     warning: string;
 }
 
-// @public (undocumented)
+// @public
 export function ThemeProvider(input: ThemeProviderProps): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface ThemeProviderProps {
-    // (undocumented)
     children: ReactNode;
-    // (undocumented)
     theme?: Theme;
 }
 
-// @public (undocumented)
+// @public
 export interface ThemeRadii {
-    // (undocumented)
     lg: number;
-    // (undocumented)
     md: number;
-    // (undocumented)
     none: number;
-    // (undocumented)
     pill: number;
-    // (undocumented)
     sm: number;
 }
 
-// @public (undocumented)
+// @public
 export interface ThemeSpacing {
-    // (undocumented)
     lg: number;
-    // (undocumented)
     md: number;
-    // (undocumented)
     sm: number;
-    // (undocumented)
     xl: number;
-    // (undocumented)
     xs: number;
 }
 
-// @public (undocumented)
+// @public
 export interface ThemeTypography {
-    // (undocumented)
     fontFamily?: string;
-    // (undocumented)
     fontFamilyMono?: string;
-    // (undocumented)
     sizeLg: number;
-    // (undocumented)
     sizeMd: number;
-    // (undocumented)
     sizeSm: number;
-    // (undocumented)
     sizeXl: number;
-    // (undocumented)
     sizeXs: number;
 }
 
-// @public (undocumented)
+// @public
 export function useFocusedId(): string | null;
 
-// @public (undocumented)
+// @public
 export function useFocusManager(): FocusManager | null;
 
-// @public (undocumented)
+// @public
 export function useTheme(): Theme;
 
 // (No @packageDocumentation comment for this package)

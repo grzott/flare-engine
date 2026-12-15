@@ -32,13 +32,9 @@ export type AnalyticsProps = Record<string, unknown>;
 
 // @public
 export interface AnalyticsProvider {
-    // (undocumented)
     flush(): Promise<void>;
-    // (undocumented)
     identify(userId: string, traits?: AnalyticsProps): Promise<void>;
-    // (undocumented)
     screen(name: string, props?: AnalyticsProps): Promise<void>;
-    // (undocumented)
     track(event: string, props?: AnalyticsProps): Promise<void>;
 }
 

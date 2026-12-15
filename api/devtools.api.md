@@ -9,7 +9,7 @@ import { GameLoop } from '@flare-engine/core';
 import { ReactNode } from 'react';
 import { World } from '@flare-engine/ecs';
 
-// @public (undocumented)
+// @public
 export function createSnapshotRingBuffer<T>(size: number, source: SnapshotSource<T>): SnapshotRingBuffer<T>;
 
 // @public
@@ -19,23 +19,17 @@ export interface DevtoolsConfig {
     ringSize?: number;
 }
 
-// @public (undocumented)
+// @public
 export const DevtoolsContext: Context<DevtoolsContextValue | null>;
 
 // @public
 export interface DevtoolsContextValue {
-    // (undocumented)
     buffer: SnapshotRingBuffer<unknown>;
     enabled?: boolean;
-    // (undocumented)
     loop: GameLoop;
-    // (undocumented)
     scrubber: TimeScrubber<unknown>;
-    // (undocumented)
     select(entity: number | null): void;
-    // (undocumented)
     selectedEntity: number | null;
-    // (undocumented)
     world: World;
 }
 
@@ -48,30 +42,24 @@ export function DevtoolsPanel(): ReactNode;
 // @public
 export function DevtoolsProvider<T>(input: DevtoolsProviderProps<T>): ReactNode;
 
-// @public (undocumented)
+// @public
 export interface DevtoolsProviderProps<T = unknown> {
-    // (undocumented)
     children?: ReactNode;
-    // (undocumented)
     config?: DevtoolsConfig;
-    // (undocumented)
     loop: GameLoop;
     restore?: RestoreCallback<T>;
     snapshot: SnapshotSource<T>;
-    // (undocumented)
     world: World;
 }
 
-// @public (undocumented)
+// @public
 export interface EntityInspectorView {
     entities: readonly number[];
-    // (undocumented)
     select(entity: number | null): void;
-    // (undocumented)
     selected: number | null;
 }
 
-// @public (undocumented)
+// @public
 export function isDevMode(): boolean;
 
 // @public
@@ -104,30 +92,21 @@ export class TimeScrubber<T> {
     step(): void;
 }
 
-// @public (undocumented)
+// @public
 export interface TimeScrubberOptions<T> {
-    // (undocumented)
     buffer: SnapshotRingBuffer<T>;
-    // (undocumented)
     loop: GameLoop;
     restore?: RestoreCallback<T>;
 }
 
-// @public (undocumented)
+// @public
 export interface TimeScrubView {
-    // (undocumented)
     available: number;
-    // (undocumented)
     pause(): void;
-    // (undocumented)
     paused: boolean;
-    // (undocumented)
     resume(): void;
-    // (undocumented)
     rewind(framesAgo: number): void;
-    // (undocumented)
     scrubbing: boolean;
-    // (undocumented)
     step(): void;
 }
 

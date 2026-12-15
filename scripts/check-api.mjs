@@ -29,6 +29,12 @@
  * `.d.mts` at all. The report diff is in the pull request for the reviewer, and
  * `api/**` is a held path.
  *
+ * **A re-export's origin is compared.** `export { step }` of an imported name
+ * carries the module and the source name it is imported from, so the same name
+ * from another package, or aliasing another symbol, is a change. That includes
+ * a declaration moved to another package and re-exported unchanged. The order
+ * of the imports, and an import nothing re-exports, are not compared.
+ *
  * The base commit is `FLARE_API_BASE_REF` when it names one (on a pull
  * request's merge ref that is `HEAD^1`, the base `check:perf` is given), else
  * the merge-base of HEAD and `origin/main`. With neither it exits 1 rather than compare with nothing.
@@ -165,8 +171,8 @@ const memberKey = (member, source) =>
 /**
  * The surface a report records, as `key → Set<normalized text>`. A key is a
  * declaration (`interface Shape`), a member (`Shape.side`) or an export
- * specifier (`export area`); overloads share a key and each adds a text.
- * Comments are trivia, so a release-tag or warning comment never counts.
+ * specifier (`export area`); overloads share a key and each adds a text. The
+ * text of a specifier that re-exports an import ends with its origin. Comments are trivia, so a release-tag or warning comment never counts.
  */
 export function parseReport(markdown) {
   const surface = new Map();
@@ -181,6 +187,26 @@ export function parseReport(markdown) {
   };
   const text = (node) => normalize(node.getText(source));
   const prefixOf = (node) => (hasModifier(node, ts.SyntaxKind.DefaultKeyword) ? 'default ' : '');
+
+  // Local name → where it is imported from. Read before any export, so an import's line and
+  // its neighbours never matter; an import nothing re-exports leaves no trace.
+  const origins = new Map();
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause) continue;
+    const module = JSON.stringify(statement.moduleSpecifier.text);
+    const { name, namedBindings } = statement.importClause;
+    if (name) origins.set(name.text, `default from ${module}`);
+    if (namedBindings && ts.isNamespaceImport(namedBindings)) {
+      origins.set(namedBindings.name.text, `* from ${module}`);
+    } else if (namedBindings) {
+      for (const el of namedBindings.elements)
+        origins.set(el.name.text, `${(el.propertyName ?? el.name).text} from ${module}`);
+    }
+  }
+  const originOf = (el) => {
+    const origin = origins.get((el.propertyName ?? el.name).text);
+    return origin === undefined ? '' : ` (${origin})`;
+  };
 
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) continue;
@@ -215,7 +241,12 @@ export function parseReport(markdown) {
       const from = statement.moduleSpecifier ? ` from ${text(statement.moduleSpecifier)}` : '';
       const clause = statement.exportClause;
       if (clause && ts.isNamedExports(clause)) {
-        for (const el of clause.elements) add(`export ${el.name.text}${from}`, text(el));
+        for (const el of clause.elements) {
+          // `export { a } from 'm'` names its module in the key; only a bare specifier
+          // can refer to an import.
+          const origin = statement.moduleSpecifier ? '' : originOf(el);
+          add(`export ${el.name.text}${from}`, `${text(el)}${origin}`);
+        }
       } else {
         add(`export *${from}`, text(statement));
       }

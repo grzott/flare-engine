@@ -139,6 +139,64 @@ describe('diffReports', () => {
     ]);
     expect(diffReports(base, undefined).removed).toHaveLength(4);
   });
+
+  describe('a re-export of an imported name', () => {
+    const reExports = (imports: string[]) =>
+      report([...imports, 'export { step }', 'export { DynamicsWorld }'].join('\n'));
+    const stepImport = "import { step } from '@flare-engine/dynamics';";
+    const worldImport = "import { World as DynamicsWorld } from '@flare-engine/dynamics';";
+    const reExportBase = reExports([stepImport, worldImport]);
+
+    it('reports a name that now comes from another package as changed', () => {
+      const head = reExports(["import { step } from '@flare-engine/math';", worldImport]);
+      expect(diffReports(reExportBase, head)).toEqual({
+        removed: [],
+        changed: ['export step'],
+        added: [],
+      });
+    });
+
+    it('reports a name that now aliases another source symbol as changed', () => {
+      const head = reExports([
+        stepImport,
+        "import { Body as DynamicsWorld } from '@flare-engine/dynamics';",
+      ]);
+      expect(diffReports(reExportBase, head)).toEqual({
+        removed: [],
+        changed: ['export DynamicsWorld'],
+        added: [],
+      });
+    });
+
+    it('reports no change for reordered, merged, requoted or added imports', () => {
+      const none = { removed: [], changed: [], added: [] };
+      expect(diffReports(reExportBase, reExports([worldImport, stepImport]))).toEqual(none);
+      const merged = 'import { World as DynamicsWorld, step } from "@flare-engine/dynamics";';
+      expect(diffReports(reExportBase, reExports([merged]))).toEqual(none);
+      const extra = "import { Vec2 } from '@flare-engine/math';";
+      expect(diffReports(reExportBase, reExports([extra, stepImport, worldImport]))).toEqual(none);
+    });
+
+    it('tells a default and a namespace import from a named one', () => {
+      const named = report("import { React } from 'react';\nexport { React }");
+      const byDefault = report("import React from 'react';\nexport { React }");
+      const namespace = report("import * as React from 'react';\nexport { React }");
+      expect(diffReports(named, byDefault).changed).toEqual(['export React']);
+      expect(diffReports(byDefault, namespace).changed).toEqual(['export React']);
+      const spelled = report("import { default as React } from 'react';\nexport { React }");
+      expect(diffReports(byDefault, spelled).changed).toEqual([]);
+    });
+
+    it('follows the local name of a renamed export, and leaves a local declaration alone', () => {
+      const renamed = (module: string) =>
+        report(
+          `import { Body as Body_2 } from '${module}';\nexport { Body_2 as Body }\n` +
+            'declare const local: number;\nexport { local }',
+        );
+      expect(diffReports(renamed('a'), renamed('b')).changed).toEqual(['export Body']);
+      expect(diffReports(renamed('a'), renamed('a')).changed).toEqual([]);
+    });
+  });
 });
 
 describe('resolveApiBase', () => {

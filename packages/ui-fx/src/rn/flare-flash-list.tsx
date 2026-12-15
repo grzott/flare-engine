@@ -103,8 +103,8 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
  * calls `prepareForLayoutAnimationRender()` on it, which keeps FlashList from recycling cells in
  * that render. It starts no layout animation of its own: the other rows move into a gap at once,
  * when the row that left is released. That release is an update of the list's own, and there is
- * no callback for it. For rows that slide into the gap use `FlareLegendList` or a single-column
- * `FlareFlatList`.
+ * no callback for it. For rows that slide into the gap use `FlareLegendList` or, on native, a
+ * single-column `FlareFlatList`.
  *
  * The rows are rebuilt whenever `data` or `keyExtractor` changes identity, so keep `keyExtractor`
  * stable across renders.

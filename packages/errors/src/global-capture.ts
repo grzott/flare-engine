@@ -36,7 +36,8 @@ export interface GlobalCaptureOptions {
    * How many pre-transport errors to retain. Default 20. Once full, the buffer
    * keeps what it holds and drops each new error: a boot loop should not grow
    * memory without bound, and the first errors are the ones worth keeping.
-   * `0` or a negative value disables buffering.
+   * `0`, a negative value or `NaN` disables buffering. `Infinity` never drops
+   * an error, so the buffer is unbounded.
    */
   bufferSize?: number;
   /** Context merged into every payload this capture produces. */
@@ -103,7 +104,7 @@ export function installGlobalErrorCapture(
   const emit = (error: unknown, extra?: Record<string, unknown>): void => {
     const payload = createCrashPayload(error, extra ? { ...context, ...extra } : { ...context });
     if (transport === null) {
-      // Full (or disabled, at 0): the new error is the one dropped.
+      // Full (or disabled, at 0 or NaN): the new error is the one dropped.
       if (pending.length < bufferSize) pending.push(payload);
       return;
     }

@@ -101,7 +101,10 @@ function forwardPoseInto(
  * steps kept in `state`, which this then writes to. Any `t` in any order still gives the same
  * pose. An earlier `t` than the last, which a rewind asks for on each frame, is stepped from the
  * piece's last checkpoint before it when `state` has room for checkpoints, and from its release
- * when it has none.
+ * when it has none. A piece keeps a checkpoint each 16 steps of 1/120 s, or each `spacing` steps
+ * that `initCollisionInto` was given: a run made by a wrapper keeps at most 64 per piece, so a
+ * life over 8.66 s has them wider apart, 111 steps for one of 60 s. An earlier `t` costs fewer
+ * steps per piece than the spacing.
  */
 export function fragmentPoseInto(
   state: Float32Array,

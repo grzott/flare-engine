@@ -3,6 +3,7 @@ import {
   CHECKPOINT_STEPS,
   CHECKPOINT_STRIDE,
   checkpointedStateLength,
+  checkpointSpacing,
   collidePoseInto,
   fragmentStateLength,
   initCollisionInto,
@@ -410,6 +411,40 @@ describe('checkpointedStateLength', () => {
   test('a life shorter than one checkpoint keeps none', () => {
     expect(checkpointedStateLength(40, 'floor', 0.1)).toBe(fragmentStateLength(40, 'floor') + 41);
   });
+
+  test('up to 64 checkpoints per piece are 16 steps apart', () => {
+    // 8 s is 960 steps, so 60 checkpoints. 1,039 steps is the longest life 64 of them cover.
+    for (const [seconds, kept] of [
+      [8, 60],
+      [1039 / 120, 64],
+    ] as const) {
+      expect(checkpointSpacing(seconds)).toBe(CHECKPOINT_STEPS);
+      expect(checkpointedStateLength(40, 'floor', seconds)).toBe(
+        fragmentStateLength(40, 'floor') + 1 + 40 * (1 + kept * CHECKPOINT_STRIDE),
+      );
+    }
+  });
+
+  test('a longer life keeps 64 checkpoints per piece, spaced wider to cover it', () => {
+    const capped = fragmentStateLength(40, 'floor') + 1 + 40 * (1 + 64 * CHECKPOINT_STRIDE);
+    // Steps of each life, and the spacing whose 64th checkpoint is less than a spacing before it.
+    for (const [steps, spacing] of [
+      [1040, 17],
+      [1440, 23],
+      [7200, 111],
+    ] as const) {
+      expect(checkpointedStateLength(40, 'floor', steps / 120)).toBe(capped);
+      expect(checkpointSpacing(steps / 120)).toBe(spacing);
+      expect(steps - 64 * spacing).toBeLessThan(spacing);
+      // One step less would leave the end of the life a whole spacing past the last checkpoint.
+      expect(steps - 64 * (spacing - 1)).toBeGreaterThanOrEqual(spacing - 1);
+    }
+  });
+
+  test('3,000 pieces living 60 seconds stay under 5 MB', () => {
+    const bytes = checkpointedStateLength(3000, 'bounds', 60) * Float32Array.BYTES_PER_ELEMENT;
+    expect(bytes).toBeLessThan(5_000_000);
+  });
 });
 
 /**
@@ -506,29 +541,42 @@ describe('checkpoints', () => {
 
   /**
    * The run of `from` in a buffer with `extra` more floats than `fragmentStateLength`, which
-   * `initCollisionInto` turns into checkpoints.
+   * `initCollisionInto` turns into checkpoints `spacing` steps apart.
    */
-  const withRoom = (from: Built, collide: Walls, extra: number): Built => {
+  const withRoom = (
+    from: Built,
+    collide: Walls,
+    extra: number,
+    spacing = CHECKPOINT_STEPS,
+  ): Built => {
     const rows = from.count * FRAG_STRIDE;
     const state = new Float32Array(fragmentStateLength(from.count, collide) + extra);
     state.set(from.state.subarray(0, rows));
     const phys = Float32Array.from(from.phys);
-    initCollisionInto(collide, from.count, W, H, state, phys);
+    initCollisionInto(collide, from.count, W, H, state, phys, spacing);
     return { state, phys, count: from.count };
   };
 
-  /** `from` with a checkpoint each `CHECKPOINT_STEPS` steps of a life of `seconds`. */
+  /** `from` with the checkpoints a run keeps for a life of `seconds`. */
   const checkpointed = (from: Built, collide: Walls, seconds: number): Built =>
     withRoom(
       from,
       collide,
       checkpointedStateLength(from.count, collide, seconds) -
         fragmentStateLength(from.count, collide),
+      checkpointSpacing(seconds),
     );
 
-  /** Checkpoints per piece that `run` has room for. */
-  const keptBy = (run: Built): number =>
+  /** Steps between two checkpoints of `run`, 0 when it keeps none. */
+  const spacingOf = (run: Built): number =>
     run.state[run.phys[SIM]! + SIM_HEADER + run.count * SIM_STRIDE] ?? 0;
+
+  /** Checkpoints per piece that `run` has room for. */
+  const keptBy = (run: Built): number => {
+    if (spacingOf(run) === 0) return 0;
+    const block = run.state.length - fragmentStateLength(run.count, 'floor');
+    return Math.floor(((block - 1) / run.count - 1) / CHECKPOINT_STRIDE);
+  };
 
   test('initCollisionInto keeps as many checkpoints per piece as the buffer has room for', () => {
     const plain = dropped('floor', 100, 50, 120, 0);
@@ -539,6 +587,19 @@ describe('checkpoints', () => {
     expect(keptBy(withRoom(plain, 'floor', 2 + 3 * CHECKPOINT_STRIDE - 1))).toBe(2);
     expect(keptBy(withRoom(plain, 'floor', 2 + 3 * CHECKPOINT_STRIDE))).toBe(3);
     expect(keptBy(withRoom(plain, 'floor', 1))).toBe(0);
+  });
+
+  test('initCollisionInto spaces the checkpoints 16 steps apart unless told otherwise', () => {
+    const plain = dropped('floor', 100, 50, 120, 0);
+    expect(spacingOf(plain)).toBe(0);
+    expect(spacingOf(withRoom(plain, 'floor', 1))).toBe(0);
+    expect(spacingOf(withRoom(plain, 'floor', 2 + CHECKPOINT_STRIDE))).toBe(16);
+    expect(spacingOf(withRoom(plain, 'floor', 2 + CHECKPOINT_STRIDE, 40))).toBe(40);
+    expect(spacingOf(checkpointed(plain, 'floor', 3))).toBe(16);
+    // 12 s is 1,440 steps, more than 64 checkpoints of 16 cover.
+    const long = checkpointed(plain, 'floor', 12);
+    expect(keptBy(long)).toBe(64);
+    expect(spacingOf(long)).toBe(23);
   });
 
   test('a buffer used before starts its next run with no checkpoint taken', () => {
@@ -589,15 +650,50 @@ describe('checkpoints', () => {
     return steps;
   };
 
-  test('a frame of a rewind steps less than one checkpoint spacing, however long the run', () => {
-    for (const life of [3, 12]) {
-      const steps = stepsPerFrame(checkpointed(sliding(life), 'floor', life));
+  test("a frame of a rewind steps less than the run's checkpoint spacing, however long the run", () => {
+    // Lives that 64 checkpoints of 16 steps cover, and two that they do not.
+    for (const [life, spacing] of [
+      [3, 16],
+      [12, 23],
+      [60, 111],
+    ] as const) {
+      const run = checkpointed(sliding(life), 'floor', life);
+      expect(spacingOf(run)).toBe(spacing);
+      const steps = stepsPerFrame(run);
       // The first frame is the end of the run: every step of it, which takes the checkpoints.
       expect(steps[0]).toBe(life * 120);
       const later = steps.slice(1);
-      expect(Math.max(...later)).toBeLessThan(CHECKPOINT_STEPS);
+      expect(Math.max(...later)).toBeLessThan(spacing);
       // Not because nothing is stepped at all.
       expect(Math.max(...later)).toBeGreaterThan(0);
+    }
+  });
+
+  test('a later time after a rewind steps from the checkpoint before it, not from the row', () => {
+    const run = checkpointed(sliding(3), 'floor', 3);
+    const round = Math.fround;
+    const out = newPose();
+    let calls = 0;
+    /** The steps `collidePoseInto` takes for the pose `at` steps after the release. */
+    const stepsTo = (at: number): number => {
+      calls = 0;
+      collidePoseInto(run.state, 0, at / 120, run.phys, out);
+      return calls / 6;
+    };
+    Math.fround = (value: number): number => {
+      calls++;
+      return round(value);
+    };
+    try {
+      expect(stepsTo(359.5)).toBe(359);
+      // Back to just after the first checkpoint, which leaves the row at 20 steps.
+      expect(stepsTo(20.5)).toBe(4);
+      // The checkpoint at 288 steps is nearer than the row.
+      expect(stepsTo(300.5)).toBe(12);
+      // The row is now past that checkpoint, so it is stepped on from.
+      expect(stepsTo(303.5)).toBe(3);
+    } finally {
+      Math.fround = round;
     }
   });
 
@@ -627,14 +723,24 @@ describe('checkpoints', () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       times.push((seed / 2147483648) * life);
     }
-    // On a step, and on a checkpoint.
-    for (const steps of [0, 1, 15, 16, 17, 32, 160, 352, 359, 360]) times.push(steps / 120);
+    // On a step, and on a checkpoint of either spacing.
+    for (const steps of [0, 1, 15, 16, 17, 22, 23, 24, 32, 46, 160, 352, 359, 360, 1426, 1440]) {
+      if (steps <= life * 120) times.push(steps / 120);
+    }
     return times;
   };
 
-  for (const collide of ['floor', 'bounds'] as const) {
-    test(`'${collide}' poses equal those stepped from the release, at any time in any order`, () => {
-      const life = 3;
+  // A life that 64 checkpoints of 16 steps cover, and one that they do not.
+  const lives = [
+    { life: 3, kept: [22, 7, 0], spacing: [16, 16, 0] },
+    { life: 12, kept: [64, 7, 0], spacing: [23, 16, 0] },
+  ];
+  const cases = (['floor', 'bounds'] as const).flatMap((collide) =>
+    lives.map((each) => ({ collide, ...each })),
+  );
+
+  for (const { collide, life, kept, spacing } of cases) {
+    test(`'${collide}' poses of a ${life} s life equal those stepped from the release, at any time in any order`, () => {
       const p = shatter({ physics: { collide }, life: { lifetime: life, lifetimeVariance: 0 } });
       const reference = built(p);
       const count = Math.min(reference.count, 12);
@@ -647,7 +753,8 @@ describe('checkpoints', () => {
         checkpointed(reference, collide, 1),
         withRoom(reference, collide, 0),
       ];
-      expect(runs.map(keptBy)).toEqual([22, 7, 0]);
+      expect(runs.map(keptBy)).toEqual(kept);
+      expect(runs.map(spacingOf)).toEqual(spacing);
 
       const different: string[] = [];
       let onFloor = 0;

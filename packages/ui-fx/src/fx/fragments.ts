@@ -3,7 +3,11 @@ import { createFractureCache } from '../core/fracture/cache';
 import { cellGridFor } from '../core/fracture/cells';
 import { generateFracture } from '../core/fracture/generate';
 import type { FractureMesh } from '../core/fracture/types';
-import { checkpointedStateLength, initCollisionInto } from '../core/motion/collide';
+import {
+  checkpointedStateLength,
+  checkpointSpacing,
+  initCollisionInto,
+} from '../core/motion/collide';
 import { initFragmentsInto, packPhysicsInto } from '../core/motion/init';
 import { PHYS_LEN, REVERSE_MODE, TOTAL } from '../core/motion/layout';
 import type { FragmentPose } from '../core/motion/pose';
@@ -108,14 +112,15 @@ export function createFragmentRun(
   press: Vec2Out | null,
 ): FragmentRun {
   const { collide } = p.physics;
-  // No piece lives longer than this, so a rewind finds a checkpoint before any time it asks for.
+  // No piece lives longer than this, so a rewind finds a checkpoint less than one spacing before
+  // any time it asks for.
   const longest = p.life.lifetime * (1 + p.life.lifetimeVariance);
   const state = new Float32Array(checkpointedStateLength(mesh.count, collide, longest));
   initFragmentsInto(mesh, p, width, height, press, state);
   const phys = packPhysicsInto(p, new Float32Array(PHYS_LEN));
   // Anything else, an unknown word from a JSON preset included, keeps the closed form.
   if (collide === 'floor' || collide === 'bounds') {
-    initCollisionInto(collide, mesh.count, width, height, state, phys);
+    initCollisionInto(collide, mesh.count, width, height, state, phys, checkpointSpacing(longest));
   }
   if (direction === 1) phys[REVERSE_MODE] = REVERSE[p.reverse];
   const delay = p.delay ?? 0;

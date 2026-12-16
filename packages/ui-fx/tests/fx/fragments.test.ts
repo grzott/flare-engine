@@ -238,6 +238,20 @@ describe('createFragmentRun', () => {
     expect(landed).toBeGreaterThan(0);
   });
 
+  test('the state of 3,000 colliding pieces living up to 60 seconds stays under 5 MB', () => {
+    const p = disintegrate({
+      fragment: { pattern: 'grid', count: 3000 },
+      maxFragments: 3000,
+      physics: { collide: 'bounds' },
+      life: { lifetime: 30, lifetimeVariance: 1 },
+    });
+    const pieces = fragmentMesh(p, 120, 100, null, 1);
+    expect(pieces.count).toBe(3000);
+    const run = createFragmentRun(p, pieces, 120, 100, -1, null);
+    expect(run.phys[COLLIDE]).toBe(2);
+    expect(run.state.byteLength).toBeLessThan(5_000_000);
+  });
+
   test("'bounds' keeps every piece of an enter inside the element until it is home", () => {
     const p = shatter({ physics: { collide: 'bounds' }, reverse: 'rewind' });
     const run = createFragmentRun(p, mesh, 100, 40, 1, null);

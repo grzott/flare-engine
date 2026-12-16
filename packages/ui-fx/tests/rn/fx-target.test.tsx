@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { shatter } from '../../src/core/presets';
+import { RecycleKeyContext } from '../../src/runtime/element';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
 import { ContextProbe } from '../support/context-probe';
@@ -20,6 +21,7 @@ const skia = installSkiaMock();
 // Loaded after the mocks, so neither entry reaches the real `react-native`, Reanimated or Skia.
 const { FlarePressable, FlareProvider, FlareView, useFlareFx } = await import('../../src/index');
 const { CAPTURE_PADDING, FlareFxHost } = await import('../../src/fx.native');
+const { View } = await import('react-native');
 
 // The mock has no display-mode module, which warns at every handoff.
 const warn = silenceWarnings();
@@ -43,9 +45,34 @@ type Wrap = (children: ReactNode) => ReactNode;
 const PLAIN_ROOT = { padding: 24, margin: -24 };
 const GROWING_ROOT = { padding: 24, margin: -24, flexGrow: 1, flexShrink: 1 };
 
-/** The style of the capture root of the element `testID`: the view right around it. */
-const rootStyleOf = (r: Rendered, testID: string): unknown =>
-  rn.props(find(r, testID)?.parentElement ?? null).style;
+const FILLS = { flexGrow: 1, flexShrink: 1 };
+
+/** Every part of a `style` prop, an animated style included, in order. */
+const partsOf = (style: unknown): unknown[] =>
+  (Array.isArray(style) ? style.flat(Number.POSITIVE_INFINITY) : [style]).filter(
+    (part) => part != null && part !== false,
+  );
+
+/** The plain parts of a `style` prop merged in order, without the animated style. */
+const plainOf = (style: unknown): Record<string, unknown> => {
+  const merged: Record<string, unknown> = {};
+  for (const part of partsOf(style)) {
+    if (!reanimated.isAnimatedStyle(part)) Object.assign(merged, part);
+  }
+  return merged;
+};
+
+/** The plain styles of the three views of the element `testID` under a host. */
+const viewsOf = (r: Rendered, testID: string): Record<'outer' | 'root' | 'element', unknown> => {
+  const element = find(r, testID);
+  const root = element?.parentElement ?? null;
+  const outer = root?.parentElement ?? null;
+  return {
+    outer: plainOf(rn.props(outer).style),
+    root: rn.props(root).style,
+    element: plainOf(rn.props(element).style),
+  };
+};
 
 const underHost: Wrap = (children) => (
   <FlareProvider>
@@ -121,32 +148,162 @@ test('under a host a wrapper sits in a view Fabric may not flatten, padded by th
   expect(around?.children).toHaveLength(1);
 });
 
-test.each<{ name: string; style: StyleProp<ViewStyle>; grows: boolean }>([
-  { name: 'no style', style: undefined, grows: false },
-  { name: 'a fixed size', style: { width: 100, height: 50 }, grows: false },
-  { name: 'flex: 0', style: { flex: 0 }, grows: false },
-  { name: 'flexGrow: 0', style: { flexGrow: 0 }, grows: false },
-  { name: 'flex: 1', style: { flex: 1 }, grows: true },
-  { name: 'flexGrow: 1', style: { flexGrow: 1 }, grows: true },
-  { name: 'flex: 1 in a nested style', style: [{ width: 80 }, [{ flex: 1 }]], grows: true },
-])('under a host the capture root of an element with $name grows: $grows', ({ style, grows }) => {
-  const r = mount(underHost(<FlareView testID="box" style={style} />));
+const INSETS = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
+const COLUMN = { width: 200, height: 300 } as const;
+const ROW = { ...COLUMN, flexDirection: 'row' } as const;
+const CENTRED = { ...COLUMN, alignItems: 'center', justifyContent: 'center' } as const;
 
-  expect(rootStyleOf(r, 'box')).toEqual(grows ? GROWING_ROOT : PLAIN_ROOT);
-  // The view around the root takes no layout style from the element.
-  const around = find(r, 'box')?.parentElement?.parentElement ?? null;
-  expect(reanimated.styleOf(rn.props(around).style)).toEqual({ opacity: 1 });
+// The first six rows of the table in #944: what the parent is, and the style of the element.
+test.each<{
+  name: string;
+  parent: ViewStyle;
+  beside?: boolean;
+  style: ViewStyle;
+}>([
+  { name: 'flex: 1 in a column', parent: COLUMN, style: { flex: 1 } },
+  { name: 'flex: 1 in a row', parent: ROW, style: { flex: 1 } },
+  {
+    name: 'flexGrow: 1 in a row, beside a view',
+    parent: ROW,
+    beside: true,
+    style: { flexGrow: 1 },
+  },
+  {
+    name: "height: '50%' in a column that centres",
+    parent: CENTRED,
+    style: { width: 80, height: '50%' },
+  },
+  { name: 'absolute insets of 0 in a column', parent: COLUMN, style: INSETS },
+  { name: 'absolute insets of 0 in a row', parent: ROW, style: INSETS },
+])('under a host the outer view takes $name, and the root and the element fill it', (c) => {
+  const kept = { backgroundColor: 'red', padding: 4 };
+  const r = mount(
+    underHost(
+      <View style={c.parent}>
+        {c.beside ? <View style={{ width: 20, height: 120 }} /> : null}
+        <FlareView testID="box" style={[kept, c.style]} />
+      </View>,
+    ),
+  );
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: { ...c.style },
+    root: GROWING_ROOT,
+    element: { ...kept, ...FILLS },
+  });
 });
 
-test('the capture root follows an element whose style starts or stops flexing', () => {
-  const r = mount(underHost(<FlareView testID="box" style={{ height: 50 }} />));
-  expect(rootStyleOf(r, 'box')).toEqual(PLAIN_ROOT);
+test.each<{ name: string; style: ViewStyle | undefined }>([
+  { name: 'no style', style: undefined },
+  { name: 'a fixed size', style: { width: 100, height: 50 } },
+  { name: 'flex: 0', style: { flex: 0 } },
+  { name: 'flexGrow: 0', style: { flexGrow: 0 } },
+  { name: 'a margin and an alignSelf', style: { margin: 8, alignSelf: 'center' } },
+  { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
+])('under a host an element with $name is not placed, and keeps its style', ({ style }) => {
+  const r = mount(underHost(<FlareView testID="box" style={style} />));
 
-  r.rerender(underHost(<FlareView testID="box" style={{ flex: 1 }} />));
-  expect(rootStyleOf(r, 'box')).toEqual(GROWING_ROOT);
+  // The outer view has no layout style, the root does not grow and the element has what it gave.
+  expect(viewsOf(r, 'box')).toEqual({ outer: {}, root: PLAIN_ROOT, element: { ...style } });
+});
 
-  r.rerender(underHost(<FlareView testID="box" style={{ height: 50 }} />));
-  expect(rootStyleOf(r, 'box')).toEqual(PLAIN_ROOT);
+const EVERY_MOVED_KIND: ViewStyle = {
+  flex: 1,
+  flexShrink: 0,
+  flexBasis: 10,
+  alignSelf: 'flex-end',
+  start: 1,
+  end: 2,
+  inset: 3,
+  insetInline: 4,
+  insetBlockStart: 5,
+  minWidth: 6,
+  maxHeight: 7,
+  margin: 8,
+  marginTop: 9,
+  marginHorizontal: 10,
+  marginInlineEnd: 11,
+  aspectRatio: 2,
+  zIndex: 3,
+};
+
+test.each<{ name: string; style: StyleProp<ViewStyle>; moved: ViewStyle; kept: ViewStyle }>([
+  {
+    name: 'flex: 1 in a nested style',
+    style: [{ width: 80, opacity: 0.5 }, [{ flex: 1 }]],
+    moved: { width: 80, flex: 1 },
+    kept: { opacity: 0.5 },
+  },
+  {
+    name: "width: '50%'",
+    style: { width: '50%', height: 40, borderWidth: 1 },
+    moved: { width: '50%', height: 40 },
+    kept: { borderWidth: 1 },
+  },
+  {
+    name: 'every kind of key that places a view',
+    style: [EVERY_MOVED_KIND, { flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }],
+    moved: EVERY_MOVED_KIND,
+    kept: { flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  },
+])('under a host an element with $name gives the outer view what places it', (c) => {
+  const r = mount(underHost(<FlareView testID="box" style={c.style} />));
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: c.moved,
+    root: GROWING_ROOT,
+    element: { ...c.kept, ...FILLS },
+  });
+});
+
+test('the three views follow an element that starts and stops being placed', () => {
+  const fixed = { height: 50, backgroundColor: 'red' };
+  const flexing = { flex: 1, backgroundColor: 'red' };
+  const r = mount(underHost(<FlareView testID="box" style={fixed} />));
+  const element = find(r, 'box');
+  const unplaced = { outer: {}, root: PLAIN_ROOT, element: fixed };
+  expect(viewsOf(r, 'box')).toEqual(unplaced);
+
+  r.rerender(underHost(<FlareView testID="box" style={flexing} />));
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: { flex: 1 },
+    root: GROWING_ROOT,
+    element: { backgroundColor: 'red', ...FILLS },
+  });
+  // The same views: nothing was mounted anew.
+  expectSameNode(find(r, 'box'), element);
+
+  r.rerender(underHost(<FlareView testID="box" style={fixed} />));
+  expect(viewsOf(r, 'box')).toEqual(unplaced);
+  expectSameNode(find(r, 'box'), element);
+});
+
+test('the animated style comes last on a placed element, and the hide last on the outer view', () => {
+  const r = mount(underHost(<FlareView testID="box" style={{ flex: 1, opacity: 0.5 }} />));
+  const element = find(r, 'box');
+  const outer = element?.parentElement?.parentElement ?? null;
+
+  const own = partsOf(rn.props(element).style);
+  expect(own.map(reanimated.isAnimatedStyle)).toEqual([false, false, true]);
+  const around = partsOf(rn.props(outer).style);
+  expect(around.map(reanimated.isAnimatedStyle)).toEqual([false, true]);
+  expect(reanimated.styleOf(rn.props(outer).style)).toEqual({ opacity: 1 });
+});
+
+test('a part of the style that places nothing reaches a placed element as it was given', () => {
+  const look = { backgroundColor: 'red' };
+  const r = mount(underHost(<FlareView testID="box" style={[look, { flex: 1 }]} />));
+
+  expect(partsOf(rn.props(find(r, 'box')).style)[0]).toBe(look);
+});
+
+test('without a host nothing is moved off an element that its parent places', () => {
+  const style = { flex: 1, backgroundColor: 'red' };
+  const r = mount(underProvider(<FlareView testID="box" style={style} />));
+
+  expectSameNode(find(r, 'box')?.parentElement, r.container);
+  expect(partsOf(rn.props(find(r, 'box')).style)[0]).toBe(style);
+  expect(plainOf(rn.props(find(r, 'box')).style)).toEqual(style);
 });
 
 test('the style function of a pressable is read as it is when not pressed', () => {
@@ -165,8 +322,8 @@ test('the style function of a pressable is read as it is when not pressed', () =
     ),
   );
 
-  expect(rootStyleOf(r, 'flexing')).toEqual(GROWING_ROOT);
-  expect(rootStyleOf(r, 'fixed')).toEqual(PLAIN_ROOT);
+  expect(viewsOf(r, 'flexing')).toEqual({ outer: { flex: 1 }, root: GROWING_ROOT, element: FILLS });
+  expect(viewsOf(r, 'fixed')).toEqual({ outer: {}, root: PLAIN_ROOT, element: { flexGrow: 0 } });
   expect(states.length).toBeGreaterThan(0);
   for (const state of states) expect(state).toEqual({ pressed: false });
 });
@@ -380,21 +537,62 @@ test('under a host useFlareFx().swap with a snapshot preset draws the old conten
   expect(await swapped!).toBe(true);
 });
 
-test('a press changes the style of a pressable under a host, and not whether its capture root grows', () => {
-  const r = mount(
-    underHost(
-      <FlarePressable testID="pressable" style={({ pressed }) => ({ flex: pressed ? 0 : 1 })} />,
-    ),
-  );
-  const ownStyle = (): unknown =>
-    [rn.props(find(r, 'pressable')).style].flat(Number.POSITIVE_INFINITY)[0];
-  expect(ownStyle()).toEqual({ flex: 1 });
-  expect(rootStyleOf(r, 'pressable')).toEqual(GROWING_ROOT);
-
-  const pressIn = rn.props(find(r, 'pressable')).onPressIn as (event: unknown) => void;
+const pressInOn = (r: Rendered, testID: string): void => {
+  const pressIn = rn.props(find(r, testID)).onPressIn as (event: unknown) => void;
   act(() => {
     pressIn({ nativeEvent: { locationX: 1, locationY: 1 } });
   });
-  expect(ownStyle()).toEqual({ flex: 0 });
-  expect(rootStyleOf(r, 'pressable')).toEqual(GROWING_ROOT);
+};
+
+test('a press changes the style of a pressable under a host, and not whether it is placed', () => {
+  const style = ({ pressed }: { pressed: boolean }) => ({
+    flex: pressed ? 0 : 1,
+    backgroundColor: pressed ? 'blue' : 'red',
+  });
+  const r = mount(underHost(<FlarePressable testID="pressable" style={style} />));
+  expect(viewsOf(r, 'pressable')).toEqual({
+    outer: { flex: 1 },
+    root: GROWING_ROOT,
+    element: { backgroundColor: 'red', ...FILLS },
+  });
+
+  pressInOn(r, 'pressable');
+  // Placed still, as it is when not pressed, with what the pressed style gives.
+  expect(viewsOf(r, 'pressable')).toEqual({
+    outer: { flex: 0 },
+    root: GROWING_ROOT,
+    element: { backgroundColor: 'blue', ...FILLS },
+  });
+});
+
+test('a press on a pressable that only the pressed style places moves nothing', () => {
+  const style = ({ pressed }: { pressed: boolean }) => ({ flexGrow: pressed ? 1 : 0 });
+  const r = mount(underHost(<FlarePressable testID="pressable" style={style} />));
+
+  pressInOn(r, 'pressable');
+  expect(viewsOf(r, 'pressable')).toEqual({
+    outer: {},
+    root: PLAIN_ROOT,
+    element: { flexGrow: 1 },
+  });
+});
+
+// A list's cell sets the size of its row, so nothing is moved off the row: the outer view and the
+// root fill the view the cell hides the row with, whatever the row's own style is.
+test.each<{ name: string; style: ViewStyle }>([
+  { name: 'a fixed height', style: { height: 50, backgroundColor: 'red' } },
+  { name: 'flex: 1', style: { flex: 1, backgroundColor: 'red' } },
+])('under a host the row of a recycling list with $name keeps its style', ({ style }) => {
+  const r = mount(
+    underHost(
+      <RecycleKeyContext.Provider value="a">
+        <FlareView testID="row" style={style} />
+      </RecycleKeyContext.Provider>,
+    ),
+  );
+
+  expect(viewsOf(r, 'row')).toEqual({ outer: FILLS, root: GROWING_ROOT, element: style });
+  const hiding = find(r, 'row')?.parentElement?.parentElement?.parentElement ?? null;
+  expect(rn.props(hiding).style).toBeUndefined();
+  expect(rn.props(hiding).collapsable).toBe(false);
 });

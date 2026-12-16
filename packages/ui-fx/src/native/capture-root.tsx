@@ -1,5 +1,5 @@
 import { type ComponentRef, type ReactNode, type Ref, useMemo } from 'react';
-import { View } from 'react-native';
+import { View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 /** How far a capture reaches beyond its element on every side, in layout pixels (C36). */
@@ -60,28 +60,31 @@ export const FILLS_PARENT = { flexGrow: 1, flexShrink: 1 } as const;
  * opacity of the captured view, and of every view below it, into the image, and that of a view
  * above it not.
  *
- * The outer view has no layout style of its own and lets touches through. Its opacity is only
- * ever 0 or 1, so Android never draws it through a layer of its own size, which would clip the
- * root's padding.
+ * The outer view lets touches through. Its opacity is only ever 0 or 1, so Android never draws it
+ * through a layer of its own size, which would clip the root's padding.
  *
- * The root has its padding and margin alone unless `grows` or `fills` is set. A root that grows
- * makes the outer view as high as its parent allows, through the legacy `StretchFlexBasis`
+ * With neither `placement` nor `fills` the outer view has no layout style and the root its padding
+ * and margin alone, so the outer view is as large as the element. A root that grows makes an
+ * outer view of no set height as high as its parent allows, through the legacy `StretchFlexBasis`
  * behaviour of Yoga that React Native keeps, so an element its parent centres along a column
- * would stand at the start. It grows only where the element has to take the outer view's size on.
+ * would stand at the start. It grows only where the outer view is sized or placed from outside.
  */
 export function FxHiddenCaptureRoot({
   children,
   ref,
   hidden,
-  grows = false,
+  placement = null,
   fills = false,
 }: {
   children?: ReactNode;
   ref: Ref<ComponentRef<typeof View>>;
   /** A shared value: 1 hides the element. */
   hidden: { value: number };
-  /** The root grows and shrinks to fill the outer view. Defaults to `false`. */
-  grows?: boolean;
+  /**
+   * The styles through which the parent sizes or places the element. The outer view takes them,
+   * and the root fills it. Defaults to `null`.
+   */
+  placement?: ViewStyle | null;
   /** The outer view gets `FILLS_PARENT`, and the root fills it. Defaults to `false`. */
   fills?: boolean;
 }): ReactNode {
@@ -89,13 +92,14 @@ export function FxHiddenCaptureRoot({
     'worklet';
     return { opacity: hidden.value === 1 ? 0 : 1 };
   }, [hidden]);
+  const laidOut = placement ?? (fills ? FILLS_PARENT : null);
   return (
-    <Animated.View pointerEvents="box-none" style={fills ? [FILLS_PARENT, style] : style}>
+    <Animated.View pointerEvents="box-none" style={laidOut === null ? style : [laidOut, style]}>
       <View
         ref={ref}
         collapsable={false}
         pointerEvents="box-none"
-        style={grows || fills ? FILLING_ROOT : PLAIN_ROOT}
+        style={laidOut === null ? PLAIN_ROOT : FILLING_ROOT}
       >
         {children}
       </View>

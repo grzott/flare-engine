@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -243,14 +244,101 @@ const isStyleFn = (style: unknown): style is StyleFn => typeof style === 'functi
 const NOT_PRESSED: PressState = { pressed: false };
 const PRESSED: PressState = { pressed: true };
 
+// The style keys through which a parent sizes or places a view, and `display`, which takes a
+// view out of its parent's layout.
+const PLACING_KEYS: ReadonlySet<string> = new Set([
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'alignSelf',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'start',
+  'end',
+  'inset',
+  'insetBlock',
+  'insetBlockStart',
+  'insetBlockEnd',
+  'insetInline',
+  'insetInlineStart',
+  'insetInlineEnd',
+  'width',
+  'height',
+  'minWidth',
+  'minHeight',
+  'maxWidth',
+  'maxHeight',
+  'margin',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'marginStart',
+  'marginEnd',
+  'marginHorizontal',
+  'marginVertical',
+  'marginBlock',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInline',
+  'marginInlineStart',
+  'marginInlineEnd',
+  'aspectRatio',
+  'zIndex',
+  'display',
+]);
+
+const isPercent = (length: unknown): boolean => typeof length === 'string' && length.endsWith('%');
+
 /**
- * Whether `style`, once flattened, has a `flex` or `flexGrow` above 0: its element then takes on
- * the size of the view around it.
+ * Whether the parent sizes or places a view with the flattened style `flat`: it has a `flex` or
+ * `flexGrow` above 0, `position: 'absolute'`, or a percent `width` or `height`.
  */
-function flexes(style: unknown): boolean {
-  const flat = StyleSheet.flatten(style as StyleProp<ViewStyle>);
-  if (flat == null) return false;
-  return Number(flat.flex) > 0 || Number(flat.flexGrow) > 0;
+function isPlaced(flat: ViewStyle): boolean {
+  return (
+    Number(flat.flex) > 0 ||
+    Number(flat.flexGrow) > 0 ||
+    flat.position === 'absolute' ||
+    isPercent(flat.width) ||
+    isPercent(flat.height)
+  );
+}
+
+/**
+ * `style` without the placing keys. A part that has none of them is passed on as it is, so an
+ * animated style among the parts stays one.
+ */
+function withoutPlacing(style: unknown): unknown {
+  if (Array.isArray(style)) return style.map(withoutPlacing);
+  if (typeof style !== 'object' || style === null) return style;
+  const entries = Object.entries(style);
+  if (!entries.some(([key]) => PLACING_KEYS.has(key))) return style;
+  return Object.fromEntries(entries.filter(([key]) => !PLACING_KEYS.has(key)));
+}
+
+/** A style split in two: the placing keys, for the view around the capture root, and the rest. */
+interface MovedStyle {
+  outer: ViewStyle;
+  inner: unknown;
+}
+
+/**
+ * `style` split for an element its parent sizes or places, or `null` for one it does not.
+ * `resting` decides which: the style the element has when it is not pressed.
+ */
+function movedStyleOf(style: unknown, resting: unknown): MovedStyle | null {
+  const atRest = StyleSheet.flatten(resting as StyleProp<ViewStyle>);
+  if (atRest == null || !isPlaced(atRest)) return null;
+  const flat = style === resting ? atRest : StyleSheet.flatten(style as StyleProp<ViewStyle>);
+  const outer: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(flat ?? {})) {
+    if (PLACING_KEYS.has(key)) outer[key] = value;
+  }
+  return { outer, inner: withoutPlacing(style) };
 }
 
 type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
@@ -488,6 +576,15 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // The `onPressOut` of a press that started an exit may come late or not at all.
     if (pressed && (exiting || !tracksPress)) setPressed(false);
 
+    const own = tracksPress ? styleFn(pressed ? PRESSED : NOT_PRESSED) : style;
+    // Under an FX host the styles through which the parent sizes or places the element go to the
+    // view around the capture root, which then stands where the element would, and the root and
+    // the element fill it. A list's cell sets the size of a row, so nothing of a row is moved. A
+    // style function is read as not pressed, so a press cannot change which view holds the keys.
+    const moves = driver !== null && capture !== null && recycleKey === null;
+    const resting = tracksPress && pressed ? styleFn(NOT_PRESSED) : own;
+    const moved = useMemo(() => (moves ? movedStyleOf(own, resting) : null), [moves, own, resting]);
+
     if (handle.phase === 'released') return null;
 
     const pressIn: TouchHandler = (event) => {
@@ -530,12 +627,13 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     }
 
     // The origin follows the caller's style and so overrides its `transformOrigin`.
-    const own = tracksPress ? styleFn(pressed ? PRESSED : NOT_PRESSED) : style;
-    let placed: unknown = own;
+    let placed: unknown = moved === null ? own : [moved.inner, FILLS_PARENT];
     if (origin !== null) {
       const turned = { transformOrigin: origin };
       placed =
-        web && styleFn !== null ? (state: PressState) => [styleFn(state), turned] : [own, turned];
+        web && styleFn !== null
+          ? (state: PressState) => [styleFn(state), turned]
+          : [placed, turned];
     }
     // On native the row of a recycling list is rendered inside one more view, which can hide it
     // with the commit that gives the cell the row. What stands right inside that view fills it.
@@ -571,9 +669,9 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             ),
           );
     // Only under an FX host, so an app without one keeps the layout it has. The root grows only
-    // for an element that flexes: a growing root makes the view around it as high as its parent
-    // allows, which takes an element its parent centres along a column to the start. A style
-    // function is read as not pressed, so a press cannot change how the element is laid out.
+    // where the view around it is sized from outside: a growing root makes a view of no set
+    // height as high as its parent allows, which takes an element its parent centres along a
+    // column to the start.
     const rooted =
       driver === null || capture === null ? (
         element
@@ -581,7 +679,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         <FxHiddenCaptureRoot
           ref={captureRoot}
           hidden={driver.hidden}
-          grows={flexes(tracksPress && pressed ? styleFn(NOT_PRESSED) : own)}
+          placement={moved?.outer}
           fills={recycles}
         >
           {element}
@@ -652,22 +750,32 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  *
  * Under a `FlareFxHost` on native, `C` is rendered inside two more views. The inner one is what a
  * snapshot effect captures: it is `collapsable={false}`, lets touches through, and is larger than
- * `C` by the capture padding on every side, with a negative margin of the same size. A style that
- * places `C` against its parent, such as `flex` or `position: 'absolute'`, then places it against
- * that view. The outer one has no layout style and lets touches through. It hides `C` until its
- * enter plays and while a snapshot effect draws in its place, through an opacity of 0, so the
- * animated style's `opacity` is then the preset's alone. Without a host, and on react-native-web,
- * nothing is rendered around `C` and the animated style hides it.
+ * `C` by the capture padding on every side, with a negative margin of the same size. The outer one
+ * lets touches through. It hides `C` until its enter plays and while a snapshot effect draws in
+ * its place, through an opacity of 0, so the animated style's `opacity` is then the preset's
+ * alone. Without a host, and on react-native-web, nothing is rendered around `C`, no style is
+ * moved and the animated style hides it.
  *
- * The inner view grows to fill the outer one only when `style`, flattened, has a `flex` or
- * `flexGrow` above 0, and in the row of a recycling list; a pressable's `style` function is read
- * as it is when not pressed. Otherwise the outer view is as large as `C`, and a parent that
- * centres its children centres `C`. React Native keeps Yoga's legacy `StretchFlexBasis`
- * behaviour, under which an inner view that grows makes the outer one as high as its parent
- * allows, so `C` would stand at the start of a column that centres it. Two rare styles are not
- * laid out as on a plain `View`: a percent `height` in a column that centres its children (`'50%'`
- * of a parent 300 high gave 38 on Android, where a `View` gives 150), and `position: 'absolute'`
- * with `top` and `bottom` in a row.
+ * When the parent sizes or places `C`, the outer view takes the styles that do it, and the inner
+ * view and `C` fill the outer one. That is when `style`, flattened, has a `flex` or `flexGrow`
+ * above 0, `position: 'absolute'`, or a percent `width` or `height`; a pressable's `style`
+ * function is read as it is when not pressed. The outer view is then given, from the flattened
+ * style: `flex`, `flexGrow`, `flexShrink`, `flexBasis`, `alignSelf`, `position`, the insets
+ * (`top`, `right`, `bottom`, `left`, `start`, `end` and the `inset*` keys), `width`, `height`,
+ * the minimum and maximum sizes, the margins, `aspectRatio`, `zIndex` and `display`. `C` gets the
+ * rest of `style`, then `flexGrow: 1, flexShrink: 1`, and the inner view grows and shrinks too.
+ * This was measured on Android with plain views in place of the three, not through the wrapper,
+ * and not for the logical insets and margins, `inset*`, the minimum and maximum sizes,
+ * `aspectRatio`, `zIndex` or `display`.
+ *
+ * Any other `C` keeps its whole `style`, and the outer view has no layout style: it is as large as
+ * `C`, and a parent that centres its children centres `C`. React Native keeps Yoga's legacy
+ * `StretchFlexBasis` behaviour, under which an inner view that grows makes an outer one of no set
+ * height as high as its parent allows, so `C` would stand at the start of a column that centres
+ * it. One case is therefore not laid out as on a plain `View`: a `C` with no height of its own in
+ * a row is as high as its content, where a `View` is stretched to the height of the row. In the
+ * row of a recycling list nothing is moved: the outer and the inner view fill the view the list
+ * renders the row in.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

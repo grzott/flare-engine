@@ -7,6 +7,7 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 
 type Handler = (enabled: boolean) => void;
@@ -140,6 +141,41 @@ const host = (tag: string) =>
     );
   };
 
+const PressableHost = host('button');
+
+type PressHandler = (event: unknown) => void;
+
+/**
+ * A `Pressable`. As React Native's does, it calls `style` and `children` only when the prop itself
+ * is a function, with the pressed state it keeps from its own `onPressIn` and `onPressOut`. On
+ * the web the state also has `hovered` and `focused`, as react-native-web's has.
+ */
+function MockPressable(props: HostProps): ReactNode {
+  const { style, children } = props;
+  const [pressed, setPressed] = useState(false);
+  if (typeof style !== 'function' && typeof children !== 'function') {
+    return createElement(PressableHost, props);
+  }
+  const state =
+    rn.platform.OS === 'web' ? { hovered: false, focused: false, pressed } : { pressed };
+  const pressTo =
+    (next: boolean, own: unknown): PressHandler =>
+    (event) => {
+      setPressed(next);
+      if (typeof own === 'function') own(event);
+    };
+  return createElement(
+    PressableHost,
+    {
+      ...props,
+      style: typeof style === 'function' ? style(state) : style,
+      onPressIn: pressTo(true, props.onPressIn),
+      onPressOut: pressTo(false, props.onPressOut),
+    },
+    (typeof children === 'function' ? children(state) : children) as ReactNode,
+  );
+}
+
 interface ListProps extends HostProps {
   data?: ArrayLike<unknown> | null;
   renderItem?: ((info: { item: unknown; index: number }) => ReactNode) | null;
@@ -204,7 +240,7 @@ const reactNativeModule = {
   View: MockView,
   Text: host('span'),
   Image: host('img'),
-  Pressable: host('button'),
+  Pressable: MockPressable,
   Platform: rn.platform,
   I18nManager: rn.i18n,
   PixelRatio: { get: (): number => rn.pixelRatio },
@@ -228,7 +264,8 @@ const reactNativeModule = {
  * Replaces `react-native`. Call it before importing the module under test.
  *
  * `View`, `Text`, `Image` and `Pressable` render a `div`, `span`, `img` and `button`, so a test
- * can tell by its tag which host a wrapper was built from. The DOM node
+ * can tell by its tag which host a wrapper was built from. A `Pressable` whose `style` or
+ * `children` is a function is read back with the result of the call. The DOM node
  * takes only `testID` (as `data-testid`); every other prop, `style` and the event handlers
  * included, is read back with `rn.props(node)`. Each node answers `measureInWindow` with
  * `rn.windowRect`. `FlatList` renders a `div` around its rows, with

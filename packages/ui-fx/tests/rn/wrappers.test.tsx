@@ -1049,3 +1049,179 @@ test('useFlareFx resolves false once its element has unmounted', async () => {
   r.rerender(tree(false));
   expect(await held.play(fade())).toBe(false);
 });
+
+interface PressState {
+  pressed: boolean;
+}
+
+const byPress = ({ pressed }: PressState) => ({
+  width: 160,
+  height: 80,
+  backgroundColor: pressed ? 'red' : 'gold',
+});
+
+const AT_REST = byPress({ pressed: false });
+const PRESSED = byPress({ pressed: true });
+
+test('a FlarePressable gets the style its function gives: not pressed, pressed while it is pressed, and not pressed after a release and after a cancelled press', () => {
+  const onPressIn = mock((_event: unknown) => {});
+  const onPressOut = mock((_event: unknown) => {});
+  const onPress = mock((_event: unknown) => {});
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={byPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      onPress={onPress}
+    />,
+  );
+  const shown = (): unknown => plainStyleOf(find(r, 'pressable'));
+  expect(shown()).toEqual(AT_REST);
+
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(shown()).toEqual(PRESSED);
+
+  fire(find(r, 'pressable'), 'onPressOut');
+  fire(find(r, 'pressable'), 'onPress');
+  expect(shown()).toEqual(AT_REST);
+
+  // React Native ends a cancelled press with `onPressOut` and no `onPress`.
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(shown()).toEqual(PRESSED);
+  fire(find(r, 'pressable'), 'onPressOut');
+  expect(shown()).toEqual(AT_REST);
+
+  expect(onPressIn).toHaveBeenCalledTimes(2);
+  expect(onPressOut).toHaveBeenCalledTimes(2);
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+test('what a style function gives comes first in style, the origin of a flip next and the animated style last', () => {
+  const rest = { backgroundColor: 'gold' };
+  const held = { backgroundColor: 'red' };
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={({ pressed }) => (pressed ? held : rest)}
+      enter={flip({ origin: { x: 0, y: 0.5 } })}
+      press={press({ scale: 0.96 })}
+    />,
+  );
+  const parts = (): unknown[] =>
+    [rn.props(find(r, 'pressable')).style].flat(Number.POSITIVE_INFINITY);
+  const expectOrder = (own: object): void => {
+    expect(parts()).toHaveLength(3);
+    expect(parts()[0]).toBe(own);
+    expect(parts()[1]).toEqual({ transformOrigin: '0% 50%' });
+    // Only an animated style has a worklet to evaluate: `styleOf` throws for any other.
+    expect('transform' in reanimated.styleOf([parts()[2]])).toBe(true);
+  };
+  expectOrder(rest);
+
+  act(() => reanimated.flush());
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  act(() => reanimated.flush());
+  expectOrder(held);
+  expect(transformValue(styleOf(find(r, 'pressable')), 'scale')).toBeCloseTo(0.96, 6);
+});
+
+const { createFlarePressable } = await import('../../src/rn/create-flare-component');
+
+let countedRenders = 0;
+
+function CountedPressable(props: ComponentProps<typeof Pressable>): ReactNode {
+  countedRenders++;
+  return <Pressable {...props} />;
+}
+
+const FlareCounted = createFlarePressable(CountedPressable);
+
+test('a press renders an element again only when its style is a function', () => {
+  const r = mount(
+    <>
+      <FlareCounted testID="object" style={AT_REST} />
+      <FlareCounted testID="none" />
+    </>,
+  );
+  countedRenders = 0;
+  for (const id of ['object', 'none']) {
+    fire(find(r, id), 'onPressIn', touch(1, 1));
+    fire(find(r, id), 'onPressOut');
+  }
+  expect(countedRenders).toBe(0);
+  expect(rn.props(find(r, 'object')).style).toEqual([AT_REST, expect.anything()]);
+
+  const fn = mount(<FlareCounted testID="function" style={byPress} />);
+  countedRenders = 0;
+  fire(find(fn, 'function'), 'onPressIn', touch(1, 1));
+  expect(countedRenders).toBeGreaterThan(0);
+});
+
+const pressedRow = (show: boolean): ReactNode => (
+  <FlarePresence>
+    {show ? <FlarePressable key="a" testID="row" style={byPress} exit={fade()} /> : null}
+  </FlarePresence>
+);
+
+test('an element that starts to exit while it is pressed gets the style of not pressed, and keeps it when it comes back', () => {
+  const r = mount(pressedRow(true));
+  fire(find(r, 'row'), 'onPressIn', touch(1, 1));
+  expect(plainStyleOf(find(r, 'row'))).toEqual(PRESSED);
+
+  r.rerender(pressedRow(false));
+  expect(rn.props(find(r, 'row')).pointerEvents).toBe('none');
+  expect(plainStyleOf(find(r, 'row'))).toEqual(AT_REST);
+
+  r.rerender(pressedRow(true));
+  expect(rn.props(find(r, 'row')).pointerEvents).toBeUndefined();
+  expect(plainStyleOf(find(r, 'row'))).toEqual(AT_REST);
+});
+
+test('a press exit that starts before onPressOut shows the style of not pressed, and the late onPressOut still reaches the caller', () => {
+  const onPressOut = mock((_event: unknown) => {});
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={byPress}
+      exit={fade()}
+      exitOn="press"
+      onPressOut={onPressOut}
+    />,
+  );
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  // React Native holds `onPressOut` back until the press has lasted its minimum duration.
+  fire(find(r, 'pressable'), 'onPress');
+  expect(rn.props(find(r, 'pressable')).pointerEvents).toBe('none');
+  expect(plainStyleOf(find(r, 'pressable'))).toEqual(AT_REST);
+
+  fire(find(r, 'pressable'), 'onPressOut');
+  expect(onPressOut).toHaveBeenCalledTimes(1);
+  expect(plainStyleOf(find(r, 'pressable'))).toEqual(AT_REST);
+});
+
+test('the overlay of a live emerge takes its insets and corner radii from what the style function gives', () => {
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={({ pressed }) => ({ borderWidth: 2, borderRadius: pressed ? 4 : 12 })}
+      enter={emerge()}
+    >
+      <Text>Go</Text>
+    </FlarePressable>,
+  );
+  const overlay = (): Record<string, unknown> =>
+    plainStyleOf(find(r, 'pressable')!.lastElementChild);
+  expect(overlay()).toEqual({
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    bottom: -2,
+    left: -2,
+    pointerEvents: 'none',
+    borderRadius: 12,
+  });
+
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(overlay().borderRadius).toBe(4);
+});

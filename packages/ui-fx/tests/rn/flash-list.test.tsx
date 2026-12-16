@@ -455,6 +455,20 @@ test.each([
   expect(plain).toEqual({ flexGrow: 1, flexShrink: 1 });
 });
 
+// The view around the root fills the cell, so the root grows whatever the row's own style is.
+test('under an FX host the capture root of a row grows, though the row does not flex', () => {
+  const r = mount(tree(items('a'), { enter: fade() }));
+  const root = hostOf(r, 'a')!.parentElement;
+
+  expect(rn.props(root).collapsable).toBe(false);
+  expect(rn.props(root).style).toEqual({
+    padding: 24,
+    margin: -24,
+    flexGrow: 1,
+    flexShrink: 1,
+  });
+});
+
 test('a recycled cell does not hide a row that has no enter to play', () => {
   const options = { enter: fade(), renderItem: renderCounted };
   const { r, data } = oneCell(options);

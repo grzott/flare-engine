@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, type ReactNode } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 import { shatter } from '../../src/core/presets';
 import { FlarePresence } from '../../src/runtime/presence';
 import type { FlareContextValue } from '../../src/runtime/provider-context';
@@ -17,7 +18,7 @@ const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
 
 // Loaded after the mocks, so neither entry reaches the real `react-native`, Reanimated or Skia.
-const { FlareProvider, FlareView, useFlareFx } = await import('../../src/index');
+const { FlarePressable, FlareProvider, FlareView, useFlareFx } = await import('../../src/index');
 const { CAPTURE_PADDING, FlareFxHost } = await import('../../src/fx.native');
 
 // The mock has no display-mode module, which warns at every handoff.
@@ -38,6 +39,13 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 type Wrap = (children: ReactNode) => ReactNode;
+
+const PLAIN_ROOT = { padding: 24, margin: -24 };
+const GROWING_ROOT = { padding: 24, margin: -24, flexGrow: 1, flexShrink: 1 };
+
+/** The style of the capture root of the element `testID`: the view right around it. */
+const rootStyleOf = (r: Rendered, testID: string): unknown =>
+  rn.props(find(r, testID)?.parentElement ?? null).style;
 
 const underHost: Wrap = (children) => (
   <FlareProvider>
@@ -102,19 +110,65 @@ test('under a host a wrapper sits in a view Fabric may not flatten, padded by th
 
   expect(CAPTURE_PADDING).toBe(24);
   expect(props.collapsable).toBe(false);
-  // The margin takes back what the padding adds, so the element stays where it was. The root
-  // fills the view around it, which has no layout style of its own.
-  expect(props.style).toEqual({
-    padding: CAPTURE_PADDING,
-    margin: -CAPTURE_PADDING,
-    flexGrow: 1,
-    flexShrink: 1,
-  });
+  // The margin takes back what the padding adds, so the element stays where it was. An element
+  // that does not flex gets a root that does not grow: a growing one would make the view around
+  // it as high as its parent.
+  expect(props.style).toEqual({ padding: CAPTURE_PADDING, margin: -CAPTURE_PADDING });
   expect(props.pointerEvents).toBe('box-none');
   expect(root?.children).toHaveLength(1);
   const around = root?.parentElement;
   expect(reanimated.styleOf(rn.props(around ?? null).style)).toEqual({ opacity: 1 });
   expect(around?.children).toHaveLength(1);
+});
+
+test.each<{ name: string; style: StyleProp<ViewStyle>; grows: boolean }>([
+  { name: 'no style', style: undefined, grows: false },
+  { name: 'a fixed size', style: { width: 100, height: 50 }, grows: false },
+  { name: 'flex: 0', style: { flex: 0 }, grows: false },
+  { name: 'flexGrow: 0', style: { flexGrow: 0 }, grows: false },
+  { name: 'flex: 1', style: { flex: 1 }, grows: true },
+  { name: 'flexGrow: 1', style: { flexGrow: 1 }, grows: true },
+  { name: 'flex: 1 in a nested style', style: [{ width: 80 }, [{ flex: 1 }]], grows: true },
+])('under a host the capture root of an element with $name grows: $grows', ({ style, grows }) => {
+  const r = mount(underHost(<FlareView testID="box" style={style} />));
+
+  expect(rootStyleOf(r, 'box')).toEqual(grows ? GROWING_ROOT : PLAIN_ROOT);
+  // The view around the root takes no layout style from the element.
+  const around = find(r, 'box')?.parentElement?.parentElement ?? null;
+  expect(reanimated.styleOf(rn.props(around).style)).toEqual({ opacity: 1 });
+});
+
+test('the capture root follows an element whose style starts or stops flexing', () => {
+  const r = mount(underHost(<FlareView testID="box" style={{ height: 50 }} />));
+  expect(rootStyleOf(r, 'box')).toEqual(PLAIN_ROOT);
+
+  r.rerender(underHost(<FlareView testID="box" style={{ flex: 1 }} />));
+  expect(rootStyleOf(r, 'box')).toEqual(GROWING_ROOT);
+
+  r.rerender(underHost(<FlareView testID="box" style={{ height: 50 }} />));
+  expect(rootStyleOf(r, 'box')).toEqual(PLAIN_ROOT);
+});
+
+test('the style function of a pressable is read as it is when not pressed', () => {
+  const states: unknown[] = [];
+  const flexing = (state: { pressed: boolean }) => {
+    states.push(state);
+    return { flex: state.pressed ? 0 : 1 };
+  };
+  const fixed = ({ pressed }: { pressed: boolean }) => ({ flexGrow: pressed ? 1 : 0 });
+  const r = mount(
+    underHost(
+      <>
+        <FlarePressable testID="flexing" style={flexing} />
+        <FlarePressable testID="fixed" style={fixed} />
+      </>,
+    ),
+  );
+
+  expect(rootStyleOf(r, 'flexing')).toEqual(GROWING_ROOT);
+  expect(rootStyleOf(r, 'fixed')).toEqual(PLAIN_ROOT);
+  expect(states.length).toBeGreaterThan(0);
+  for (const state of states) expect(state).toEqual({ pressed: false });
 });
 
 test('under a host a snapshot exit is captured once, of the padded view, and plays on the canvas', async () => {

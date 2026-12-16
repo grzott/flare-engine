@@ -8,6 +8,7 @@ import {
   gainDisconnects,
   mockBuffer,
   type RecordingContext,
+  type RecordingContextOptions,
 } from './support/audio-mocks.js';
 
 describe('SFXPool', () => {
@@ -486,5 +487,259 @@ describe('SFXPool with an asynchronous createBufferSource', () => {
 
     expect(pool.activeCount).toBe(1);
     expect(gainDisconnects(rig)).toEqual([1, 0]);
+  });
+});
+
+describe('SFXHandle setRate and setVolume', () => {
+  const NOW = 10;
+
+  function playing(
+    options: Pick<RecordingContextOptions, 'playbackRate' | 'deferred' | 'cancel'> = {},
+  ): {
+    pool: SFXPool;
+    rig: RecordingContext;
+  } {
+    const rig = createRecordingContext({
+      currentTime: NOW,
+      playbackRate: options.playbackRate ?? true,
+      deferred: options.deferred ?? false,
+      cancel: options.cancel ?? 'none',
+    });
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+    return { pool, rig };
+  }
+
+  it('setVolume without a ramp assigns the voice gain', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { volume: 0.5, loop: true });
+    rig.log.length = 0;
+
+    handle?.setVolume(0.2);
+
+    expect(rig.log).toEqual(['gain1.gain.value=0.2', 'gain1.gain.setValueAtTime(0.2,10)']);
+  });
+
+  it('setVolume with a ramp anchors the gain at its value and ramps on the context clock', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { volume: 0.5, loop: true });
+    rig.log.length = 0;
+
+    handle?.setVolume(0.2, 3);
+
+    expect(rig.log).toEqual([
+      'gain1.gain.setValueAtTime(0.5,10)',
+      'gain1.gain.linearRampToValueAtTime(0.2,13)',
+    ]);
+  });
+
+  it('setVolume reads the clock at the call, not at play()', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { loop: true });
+    rig.now = 20;
+    rig.log.length = 0;
+
+    handle?.setVolume(0, 0.5);
+
+    expect(rig.log).toEqual([
+      'gain1.gain.setValueAtTime(1,20)',
+      'gain1.gain.linearRampToValueAtTime(0,20.5)',
+    ]);
+  });
+
+  it('setRate without a ramp assigns playbackRate', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { loop: true });
+    rig.log.length = 0;
+
+    handle?.setRate(1.5);
+
+    expect(rig.log).toEqual(['rate1.value=1.5', 'rate1.setValueAtTime(1.5,10)']);
+  });
+
+  it('setRate with a ramp anchors playbackRate at its value and ramps on the context clock', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { loop: true, rate: 0.8 });
+    rig.log.length = 0;
+
+    handle?.setRate(2, 0.25);
+
+    expect(rig.log).toEqual([
+      'rate1.setValueAtTime(0.8,10)',
+      'rate1.linearRampToValueAtTime(2,10.25)',
+    ]);
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    'a rampSeconds of %p sets both params at once',
+    (rampSeconds) => {
+      const { pool, rig } = playing();
+      const handle = pool.play('a', { loop: true });
+      rig.log.length = 0;
+
+      handle?.setVolume(0.3, rampSeconds);
+      handle?.setRate(1.2, rampSeconds);
+
+      expect(rig.log).toEqual([
+        'gain1.gain.value=0.3',
+        'gain1.gain.setValueAtTime(0.3,10)',
+        'rate1.value=1.2',
+        'rate1.setValueAtTime(1.2,10)',
+      ]);
+    },
+  );
+
+  it('setRate is a no-op when the node has no playbackRate, with or without a ramp', () => {
+    const { pool, rig } = playing({ playbackRate: false });
+    const handle = pool.play('a', { loop: true });
+    rig.log.length = 0;
+
+    expect(() => {
+      handle?.setRate(2);
+      handle?.setRate(2, 1);
+    }).not.toThrow();
+    expect(rig.log).toEqual([]);
+    expect(rig.sources[0]?.playbackRate).toBeUndefined();
+  });
+
+  it.each([
+    ['hold', 'cancelAndHoldAtTime'],
+    ['values', 'cancelScheduledValues'],
+    ['hold-throws', 'cancelScheduledValues'],
+  ] as const)(
+    'with cancel methods "%s", both end an earlier ramp through %s first',
+    (cancel, method) => {
+      const { pool, rig } = playing({ cancel });
+      const handle = pool.play('a', { loop: true, volume: 0.5 });
+      rig.log.length = 0;
+
+      handle?.setVolume(0.2, 3);
+      handle?.setVolume(0.9);
+      handle?.setRate(2, 1);
+      handle?.setRate(1);
+
+      expect(rig.log).toEqual([
+        `gain1.gain.${method}(10)`,
+        'gain1.gain.setValueAtTime(0.5,10)',
+        'gain1.gain.linearRampToValueAtTime(0.2,13)',
+        `gain1.gain.${method}(10)`,
+        'gain1.gain.value=0.9',
+        'gain1.gain.setValueAtTime(0.9,10)',
+        `rate1.${method}(10)`,
+        'rate1.setValueAtTime(1,10)',
+        'rate1.linearRampToValueAtTime(2,11)',
+        `rate1.${method}(10)`,
+        'rate1.value=1',
+        'rate1.setValueAtTime(1,10)',
+      ]);
+    },
+  );
+
+  it('setRate assigns at once, also with a ramp, when playbackRate is a bare { value }', () => {
+    const { pool, rig } = playing({ playbackRate: false });
+    const playbackRate = { value: 1 };
+    const create = rig.ctx.createBufferSource.bind(rig.ctx);
+    rig.ctx.createBufferSource = () => Object.assign(create(), { playbackRate });
+    const handle = pool.play('a', { loop: true });
+
+    handle?.setRate(1.5);
+    expect(playbackRate.value).toBe(1.5);
+    handle?.setRate(2, 1);
+    expect(playbackRate.value).toBe(2);
+  });
+
+  it('each handle reaches only its own voice', () => {
+    const { pool, rig } = playing();
+    pool.play('a', { loop: true });
+    const second = pool.play('a', { loop: true });
+    rig.log.length = 0;
+
+    second?.setVolume(0.1);
+    second?.setRate(3);
+
+    expect(rig.log).toEqual([
+      'gain2.gain.value=0.1',
+      'gain2.gain.setValueAtTime(0.1,10)',
+      'rate2.value=3',
+      'rate2.setValueAtTime(3,10)',
+    ]);
+  });
+
+  it('does nothing and does not throw after the handle is stopped', () => {
+    const { pool, rig } = playing();
+    const handle = pool.play('a', { loop: true });
+    handle?.stop();
+    rig.log.length = 0;
+
+    expect(() => {
+      handle?.setVolume(0.2);
+      handle?.setVolume(0.2, 1);
+      handle?.setRate(2);
+      handle?.setRate(2, 1);
+    }).not.toThrow();
+    expect(rig.log).toEqual([]);
+  });
+
+  it('does nothing after stopAll, a polyphony eviction, or the natural end of the sound', () => {
+    const rig = createRecordingContext({ currentTime: NOW, playbackRate: true });
+    const pool = new SFXPool(1);
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+
+    const evicted = pool.play('a', { loop: true });
+    const ended = pool.play('a');
+    const first = rig.sources[1];
+    first?.onended?.call(first, undefined);
+    const cleared = pool.play('a', { loop: true });
+    pool.stopAll();
+    rig.log.length = 0;
+
+    for (const handle of [evicted, ended, cleared]) {
+      handle?.setVolume(0.2, 1);
+      handle?.setRate(2, 1);
+    }
+
+    expect(rig.log).toEqual([]);
+  });
+
+  it('async source: setVolume reaches the gain before the source resolves', () => {
+    const { pool, rig } = playing({ deferred: true });
+    const handle = pool.play('a', { loop: true });
+    rig.log.length = 0;
+
+    handle?.setVolume(0.4);
+
+    expect(rig.log).toEqual(['gain1.gain.value=0.4', 'gain1.gain.setValueAtTime(0.4,10)']);
+  });
+
+  it('async source: a setRate made before the source resolves is applied when it starts', async () => {
+    const { pool, rig } = playing({ deferred: true });
+    const handle = pool.play('a', { loop: true, rate: 0.5 });
+
+    handle?.setRate(1.5);
+    handle?.setRate(2, 1);
+    expect(rig.log.filter((entry) => entry.startsWith('rate1.'))).toEqual([]);
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.log.filter((entry) => entry.startsWith('rate1.'))).toEqual(['rate1.value=2']);
+    expect(callsOn(rig, 'source1')).toEqual(['connect(gain1)', 'start()']);
+  });
+
+  it('async source: setRate reaches the source once it has resolved', async () => {
+    const { pool, rig } = playing({ deferred: true });
+    const handle = pool.play('a', { loop: true });
+    rig.pending[0]?.resolve();
+    await flush();
+    rig.log.length = 0;
+
+    handle?.setRate(1.5, 2);
+
+    expect(rig.log).toEqual([
+      'rate1.setValueAtTime(1,10)',
+      'rate1.linearRampToValueAtTime(1.5,12)',
+    ]);
   });
 });

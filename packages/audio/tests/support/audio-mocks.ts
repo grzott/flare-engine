@@ -3,6 +3,7 @@ import type {
   AudioBufferSourceNodeLike,
   AudioContextLike,
   AudioDestinationNodeLike,
+  AudioParamLike,
   GainNodeLike,
 } from '../../src/audio-manager.js';
 
@@ -20,8 +21,16 @@ export interface RecordingContextOptions {
   deferred?: boolean;
   /** Context clock at creation. Default 0. Move it afterwards through `now`. */
   currentTime?: number;
-  /** Give every source a `playbackRate` param that starts at 1. */
+  /** Give every source a recording `playbackRate` param that starts at 1; that of `source1` logs as `rate1.value=2`. */
   playbackRate?: boolean;
+  /**
+   * Which cancel methods every param has. Default `none`.
+   * `hold`: both, as a Chromium or a native react-native-audio-api param.
+   * `values`: only `cancelScheduledValues`, as a Firefox param.
+   * `hold-throws`: both, but `cancelAndHoldAtTime` throws, as the web param of
+   * react-native-audio-api does in Firefox.
+   */
+  cancel?: 'none' | 'hold' | 'values' | 'hold-throws';
   /** `onEnded` is the react-native-audio-api shape: that property and no `onended` at all. Default `onended`. */
   endAccessor?: 'onended' | 'onEnded';
   /** Context state at creation. Default `running`. */
@@ -64,6 +73,7 @@ export function createRecordingContext(options: RecordingContextOptions = {}): R
   const {
     deferred = false,
     playbackRate = false,
+    cancel = 'none',
     endAccessor = 'onended',
     stopThrows = false,
   } = options;
@@ -77,26 +87,40 @@ export function createRecordingContext(options: RecordingContextOptions = {}): R
     else rig.targets.set(node, [dest]);
   }
 
+  /** A param that starts at 1 and logs under `label`. `value` reads back the last direct assignment only. */
+  function createParam(label: string): AudioParamLike {
+    let value = 1;
+    const cancelScheduledValues = (time: number): void => {
+      rig.log.push(`${label}.cancelScheduledValues(${time})`);
+    };
+    const cancelAndHoldAtTime = (time: number): void => {
+      if (cancel === 'hold-throws') throw new TypeError('cancelAndHoldAtTime is not a function');
+      rig.log.push(`${label}.cancelAndHoldAtTime(${time})`);
+    };
+    return {
+      ...(cancel === 'none' ? {} : { cancelScheduledValues }),
+      ...(cancel === 'hold' || cancel === 'hold-throws' ? { cancelAndHoldAtTime } : {}),
+      get value() {
+        return value;
+      },
+      set value(v: number) {
+        value = v;
+        rig.log.push(`${label}.value=${v}`);
+      },
+      setValueAtTime(v, time) {
+        rig.log.push(`${label}.setValueAtTime(${v},${time})`);
+      },
+      linearRampToValueAtTime(v, time) {
+        rig.log.push(`${label}.linearRampToValueAtTime(${v},${time})`);
+      },
+    };
+  }
+
   function createGain(): GainNodeLike {
     const label = `gain${rig.gains.length + 1}`;
     rig.log.push(`createGain:${label}`);
-    let value = 1;
     const node: GainNodeLike = {
-      gain: {
-        get value() {
-          return value;
-        },
-        set value(v: number) {
-          value = v;
-          rig.log.push(`${label}.gain.value=${v}`);
-        },
-        setValueAtTime(v, time) {
-          rig.log.push(`${label}.gain.setValueAtTime(${v},${time})`);
-        },
-        linearRampToValueAtTime(v, time) {
-          rig.log.push(`${label}.gain.linearRampToValueAtTime(${v},${time})`);
-        },
-      },
+      gain: createParam(`${label}.gain`),
       connect(dest) {
         connect(node, label, dest);
       },
@@ -115,7 +139,7 @@ export function createRecordingContext(options: RecordingContextOptions = {}): R
     const shared = {
       buffer: null,
       loop: false,
-      ...(playbackRate ? { playbackRate: { value: 1 } } : {}),
+      ...(playbackRate ? { playbackRate: createParam(`rate${rig.sources.length + 1}`) } : {}),
       connect(dest: ConnectTarget) {
         connect(node, label, dest);
       },

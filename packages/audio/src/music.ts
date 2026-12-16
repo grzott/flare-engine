@@ -4,7 +4,7 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { isPendingSource, setSourceEndHandler } from './audio-manager.js';
+import { endRamp, isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
 
 /**
  * Music player — one track at a time, with crossfade support.
@@ -19,6 +19,8 @@ export class Music {
   private currentName: string | null = null;
   private fadingSource: AudioBufferSourceNodeLike | null = null;
   private fadingGain: GainNodeLike | null = null;
+  /** A `setRate` value waiting for the current track's asynchronously created source. */
+  private pendingRate: number | undefined = undefined;
 
   /** Name of the currently playing track, or null. */
   get playing(): string | null {
@@ -55,6 +57,50 @@ export class Music {
   }
 
   /**
+   * Change the playback rate of the current track. A no-op when no track is current,
+   * and when the audio node exposes no `playbackRate` param.
+   *
+   * - With no `rampSeconds`, the rate is assigned at once. With a finite, positive
+   *   `rampSeconds` it ramps linearly from its present value over that many seconds
+   *   on the context clock. Any other `rampSeconds` assigns at once.
+   * - The rate belongs to the track: the next `play` or `crossfadeTo` starts its
+   *   track at the node's own rate, and a track fading out keeps the rate it had.
+   * - Before an asynchronously created source has arrived, the last value is kept
+   *   and assigned when the source starts, without a ramp.
+   * - It ends an earlier ramp that is still running; see `setVolume`.
+   */
+  setRate(value: number, rampSeconds?: number): void {
+    if (!this.ctx || !this.currentGain) return;
+    if (!this.currentSource) {
+      this.pendingRate = value;
+      return;
+    }
+    const rateParam = this.currentSource.playbackRate;
+    if (rateParam) setParam(rateParam, value, this.ctx.currentTime, rampSeconds);
+  }
+
+  /**
+   * Change the volume of the current track. A no-op when no track is current.
+   *
+   * - It sets the track's own gain, which `play` starts at 1 and `crossfadeTo` fades
+   *   in to 1. The gain of the output node the player is connected to still
+   *   multiplies it.
+   * - With no `rampSeconds`, the gain is assigned at once. With a finite, positive
+   *   `rampSeconds` it ramps linearly from its present value over that many seconds
+   *   on the context clock. Any other `rampSeconds` assigns at once.
+   * - The volume belongs to the track: the next `play` or `crossfadeTo` brings its
+   *   track to 1 again, and `crossfadeTo` fades the outgoing track down from the
+   *   volume it had.
+   * - It ends an earlier ramp that is still running, and that includes the fade-in of
+   *   a `crossfadeTo`. This needs a param with `cancelAndHoldAtTime` or
+   *   `cancelScheduledValues`, as Web Audio and `react-native-audio-api` params have.
+   */
+  setVolume(value: number, rampSeconds?: number): void {
+    if (!this.ctx || !this.currentGain) return;
+    setParam(this.currentGain.gain, value, this.ctx.currentTime, rampSeconds);
+  }
+
+  /**
    * Crossfade to another track over duration seconds.
    * Fades out current and fades in the new track simultaneously.
    * A track still fading out from an earlier crossfade is stopped at once.
@@ -70,7 +116,7 @@ export class Music {
     if (this.currentGain && this.currentSource) {
       const oldGain = this.currentGain;
       const oldSource = this.currentSource;
-      oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+      oldGain.gain.setValueAtTime(endRamp(oldGain.gain, now), now);
       oldGain.gain.linearRampToValueAtTime(0, now + duration);
       // Schedule stop after fade
       try {
@@ -104,6 +150,7 @@ export class Music {
     const created = ctx.createBufferSource();
     const gain = ctx.createGain();
     prime(gain);
+    this.pendingRate = undefined;
 
     if (!isPendingSource(created)) {
       this.attach(created, gain, output, name, buffer, loop);
@@ -137,6 +184,10 @@ export class Music {
   ): void {
     source.buffer = buffer;
     source.loop = loop;
+    if (source.playbackRate && this.pendingRate !== undefined) {
+      source.playbackRate.value = this.pendingRate;
+    }
+    this.pendingRate = undefined;
     source.connect(gain);
     gain.connect(output);
 

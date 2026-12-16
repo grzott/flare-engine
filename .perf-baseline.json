@@ -167,9 +167,9 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/audio": {
-      "ceiling": 22358,
-      "measured": 20325,
-      "measuredAt": "2026-12-01"
+      "ceiling": 35243,
+      "measured": 32039,
+      "measuredAt": "2026-12-16"
     },
     "@flare-engine/cli": {
       "ceiling": 23521,
@@ -581,6 +581,10 @@
     {
       "date": "2026-12-10",
       "reason": "Issue #793: core ceiling raised 36993 -> 41170 B (measured 37427 x1.1), pending the owner's approval of the PR. CoroutineManager.advanceWithError's catch gains one line, `if (state.done) return;`, so a coroutine that cancels itself while handling a rejected yield Promise and then throws stays cancelled instead of ending both cancelled and failed; the README's Coroutines section gains one sentence on a throw in the body. No exported symbol or .d.ts signature changes. Measured 2026-12-10 in one working tree, same toolchain, three packs: main 36900 B (93 B under the old ceiling), the source line alone 37340 B (+440), the source line plus the README sentence 37427 B (+87 more). The source line is 27 B raw in each of index.js and index.mjs and 52 B in each source map, 158 B raw in all, so most of the 440 B is not new text: the tarball is one gzip stream and the files are large against its 32 KB back-reference window (each source map is about 35.9 KB), the same effect the 2026-11-26 debug entry describes. That cause is inferred from the sizes, not isolated by gzipping each file alone. No counter changed. A defect fix plus its documentation, not a regression."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "Issue #511: audio ceiling raised 22358 -> 35243 B (measured 32039 x1.1), pending the owner's approval of the PR. SFXHandle and Music each gain setRate(value, rampSeconds?) and setVolume(value, rampSeconds?), and AudioBufferSourceNodeLike.playbackRate is typed as an optional AudioParamLike so it can be ramped. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 22358 B and this change adds at least 9681 B to the tarball; the last recorded measurement is 20325 B (2026-12-01). That is far more than the new text explains: packages/audio/src/audio-manager.ts, music.ts and sfx-pool.ts together go 15479 -> 20875 B raw (+5396) and README.md 3402 -> 5274 B. The likely cause of the rest is the effect the 2026-12-10 core entry describes: the tarball is one gzip stream with a 32 KB back-reference window, and each source map is now 34750 B, where subtracting the 5396 B of new source puts it near 29.4 KB before, so index.mjs.map could be encoded as a copy of index.js.map and now cannot. That cause is inferred from the sizes; main's maps were not built or measured in this run, and no file was gzipped alone. The tarball ships the sources in index.mjs, index.js and both source maps' sourcesContent, comments included, and the TSDoc again in both declaration files. packages/audio is in no counter scenario and no counter changed. Added behaviour, not a regression."
     }
   ]
 }

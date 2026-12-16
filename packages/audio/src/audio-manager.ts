@@ -36,9 +36,10 @@ export interface AudioBufferSourceNodeLike {
   loop: boolean;
   /**
    * Playback-rate param (Web Audio shape). Optional — not every injected node
-   * exposes it; `SFXPool.play`'s `rate` option is a no-op when this is absent.
+   * exposes it; `SFXPool.play`'s `rate` option and the `setRate` methods of
+   * `SFXHandle` and `Music` are no-ops when this is absent.
    */
-  readonly playbackRate?: { value: number };
+  readonly playbackRate?: AudioParamLike;
   connect(dest: GainNodeLike | AudioDestinationNodeLike): void;
   disconnect(): void;
   start(when?: number): void;
@@ -87,6 +88,25 @@ export function setSourceEndHandler(source: AudioBufferSourceNodeLike, handler: 
     source.onEnded = handler;
   } else {
     source.onended = handler;
+  }
+}
+
+/**
+ * Moves a param to `value`: assigned at once, or ramped linearly from its present
+ * value over `rampSeconds` from `now` when that is finite and positive.
+ */
+export function setParam(
+  param: AudioParamLike,
+  value: number,
+  now: number,
+  rampSeconds: number | undefined,
+): void {
+  if (rampSeconds !== undefined && Number.isFinite(rampSeconds) && rampSeconds > 0) {
+    // A ramp starts from the previous scheduled event, so anchor one at `now` first.
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(value, now + rampSeconds);
+  } else {
+    param.value = value;
   }
 }
 

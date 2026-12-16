@@ -735,3 +735,221 @@ describe('Music with sources whose stop() throws', () => {
     expect(music.playing).toBeNull();
   });
 });
+
+describe('Music setRate and setVolume', () => {
+  const NOW = 10;
+
+  function createMusic(options: { playbackRate?: boolean; deferred?: boolean } = {}): {
+    rig: RecordingContext;
+    music: Music;
+  } {
+    const rig = createRecordingContext({
+      currentTime: NOW,
+      playbackRate: options.playbackRate ?? true,
+      deferred: options.deferred ?? false,
+    });
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    music.register('a', mockBuffer());
+    music.register('b', mockBuffer());
+    return { rig, music };
+  }
+
+  it('setVolume without a ramp assigns the current track gain', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.setVolume(0.3);
+
+    expect(rig.log).toEqual(['gain1.gain.value=0.3']);
+  });
+
+  it('setVolume with a ramp anchors the gain at its value and ramps on the context clock', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    music.setVolume(0.6);
+    rig.now = 20;
+    rig.log.length = 0;
+
+    music.setVolume(0.1, 4);
+
+    expect(rig.log).toEqual([
+      'gain1.gain.setValueAtTime(0.6,20)',
+      'gain1.gain.linearRampToValueAtTime(0.1,24)',
+    ]);
+  });
+
+  it('setRate without a ramp assigns playbackRate', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.setRate(1.25);
+
+    expect(rig.log).toEqual(['rate1.value=1.25']);
+  });
+
+  it('setRate with a ramp anchors playbackRate at its value and ramps on the context clock', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    rig.log.length = 0;
+
+    music.setRate(0.5, 2);
+
+    expect(rig.log).toEqual([
+      'rate1.setValueAtTime(1,10)',
+      'rate1.linearRampToValueAtTime(0.5,12)',
+    ]);
+  });
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+    'a rampSeconds of %p sets both params at once',
+    (rampSeconds) => {
+      const { rig, music } = createMusic();
+      music.play('a');
+      rig.log.length = 0;
+
+      music.setVolume(0.3, rampSeconds);
+      music.setRate(1.2, rampSeconds);
+
+      expect(rig.log).toEqual(['gain1.gain.value=0.3', 'rate1.value=1.2']);
+    },
+  );
+
+  it('setRate is a no-op when the node has no playbackRate, with or without a ramp', () => {
+    const { rig, music } = createMusic({ playbackRate: false });
+    music.play('a');
+    rig.log.length = 0;
+
+    expect(() => {
+      music.setRate(2);
+      music.setRate(2, 1);
+    }).not.toThrow();
+    expect(rig.log).toEqual([]);
+  });
+
+  it('both are no-ops when not connected', () => {
+    const music = new Music();
+
+    expect(() => {
+      music.setVolume(0.5, 1);
+      music.setRate(2, 1);
+    }).not.toThrow();
+  });
+
+  it('both are no-ops when no track is playing', () => {
+    const { rig, music } = createMusic();
+
+    music.setVolume(0.5);
+    music.setRate(2);
+    music.play('a');
+    music.stop();
+    rig.log.length = 0;
+    music.setVolume(0.5, 1);
+    music.setRate(2, 1);
+
+    expect(rig.log).toEqual([]);
+  });
+
+  it('both are no-ops after the current track ends on its own', () => {
+    const { rig, music } = createMusic();
+    music.play('a', false);
+    const source = rig.sources[0];
+    source?.onended?.call(source, undefined);
+    rig.log.length = 0;
+
+    music.setVolume(0.5, 1);
+    music.setRate(2, 1);
+
+    expect(rig.log).toEqual([]);
+  });
+
+  it('a new track starts at gain 1 and its own rate, whatever was set on the last one', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    music.setVolume(0.2);
+    music.setRate(2);
+    rig.log.length = 0;
+
+    music.play('b');
+
+    expect(rig.log.filter((entry) => /^(gain2\.gain|rate2)\./.test(entry))).toEqual([
+      'gain2.gain.value=1',
+    ]);
+  });
+
+  it('during a crossfade they reach the incoming track and leave the outgoing one alone', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    music.crossfadeTo('b', 2);
+    rig.log.length = 0;
+
+    music.setVolume(0.5, 1);
+    music.setRate(1.5);
+
+    expect(rig.log).toEqual([
+      'gain2.gain.setValueAtTime(1,10)',
+      'gain2.gain.linearRampToValueAtTime(0.5,11)',
+      'rate2.value=1.5',
+    ]);
+  });
+
+  it('crossfadeTo fades the outgoing track down from the volume that was set', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    music.setVolume(0.4);
+    rig.log.length = 0;
+
+    music.crossfadeTo('b', 2);
+
+    expect(rig.log.slice(0, 2)).toEqual([
+      'gain1.gain.setValueAtTime(0.4,10)',
+      'gain1.gain.linearRampToValueAtTime(0,12)',
+    ]);
+  });
+
+  it('async source: setVolume reaches the gain before the source resolves', () => {
+    const { rig, music } = createMusic({ deferred: true });
+    music.play('a');
+    rig.log.length = 0;
+
+    music.setVolume(0.4);
+
+    expect(rig.log).toEqual(['gain1.gain.value=0.4']);
+  });
+
+  it('async source: a setRate made before the source resolves is applied when it starts', async () => {
+    const { rig, music } = createMusic({ deferred: true });
+    music.play('a');
+    rig.log.length = 0;
+
+    music.setRate(1.5);
+    music.setRate(2, 1);
+    expect(rig.log).toEqual([]);
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.log).toEqual([
+      'rate1.value=2',
+      'source1.connect(gain1)',
+      'gain1.connect(output)',
+      'source1.start()',
+    ]);
+  });
+
+  it('async source: a pending setRate does not carry over to the track that replaces it', async () => {
+    const { rig, music } = createMusic({ deferred: true });
+    music.play('a');
+    music.setRate(2);
+    music.play('b');
+
+    rig.pending[0]?.resolve();
+    rig.pending[1]?.resolve();
+    await flush();
+
+    expect(rig.log.filter((entry) => entry.startsWith('rate'))).toEqual([]);
+    expect(music.playing).toBe('b');
+  });
+});

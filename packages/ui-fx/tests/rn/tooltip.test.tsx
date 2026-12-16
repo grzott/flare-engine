@@ -464,8 +464,8 @@ test('a tooltip that names no enter plays fade(): from transparent, with no move
   expect(entering.opacity).toBe(0);
   expect(entering.transform).toContainEqual({ translateX: 0 });
   expect(entering.transform).toContainEqual({ translateY: 0 });
-  // A live emerge darkens the bubble twice: with a brightness, and with an overlay child.
-  expect(entering.filter).toBeUndefined();
+  // A live emerge darkens the bubble with an overlay child.
+  expect('filter' in entering).toBe(false);
   expect([...bubble().children]).toEqual([tip()!]);
 
   act(() => reanimated.flush());

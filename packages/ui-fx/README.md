@@ -372,6 +372,31 @@ So every RN and React component can take every live preset. Snapshot presets wor
 the platform can rasterise, and fall back to a live preset where it cannot. This table is the
 design; the next one is what was observed.
 
+### What a live `emerge` darkens with on React Native
+
+A live `emerge` darkens the element and draws a shadow over it. On native, which host it plays on
+decides how:
+
+| Host | Darkens through | `filter` on the host |
+|---|---|---|
+| `FlareView`, `FlarePressable` and `FlareButton` with children that are not a function, and any `createFlareComponent` or `createFlarePressable` host other than `Text` and `Image` | An overlay child: one view over the host, border included, that is both the darkening and the shadow | Never set. The app's own `filter` stays |
+| `FlareText`, `FlareImage`, and a pressable whose `children` are a function | `filter: [{ brightness }]` in the animated style. No shadow is drawn | Set from the first live `emerge` on, for as long as the element is mounted, at `brightness: 1` when nothing darkens it. It overrides the app's own `filter` |
+
+- **A filtered host clips.** React Native treats a view whose style has a `filter` as filtered,
+  whatever the value. On React Native 0.88.1 a badge that overhangs a card's corner was cut off
+  when the `emerge` started and stayed cut off after it ended; `filter: []` did not bring it back.
+  Of the filtered hosts only a pressable with function children can have an overhanging child.
+  Give it children that are not a function, or put it in a `FlareView` that plays the `emerge`.
+- **An overlaid host does not darken what overhangs it.** During the `emerge` the part of a badge
+  inside the card is dark and the part outside is not.
+- **The overlay is a child of the host.** A component that does not render its `children` neither
+  darkens nor shows a shadow.
+- **Not tried on a device:** a shadow colour other than black, and a host with
+  `overflow: 'hidden'` and a border, which clips the overlay.
+
+React DOM and react-native-web are not affected: there the element darkens through a CSS `filter`,
+which does not clip.
+
 ### Observed on the web
 
 `e2e/run.mjs` (`bun --cwd packages/ui-fx e2e`; the script runs under Node) serves two Vite

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ViewStyle } from 'react-native';
+import { processColor, type ViewStyle } from 'react-native';
 import {
   type AnimatedStyle,
   cancelAnimation,
@@ -31,6 +31,15 @@ const restPose = (): LivePose => ({
 const _pose = /* @__PURE__ */ restPose();
 const _press = /* @__PURE__ */ restPose();
 
+const OPAQUE_BLACK = 0xff000000;
+
+/** `color` as 0xAARRGGBB, or opaque black when React Native cannot read it. */
+function argbOf(color: string): number {
+  const processed = processColor(color);
+  // Android gives the number signed.
+  return typeof processed === 'number' ? processed >>> 0 : OPAQUE_BLACK;
+}
+
 interface Playing {
   id: number;
   onEnd(finished: boolean): void;
@@ -59,12 +68,28 @@ interface DrivenRow {
  * before it. The transform list always has the same seven entries, `perspective`, `translateX`,
  * `translateY`, `rotateX`, `rotateY`, `rotate` and `scale`, whatever plays.
  *
- * A live emerge darkens the element through `filter: [{ brightness }]`, which the style sets, and
- * so owns, from the first play of one for as long as the driver lives: with `brightness: 1` when
- * no emerge plays, and through a change of `resetKey`. A driver that never plays one sets no
- * `filter`. `shadowStyle` is for a view that fills the element with the shadow colour: its
- * `opacity` is the opacity of that shadow, 0 when no emerge plays. The shadow has no angled edge
- * here; that is the shader variant's.
+ * A live emerge darkens the element and draws a shadow over it. `overlaid` says which of the two
+ * styles does the darkening, and is `true` for an element that mounts a view with `shadowStyle`
+ * over all of itself, border included, while a live emerge is the last preset played. The shadow
+ * has no angled edge here; that is the shader variant's.
+ *
+ * With `overlaid`, `shadowStyle` does both and the style never has a `filter` key. For a
+ * brightness `b` and a shadow of opacity `s`, the alpha of the shadow colour counted in, its
+ * `opacity` is `1 − b·(1−s)` and its `backgroundColor` the shadow colour times `s` over that
+ * opacity: over an opaque pixel, what the brightness and then the shadow would give. When no
+ * emerge plays it is `{ opacity: 0 }`. A colour React Native cannot read counts as black, and a
+ * brightness above 1, which only a custom pose can ask for, is not shown.
+ *
+ * Without `overlaid`, the style darkens through `filter: [{ brightness }]`, which it sets, and so
+ * owns, from the first play of a live emerge for as long as the driver lives: with
+ * `brightness: 1` when no emerge plays, and through a change of `resetKey`. A driver that never
+ * plays an emerge sets no `filter`. React Native treats a view whose style has the key as
+ * filtered, whatever its value: on React Native 0.88.1 a child that overhangs the element was cut
+ * off from the first emerge on, at `brightness: 1` and at `filter: []` too. `shadowStyle` is then
+ * the opacity of the shadow alone, 0 when no emerge plays, for a view in the shadow colour.
+ *
+ * `overlaid` is read by the render: a driver that has set `filter` and is then rendered with
+ * `overlaid` drops the key, and Reanimated leaves the view the value it last had.
  *
  * A play on its own clock ends through `onEnd` exactly once: `true` when the timing ran out,
  * `false` when `cancel`, `reverse` or another `play` got there first. A play that follows
@@ -102,6 +127,7 @@ export function useNativeLiveDriver(
   hiddenUntilPlay = false,
   resetKey: string | null = null,
   hiddenAbove = false,
+  overlaid = false,
 ): {
   driver: LiveDriver;
   style: AnimatedStyle<ViewStyle>;
@@ -117,6 +143,8 @@ export function useNativeLiveDriver(
   // Never cleared, not even by a reset: Reanimated keeps the last value of a key that leaves the
   // style, so dropping `filter` would leave the element as dark as its last frame.
   const filtered = useSharedValue(false);
+  // The shadow colour of the last emerge played, as 0xAARRGGBB.
+  const shadowArgb = useSharedValue(OPAQUE_BLACK);
   // A worklet can only read a shared value it captured, so the progress source is a dependency
   // of the style worklet instead of a value handed to it.
   const [progress, setProgress] = useState<ProgressSource | null>(null);
@@ -165,7 +193,10 @@ export function useNativeLiveDriver(
         state.scrubbed = o.progress !== undefined;
         compiled.value = c;
         dir.value = direction;
-        if (c.shadow !== null) filtered.value = true;
+        if (c.shadow !== null) {
+          filtered.value = true;
+          shadowArgb.value = argbOf(c.shadow.color);
+        }
         if (state.hiddenUntilPlay) {
           state.hiddenUntilPlay = false;
           hidden.value = 0;
@@ -299,9 +330,9 @@ export function useNativeLiveDriver(
       { scale },
     ];
     const shown = !hiddenAbove && hidden.value === 1 ? 0 : opacity;
-    if (!filtered.value) return { opacity: shown, transform };
+    if (overlaid || !filtered.value) return { opacity: shown, transform };
     return { opacity: shown, transform, filter: [{ brightness }] };
-  }, [progress, hiddenAbove]);
+  }, [progress, hiddenAbove, overlaid]);
 
   const shadowStyle = useAnimatedStyle((): ViewStyle => {
     'worklet';
@@ -309,8 +340,17 @@ export function useNativeLiveDriver(
     if (c === null || c.shadow === null) return { opacity: 0 };
     const seconds = progress !== null ? progress.value * c.duration : t.value;
     livePoseAtInto(c, seconds, dir.value, 0, _pose);
-    return { opacity: _pose.shadowOpacity };
-  }, [progress]);
+    if (!overlaid) return { opacity: _pose.shadowOpacity };
+    const argb = shadowArgb.value;
+    const shade = _pose.shadowOpacity * ((argb >>> 24) / 255);
+    const cover = 1 - _pose.brightness * (1 - shade);
+    // At a cover of 0 the layer is clear, so its colour is free: black, and no division by 0.
+    const tint = cover > 0 ? Math.min(shade / cover, 1) : 0;
+    const r = Math.round(((argb >>> 16) & 255) * tint);
+    const g = Math.round(((argb >>> 8) & 255) * tint);
+    const b = Math.round((argb & 255) * tint);
+    return { opacity: Math.max(cover, 0), backgroundColor: `rgb(${r}, ${g}, ${b})` };
+  }, [progress, overlaid]);
 
   return { driver, style, shadowStyle, concealed: current.concealed };
 }

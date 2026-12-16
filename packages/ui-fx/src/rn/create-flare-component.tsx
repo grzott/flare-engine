@@ -177,6 +177,18 @@ const SHADOW_FILL = {
   pointerEvents: 'none',
 } as const;
 
+const BORDER_SIDES = [
+  ['top', 'borderTopWidth'],
+  ['right', 'borderRightWidth'],
+  ['bottom', 'borderBottomWidth'],
+  ['left', 'borderLeftWidth'],
+] as const;
+
+const BORDER_LOGICAL_SIDES = [
+  ['start', 'borderStartWidth'],
+  ['end', 'borderEndWidth'],
+] as const;
+
 const RADIUS_KEYS = [
   'borderRadius',
   'borderTopLeftRadius',
@@ -193,18 +205,30 @@ const RADIUS_KEYS = [
   'borderEndEndRadius',
 ] as const;
 
+const widthOf = (width: unknown): number => (typeof width === 'number' ? width : 0);
+
 /**
- * The corner radii `style` gives a host, once flattened. A native view does not clip its children
- * to its corners unless it hides its overflow, so the overlay rounds its own.
+ * Where the overlay of a host with `style` stands, read from the style once flattened: over the
+ * host's border, with the host's corner radii.
+ *
+ * An absolute child is placed against the inside of the border, so each inset is minus the width
+ * of the border on that side; the overlay then has the size of the host, and the host's radii
+ * are its own. `start` and `end` are set only for a host that sets those border widths. A native
+ * view does not clip its children to its corners unless it hides its overflow, so the overlay
+ * rounds its own.
  */
-function cornerRadiiOf(style: unknown): Record<string, unknown> {
+function overlayFrameOf(style: unknown): Record<string, unknown> {
   const flat = StyleSheet.flatten(style as StyleProp<ViewStyle>);
-  const radii: Record<string, unknown> = {};
-  if (flat == null) return radii;
-  for (const key of RADIUS_KEYS) {
-    if (flat[key] !== undefined) radii[key] = flat[key];
+  const frame: Record<string, unknown> = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (flat == null) return frame;
+  for (const [side, key] of BORDER_SIDES) frame[side] = 0 - widthOf(flat[key] ?? flat.borderWidth);
+  for (const [side, key] of BORDER_LOGICAL_SIDES) {
+    if (flat[key] !== undefined) frame[side] = 0 - widthOf(flat[key]);
   }
-  return radii;
+  for (const key of RADIUS_KEYS) {
+    if (flat[key] !== undefined) frame[key] = flat[key];
+  }
+  return frame;
 }
 
 const NOT_PRESSED = { pressed: false } as const;
@@ -233,6 +257,7 @@ const useNoLiveDriver = (
   _hiddenUntilPlay: boolean,
   _resetKey: string | null,
   _hiddenAbove: boolean,
+  _overlaid: boolean,
 ): HostLive => NO_HOST_LIVE;
 
 const isAnimatable = (host: unknown): host is HTMLElement =>
@@ -275,6 +300,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     hiddenUntilPlay: boolean,
     resetKey: string | null,
     hiddenAbove: boolean,
+    overlaid: boolean,
   ) => HostLive = web ? useNoLiveDriver : useNativeLiveDriver;
   // A `Text` lays its children out as text and an `Image` takes none: neither can hold an overlay.
   const overlaid = (component as unknown) !== Text && (component as unknown) !== Image;
@@ -314,12 +340,19 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
     // Under an FX host the view around the capture root shows the hide, not the host's style.
+    // A host that gets the overlay of a live emerge is darkened by it, and so takes no `filter`;
+    // `withOverlayChild` gives none to a host whose children are a function.
     const {
       driver,
       style: animated,
       shadowStyle,
       concealed,
-    } = useLiveDriver(enter !== undefined && isPresent, recycleKey, capture !== null);
+    } = useLiveDriver(
+      enter !== undefined && isPresent,
+      recycleKey,
+      capture !== null,
+      overlaid && typeof rest.children !== 'function',
+    );
     const host = useRef<unknown>(null);
     const captureRoot = useRef<ComponentRef<typeof View>>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
@@ -511,12 +544,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             ) : (
               <Shadow
                 key="flare-shadow"
-                style={[
-                  SHADOW_FILL,
-                  cornerRadiiOf(style),
-                  { backgroundColor: shadow.color },
-                  shadowStyle,
-                ]}
+                style={[SHADOW_FILL, overlayFrameOf(style), shadowStyle]}
               />
             ),
           );
@@ -572,12 +600,20 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * `'press'` is the last press point on the element, or the centre before any press.
  *
  * While a live `emerge` is the last preset played, `C` is given one more child after its own: a
- * view in the shadow colour that fills it, has the corner radii of `style` and takes no touches,
- * whose opacity is the shadow's. From its first live `emerge` on, the animated style also sets
- * `filter`, to a brightness, over the caller's own: 1 when no emerge darkens the element. The
- * shadow has no angled edge on native. `C` must render its `children` for the overlay to show. A
- * `Text`, an `Image`, and a host whose `children` are a function get no overlay, and only darken
- * and move.
+ * view that covers it, border included, has the corner radii of `style` and takes no touches. It
+ * both darkens `C` and draws the shadow, as one layer whose colour and opacity follow the preset,
+ * so the animated style sets no `filter` and the caller's own stays. What of a child of `C`
+ * overhangs `C` is not under the overlay, and is not darkened. The shadow has no angled edge on
+ * native. `C` must render its `children`, or it neither darkens nor shows a shadow. A `C` that
+ * hides its overflow clips the overlay as it clips its other children; whether its border is
+ * then darkened was not tried on a device, and neither was a shadow colour other than black.
+ *
+ * A `Text`, an `Image`, and a host whose `children` are a function get no overlay: they show no
+ * shadow, and darken through the animated style instead. From their first live `emerge` on it
+ * sets `filter`, to a brightness, over the caller's own: 1 when no emerge darkens the element.
+ * React Native treats a view with that key as filtered for as long as it has it: on React Native
+ * 0.88.1 a child that overhangs such a view was cut off from the first emerge on. Of the three
+ * only the last can have such a child; give it children that are not a function to avoid that.
  *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the

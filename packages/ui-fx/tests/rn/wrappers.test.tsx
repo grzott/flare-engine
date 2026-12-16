@@ -226,14 +226,80 @@ test('a FlareView with a live emerge has a shadow overlay as its last child: abs
     bottom: 0,
     left: 0,
     pointerEvents: 'none',
-    backgroundColor: 'navy',
   });
 
-  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({ opacity: 0.5 });
-  expect((styleOf(box) as Style & { filter: unknown }).filter).toEqual([{ brightness: 0.5 }]);
+  // The overlay darkens alone: a brightness of 0.5 under a navy shadow of 0.5, as one layer.
+  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({
+    opacity: 0.75,
+    backgroundColor: 'rgb(0, 0, 85)',
+  });
+  expect('filter' in styleOf(box)).toBe(false);
   act(() => reanimated.flush());
-  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({ opacity: 0 });
-  expect((styleOf(box) as Style & { filter: unknown }).filter).toEqual([{ brightness: 1 }]);
+  expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({
+    opacity: 0,
+    backgroundColor: 'rgb(0, 0, 0)',
+  });
+  expect('filter' in styleOf(box)).toBe(false);
+});
+
+test('a host with an overlay has no filter key before, during and after an emerge, or after one is interrupted', () => {
+  let fx: ReturnType<typeof useFlareFx> | null = null;
+  const r = mount(<Player probe={(next) => (fx = next)} />);
+  const filtered = (): boolean => 'filter' in styleOf(find(r, 'box'));
+  expect(filtered()).toBe(false);
+
+  act(() => {
+    fx!.play(emerge({ duration: 2 }));
+  });
+  expect(filtered()).toBe(false);
+  act(() => reanimated.advance(0.5));
+  expect(filtered()).toBe(false);
+  act(() => reanimated.flush());
+  expect(filtered()).toBe(false);
+
+  for (const interrupts of [fade({ opacity: 0.5 }), press()]) {
+    act(() => {
+      fx!.play(emerge({ duration: 2 }));
+    });
+    act(() => reanimated.advance(0.5));
+    act(() => {
+      fx!.play(interrupts);
+    });
+    expect(filtered()).toBe(false);
+    act(() => reanimated.flush());
+    expect(filtered()).toBe(false);
+  }
+});
+
+test('the overlay reaches over the border of its host: insets of minus the border widths', () => {
+  const r = mount(
+    <>
+      <FlareView testID="all" style={{ borderWidth: 3 }} enter={emerge()} />
+      <FlareView testID="side" style={{ borderBottomWidth: 4 }} enter={emerge()} />
+      <FlareView
+        testID="mixed"
+        style={[{ borderWidth: 2 }, { borderLeftWidth: 6 }]}
+        enter={emerge()}
+      />
+      <FlareView
+        testID="logical"
+        style={{ borderStartWidth: 5, borderEndWidth: 1 }}
+        enter={emerge()}
+      />
+      <FlareView testID="none" style={{ padding: 8 }} enter={emerge()} />
+    </>,
+  );
+  const insetsOf = (id: string): Record<string, unknown> => {
+    const { position, pointerEvents, ...insets } = plainStyleOf(find(r, id)!.lastElementChild);
+    expect(position).toBe('absolute');
+    expect(pointerEvents).toBe('none');
+    return insets;
+  };
+  expect(insetsOf('all')).toEqual({ top: -3, right: -3, bottom: -3, left: -3 });
+  expect(insetsOf('side')).toEqual({ top: 0, right: 0, bottom: -4, left: 0 });
+  expect(insetsOf('mixed')).toEqual({ top: -2, right: -2, bottom: -2, left: -6 });
+  expect(insetsOf('logical')).toEqual({ top: 0, right: 0, bottom: 0, left: 0, start: -5, end: -1 });
+  expect(insetsOf('none')).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
 });
 
 test("the overlay has the host's corner radii, from its flattened style", () => {
@@ -264,7 +330,6 @@ test("the overlay has the host's corner radii, from its flattened style", () => 
     bottom: 0,
     left: 0,
     pointerEvents: 'none',
-    backgroundColor: '#000',
     borderRadius: 12,
     borderTopLeftRadius: 4,
   });
@@ -298,22 +363,25 @@ test('the overlay comes with a played emerge and goes with the next preset that 
     fx!.play(emerge());
   });
   expect(box.children).toHaveLength(1);
-  expect(plainStyleOf(box.lastElementChild).backgroundColor).toBe('#000');
+  expect(reanimated.styleOf(rn.props(box.lastElementChild).style).backgroundColor).toBe(
+    'rgb(0, 0, 0)',
+  );
   act(() => {
     fx!.play(fade({ opacity: 0.5 }));
   });
   expect(box.children).toHaveLength(0);
 });
 
-test('a FlareText and a FlareImage emerge without an overlay, and so does a pressable whose children are a function', () => {
+test('a FlareText and a FlareImage emerge without an overlay, and so does a pressable whose children are a function: they darken through filter', () => {
   const greeting = 'Hi';
+  const dark = emerge({ shadow: { opacity: 0.5 } });
   const r = mount(
     <>
-      <FlareText testID="text" enter={emerge()}>
+      <FlareText testID="text" enter={dark}>
         {greeting}
       </FlareText>
-      <FlareImage testID="image" source={{ uri: 'https://example.test/a.png' }} enter={emerge()} />
-      <FlarePressable testID="pressable" enter={emerge()}>
+      <FlareImage testID="image" source={{ uri: 'https://example.test/a.png' }} enter={dark} />
+      <FlarePressable testID="pressable" enter={dark}>
         {() => <Text testID="label">Go</Text>}
       </FlarePressable>
     </>,
@@ -323,9 +391,27 @@ test('a FlareText and a FlareImage emerge without an overlay, and so does a pres
   expect(find(r, 'image')!.children).toHaveLength(0);
   expect(find(r, 'pressable')!.children).toHaveLength(1);
   expectSameNode(find(r, 'pressable')!.firstElementChild, find(r, 'label'));
+  const filterOf = (id: string): unknown =>
+    (styleOf(find(r, id)) as Style & { filter?: unknown }).filter;
   for (const id of ['text', 'image', 'pressable']) {
-    expect('filter' in styleOf(find(r, id))).toBe(true);
+    expect(filterOf(id)).toEqual([{ brightness: 0.5 }]);
   }
+  act(() => reanimated.flush());
+  for (const id of ['text', 'image', 'pressable']) {
+    expect(filterOf(id)).toEqual([{ brightness: 1 }]);
+  }
+});
+
+test('a pressable whose children are not a function has an overlay, and no filter', () => {
+  const r = mount(
+    <FlarePressable testID="pressable" enter={emerge()}>
+      <Text testID="label">Go</Text>
+    </FlarePressable>,
+  );
+  const pressable = find(r, 'pressable')!;
+  expect(pressable.children).toHaveLength(2);
+  expect(reanimated.styleOf(rn.props(pressable.lastElementChild).style).opacity).toBeGreaterThan(0);
+  expect('filter' in styleOf(pressable)).toBe(false);
 });
 
 test('a FlareButton exitOn="press" plays its exit on press, then calls onExited(true)', () => {

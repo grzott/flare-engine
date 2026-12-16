@@ -180,8 +180,25 @@ const flattenStyle = (style: unknown): Record<string, unknown> | undefined => {
   return flat;
 };
 
+const NAMED_COLORS: Record<string, number> = { black: 0xff000000, navy: 0xff000080 };
+
+/** `processColor` for a hex or one of two named colours: 0xAARRGGBB, or `null` for any other. */
+const processColor = (color: unknown): number | null | undefined => {
+  if (color === undefined) return undefined;
+  if (typeof color !== 'string') return null;
+  const named = NAMED_COLORS[color];
+  if (named !== undefined) return named;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color)?.[1];
+  if (hex === undefined) return null;
+  const full = hex.length === 3 ? hex.replace(/./g, '$&$&') : hex;
+  const rgb = Number.parseInt(full.slice(0, 6), 16);
+  const alpha = full.length === 8 ? Number.parseInt(full.slice(6), 16) : 255;
+  return alpha * 0x1000000 + rgb;
+};
+
 const reactNativeModule = {
   StyleSheet: { flatten: flattenStyle },
+  processColor,
   FlatList: MockFlatList,
   Modal: MockModal,
   View: MockView,

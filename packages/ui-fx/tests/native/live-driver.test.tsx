@@ -7,6 +7,7 @@ import { type CompiledLive, compileLive } from '../../src/core/live';
 import { emerge, fade, flip, press, slide } from '../../src/core/presets';
 import type { LiveDriver } from '../../src/runtime/contracts';
 import { createMounter, installDom } from '../support/dom';
+import { livePoseAt } from '../support/live-pose';
 import { installReanimatedMock } from '../support/mock-reanimated';
 import { installRnMock } from '../support/mock-rn';
 import { sourceFiles } from '../support/source-scan';
@@ -22,6 +23,11 @@ interface Style {
   opacity: number;
   transform: Record<string, number | string>[];
   filter?: { brightness: number }[];
+}
+
+interface ShadowStyle {
+  opacity: number;
+  backgroundColor?: string;
 }
 
 const TRANSFORM_KEYS = [
@@ -52,7 +58,7 @@ interface Harness {
   /** The style, evaluated now. */
   style(): Style;
   /** The style of the shadow overlay, evaluated now. */
-  shadowStyle(): { opacity: number };
+  shadowStyle(): ShadowStyle;
   /** The style as the view has it: only `reanimated.frame` brings it up to date. */
   shown(): Style;
   /** The `concealed` of the last render. */
@@ -61,13 +67,18 @@ interface Harness {
   rerender(hiddenUntilPlay?: boolean, resetKey?: string): void;
 }
 
-function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
+function mount(hiddenUntilPlay?: boolean, resetKey?: string, overlaid?: boolean): Harness {
   const drivers: LiveDriver[] = [];
   let styleProp: unknown = null;
   let shadowProp: unknown = null;
   let hides = false;
   function Probe({ hide, reset }: { hide?: boolean; reset?: string }): ReactNode {
-    const { driver, style, shadowStyle, concealed } = useNativeLiveDriver(hide, reset);
+    const { driver, style, shadowStyle, concealed } = useNativeLiveDriver(
+      hide,
+      reset,
+      false,
+      overlaid,
+    );
     hides = concealed;
     drivers.push(driver);
     styleProp = style;
@@ -79,7 +90,7 @@ function mount(hiddenUntilPlay?: boolean, resetKey?: string): Harness {
     driver: drivers[0]!,
     drivers,
     style: () => reanimated.styleOf(styleProp) as unknown as Style,
-    shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as { opacity: number },
+    shadowStyle: () => reanimated.styleOf(shadowProp) as unknown as ShadowStyle,
     shown: () => reanimated.shownStyleOf(styleProp) as unknown as Style,
     concealed: () => hides,
     rerender: (hide = hiddenUntilPlay, reset = resetKey) =>
@@ -386,6 +397,142 @@ test('a new reset key leaves the filter of an earlier emerge in the style, at br
 
   h.rerender(false, 'b');
   expect(h.style().filter).toEqual([{ brightness: 1 }]);
+});
+
+const SLOW_EMERGE = { duration: 2, easing: 'linear', shadow: { opacity: 0.5, lag: 0 } } as const;
+
+test('with an overlay the style has no filter key before, during and after an emerge', () => {
+  const h = mount(false, undefined, true);
+  expect('filter' in h.style()).toBe(false);
+
+  for (const direction of [1, -1] as const) {
+    act(() => h.driver.play(compiled(emerge(SLOW_EMERGE)), direction, { onEnd() {} }));
+    expect('filter' in h.style()).toBe(false);
+    act(() => reanimated.advance(0.5));
+    expect('filter' in h.style()).toBe(false);
+    expect(h.shadowStyle().opacity).toBeGreaterThan(0);
+    act(() => reanimated.flush());
+    expect('filter' in h.style()).toBe(false);
+  }
+  expect(Object.keys(h.style()).sort()).toEqual(['opacity', 'transform']);
+});
+
+test.each([
+  { by: 'a fade', interrupts: fade() },
+  { by: 'a played press', interrupts: press() },
+])(
+  'with an overlay an emerge interrupted by $by leaves no filter key, and a clear overlay',
+  ({ interrupts }) => {
+    const h = mount(false, undefined, true);
+    act(() => h.driver.play(compiled(emerge(SLOW_EMERGE)), 1, { onEnd() {} }));
+    act(() => reanimated.advance(0.5));
+    expect(h.shadowStyle().opacity).toBeGreaterThan(0);
+
+    act(() => h.driver.play(compiled(interrupts), -1, { onEnd() {} }));
+    expect('filter' in h.style()).toBe(false);
+    expect(h.shadowStyle()).toEqual({ opacity: 0 });
+    act(() => reanimated.advance(0.5));
+    expect('filter' in h.style()).toBe(false);
+    act(() => reanimated.flush());
+    expect('filter' in h.style()).toBe(false);
+  },
+);
+
+test('with an overlay a new reset key leaves no filter key, and a clear overlay', () => {
+  const h = mount(false, 'a', true);
+  act(() => h.driver.play(compiled(emerge(SLOW_EMERGE)), 1, { onEnd() {} }));
+  act(() => reanimated.advance(0.5));
+
+  h.rerender(false, 'b');
+  expect('filter' in h.style()).toBe(false);
+  expect(h.shadowStyle()).toEqual({ opacity: 0 });
+});
+
+const channelsOf = (color: string | undefined): number[] => {
+  const match = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color ?? '');
+  if (match === null) throw new Error(`not an rgb() colour: ${color}`);
+  return match.slice(1).map(Number);
+};
+
+// A brightness b under a shadow of opacity s gives c·b·(1−s) + shadow·s. One layer of opacity
+// 1 − b·(1−s) in the colour shadow·s / (1 − b·(1−s)) gives the same.
+test.each([
+  { shadow: 'a black', color: '#000', rgb: [0, 0, 0], lag: 0 },
+  { shadow: 'a coloured', color: '#ff8000', rgb: [255, 128, 0], lag: 0 },
+  { shadow: 'a coloured, lagging', color: '#3366cc', rgb: [51, 102, 204], lag: 0.3 },
+])(
+  'the overlay darkens as a brightness under $shadow shadow does, at the start, the middle and the end',
+  ({ color, rgb, lag }) => {
+    const h = mount(false, undefined, true);
+    const c = compiled(
+      emerge({ duration: 0.4, easing: 'linear', shadow: { color, opacity: 0.5, lag } }),
+    );
+    const pixel = [200, 120, 40];
+    act(() => h.driver.play(c, 1, { onEnd() {} }));
+
+    for (const at of [0, 0.5, 1]) {
+      if (at === 0.5) act(() => reanimated.advance(0.5));
+      if (at === 1) act(() => reanimated.flush());
+      const { brightness: b, shadowOpacity: s } = livePoseAt(c, at * c.duration, 1);
+      const opacity = 1 - b * (1 - s);
+
+      const style = h.shadowStyle();
+      expect(Object.keys(style).sort()).toEqual(['backgroundColor', 'opacity']);
+      expect(style.opacity).toBeCloseTo(opacity, 6);
+      const drawn = channelsOf(style.backgroundColor);
+      for (let i = 0; i < 3; i++) {
+        const tint = opacity === 0 ? 0 : (rgb[i]! * s) / opacity;
+        expect(Math.abs(drawn[i]! - tint)).toBeLessThanOrEqual(0.5);
+        // What the eye gets: the pixel under the overlay, against the pixel filtered and shadowed.
+        const filtered = pixel[i]! * b * (1 - s) + rgb[i]! * s;
+        const covered = pixel[i]! * (1 - style.opacity) + drawn[i]! * style.opacity;
+        expect(Math.abs(covered - filtered)).toBeLessThanOrEqual(0.5);
+      }
+    }
+    // At the end nothing is left to darken: the opacity is 0, and the colour divides by nothing.
+    expect(h.shadowStyle()).toEqual({ opacity: 0, backgroundColor: 'rgb(0, 0, 0)' });
+  },
+);
+
+// What the test above reads its expectations from is not a pose that makes the formula trivial.
+test('an emerge starts half dark under a shadow of 0.5, and a lag holds the brightness back', () => {
+  const plain = compiled(emerge({ easing: 'linear', shadow: { opacity: 0.5, lag: 0 } }));
+  expect(livePoseAt(plain, 0, 1).brightness).toBeCloseTo(0.5, 6);
+  expect(livePoseAt(plain, 0, 1).shadowOpacity).toBeCloseTo(0.5, 6);
+  const lagging = compiled(emerge({ easing: 'linear', shadow: { opacity: 0.5, lag: 0.3 } }));
+  const mid = livePoseAt(lagging, lagging.duration / 2, 1);
+  expect(Math.abs(mid.brightness - (1 - mid.shadowOpacity))).toBeGreaterThan(0.01);
+});
+
+test('the alpha of a translucent shadow colour thins the shadow, not the brightness', () => {
+  const h = mount(false, undefined, true);
+  const c = compiled(
+    emerge({ easing: 'linear', shadow: { color: '#ff000080', opacity: 0.5, lag: 0 } }),
+  );
+  act(() => h.driver.play(c, 1, { onEnd() {} }));
+  const s = 0.5 * (128 / 255);
+  const opacity = 1 - 0.5 * (1 - s);
+  expect(h.shadowStyle().opacity).toBeCloseTo(opacity, 6);
+  expect(channelsOf(h.shadowStyle().backgroundColor)).toEqual([
+    Math.round((255 * s) / opacity),
+    0,
+    0,
+  ]);
+});
+
+test('a shadow colour React Native cannot read is drawn in black', () => {
+  const h = mount(false, undefined, true);
+  const c = compiled(emerge({ shadow: { color: 'no-such-colour', opacity: 0.5, lag: 0 } }));
+  act(() => h.driver.play(c, 1, { onEnd() {} }));
+  expect(h.shadowStyle().opacity).toBeCloseTo(0.75, 6);
+  expect(h.shadowStyle().backgroundColor).toBe('rgb(0, 0, 0)');
+});
+
+test('without an overlay the shadow style is the opacity of the shadow alone', () => {
+  const h = mount();
+  const c = compiled(emerge({ shadow: { color: '#ff8000', opacity: 0.5, lag: 0 } }));
+  act(() => h.driver.play(c, 1, { onEnd() {} }));
+  expect(h.shadowStyle()).toEqual({ opacity: 0.5 });
 });
 
 test('a live emerge never sets experimental_backgroundImage, in any frame', () => {

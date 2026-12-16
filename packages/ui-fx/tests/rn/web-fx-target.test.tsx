@@ -89,6 +89,19 @@ test('on the web a host adds no padded view: the element itself is captured, and
   expect(waapi.animations).toHaveLength(0);
 });
 
+test('on the web a host moves nothing off an element that its parent places', () => {
+  const style = { flex: 1, backgroundColor: 'red' };
+  const r = mount(
+    <FlareProvider>
+      <FlareFxHost canvasKit={kit.kit}>
+        <FlareView testID="box" style={style} />
+      </FlareFxHost>
+    </FlareProvider>,
+  );
+
+  expect(rn.props(find(r, 'box')).style).toBe(style);
+});
+
 test('on the web an element sent through the overlay is captured and drawn by the host', async () => {
   const sent = (show: boolean): ReactNode => (
     <FlareProvider>

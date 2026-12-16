@@ -182,6 +182,10 @@ export const reanimated = {
       for (const job of uiJobs.splice(0, count)) job();
     });
   },
+  /** Whether `part` is a style `useAnimatedStyle` returned. */
+  isAnimatedStyle(part: unknown): boolean {
+    return typeof part === 'object' && part !== null && worklets.has(part);
+  },
   /** The animated part of a `style` prop, evaluated now. */
   styleOf(style: unknown): Record<string, unknown> {
     const parts = Array.isArray(style) ? style.flat(Number.POSITIVE_INFINITY) : [style];

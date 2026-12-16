@@ -58,7 +58,11 @@ What each part does:
 
 ## Layout under a host
 
-Under a `FlareFxHost` on native, every Flare component is rendered inside one more view, the one that is captured: it is `collapsable={false}`, lets touches through, and is larger than the component by 24 px on every side with a negative margin of the same size. The component is laid out where it would be without it, but a style that places the `FlareView` against its parent (`flex: 1`, `position: 'absolute'`) now places it against that view. Put such styles on a plain `View` around the `FlareView`.
+Under a `FlareFxHost` on native, every Flare component is rendered inside two more views. The inner one is the one that is captured: it is `collapsable={false}`, lets touches through, and is larger than the component by 24 px on every side with a negative margin of the same size. The outer one lets touches through too, and hides the component until its enter plays and while an effect draws in its place.
+
+When the parent sizes or places the `FlareView`, the outer view takes the styles that do it and the other two fill it, so the component stands where a plain `View` with that style would. That is when its style has a `flex` or `flexGrow` above 0, `position: 'absolute'`, or a percent `width` or `height`. A `FlareView` with any other style keeps it, and the outer view is as large as the component.
+
+One case is not laid out as on a plain `View`: a `FlareView` with no height of its own in a row is as high as its content, where a `View` is stretched to the height of the row. Give it a `height`.
 
 Without a host, and on react-native-web, nothing is rendered around the component.
 

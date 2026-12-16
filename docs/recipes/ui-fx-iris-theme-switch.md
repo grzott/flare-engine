@@ -72,7 +72,9 @@ The pieces that make it work:
 
 ## Layout under a host
 
-Under a `FlareFxHost` on native a Flare component is rendered inside one more view, the one that is captured: larger than the component by 24 px on every side, with a negative margin of the same size. A style that places the `FlareView` against its parent, such as `flex: 1` or `position: 'absolute'`, then places it against that view instead. The screen above therefore takes its size from `useWindowDimensions()` rather than from `flex: 1`.
+Under a `FlareFxHost` on native a Flare component is rendered inside two more views. The inner one is the one that is captured: larger than the component by 24 px on every side, with a negative margin of the same size. The outer one hides the component while an effect draws in its place. When the parent sizes or places the `FlareView`, through `flex: 1`, `position: 'absolute'` or a percent `width` or `height`, the outer view takes the styles that do it and the other two fill it, so the `FlareView` stands where a plain `View` with that style would.
+
+The screen above takes its size from `useWindowDimensions()`, which needs none of that. `flex: 1` in its place was measured on Android only as three plain views laid out this way, not with the swap playing.
 
 ---
 

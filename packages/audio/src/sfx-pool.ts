@@ -4,7 +4,7 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { isPendingSource, setSourceEndHandler } from './audio-manager.js';
+import { isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
 
 /** Options for playing a sound effect. */
 export interface PlaySFXOptions {
@@ -22,6 +22,34 @@ export interface PlaySFXOptions {
 export interface SFXHandle {
   /** Stop playback. */
   stop(): void;
+  /**
+   * Change the playback rate of this voice while it plays. It replaces the `rate` the
+   * voice was played with.
+   *
+   * - With no `rampSeconds`, the rate is assigned at once. With a finite, positive
+   *   `rampSeconds` it ramps linearly from its present value over that many seconds
+   *   on the context clock. Any other `rampSeconds` assigns at once.
+   * - A no-op when the audio node exposes no `playbackRate` param, as the `rate`
+   *   option is, and once the voice has stopped or ended.
+   * - Before an asynchronously created source has arrived, the last value is kept
+   *   and assigned when the source starts, without a ramp.
+   * - It ends an earlier ramp that is still running; see `setVolume`.
+   */
+  setRate(value: number, rampSeconds?: number): void;
+  /**
+   * Change the volume of this voice while it plays. It sets the same per-voice gain as
+   * the `volume` option and replaces that value. The gain of the output node the pool
+   * is connected to still multiplies it.
+   *
+   * - With no `rampSeconds`, the gain is assigned at once. With a finite, positive
+   *   `rampSeconds` it ramps linearly from its present value over that many seconds
+   *   on the context clock. Any other `rampSeconds` assigns at once.
+   * - A no-op once the voice has stopped or ended.
+   * - It ends an earlier ramp that is still running. This needs a param with
+   *   `cancelAndHoldAtTime` or `cancelScheduledValues`, as Web Audio and
+   *   `react-native-audio-api` params have.
+   */
+  setVolume(value: number, rampSeconds?: number): void;
 }
 
 /** Tracks an active voice. `source` is null until an asynchronously created source arrives. */
@@ -29,6 +57,8 @@ interface ActiveSource {
   name: string;
   source: AudioBufferSourceNodeLike | null;
   gain: GainNodeLike;
+  /** Rate to assign when the source starts; `undefined` leaves the node's own. */
+  rate: number | undefined;
 }
 
 /**
@@ -89,24 +119,24 @@ export class SFXPool {
       if (oldest) stopVoice(oldest);
     }
 
+    const ctx = this.ctx;
     const output = this.output;
-    const created = this.ctx.createBufferSource();
+    const created = ctx.createBufferSource();
 
     // Create a per-source gain for volume control
-    const gain = this.ctx.createGain();
+    const gain = ctx.createGain();
     gain.gain.value = opts?.volume ?? 1;
 
     // Read here, not when the source arrives: the caller may reuse `opts`, and the
     // delay counts from this call.
     const loop = opts?.loop ?? false;
-    const rate = opts?.rate;
     const delay = opts?.delay;
     const when =
       delay !== undefined && Number.isFinite(delay) && delay > 0
-        ? this.ctx.currentTime + delay
+        ? ctx.currentTime + delay
         : undefined;
 
-    const entry: ActiveSource = { name, source: null, gain };
+    const entry: ActiveSource = { name, source: null, gain, rate: opts?.rate };
 
     if (isPendingSource(created)) {
       // Claim the voice now; being in `active` is what keeps the late source wanted.
@@ -114,7 +144,7 @@ export class SFXPool {
       created.then(
         (source) => {
           if (this.active.includes(entry)) {
-            this.begin(entry, source, buffer, output, loop, rate, when);
+            this.begin(entry, source, buffer, output, loop, when);
           }
         },
         () => {
@@ -122,7 +152,7 @@ export class SFXPool {
         },
       );
     } else {
-      this.begin(entry, created, buffer, output, loop, rate, when);
+      this.begin(entry, created, buffer, output, loop, when);
       this.active.push(entry);
     }
 
@@ -133,6 +163,19 @@ export class SFXPool {
         if (idx !== -1) {
           this.active.splice(idx, 1);
         }
+      },
+      setRate: (value, rampSeconds) => {
+        if (!this.active.includes(entry)) return;
+        if (!entry.source) {
+          entry.rate = value;
+          return;
+        }
+        const rateParam = entry.source.playbackRate;
+        if (rateParam) setParam(rateParam, value, ctx.currentTime, rampSeconds);
+      },
+      setVolume: (value, rampSeconds) => {
+        if (!this.active.includes(entry)) return;
+        setParam(entry.gain.gain, value, ctx.currentTime, rampSeconds);
       },
     };
   }
@@ -151,7 +194,6 @@ export class SFXPool {
     buffer: AudioBufferLike,
     output: GainNodeLike,
     loop: boolean,
-    rate: number | undefined,
     when: number | undefined,
   ): void {
     source.buffer = buffer;
@@ -159,8 +201,8 @@ export class SFXPool {
 
     // Apply playback rate when the injected node exposes the param (Web Audio shape).
     const rateParam = source.playbackRate;
-    if (rateParam && rate !== undefined) {
-      rateParam.value = rate;
+    if (rateParam && entry.rate !== undefined) {
+      rateParam.value = entry.rate;
     }
 
     source.connect(entry.gain);

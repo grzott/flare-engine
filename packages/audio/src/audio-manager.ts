@@ -17,6 +17,14 @@ export interface AudioParamLike {
   value: number;
   setValueAtTime(value: number, time: number): void;
   linearRampToValueAtTime(value: number, time: number): void;
+  /**
+   * Ends a running ramp at `time` and removes what is scheduled after it. Optional:
+   * Firefox has no such method. With neither cancel method, a ramp that is still running
+   * can override a later `setRate`, `setVolume` or `crossfadeTo`.
+   */
+  cancelAndHoldAtTime?(time: number): unknown;
+  /** Removes what is scheduled from `time` on. Optional; used when `cancelAndHoldAtTime` is missing or fails. */
+  cancelScheduledValues?(time: number): unknown;
 }
 
 export interface AudioBufferLike {
@@ -36,9 +44,11 @@ export interface AudioBufferSourceNodeLike {
   loop: boolean;
   /**
    * Playback-rate param (Web Audio shape). Optional — not every injected node
-   * exposes it; `SFXPool.play`'s `rate` option is a no-op when this is absent.
+   * exposes it; `SFXPool.play`'s `rate` option and the `setRate` methods of
+   * `SFXHandle` and `Music` are no-ops when this is absent. With only a `value`,
+   * `setRate` assigns at once and never ramps.
    */
-  readonly playbackRate?: { value: number };
+  readonly playbackRate?: { value: number } & Partial<AudioParamLike>;
   connect(dest: GainNodeLike | AudioDestinationNodeLike): void;
   disconnect(): void;
   start(when?: number): void;
@@ -87,6 +97,56 @@ export function setSourceEndHandler(source: AudioBufferSourceNodeLike, handler: 
     source.onEnded = handler;
   } else {
     source.onended = handler;
+  }
+}
+
+/** A param that may have only a `value`. */
+type ParamLike = { value: number } & Partial<AudioParamLike>;
+
+/** Ends what an earlier call scheduled on a param, and returns the value it has at that moment. */
+export function endRamp(param: ParamLike, now: number): number {
+  const present = param.value;
+  try {
+    if (param.cancelAndHoldAtTime) {
+      param.cancelAndHoldAtTime(now);
+      return present;
+    }
+  } catch {
+    // The web param of react-native-audio-api has the method in Firefox too, where it throws.
+  }
+  // Second choice only: on native react-native-audio-api 0.11 this call leaves a running ramp
+  // alone, and it can loop forever on the audio thread.
+  param.cancelScheduledValues?.(now);
+  return present;
+}
+
+/**
+ * Moves a param to `value` and ends any earlier ramp: assigned at once, or ramped
+ * linearly from its present value over `rampSeconds` from `now` when that is finite
+ * and positive and the param can ramp.
+ */
+export function setParam(
+  param: ParamLike,
+  value: number,
+  now: number,
+  rampSeconds: number | undefined,
+): void {
+  const present = endRamp(param, now);
+  if (
+    rampSeconds !== undefined &&
+    Number.isFinite(rampSeconds) &&
+    rampSeconds > 0 &&
+    param.setValueAtTime &&
+    param.linearRampToValueAtTime
+  ) {
+    // A ramp starts from the previous scheduled event, so anchor one at `now` first.
+    param.setValueAtTime(present, now);
+    param.linearRampToValueAtTime(value, now + rampSeconds);
+  } else {
+    param.value = value;
+    // Once a param has ramped, react-native-audio-api overwrites a plain assignment at the
+    // next render; a scheduled value stays.
+    param.setValueAtTime?.(value, now);
   }
 }
 

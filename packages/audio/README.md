@@ -40,6 +40,36 @@ sfx.play('shoot', { volume: 0.8, rate: 1.25 });
 sfx.play('hit', { delay: 0.35 }); // start 350 ms from now on the audio clock
 ```
 
+## Changing a playing sound
+
+The handle `SFXPool.play` returns can change the rate and volume of its voice while it plays, so one looping source can follow a value. `Music` has the same two methods for its current track.
+
+```ts
+import type { Music, SFXPool } from '@flare-engine/audio';
+
+declare const sfx: SFXPool;
+declare const music: Music;
+declare const speed: number; // 0..1
+
+const engine = sfx.play('engine', { loop: true, volume: 0.6 });
+
+// Each frame: glide to the new pitch over 50 ms instead of stepping.
+engine?.setRate(0.8 + speed * 1.2, 0.05);
+engine?.setVolume(0.4 + speed * 0.6, 0.05);
+
+engine?.setRate(1); // no ramp: assigned at once
+
+music.setVolume(0.3, 0.5); // duck the current track over half a second
+music.setRate(0.5, 2); // slow it down over two seconds
+```
+
+- `setRate(value, rampSeconds?)` and `setVolume(value, rampSeconds?)` assign the value at once when `rampSeconds` is omitted. A finite, positive `rampSeconds` ramps linearly from the present value over that many seconds on the context clock; any other value assigns at once.
+- `setVolume` sets the per-voice gain that the `volume` option sets (for `Music`, the track's own gain, which starts at 1). The channel the pool or player is connected to still multiplies it.
+- `setRate` does nothing when the audio node has no `playbackRate` param, as with the `rate` option. When that param has only a `value`, every change is assigned at once.
+- Both do nothing once the voice has stopped or ended, and on `Music` when no track is current. A new `Music` track starts at volume 1 and its own rate again.
+- A later call ends a ramp that is still running and starts from the value it has reached. That includes the fade-in of `Music.crossfadeTo`. It needs a param with `cancelAndHoldAtTime` or `cancelScheduledValues`, which Web Audio and `react-native-audio-api` params have.
+- With a context whose `createBufferSource()` resolves asynchronously, a `setRate` made before the source arrives is kept and assigned, without a ramp, when the source starts.
+
 ## Synthesised SFX
 
 `renderSynth` renders a described sound (sine / square / saw / noise, ADSR envelope, linear frequency sweep) into a caller-owned mono `Float32Array`; `fillPCMBuffer` copies it into a buffer the context created.

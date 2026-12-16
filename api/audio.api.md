@@ -22,7 +22,7 @@ export interface AudioBufferSourceNodeLike {
     onended: ((this: AudioBufferSourceNodeLike, ev: unknown) => void) | null;
     readonly playbackRate?: {
         value: number;
-    };
+    } & Partial<AudioParamLike>;
     start(when?: number): void;
     stop(when?: number): void;
 }
@@ -58,6 +58,8 @@ export class AudioManager {
 
 // @public
 export interface AudioParamLike {
+    cancelAndHoldAtTime?(time: number): unknown;
+    cancelScheduledValues?(time: number): unknown;
     linearRampToValueAtTime(value: number, time: number): void;
     setValueAtTime(value: number, time: number): void;
     value: number;
@@ -96,6 +98,8 @@ export class Music {
     play(name: string, loop?: boolean): void;
     get playing(): string | null;
     register(name: string, buffer: AudioBufferLike): void;
+    setRate(value: number, rampSeconds?: number): void;
+    setVolume(value: number, rampSeconds?: number): void;
     stop(): void;
 }
 
@@ -117,6 +121,8 @@ export function renderSynth(sound: SynthSound, sampleRate: number, out: Float32A
 
 // @public
 export interface SFXHandle {
+    setRate(value: number, rampSeconds?: number): void;
+    setVolume(value: number, rampSeconds?: number): void;
     stop(): void;
 }
 

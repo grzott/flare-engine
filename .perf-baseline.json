@@ -167,9 +167,9 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/audio": {
-      "ceiling": 22358,
-      "measured": 20325,
-      "measuredAt": "2026-12-01"
+      "ceiling": 37750,
+      "measured": 34318,
+      "measuredAt": "2026-12-16"
     },
     "@flare-engine/cli": {
       "ceiling": 23521,
@@ -581,6 +581,10 @@
     {
       "date": "2026-12-10",
       "reason": "Issue #793: core ceiling raised 36993 -> 41170 B (measured 37427 x1.1), pending the owner's approval of the PR. CoroutineManager.advanceWithError's catch gains one line, `if (state.done) return;`, so a coroutine that cancels itself while handling a rejected yield Promise and then throws stays cancelled instead of ending both cancelled and failed; the README's Coroutines section gains one sentence on a throw in the body. No exported symbol or .d.ts signature changes. Measured 2026-12-10 in one working tree, same toolchain, three packs: main 36900 B (93 B under the old ceiling), the source line alone 37340 B (+440), the source line plus the README sentence 37427 B (+87 more). The source line is 27 B raw in each of index.js and index.mjs and 52 B in each source map, 158 B raw in all, so most of the 440 B is not new text: the tarball is one gzip stream and the files are large against its 32 KB back-reference window (each source map is about 35.9 KB), the same effect the 2026-11-26 debug entry describes. That cause is inferred from the sizes, not isolated by gzipping each file alone. No counter changed. A defect fix plus its documentation, not a regression."
+    },
+    {
+      "date": "2026-12-16",
+      "reason": "Issue #511: audio ceiling raised 22358 -> 37750 B (measured 34318 x1.1), pending the owner's approval of the PR. SFXHandle and Music each gain setRate(value, rampSeconds?) and setVolume(value, rampSeconds?), and a later call ends a ramp that is still running. audio-manager.ts, music.ts and sfx-pool.ts together go 15479 -> 22547 B raw, TSDoc included, and README.md 3402 -> 5434 B. The tarball ships the sources in index.mjs, index.js and both source maps, and the TSDoc again in both declaration files. Most of the growth is a gzip effect, measured on the packed files of main and of this change with zlib level 9: the tarball is one gzip stream with a 32 KB back-reference window. At 28280 B a source map fits in it, so the second map, the same bytes as the first, costs 373 B on main. At 36735 B it no longer fits and costs 8556 B. packages/audio is in no counter scenario and no counter changed. Added behaviour, not a regression."
     }
   ]
 }

@@ -27,9 +27,8 @@ const reanimated = installReanimatedMock();
 // react-native-web: the wrappers read the platform once, when they are created at import.
 rn.platform.OS = 'web';
 
-const { createFlareComponent, FlareButton, FlareFlatList, FlareView } = await import(
-  '../../src/index'
-);
+const { createFlareComponent, FlareButton, FlareFlatList, FlarePressable, FlareView } =
+  await import('../../src/index');
 const { RecycleKeyContext } = await import('../../src/runtime/element');
 const { View } = await import('react-native');
 
@@ -336,4 +335,64 @@ test('on the web the FlatList gets the caller’s CellRendererComponent', () => 
   expect(reanimated.lists).toEqual([]);
   const list = rn.props(find(r, 'list'));
   expect(list.CellRendererComponent).toBe(OwnCell);
+});
+
+interface WebPressState {
+  pressed: boolean;
+  hovered?: boolean;
+  focused?: boolean;
+}
+
+test('on the web a FlarePressable with a style function and a flip gets what the function gives, then the origin', () => {
+  const states: WebPressState[] = [];
+  const byPress = (state: WebPressState) => {
+    states.push(state);
+    return { width: 160, height: 80, backgroundColor: state.pressed ? 'red' : 'gold' };
+  };
+  const atRest = [byPress({ pressed: false }), { transformOrigin: '0% 50%' }];
+  const pressed = [byPress({ pressed: true }), { transformOrigin: '0% 50%' }];
+  const onPressIn = mock((_event: unknown) => {});
+  const onPressOut = mock((_event: unknown) => {});
+  const onPress = mock((_event: unknown) => {});
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={byPress}
+      enter={flip({ origin: { x: 0, y: 0.5 } })}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      onPress={onPress}
+    />,
+  );
+  const shown = (): unknown => rn.props(find(r, 'pressable')).style;
+  expect(shown()).toEqual(atRest);
+
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(shown()).toEqual(pressed);
+
+  fire(find(r, 'pressable'), 'onPressOut');
+  fire(find(r, 'pressable'), 'onPress');
+  expect(shown()).toEqual(atRest);
+
+  // A cancelled press ends with `onPressOut` and no `onPress`.
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(shown()).toEqual(pressed);
+  fire(find(r, 'pressable'), 'onPressOut');
+  expect(shown()).toEqual(atRest);
+
+  expect(onPressIn).toHaveBeenCalledTimes(2);
+  expect(onPressOut).toHaveBeenCalledTimes(2);
+  expect(onPress).toHaveBeenCalledTimes(1);
+  // The state is the pressable's own, so the function still hears of a hover and of focus.
+  expect(states.at(-1)).toEqual({ hovered: false, focused: false, pressed: false });
+  expect(reanimated.styleRenders).toBe(0);
+});
+
+test('on the web a style function reaches the pressable as it is while no preset sets an origin', () => {
+  const byPress = ({ pressed }: WebPressState) => ({ opacity: pressed ? 0.5 : 1 });
+  const r = mount(<FlarePressable testID="pressable" style={byPress} enter={fade()} />);
+  expect(rn.props(find(r, 'pressable')).style).toEqual({ opacity: 1 });
+
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect(rn.props(find(r, 'pressable')).style).toEqual({ opacity: 0.5 });
 });

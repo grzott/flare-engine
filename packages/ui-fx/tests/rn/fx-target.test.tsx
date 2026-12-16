@@ -379,3 +379,22 @@ test('under a host useFlareFx().swap with a snapshot preset draws the old conten
   await settle();
   expect(await swapped!).toBe(true);
 });
+
+test('a press changes the style of a pressable under a host, and not whether its capture root grows', () => {
+  const r = mount(
+    underHost(
+      <FlarePressable testID="pressable" style={({ pressed }) => ({ flex: pressed ? 0 : 1 })} />,
+    ),
+  );
+  const ownStyle = (): unknown =>
+    [rn.props(find(r, 'pressable')).style].flat(Number.POSITIVE_INFINITY)[0];
+  expect(ownStyle()).toEqual({ flex: 1 });
+  expect(rootStyleOf(r, 'pressable')).toEqual(GROWING_ROOT);
+
+  const pressIn = rn.props(find(r, 'pressable')).onPressIn as (event: unknown) => void;
+  act(() => {
+    pressIn({ nativeEvent: { locationX: 1, locationY: 1 } });
+  });
+  expect(ownStyle()).toEqual({ flex: 0 });
+  expect(rootStyleOf(r, 'pressable')).toEqual(GROWING_ROOT);
+});

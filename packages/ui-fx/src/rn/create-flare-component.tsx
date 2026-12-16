@@ -231,18 +231,24 @@ function overlayFrameOf(style: unknown): Record<string, unknown> {
   return frame;
 }
 
-const NOT_PRESSED = { pressed: false } as const;
+interface PressState {
+  pressed: boolean;
+}
+
+/** The `style` of a pressable when it is a function of the press state. */
+type StyleFn = (state: PressState) => unknown;
+
+const isStyleFn = (style: unknown): style is StyleFn => typeof style === 'function';
+
+const NOT_PRESSED: PressState = { pressed: false };
+const PRESSED: PressState = { pressed: true };
 
 /**
  * Whether `style`, once flattened, has a `flex` or `flexGrow` above 0: its element then takes on
- * the size of the view around it. A pressable's style function is read as it is when not pressed.
+ * the size of the view around it.
  */
 function flexes(style: unknown): boolean {
-  const own =
-    typeof style === 'function'
-      ? (style as (state: { pressed: boolean }) => unknown)(NOT_PRESSED)
-      : style;
-  const flat = StyleSheet.flatten(own as StyleProp<ViewStyle>);
+  const flat = StyleSheet.flatten(style as StyleProp<ViewStyle>);
   if (flat == null) return false;
   return Number(flat.flex) > 0 || Number(flat.flexGrow) > 0;
 }
@@ -358,6 +364,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
     const [shadow, setShadow] = useState<LiveShadow | null>(null);
+    const [pressed, setPressed] = useState(false);
     const webLive = useRef<WebLiveDriver | null>(null);
     const layout = useRef<Size | null>(null);
     const created = useRef<ElementPlatform | null>(null);
@@ -471,17 +478,29 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       webLive.current?.setShadow(isAnimatable(node) ? node : null);
     }, []);
 
+    // A pressable calls `style` only when the prop itself is a function, and the animated host
+    // gets an array. So on native the function is called here, with a pressed state kept only
+    // for it: a press on an element with any other style renders nothing. react-native-web's
+    // pressable still gets a function, and calls it with its own state, which also has `hovered`
+    // and `focused`.
+    const styleFn = isStyleFn(style) ? style : null;
+    const tracksPress = !web && styleFn !== null;
+    // The `onPressOut` of a press that started an exit may come late or not at all.
+    if (pressed && (exiting || !tracksPress)) setPressed(false);
+
     if (handle.phase === 'released') return null;
 
     const pressIn: TouchHandler = (event) => {
       const point = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
       pressPoint.current = point;
+      if (tracksPress) setPressed(true);
       handle.onPressIn(point);
       (source === 'touch' ? onTouchStart : onPressIn)?.(event);
     };
     const pressOut =
       (own: TouchHandler | undefined): TouchHandler =>
       (event) => {
+        if (tracksPress) setPressed(false);
         handle.onPressOut();
         own?.(event);
       };
@@ -511,7 +530,13 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     }
 
     // The origin follows the caller's style and so overrides its `transformOrigin`.
-    const placed = origin === null ? style : [style, { transformOrigin: origin }];
+    const own = tracksPress ? styleFn(pressed ? PRESSED : NOT_PRESSED) : style;
+    let placed: unknown = own;
+    if (origin !== null) {
+      const turned = { transformOrigin: origin };
+      placed =
+        web && styleFn !== null ? (state: PressState) => [styleFn(state), turned] : [own, turned];
+    }
     // On native the row of a recycling list is rendered inside one more view, which can hide it
     // with the commit that gives the cell the row. What stands right inside that view fills it.
     const recycles = driver !== null && recycleKey !== null;
@@ -542,15 +567,13 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             web ? (
               <Shadow key="flare-shadow" ref={attachShadow} style={SHADOW_FILL} />
             ) : (
-              <Shadow
-                key="flare-shadow"
-                style={[SHADOW_FILL, overlayFrameOf(style), shadowStyle]}
-              />
+              <Shadow key="flare-shadow" style={[SHADOW_FILL, overlayFrameOf(own), shadowStyle]} />
             ),
           );
     // Only under an FX host, so an app without one keeps the layout it has. The root grows only
     // for an element that flexes: a growing root makes the view around it as high as its parent
-    // allows, which takes an element its parent centres along a column to the start.
+    // allows, which takes an element its parent centres along a column to the start. A style
+    // function is read as not pressed, so a press cannot change how the element is laid out.
     const rooted =
       driver === null || capture === null ? (
         element
@@ -558,7 +581,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         <FxHiddenCaptureRoot
           ref={captureRoot}
           hidden={driver.hidden}
-          grows={flexes(style)}
+          grows={flexes(tracksPress && pressed ? styleFn(NOT_PRESSED) : own)}
           fills={recycles}
         >
           {element}
@@ -594,6 +617,12 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * `C` must pass its `ref` and the host props it is given (`style`, `pointerEvents`, `onLayout`,
  * the touch handlers and the accessibility props) on to one host view. The animated style comes
  * last in `style` and owns `opacity` and `transform`.
+ *
+ * A `style` that is a function, as a pressable takes, is supported. On native the wrapper calls
+ * it, with `{ pressed }`: `true` from the press-in the press point is read from until the
+ * press-out, a cancelled press included, and `false` once the element exits. `C` then gets what
+ * the function gave, in an array, and the overlay of a live `emerge` reads it too. On
+ * react-native-web `C` is still given a function and calls it with its own state.
  *
  * A preset with an origin, a `flip`, turns about it: from the moment it plays until a preset
  * without one does, `style` also sets `transformOrigin`, over the caller's own. An origin of

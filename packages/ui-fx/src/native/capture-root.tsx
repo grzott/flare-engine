@@ -30,21 +30,27 @@ export function FxCaptureRoot({
   );
 }
 
-// As `FxCaptureRoot` at the default padding, and filling the view around it along that view's
-// main axis. A parent that lays its children out in a row stretches the view around the root to
-// its height, as it would the root alone, and only a root that grows and shrinks takes that
-// height on.
-const FILLING_ROOT = {
-  padding: CAPTURE_PADDING,
-  margin: -CAPTURE_PADDING,
-  flexGrow: 1,
-  flexShrink: 1,
-} as const;
+// As `FxCaptureRoot` at the default padding.
+const PLAIN_ROOT = { padding: CAPTURE_PADDING, margin: -CAPTURE_PADDING } as const;
+
+// `PLAIN_ROOT`, filling the view around it along that view's main axis. A parent that lays its
+// children out in a row stretches the view around the root to its height, as it would the root
+// alone, and only a root that grows and shrinks takes that height on.
+//
+// A growing root is not free in a column. React Native keeps Yoga's legacy `StretchFlexBasis`
+// behaviour: a view of no set height, asked how high it wants to be up to the space there is,
+// becomes as high as that space when a child of it grows, where in CSS it would stay as high as
+// its content. The view around a growing root is therefore as high as its parent allows, and a
+// parent that centres it along a column has nothing left to centre.
+const FILLING_ROOT = { ...PLAIN_ROOT, flexGrow: 1, flexShrink: 1 } as const;
 
 /**
  * For the one child of a view that has no layout style: the child is then laid out as that view
- * is. It takes on the height the view is stretched to in a row, and in a column, where the view
- * is as high as the child, nothing changes.
+ * is, and takes on the height the view is stretched to in a row.
+ *
+ * Only for a view whose own height is set from outside, as a list's cell sets it. React Native
+ * keeps Yoga's legacy `StretchFlexBasis` behaviour, under which a view of no set height that is
+ * asked how high it wants to be becomes as high as the space there is when a child of it grows.
  */
 export const FILLS_PARENT = { flexGrow: 1, flexShrink: 1 } as const;
 
@@ -57,18 +63,26 @@ export const FILLS_PARENT = { flexGrow: 1, flexShrink: 1 } as const;
  * The outer view has no layout style of its own and lets touches through. Its opacity is only
  * ever 0 or 1, so Android never draws it through a layer of its own size, which would clip the
  * root's padding.
+ *
+ * The root has its padding and margin alone unless `grows` or `fills` is set. A root that grows
+ * makes the outer view as high as its parent allows, through the legacy `StretchFlexBasis`
+ * behaviour of Yoga that React Native keeps, so an element its parent centres along a column
+ * would stand at the start. It grows only where the element has to take the outer view's size on.
  */
 export function FxHiddenCaptureRoot({
   children,
   ref,
   hidden,
+  grows = false,
   fills = false,
 }: {
   children?: ReactNode;
   ref: Ref<ComponentRef<typeof View>>;
   /** A shared value: 1 hides the element. */
   hidden: { value: number };
-  /** The outer view gets `FILLS_PARENT`. Defaults to `false`. */
+  /** The root grows and shrinks to fill the outer view. Defaults to `false`. */
+  grows?: boolean;
+  /** The outer view gets `FILLS_PARENT`, and the root fills it. Defaults to `false`. */
   fills?: boolean;
 }): ReactNode {
   const style = useAnimatedStyle(() => {
@@ -77,7 +91,12 @@ export function FxHiddenCaptureRoot({
   }, [hidden]);
   return (
     <Animated.View pointerEvents="box-none" style={fills ? [FILLS_PARENT, style] : style}>
-      <View ref={ref} collapsable={false} pointerEvents="box-none" style={FILLING_ROOT}>
+      <View
+        ref={ref}
+        collapsable={false}
+        pointerEvents="box-none"
+        style={grows || fills ? FILLING_ROOT : PLAIN_ROOT}
+      >
         {children}
       </View>
     </Animated.View>

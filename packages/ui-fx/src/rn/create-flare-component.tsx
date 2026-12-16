@@ -207,6 +207,22 @@ function cornerRadiiOf(style: unknown): Record<string, unknown> {
   return radii;
 }
 
+const NOT_PRESSED = { pressed: false } as const;
+
+/**
+ * Whether `style`, once flattened, has a `flex` or `flexGrow` above 0: its element then takes on
+ * the size of the view around it. A pressable's style function is read as it is when not pressed.
+ */
+function flexes(style: unknown): boolean {
+  const own =
+    typeof style === 'function'
+      ? (style as (state: { pressed: boolean }) => unknown)(NOT_PRESSED)
+      : style;
+  const flat = StyleSheet.flatten(own as StyleProp<ViewStyle>);
+  if (flat == null) return false;
+  return Number(flat.flex) > 0 || Number(flat.flexGrow) > 0;
+}
+
 type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
 
 /**
@@ -504,12 +520,19 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
               />
             ),
           );
-    // Only under an FX host, so an app without one keeps the layout it has.
+    // Only under an FX host, so an app without one keeps the layout it has. The root grows only
+    // for an element that flexes: a growing root makes the view around it as high as its parent
+    // allows, which takes an element its parent centres along a column to the start.
     const rooted =
       driver === null || capture === null ? (
         element
       ) : (
-        <FxHiddenCaptureRoot ref={captureRoot} hidden={driver.hidden} fills={recycles}>
+        <FxHiddenCaptureRoot
+          ref={captureRoot}
+          hidden={driver.hidden}
+          grows={flexes(style)}
+          fills={recycles}
+        >
           {element}
         </FxHiddenCaptureRoot>
       );
@@ -566,10 +589,20 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * snapshot effect captures: it is `collapsable={false}`, lets touches through, and is larger than
  * `C` by the capture padding on every side, with a negative margin of the same size. A style that
  * places `C` against its parent, such as `flex` or `position: 'absolute'`, then places it against
- * that view. The outer one has no layout style and lets touches through; the inner one fills it.
- * It hides `C` until its enter plays and while a snapshot effect draws in its place, through an
- * opacity of 0, so the animated style's `opacity` is then the preset's alone. Without a host, and
- * on react-native-web, nothing is rendered around `C` and the animated style hides it.
+ * that view. The outer one has no layout style and lets touches through. It hides `C` until its
+ * enter plays and while a snapshot effect draws in its place, through an opacity of 0, so the
+ * animated style's `opacity` is then the preset's alone. Without a host, and on react-native-web,
+ * nothing is rendered around `C` and the animated style hides it.
+ *
+ * The inner view grows to fill the outer one only when `style`, flattened, has a `flex` or
+ * `flexGrow` above 0, and in the row of a recycling list; a pressable's `style` function is read
+ * as it is when not pressed. Otherwise the outer view is as large as `C`, and a parent that
+ * centres its children centres `C`. React Native keeps Yoga's legacy `StretchFlexBasis`
+ * behaviour, under which an inner view that grows makes the outer one as high as its parent
+ * allows, so `C` would stand at the start of a column that centres it. Two rare styles are not
+ * laid out as on a plain `View`: a percent `height` in a column that centres its children (`'50%'`
+ * of a parent 300 high gave 38 on Android, where a `View` gives 150), and `position: 'absolute'`
+ * with `top` and `bottom` in a row.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

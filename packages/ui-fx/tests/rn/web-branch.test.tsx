@@ -389,10 +389,19 @@ test('on the web a FlarePressable with a style function and a flip gets what the
 });
 
 test('on the web a style function reaches the pressable as it is while no preset sets an origin', () => {
-  const byPress = ({ pressed }: WebPressState) => ({ opacity: pressed ? 0.5 : 1 });
+  const states: WebPressState[] = [];
+  const byPress = (state: WebPressState) => {
+    states.push(state);
+    return { opacity: state.pressed ? 0.5 : 1 };
+  };
   const r = mount(<FlarePressable testID="pressable" style={byPress} enter={fade()} />);
   expect(rn.props(find(r, 'pressable')).style).toEqual({ opacity: 1 });
+  // The state is the pressable's own, so the function still hears of a hover and of focus.
+  expect(states.at(-1)).toEqual({ hovered: false, focused: false, pressed: false });
 
   fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
   expect(rn.props(find(r, 'pressable')).style).toEqual({ opacity: 0.5 });
+  expect(states.at(-1)).toEqual({ hovered: false, focused: false, pressed: true });
+  // The wrapper never calls the function itself, with a state of `pressed` alone.
+  expect(states.filter((state) => !('hovered' in state && 'focused' in state))).toEqual([]);
 });

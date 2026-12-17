@@ -730,23 +730,67 @@ describe('checkpoints', () => {
     return times;
   };
 
+  /**
+   * Times from `life` to 0, as a rewind asks for them: the first is the end of the life, so a
+   * fresh run takes every checkpoint in that one call.
+   */
+  const timesBackFrom = (life: number): number[] => {
+    const times: number[] = [];
+    for (let t = life; t >= 0; t -= 0.0111) times.push(t);
+    times.push(0);
+    return times;
+  };
+
+  /**
+   * The poses of the first `count` pieces of `run` at `times`, in that order, that are not those
+   * of `reference` stepped from the release, and how many of the poses compared are on the floor.
+   */
+  const comparedWith = (
+    reference: Built,
+    run: Built,
+    count: number,
+    times: readonly number[],
+  ): { different: string[]; onFloor: number } => {
+    const want = newPose();
+    const got = newPose();
+    const different: string[] = [];
+    let onFloor = 0;
+    for (let i = 0; i < count; i++) {
+      for (const tau of times) {
+        releasePoseInto(reference.state, i, tau, reference.phys, want);
+        collidePoseInto(run.state, i, tau, run.phys, got);
+        if (
+          !Object.is(got.x, want.x) ||
+          !Object.is(got.y, want.y) ||
+          !Object.is(got.rotation, want.rotation)
+        ) {
+          different.push(`piece ${i} at ${tau} with ${keptBy(run)} checkpoints`);
+        }
+        if (want.y === H) onFloor++;
+      }
+    }
+    return { different, onFloor };
+  };
+
   // A life that 64 checkpoints of 16 steps cover, and one that they do not.
   const lives = [
     { life: 3, kept: [22, 7, 0], spacing: [16, 16, 0] },
     { life: 12, kept: [64, 7, 0], spacing: [23, 16, 0] },
   ];
+  const orders = [
+    { order: 'at any time in any order', timesOf: timesWithin },
+    { order: 'backward from the end of the life on a fresh run', timesOf: timesBackFrom },
+  ];
   const cases = (['floor', 'bounds'] as const).flatMap((collide) =>
-    lives.map((each) => ({ collide, ...each })),
+    lives.flatMap((each) => orders.map((asked) => ({ collide, ...each, ...asked }))),
   );
 
-  for (const { collide, life, kept, spacing } of cases) {
-    test(`'${collide}' poses of a ${life} s life equal those stepped from the release, at any time in any order`, () => {
+  for (const { collide, life, kept, spacing, order, timesOf } of cases) {
+    test(`'${collide}' poses of a ${life} s life equal those stepped from the release, ${order}`, () => {
       const p = shatter({ physics: { collide }, life: { lifetime: life, lifetimeVariance: 0 } });
       const reference = built(p);
       const count = Math.min(reference.count, 12);
-      const times = timesWithin(life);
-      const want = newPose();
-      const got = newPose();
+      const times = timesOf(life);
       // Checkpoints for the whole life, for the first third of it, and none.
       const runs = [
         checkpointed(reference, collide, life),
@@ -759,24 +803,47 @@ describe('checkpoints', () => {
       const different: string[] = [];
       let onFloor = 0;
       for (const run of runs) {
-        for (let i = 0; i < count; i++) {
-          for (const tau of times) {
-            releasePoseInto(reference.state, i, tau, reference.phys, want);
-            collidePoseInto(run.state, i, tau, run.phys, got);
-            if (
-              !Object.is(got.x, want.x) ||
-              !Object.is(got.y, want.y) ||
-              !Object.is(got.rotation, want.rotation)
-            ) {
-              different.push(`piece ${i} at ${tau} with ${keptBy(run)} checkpoints`);
-            }
-            if (want.y === H) onFloor++;
-          }
-        }
+        const compared = comparedWith(reference, run, count, times);
+        different.push(...compared.different);
+        onFloor += compared.onFloor;
       }
       expect(different).toEqual([]);
       // The pieces do land, so the steps compared include contacts.
       expect(onFloor).toBeGreaterThan(times.length);
     });
   }
+
+  // `initCollisionInto` takes a buffer of any length from a direct caller, so one may end a few
+  // floats past its last checkpoint. Those floats are no checkpoint, for the pose either.
+  test.each([1, 2, 3, 4, 5])(
+    'a run with %i floats per piece more than its checkpoints need gives the same poses',
+    (spare) => {
+      const p = shatter({
+        physics: { collide: 'floor' },
+        life: { lifetime: 3, lifetimeVariance: 0 },
+      });
+      const reference = built(p);
+      const count = Math.min(reference.count, 12);
+      // Checkpoints for the first second of three, so the run is stepped past the last of them.
+      const exact =
+        checkpointedStateLength(reference.count, 'floor', 1) -
+        fragmentStateLength(reference.count, 'floor');
+      // A single piece with the spare floats, and every piece with as many each.
+      const one = dropped('floor', 100, 50, 120, 0, 2);
+      const runs = [
+        { from: one, run: withRoom(one, 'floor', 2 + 7 * CHECKPOINT_STRIDE + spare), pieces: 1 },
+        {
+          from: reference,
+          run: withRoom(reference, 'floor', exact + spare * reference.count),
+          pieces: count,
+        },
+      ];
+      for (const { from, run, pieces } of runs) {
+        expect(keptBy(run)).toBe(7);
+        expect(spacingOf(run)).toBe(16);
+        expect(comparedWith(from, run, pieces, timesBackFrom(3)).different).toEqual([]);
+        expect(comparedWith(from, run, pieces, timesWithin(3)).different).toEqual([]);
+      }
+    },
+  );
 });

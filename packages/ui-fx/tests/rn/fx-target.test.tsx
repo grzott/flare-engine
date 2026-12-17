@@ -486,6 +486,64 @@ test.each<{ name: string; style: StyleProp<ViewStyle>; moved: ViewStyle; kept: V
   });
 });
 
+// Each key the outer view of a placed element takes, one by one.
+const EVERY_PLACING_KEY: ViewStyle = {
+  flex: 1,
+  flexGrow: 2,
+  flexShrink: 3,
+  flexBasis: 4,
+  alignSelf: 'flex-end',
+  position: 'relative',
+  top: 5,
+  right: 6,
+  bottom: 7,
+  left: 8,
+  start: 9,
+  end: 10,
+  inset: 11,
+  insetBlock: 12,
+  insetBlockStart: 13,
+  insetBlockEnd: 14,
+  insetInline: 15,
+  insetInlineStart: 16,
+  insetInlineEnd: 17,
+  width: 18,
+  height: 19,
+  minWidth: 20,
+  minHeight: 21,
+  maxWidth: 22,
+  maxHeight: 23,
+  margin: 24,
+  marginTop: 25,
+  marginRight: 26,
+  marginBottom: 27,
+  marginLeft: 28,
+  marginStart: 29,
+  marginEnd: 30,
+  marginHorizontal: 31,
+  marginVertical: 32,
+  marginBlock: 33,
+  marginBlockStart: 34,
+  marginBlockEnd: 35,
+  marginInline: 36,
+  marginInlineStart: 37,
+  marginInlineEnd: 38,
+  aspectRatio: 2,
+  zIndex: 3,
+  display: 'flex',
+};
+
+test('under a host every placing key of a placed element is on the outer view, and none on the element', () => {
+  const look = { backgroundColor: 'red', overflow: 'hidden' } as const;
+  const r = mount(underHost(<FlareView testID="box" style={[look, EVERY_PLACING_KEY]} />));
+  const views = viewsOf(r, 'box');
+
+  expect(views.outer).toEqual(EVERY_PLACING_KEY);
+  expect(views.root).toEqual(GROWING_ROOT);
+  // `flexGrow` and `flexShrink` here are the element's fill of the root, not the caller's 2 and 3.
+  expect(views.element).toEqual({ ...look, ...FILLS });
+});
+
 test('the three views follow an element that starts and stops being placed', () => {
   const fixed = { height: 50, backgroundColor: 'red' };
   const flexing = { flex: 1, backgroundColor: 'red' };

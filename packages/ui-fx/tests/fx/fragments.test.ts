@@ -238,6 +238,21 @@ describe('createFragmentRun', () => {
     expect(landed).toBeGreaterThan(0);
   });
 
+  test('a colliding run spaces its checkpoints for its longest life, the variance included', () => {
+    const p = shatter({
+      physics: { collide: 'floor' },
+      life: { lifetime: 10, lifetimeVariance: 0.25 },
+    });
+    const run = createFragmentRun(p, mesh, 100, 40, -1, null);
+    // The longest life is 12.5 s, 1,500 steps: more than 64 checkpoints of 16 steps cover.
+    const block = fragmentStateLength(mesh.count, 'floor');
+    expect(run.state).toHaveLength(block + 1 + mesh.count * (1 + 64 * 6));
+    // The first float of the checkpoint block is the spacing: 1,500 / 65 rounded down, and one
+    // more. The lifetime alone, 1,200 steps, would give 19, and 64 checkpoints 19 steps apart end
+    // 284 steps before the longest life does.
+    expect(run.state[block]).toBe(24);
+  });
+
   test('the state of 3,000 colliding pieces living up to 60 seconds stays under 5 MB', () => {
     const p = disintegrate({
       fragment: { pattern: 'grid', count: 3000 },

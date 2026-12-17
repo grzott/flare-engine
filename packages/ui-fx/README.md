@@ -400,12 +400,46 @@ decides how:
   draws only the shadow. A pressable's `style` function is read as it is when not pressed. The
   host's children are clipped by its own `overflow` already. A style that starts or stops
   clipping so while the element is mounted may leave the `filter` or the overlay colour it had.
-- **Tried on a device:** a shadow colour other than black on an overlaid host, a blue one, which
-  blended as it should. **Not tried on a device:** the `filter` and the shadow overlay of a host
-  that clips inside a border.
+- **A coloured shadow starts black on a host that clips inside a border.** A `filter` darkens a
+  view with its children, and the shadow overlay is a child, so the `filter` darkens the shadow
+  too. On an overlaid host the shadow is over the darkened colour. With the default black shadow
+  the two look the same; with another colour they do not, until the `emerge` ends.
 
-React DOM and react-native-web are not affected: there the element darkens through a CSS `filter`,
-which does not clip.
+Tried on a Pixel 7 with React Native 0.88.1, on 2026-12-17. On a host that clips inside a border
+the border went from black to its colour with the rest of the box, and with the default black
+shadow the inside had the colour of an overlaid host to within 2 of 255. A shadow colour other than
+black, a blue one, blended as it should on an overlaid host. The colour of the inside during
+`emerge({ duration: 3, shadow: { opacity: 1, color: '#1565ff' } })`:
+
+| Time after the start | Overlaid host | Host that clips inside a border |
+|---|---|---|
+| Start | (18, 85, 218) | (0, 0, 0) |
+| 1 s | (40, 78, 140) | (32, 38, 42) |
+| 2 s | (155, 144, 90) | (153, 137, 77) |
+| End | the same | the same |
+
+React DOM and react-native-web do not clip: there the element darkens through a CSS `filter`, which
+leaves what overhangs it. The shadow overlay is a child of the element there too, and a CSS
+`filter` darkens an element with its children. So on the web a coloured shadow starts black on
+every host, with or without a border and `overflow: 'hidden'`. The shadow colour does show, but
+only as the box brightens.
+
+Tried on 2026-12-17 on `main` at `4e98da01`, with Playwright 1.65.2 on Windows: Chromium
+159.0.8154.6, Firefox 159.0 and WebKit 27.2, each with `FlareDiv` on React DOM and `FlareView` on
+react-native-web. The preset was the same `emerge`, on a box of `#f4a52a`, with the animations
+paused and set to each time. The two fixtures gave the same colours, and the three engines agree to
+within 1 of 255. The shadow on the web is a gradient that crosses the box, so the table has two
+points. A box without a border, in Chromium, with the blue shadow and with a black one:
+
+| Time after the start | Middle, blue shadow | Middle, black shadow | Far corner, blue shadow | Far corner, black shadow |
+|---|---|---|---|---|
+| Start | (0, 0, 0) | (0, 0, 0) | (0, 0, 0) | (0, 0, 0) |
+| 1 s | (1, 5, 12) | (0, 0, 0) | (1, 5, 12) | (0, 0, 0) |
+| 1.5 s | (33, 37, 47) | (30, 20, 5) | (6, 29, 73) | (0, 0, 0) |
+| 2 s | (128, 86, 22) | (128, 86, 22) | (22, 56, 123) | (12, 8, 2) |
+| End | (244, 165, 42) | (244, 165, 42) | (244, 165, 42) | (244, 165, 42) |
+
+A box with a border and `overflow: 'hidden'` starts black the same way.
 
 ### Observed on the web
 

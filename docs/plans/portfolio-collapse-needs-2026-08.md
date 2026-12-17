@@ -188,8 +188,9 @@ a deep stack the sequential-impulse solver can push a body through a static floo
 free-falls forever, never settles, and forces the full 480-frame bake.
 
 Conditions where it was observed: up to 60 dynamic bodies (`maxPieces ?? 60`), pixel-scale extents,
-`gravity = 2200 px/s²`, `iterations: 10`, `dt = 1/120`, piled several deep against a static floor of
-half-extent 100.
+`gravity = 2200 px/s²`, `iterations: 10`, `dt = 1/120`, piled several deep against a static floor defined as
+`half: { x: w * 2, y: t / 2 }` — `t / 2` is 100, the floor's **y** half-extent — with confining walls
+at x = 0 and x = w and the scene centred at x = w / 2.
 
 This is consistent with the documented v1 limits — no CCD, brute-force all-pairs broadphase — but
 tunnelling *at rest in a stack* is different from tunnelling at high velocity, and worth a look.

@@ -1042,7 +1042,8 @@ Composable Skia RuntimeEffect pipeline: vignette, bloom, CRT, chromatic aberrati
 
 | API | Description |
 | --- | --- |
-| `captureScreenshot(source, options?): Screenshot \| null` | `source.makeImageSnapshot()` → `SkiaImageLike`. Tries `encodeToBytes` first, falls back to `encodeToBase64`. Returns `{ bytes, base64, format, width, height }` with both encodings always populated. |
+| `captureScreenshotAsync(source, options?): Promise<Screenshot \| null>` | `source.makeImageSnapshot()` → `AsyncSkiaImageLike`, whose `encodeToBytes` and `encodeToBase64` return a value (react-native-skia 2.x) or a promise of it (3.x). Awaits `encodeToBytes`, then `encodeToBase64`, and derives whichever encoding is missing from the other. Resolves to `{ bytes, base64, format, width, height }` with both encodings populated, or to `null` when there is no image or no encoder gives a result. Rejects when an encoder throws or rejects. `source` is an `AsyncCaptureSource`; every `CaptureSource` is one. |
+| `captureScreenshot(source, options?): Screenshot \| null` | **Deprecated** — use `captureScreenshotAsync`; removal is planned for the minor that moves Flare to react-native-skia 3. The same capture with encoders that return their value at once (`SkiaImageLike`). |
 | `ImageFormat` / `CaptureOptions` | `'png'` (default) or `'jpeg'`; JPEG `quality` defaults to 90. |
 | `bytesToBase64` / `base64ToBytes` | Platform-agnostic binary-safe codecs used internally and exported for host apps. |
 | `ShareManager` | `.register(transport)` then `.share(payload)`. Picks the first transport whose `canShare(payload)` returns true. Returns `{ dispatched, via: 'web-share' \| 'web-clipboard' \| 'native' \| 'noop' }`. |

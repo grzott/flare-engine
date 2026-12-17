@@ -312,9 +312,9 @@
       "measuredAt": "2026-11-16"
     },
     "@flare-engine/share": {
-      "ceiling": 17973,
-      "measured": 16339,
-      "measuredAt": "2026-11-12"
+      "ceiling": 19795,
+      "measured": 17995,
+      "measuredAt": "2026-12-17"
     },
     "@flare-engine/simulation": {
       "ceiling": 45593,
@@ -589,6 +589,10 @@
     {
       "date": "2026-12-17",
       "reason": "Issue #512: audio ceiling raised 37750 -> 46285 B (measured 42077 x1.1), pending the owner's approval of the PR. PlaySFXOptions gains offset, Music.play gains an optional offset argument, Music gains a position getter that follows the context clock and the rates set through setRate, and AudioBufferSourceNodeLike.start gains an optional offset parameter. audio-manager.ts, music.ts and sfx-pool.ts together go 22547 -> 27623 B raw, TSDoc included, and README.md 5434 -> 6646 B. The tarball ships the sources in index.mjs, index.js and both source maps, and the TSDoc again in both declaration files. Main was not packed in this tree: the 7759 B of growth is against the 34318 B recorded on 2026-12-16, and no commit has touched packages/audio since that one. Each source map is now 43512 B raw, larger than the 32 KB back-reference window of the tarball's one gzip stream, the effect the 2026-12-16 entry measured; its share of this growth is not measured here. packages/audio is in no counter scenario and no counter changed. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-17",
+      "reason": "Issue #834: share ceiling raised 17973 -> 19795 B (measured 17995 x1.1), pending the owner's approval of the PR. capture.ts gains captureScreenshotAsync and the AsyncSkiaImageLike and AsyncCaptureSource types: the same capture as captureScreenshot with each encoder's result awaited, so an encoder may return its value or a promise of it. Both forms end in one shared private helper, captureScreenshot is marked @deprecated, and the README's intro and usage snippet name the async form. Main was not packed in this tree: this change is 22 B over the old ceiling, and how much of the 1656 B above the 16339 B recorded on 2026-11-12 it accounts for is not measured here. packages/share is in no counter scenario and no counter changed. Added behaviour, not a regression."
     }
   ]
 }

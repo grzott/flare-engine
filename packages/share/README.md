@@ -1,6 +1,6 @@
 # @flare-engine/share
 
-Cross-platform screenshot capture (Skia `makeImageSnapshot`) + share-sheet orchestration with pluggable transports. `captureScreenshot(source, opts?)` returns `{ bytes, base64, format, width, height }`. `ShareManager` cascades through registered transports — first one whose `canShare(payload)` returns true wins. Built-in transports cover Web Share API, Web Clipboard fallback, native RN `Share`, and `expo-sharing` (image files, for Android screenshots). `createScreenshotScene` wires a one-shot capture scene for store-asset workflows.
+Cross-platform screenshot capture (Skia `makeImageSnapshot`) + share-sheet orchestration with pluggable transports. `captureScreenshotAsync(source, opts?)` resolves to `{ bytes, base64, format, width, height }`; the image's encoders may return a value (react-native-skia 2.x) or a promise (3.x). The synchronous `captureScreenshot` is deprecated. `ShareManager` cascades through registered transports — first one whose `canShare(payload)` returns true wins. Built-in transports cover Web Share API, Web Clipboard fallback, native RN `Share`, and `expo-sharing` (image files, for Android screenshots). `createScreenshotScene` wires a one-shot capture scene for store-asset workflows.
 
 ## Install
 
@@ -12,13 +12,13 @@ bun add @flare-engine/share
 
 ```ts
 import { Share } from 'react-native';
-import { captureScreenshot, ShareManager, createNativeShareTransport,
+import { captureScreenshotAsync, ShareManager, createNativeShareTransport,
          createWebShareTransport, createWebClipboardTransport } from '@flare-engine/share';
 import type { CaptureSource } from '@flare-engine/share';
 
 declare const source: CaptureSource;
 
-const shot = captureScreenshot(source, { format: 'png' });
+const shot = await captureScreenshotAsync(source, { format: 'png' });
 
 const share = new ShareManager()
   .register(createNativeShareTransport(Share))

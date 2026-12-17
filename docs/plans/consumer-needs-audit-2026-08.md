@@ -26,11 +26,18 @@ The portfolio's only correctness item. Both skeptics reproduced independently ag
 - A sweep of 17 configurations — depth n=5/12/20/30/45/60 at 10 iterations, plus n=60 at
   iterations 5/10/20/40/80 — produced **zero** bodies through the floor.
 - Instrumenting every crossing of the floor-top plane: 53 of 60 pieces did end below the floor line,
-  and **all 53 had |center.x| >= 107.0 when they crossed, against a floor half-extent of 100.** They
-  fell past the *end* of the floor, not through its face.
+  and **all 53 had |center.x| >= 107.0 when they crossed, against the reproduction's floor, which was
+  built with an x half-extent of 100.** They fell past the *end* of that floor, not through its face.
+
+**Correction (consumer's 0.3.1 integration audit of 2026-08-28, section T6):** the reproduction's
+floor was not the consumer's. The consumer defines its floor as `half: { x: w * 2, y: t / 2 }`; the
+100 the needs doc quoted is `t / 2`, the **y** half-extent. With confining walls at x = 0 and x = w
+and the scene centred at x = w / 2, debris there cannot fall past the end of the floor, so that
+escape route explains the reproduction's 53 pieces and nothing in the consumer.
 
 The doc set its own pass/fail — "If no, it is a solver bug and this is a reproduction." The answer is
-no. The consumer's floor is narrower than its debris spread. **Answer the consumer; ship no engine code.**
+still no: nothing crossed the floor's face at these parameters. **Answer the consumer; ship no engine
+code.**
 
 ### PT-10.1 UI packages under a test runner — contract, not defect
 

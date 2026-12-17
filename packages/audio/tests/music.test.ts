@@ -9,6 +9,11 @@ import {
   type RecordingContext,
   type RecordingContextOptions,
 } from './support/audio-mocks.js';
+import {
+  createTimelineContext,
+  type TimelineContext,
+  type TimelineContextOptions,
+} from './support/timeline-mocks.js';
 
 /** A connected player with nothing registered. */
 function connectedMusic(): Music {
@@ -1197,3 +1202,126 @@ describe('Music setRate and setVolume', () => {
     expect(music.playing).toBe('b');
   });
 });
+
+describe.each(['web', 'native'] as const)(
+  'Music position after a rate change, %s params',
+  (mode) => {
+    const NOW = 10;
+    // Every source starts at this rate, so that no rate in these tests is 1.
+    const OWN_RATE = 1.5;
+
+    function createMusic(options: Pick<TimelineContextOptions, 'playbackRate'> = {}): {
+      rig: TimelineContext;
+      music: Music;
+    } {
+      const rig = createTimelineContext({ mode, currentTime: NOW, rate: OWN_RATE, ...options });
+      const music = new Music();
+      music.connect(rig.ctx, rig.output);
+      music.register('a', mockBuffer(100));
+      music.register('b', mockBuffer(100));
+      return { rig, music };
+    }
+
+    it('setRate without a ramp ends a ramp that still runs: position follows the new rate at once', () => {
+      const { rig, music } = createMusic();
+      music.play('a', false);
+      music.setRate(3, 2);
+      rig.advance(1);
+      // One second at a rate that rose from 1.5 to 2.25.
+      expect(music.position).toBeCloseTo(1.875, 9);
+
+      music.setRate(0.5);
+      expect(music.position).toBeCloseTo(1.875, 9);
+      rig.advance(0.5);
+      expect(music.position).toBeCloseTo(1.875 + 0.25, 9);
+      // Past the end the ramp had.
+      rig.advance(1.5);
+      expect(music.position).toBeCloseTo(1.875 + 1, 9);
+      expect(rig.sources[0]?.playbackRate?.value).toBeCloseTo(0.5, 9);
+    });
+
+    it('setRate with a ramp ends a ramp that still runs: position follows the new ramp from the rate reached', () => {
+      const { rig, music } = createMusic();
+      music.play('a', false);
+      music.setRate(3, 2);
+      rig.advance(1);
+
+      music.setRate(0.5, 1);
+      rig.advance(0.5);
+      // Half a second at a rate that fell from 2.25 to 1.375.
+      expect(music.position).toBeCloseTo(1.875 + 0.90625, 9);
+      rig.advance(0.5);
+      expect(music.position).toBeCloseTo(1.875 + 1.375, 9);
+      rig.advance(1);
+      expect(music.position).toBeCloseTo(1.875 + 1.375 + 0.5, 9);
+      expect(rig.sources[0]?.playbackRate?.value).toBeCloseTo(0.5, 9);
+    });
+
+    it('play of a new track during the rate ramp of the last one: position follows the new track at its own rate', () => {
+      const { rig, music } = createMusic();
+      music.play('a', false);
+      music.setRate(2);
+      music.setRate(3, 4);
+      rig.advance(1);
+      expect(music.position).toBeCloseTo(2.125, 9);
+
+      music.play('b', false, 2);
+      expect(music.position).toBe(2);
+      rig.advance(2);
+      expect(music.position).toBeCloseTo(2 + 2 * OWN_RATE, 9);
+      // Past the end the ramp of the last track had.
+      rig.advance(2);
+      expect(music.position).toBeCloseTo(2 + 4 * OWN_RATE, 9);
+    });
+
+    it.each([
+      ['0', 0],
+      ['NaN', Number.NaN],
+      ['Infinity', Number.POSITIVE_INFINITY],
+    ])(
+      'setRate with a rampSeconds of %s changes the rate at once: position follows no ramp',
+      (_label, rampSeconds) => {
+        const { rig, music } = createMusic();
+        music.play('a', false);
+        rig.advance(1);
+        expect(music.position).toBeCloseTo(OWN_RATE, 9);
+
+        music.setRate(2.5, rampSeconds);
+        rig.advance(1);
+        expect(rig.sources[0]?.playbackRate?.value).toBeCloseTo(2.5, 9);
+        expect(music.position).toBeCloseTo(OWN_RATE + 2.5, 9);
+        rig.advance(2);
+        expect(music.position).toBeCloseTo(OWN_RATE + 7.5, 9);
+      },
+    );
+
+    it('setRate with a ramp on a playbackRate that has only value changes the rate at once: position follows no ramp', () => {
+      const { rig, music } = createMusic({ playbackRate: 'value' });
+      music.play('a', false);
+      rig.advance(1);
+
+      music.setRate(2.5, 2);
+      expect(rig.sources[0]?.playbackRate?.value).toBe(2.5);
+      rig.advance(1);
+      expect(music.position).toBeCloseTo(OWN_RATE + 2.5, 9);
+      rig.advance(2);
+      expect(music.position).toBeCloseTo(OWN_RATE + 7.5, 9);
+    });
+
+    it.each([
+      ['looping', true],
+      ['not looping', false],
+    ])('position of a %s track whose buffer has a duration of 0 is 0', (_label, loop) => {
+      const { rig, music } = createMusic();
+      music.register('empty', mockBuffer(0));
+      music.play('empty', loop, 3);
+      expect(music.position).toBe(0);
+      rig.advance(1);
+      expect(music.position).toBe(0);
+
+      music.setRate(2.5, 2);
+      rig.advance(1);
+      expect(music.position).toBe(0);
+    });
+  },
+);

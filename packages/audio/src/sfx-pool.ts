@@ -4,7 +4,7 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
+import { clampOffset, isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
 
 /** Options for playing a sound effect. */
 export interface PlaySFXOptions {
@@ -16,6 +16,13 @@ export interface PlaySFXOptions {
   loop?: boolean;
   /** Seconds to wait before starting, on the context clock. Default: 0 (start at once). Non-finite or non-positive values start at once. */
   delay?: number;
+  /**
+   * Seconds into the buffer at which playback starts. Default: 0 (the beginning).
+   * `NaN` and negative values start at the beginning. A value past the buffer's end is
+   * clamped to its `duration`, with `loop` too: without `loop` nothing is left to play
+   * and the voice ends at once.
+   */
+  offset?: number;
 }
 
 /** A handle to a playing SFX instance. */
@@ -135,6 +142,7 @@ export class SFXPool {
       delay !== undefined && Number.isFinite(delay) && delay > 0
         ? ctx.currentTime + delay
         : undefined;
+    const offset = clampOffset(opts?.offset, buffer);
 
     const entry: ActiveSource = { name, source: null, gain, rate: opts?.rate };
 
@@ -144,7 +152,7 @@ export class SFXPool {
       created.then(
         (source) => {
           if (this.active.includes(entry)) {
-            this.begin(entry, source, buffer, output, loop, when);
+            this.begin(entry, source, buffer, output, loop, when, offset);
           }
         },
         () => {
@@ -152,7 +160,7 @@ export class SFXPool {
         },
       );
     } else {
-      this.begin(entry, created, buffer, output, loop, when);
+      this.begin(entry, created, buffer, output, loop, when, offset);
       this.active.push(entry);
     }
 
@@ -195,6 +203,7 @@ export class SFXPool {
     output: GainNodeLike,
     loop: boolean,
     when: number | undefined,
+    offset: number,
   ): void {
     source.buffer = buffer;
     source.loop = loop;
@@ -212,7 +221,10 @@ export class SFXPool {
     // Clean up when playback ends
     setSourceEndHandler(source, () => this.release(entry));
 
-    if (when === undefined) {
+    if (offset > 0) {
+      // A `when` of 0 starts at once, as Web Audio defines it.
+      source.start(when ?? 0, offset);
+    } else if (when === undefined) {
       source.start();
     } else {
       source.start(when);

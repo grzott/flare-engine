@@ -737,6 +737,198 @@ describe('Music with sources whose stop() throws', () => {
   });
 });
 
+describe('Music play offset and position', () => {
+  const NOW = 10;
+  const DURATION = 8;
+
+  function createMusic(options: Pick<RecordingContextOptions, 'playbackRate' | 'deferred'> = {}): {
+    rig: RecordingContext;
+    music: Music;
+  } {
+    const rig = createRecordingContext({ currentTime: NOW, ...options });
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    music.register('a', mockBuffer(DURATION));
+    music.register('b', mockBuffer(DURATION));
+    return { rig, music };
+  }
+
+  it('play starts the track at once, offset seconds into its buffer', () => {
+    const { rig, music } = createMusic();
+    music.play('a', true, 2.5);
+
+    expect(rig.starts).toEqual([{ args: [0, 2.5], loop: true }]);
+  });
+
+  it.each([
+    ['omitted', undefined],
+    ['zero', 0],
+    ['negative', -1],
+    ['NaN', Number.NaN],
+  ])('play calls start with no argument when offset is %s', (_label, offset) => {
+    const { rig, music } = createMusic();
+    music.play('a', true, offset);
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[]]);
+    expect(music.position).toBe(0);
+  });
+
+  it('play clamps an offset past the end to the buffer duration, looping or not', () => {
+    const { rig, music } = createMusic();
+    music.play('a', false, 99);
+    expect(music.position).toBe(DURATION);
+    music.play('a', true, Number.POSITIVE_INFINITY);
+    // A looping track wraps there, so it reads as the beginning.
+    expect(music.position).toBe(0);
+
+    expect(rig.starts.map((start) => start.args)).toEqual([
+      [0, DURATION],
+      [0, DURATION],
+    ]);
+  });
+
+  it('play sets no upper bound when the buffer duration is not a finite number', () => {
+    const { rig, music } = createMusic();
+    music.register('odd', mockBuffer(Number.NaN));
+    music.play('odd', true, 99);
+    rig.now = NOW + 1;
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[0, 99]]);
+    expect(music.position).toBe(100);
+  });
+
+  it('position is 0 when nothing plays', () => {
+    expect(new Music().position).toBe(0);
+    expect(createMusic().music.position).toBe(0);
+  });
+
+  it('position follows the context clock from the start offset', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    rig.now = NOW + 1.5;
+    expect(music.position).toBe(1.5);
+
+    music.play('a', true, 2.5);
+    expect(music.position).toBe(2.5);
+    rig.now += 1.25;
+    expect(music.position).toBe(3.75);
+  });
+
+  it('position of a looping track wraps at the buffer duration', () => {
+    const { rig, music } = createMusic();
+    music.play('a', true, 6);
+    rig.now = NOW + 3;
+    expect(music.position).toBe(1);
+    rig.now = NOW + 2 + 2 * DURATION + 0.5;
+    expect(music.position).toBe(0.5);
+  });
+
+  it('position of a track that does not loop stays at the duration until it ends', () => {
+    const { rig, music } = createMusic();
+    music.play('a', false, 6);
+    rig.now = NOW + 3;
+    expect(music.position).toBe(DURATION);
+
+    const source = rig.sources[0];
+    source?.onended?.call(source, undefined);
+    expect(music.position).toBe(0);
+  });
+
+  it('a stopped track resumes at the position read before stop', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    rig.now = NOW + 3.25;
+
+    const name = music.playing;
+    const position = music.position;
+    music.stop();
+    expect(position).toBe(3.25);
+    expect(music.position).toBe(0);
+
+    rig.now = NOW + 60;
+    if (name) music.play(name, true, position);
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[], [0, 3.25]]);
+    expect(music.playing).toBe('a');
+    expect(music.position).toBe(3.25);
+    rig.now += 1;
+    expect(music.position).toBe(4.25);
+  });
+
+  it('position after crossfadeTo is that of the track fading in', () => {
+    const { rig, music } = createMusic();
+    music.play('a', true, 2);
+    rig.now = NOW + 3;
+    music.crossfadeTo('b', 1);
+    expect(rig.starts.map((start) => start.args)).toEqual([[0, 2], []]);
+    expect(music.position).toBe(0);
+    rig.now += 0.5;
+    expect(music.position).toBe(0.5);
+  });
+
+  it('position counts a rate set without a ramp from the moment it is set', () => {
+    const { rig, music } = createMusic({ playbackRate: true });
+    music.play('a');
+    rig.now = NOW + 2;
+    music.setRate(2);
+    expect(music.position).toBe(2);
+    rig.now = NOW + 3;
+    expect(music.position).toBe(4);
+    music.setRate(0.5);
+    rig.now = NOW + 5;
+    expect(music.position).toBe(5);
+  });
+
+  it('position follows a rate ramp, during it and after it', () => {
+    const { rig, music } = createMusic({ playbackRate: true });
+    music.play('a', false);
+    rig.now = NOW + 2;
+    music.setRate(2, 2);
+    rig.now = NOW + 3;
+    // One second at a rate that rose from 1 to 1.5.
+    expect(music.position).toBe(2 + 1.25);
+    rig.now = NOW + 4;
+    expect(music.position).toBe(2 + 3);
+    rig.now = NOW + 5;
+    expect(music.position).toBe(2 + 3 + 2);
+  });
+
+  it('position keeps a part-played ramp when a later setRate ends it', () => {
+    const { rig, music } = createMusic({ playbackRate: true });
+    music.play('a', false);
+    music.setRate(2, 2);
+    rig.now = NOW + 1;
+    music.setRate(1);
+    expect(music.position).toBe(1.25);
+    rig.now = NOW + 2;
+    expect(music.position).toBe(2.25);
+  });
+
+  it('position advances at rate 1 when the node has no playbackRate param', () => {
+    const { rig, music } = createMusic();
+    music.play('a');
+    music.setRate(2);
+    rig.now = NOW + 2;
+    expect(music.position).toBe(2);
+  });
+
+  it('async source: position is the start offset until the source resolves, then counts from there', async () => {
+    const { rig, music } = createMusic({ deferred: true, playbackRate: true });
+    music.play('a', true, 2.5);
+    music.setRate(2);
+    rig.now = NOW + 2;
+    expect(music.position).toBe(2.5);
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[0, 2.5]]);
+    expect(music.position).toBe(2.5);
+    rig.now = NOW + 3;
+    expect(music.position).toBe(4.5);
+  });
+});
+
 describe('Music setRate and setVolume', () => {
   const NOW = 10;
 

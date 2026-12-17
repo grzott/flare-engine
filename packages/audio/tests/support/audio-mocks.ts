@@ -7,8 +7,8 @@ import type {
   GainNodeLike,
 } from '../../src/audio-manager.js';
 
-export function mockBuffer(): AudioBufferLike {
-  return { duration: 1, numberOfChannels: 1, sampleRate: 44100, length: 44100 };
+export function mockBuffer(duration = 1): AudioBufferLike {
+  return { duration, numberOfChannels: 1, sampleRate: 44100, length: 44100 * duration };
 }
 
 /** Lets settled promises run their callbacks. */
@@ -57,7 +57,7 @@ export interface RecordingContext {
   /** One per `createBufferSource` call of a deferred context, in creation order. */
   pending: { resolve(): void; reject(reason: unknown): void }[];
   /** One per `start` call: its argument list, so a bare `start()` is told apart from `start(undefined)`, and the node's `loop` at that moment. */
-  starts: { args: [when?: number]; loop: boolean }[];
+  starts: { args: [when?: number, offset?: number]; loop: boolean }[];
   /** One per `stop` call: its argument list. */
   stops: [when?: number][];
   /** What each node was connected to, in call order. */
@@ -146,7 +146,7 @@ export function createRecordingContext(options: RecordingContextOptions = {}): R
       disconnect() {
         rig.log.push(`${label}.disconnect()`);
       },
-      start(...args: [when?: number]) {
+      start(...args: [when?: number, offset?: number]) {
         rig.starts.push({ args, loop: node.loop });
         rig.log.push(`${label}.start(${args.join(',')})`);
       },

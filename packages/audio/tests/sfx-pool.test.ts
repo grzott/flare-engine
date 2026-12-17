@@ -312,6 +312,81 @@ describe('SFXPool', () => {
   });
 });
 
+describe('SFXPool play offset', () => {
+  function createPool(): { pool: SFXPool; rig: RecordingContext } {
+    const rig = createRecordingContext({ currentTime: 2 });
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer(4));
+    return { pool, rig };
+  }
+
+  it('starts at once, offset seconds into the buffer', () => {
+    const { pool, rig } = createPool();
+    pool.play('a', { offset: 0.25 });
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[0, 0.25]]);
+  });
+
+  it('passes both the scheduled time and the offset when delay is set too', () => {
+    const { pool, rig } = createPool();
+    pool.play('a', { delay: 0.35, offset: 0.25 });
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[2 + 0.35, 0.25]]);
+  });
+
+  it.each([
+    ['zero', 0],
+    ['negative', -1],
+    ['NaN', Number.NaN],
+    ['-Infinity', Number.NEGATIVE_INFINITY],
+  ])('calls start as it does with no offset when offset is %s', (_label, offset) => {
+    const { pool, rig } = createPool();
+    pool.play('a', { offset });
+    pool.play('a', { offset, delay: 0.35 });
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[], [2 + 0.35]]);
+  });
+
+  it.each([
+    ['past the end', 9],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('clamps an offset that is %s to the buffer duration, looping or not', (_label, offset) => {
+    const { pool, rig } = createPool();
+    pool.play('a', { offset });
+    pool.play('a', { offset, loop: true });
+
+    expect(rig.starts.map((start) => start.args)).toEqual([
+      [0, 4],
+      [0, 4],
+    ]);
+  });
+
+  it('sets no upper bound when the buffer duration is not a finite number', () => {
+    const { pool, rig } = createPool();
+    pool.register('odd', mockBuffer(Number.NaN));
+    pool.play('odd', { offset: 9 });
+    pool.play('odd', { offset: Number.POSITIVE_INFINITY });
+
+    expect(rig.starts.map((start) => start.args)).toEqual([[0, 9], []]);
+  });
+
+  it('async source: reads the offset at play(), not when the source resolves', async () => {
+    const rig = createRecordingContext({ currentTime: 2, deferred: true });
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer(4));
+    const opts = { offset: 0.25 };
+    pool.play('a', opts);
+    opts.offset = 3;
+
+    rig.pending[0]?.resolve();
+    await flush();
+
+    expect(callsOn(rig, 'source1')).toEqual(['connect(gain1)', 'start(0,0.25)']);
+  });
+});
+
 describe('SFXPool with an asynchronous createBufferSource', () => {
   /** react-native-audio-api web shape: `createBufferSource` resolves on a later tick. */
   function asyncPool(maxPolyphony?: number): { pool: SFXPool; rig: RecordingContext } {

@@ -4,7 +4,13 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { endRamp, isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
+import {
+  clampOffset,
+  endRamp,
+  isPendingSource,
+  setParam,
+  setSourceEndHandler,
+} from './audio-manager.js';
 
 /**
  * Music player — one track at a time, with crossfade support.
@@ -21,10 +27,45 @@ export class Music {
   private fadingGain: GainNodeLike | null = null;
   /** A `setRate` value waiting for the current track's asynchronously created source. */
   private pendingRate: number | undefined = undefined;
+  // What `position` is computed from, for the current track: seconds into its buffer
+  // (not wrapped) at context time `anchorTime`, and the rate from there on, which
+  // ramps linearly from `rateFrom` to `rateTo` until `rampEnd`.
+  private trackDuration = 0;
+  private trackLoop = false;
+  private anchorPosition = 0;
+  private anchorTime = 0;
+  private rateFrom = 1;
+  private rateTo = 1;
+  private rampEnd = 0;
 
   /** Name of the currently playing track, or null. */
   get playing(): string | null {
     return this.currentName;
+  }
+
+  /**
+   * Seconds into its buffer that the current track has reached, or 0 when no track is
+   * current. Pass it to `play` as `offset` to resume there.
+   *
+   * - It is 0 once `stop` has run and once a track that does not loop has ended, so
+   *   read it, and `playing`, before `stop`.
+   * - It is computed from the context clock and the rates set through `setRate`, not
+   *   read from the audio node, so it does not move while the context is suspended.
+   * - A looping track wraps to 0 at its buffer's `duration`. A track that does not
+   *   loop stays at `duration` until it ends.
+   * - After `crossfadeTo` it is the position of the track fading in.
+   * - Before an asynchronously created source has arrived, it is the offset the
+   *   track will start at.
+   */
+  get position(): number {
+    if (!this.ctx || !this.currentGain) return 0;
+    const played = this.currentSource ? this.playedAt(this.ctx.currentTime) : this.anchorPosition;
+    const duration = this.trackDuration;
+    if (!Number.isFinite(duration)) return Math.max(played, 0);
+    if (!(duration > 0)) return 0;
+    if (!this.trackLoop) return Math.min(Math.max(played, 0), duration);
+    const wrapped = played % duration;
+    return wrapped < 0 ? wrapped + duration : wrapped;
   }
 
   /** Connect to an AudioContext and output gain node. */
@@ -38,15 +79,23 @@ export class Music {
     this.buffers.set(name, buffer);
   }
 
-  /** Play a track. Stops any currently playing track. Loops by default. */
-  play(name: string, loop = true): void {
+  /**
+   * Play a track. Stops any currently playing track. Loops by default.
+   *
+   * `offset` is the number of seconds into the buffer at which the track starts;
+   * default 0, the beginning. `NaN` and negative values start at the beginning. A
+   * value past the buffer's end is clamped to its `duration`: a looping track then
+   * starts from the beginning, and a track that does not loop ends at once.
+   */
+  play(name: string, loop = true, offset?: number): void {
     if (!this.ctx || !this.output) return;
     const buffer = this.buffers.get(name);
     if (!buffer) return;
 
     this.stopInternal();
 
-    this.startTrack(this.ctx, this.output, name, buffer, loop, (g) => {
+    const startAt = clampOffset(offset, buffer);
+    this.startTrack(this.ctx, this.output, name, buffer, loop, startAt, (g) => {
       g.gain.value = 1;
     });
   }
@@ -76,7 +125,19 @@ export class Music {
       return;
     }
     const rateParam = this.currentSource.playbackRate;
-    if (rateParam) setParam(rateParam, value, this.ctx.currentTime, rampSeconds);
+    if (!rateParam) return;
+    const now = this.ctx.currentTime;
+    // The ramp starts from the value the param has now, so read it before it is set.
+    const from = rateParam.value;
+    this.anchorPosition = this.playedAt(now);
+    this.anchorTime = now;
+    if (setParam(rateParam, value, now, rampSeconds) && rampSeconds !== undefined) {
+      this.rateFrom = from;
+      this.rampEnd = now + rampSeconds;
+    } else {
+      this.rampEnd = now;
+    }
+    this.rateTo = value;
   }
 
   /**
@@ -133,7 +194,7 @@ export class Music {
     }
 
     // Start new track fading in
-    this.startTrack(this.ctx, this.output, name, buffer, loop, (g) => {
+    this.startTrack(this.ctx, this.output, name, buffer, loop, 0, (g) => {
       g.gain.setValueAtTime(0, now);
       g.gain.linearRampToValueAtTime(1, now + duration);
     });
@@ -145,15 +206,19 @@ export class Music {
     name: string,
     buffer: AudioBufferLike,
     loop: boolean,
+    offset: number,
     prime: (gain: GainNodeLike) => void,
   ): void {
     const created = ctx.createBufferSource();
     const gain = ctx.createGain();
     prime(gain);
     this.pendingRate = undefined;
+    this.trackDuration = buffer.duration;
+    this.trackLoop = loop;
+    this.anchorPosition = offset;
 
     if (!isPendingSource(created)) {
-      this.attach(created, gain, output, name, buffer, loop);
+      this.attach(ctx, created, gain, output, name, buffer, loop, offset);
       return;
     }
 
@@ -163,7 +228,8 @@ export class Music {
     this.currentName = name;
     created.then(
       (source) => {
-        if (this.currentGain === gain) this.attach(source, gain, output, name, buffer, loop);
+        if (this.currentGain === gain)
+          this.attach(ctx, source, gain, output, name, buffer, loop, offset);
       },
       () => {
         if (this.currentGain !== gain) return;
@@ -175,12 +241,14 @@ export class Music {
   }
 
   private attach(
+    ctx: AudioContextLike,
     source: AudioBufferSourceNodeLike,
     gain: GainNodeLike,
     output: GainNodeLike,
     name: string,
     buffer: AudioBufferLike,
     loop: boolean,
+    offset: number,
   ): void {
     source.buffer = buffer;
     source.loop = loop;
@@ -191,7 +259,15 @@ export class Music {
     source.connect(gain);
     gain.connect(output);
 
-    source.start();
+    if (offset > 0) {
+      // A `when` of 0 starts at once, as Web Audio defines it.
+      source.start(0, offset);
+    } else {
+      source.start();
+    }
+    this.anchorTime = ctx.currentTime;
+    this.rateTo = source.playbackRate?.value ?? 1;
+    this.rampEnd = this.anchorTime;
     this.currentSource = source;
     this.currentGain = gain;
     this.currentName = name;
@@ -208,6 +284,19 @@ export class Music {
       }
       gain.disconnect();
     });
+  }
+
+  /** Seconds into the buffer, not wrapped, that the current track has played to at context time `now`. */
+  private playedAt(now: number): number {
+    const elapsed = now - this.anchorTime;
+    const ramp = this.rampEnd - this.anchorTime;
+    if (!(ramp > 0)) return this.anchorPosition + this.rateTo * elapsed;
+    if (elapsed >= ramp) {
+      const ramped = ((this.rateFrom + this.rateTo) / 2) * ramp;
+      return this.anchorPosition + ramped + this.rateTo * (elapsed - ramp);
+    }
+    const rateNow = this.rateFrom + ((this.rateTo - this.rateFrom) * elapsed) / ramp;
+    return this.anchorPosition + ((this.rateFrom + rateNow) / 2) * elapsed;
   }
 
   private stopInternal(): void {

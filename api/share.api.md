@@ -111,7 +111,7 @@ export interface ScreenshotScene {
 export interface ScreenshotSceneOptions {
     readonly defaults?: CaptureOptions;
     readonly setup?: (target: ScreenshotTarget) => void | Promise<void>;
-    readonly source: CaptureSource;
+    readonly source: AsyncCaptureSource;
     readonly targets: readonly ScreenshotTarget[];
 }
 

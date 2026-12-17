@@ -2,7 +2,7 @@
  * ScreenshotScene — controller for batch-capturing store-page screenshots
  * (Play, App Store, Steam) at fixed dimensions.
  *
- * The caller supplies a `CaptureSource` (typically the Skia surface driven
+ * The caller supplies an `AsyncCaptureSource` (typically the Skia surface driven
  * by the game's render loop) and a list of `ScreenshotTarget`s. An optional
  * `setup` hook runs before each capture — games use it to stage the camera,
  * mute HUD, pause the sim, etc.
@@ -12,9 +12,9 @@
  */
 
 import {
+  type AsyncCaptureSource,
   type CaptureOptions,
-  type CaptureSource,
-  captureScreenshot,
+  captureScreenshotAsync,
   type ImageFormat,
   type Screenshot,
 } from './capture.js';
@@ -39,7 +39,7 @@ export interface ScreenshotResult {
 
 export interface ScreenshotSceneOptions {
   /** Source of the current frame — exposes `makeImageSnapshot`. */
-  readonly source: CaptureSource;
+  readonly source: AsyncCaptureSource;
   /** Store-screenshot specs to capture. */
   readonly targets: readonly ScreenshotTarget[];
   /**
@@ -65,7 +65,9 @@ export function createScreenshotScene(options: ScreenshotSceneOptions): Screensh
 
   async function captureOne(target: ScreenshotTarget): Promise<ScreenshotResult | null> {
     if (setup) await setup(target);
-    const shot = captureScreenshot(source, {
+    // No await between setup settling and the snapshot: captureScreenshotAsync
+    // calls makeImageSnapshot before its first await.
+    const shot = await captureScreenshotAsync(source, {
       format: target.format ?? defaults?.format,
       quality: target.quality ?? defaults?.quality,
     });

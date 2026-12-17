@@ -19,8 +19,8 @@ captured.
   `makeImageSnapshot`, `width` or `height` also arrives as a rejection.
 
 **Deprecated:** `captureScreenshot`. It reads each encoder's result at once, so it cannot use an
-encoder that returns a promise. Its behaviour is unchanged, and `createScreenshotScene` still
-captures through it. Removal is planned for the minor that moves Flare to react-native-skia 3.
+encoder that returns a promise. Its behaviour is unchanged. Removal is planned for the minor that
+moves Flare to react-native-skia 3.
 
 <!-- symbols-ok: encodeToBytes, encodeToBase64, makeImageSnapshot, width, height -->
 <!-- `encodeToBytes`, `encodeToBase64`, `width` and `height` are members of `SkiaImageLike` and

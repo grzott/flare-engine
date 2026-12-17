@@ -247,7 +247,7 @@ function v2Image(results: EncoderResults, calls: EncoderCall[] = []): SkiaImageL
   return image;
 }
 
-// react-native-skia 3.x: both encoders return a promise of it.
+// react-native-skia from 3.9.0: both encoders return a promise of it.
 function v3Image(results: EncoderResults, calls: EncoderCall[] = []): AsyncSkiaImageLike {
   const image: AsyncSkiaImageLike = { width: () => 64, height: () => 32 };
   if (results.bytes !== undefined) {
@@ -360,6 +360,30 @@ for (const [shape, makeImage] of [
     });
   });
 }
+
+describe('captureScreenshotAsync — one encoder at a time', () => {
+  test('encodeToBytes settles before encodeToBase64 is called', async () => {
+    const order: string[] = [];
+    const shot = await captureScreenshotAsync({
+      makeImageSnapshot: () => ({
+        width: () => 1,
+        height: () => 1,
+        async encodeToBytes() {
+          order.push('bytes called');
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          order.push('bytes settled');
+          return new Uint8Array([1, 2, 3]);
+        },
+        encodeToBase64() {
+          order.push('base64 called');
+          return Promise.resolve('AQID');
+        },
+      }),
+    });
+    expect(order).toEqual(['bytes called', 'bytes settled', 'base64 called']);
+    expect(shot?.base64).toBe('AQID');
+  });
+});
 
 describe('captureScreenshotAsync — no image, and failures', () => {
   test('resolves to null when the source yields no image', async () => {

@@ -297,7 +297,7 @@ Phase 11 extends the core 16 packages with the horizontal concerns a full-stack,
 | `@flare-engine/testing`      | Deterministic fake clock, test world, mock input, scene snapshot assertions |
 | `@flare-engine/localization` | String tables, ICU plurals, locale resolution                               |
 | `@flare-engine/deep-links`   | URL → scene router + history API + `Linking` integration                    |
-| `@flare-engine/share`        | `captureScreenshot()` + Web Share API + `expo-sharing` fallback             |
+| `@flare-engine/share`        | `captureScreenshotAsync()` + Web Share API + `expo-sharing` fallback        |
 | `@flare-engine/a11y`         | Reduced-motion + contrast tokens (full screen-reader coverage post-launch)  |
 
 ### Layer 3 — Genre packages

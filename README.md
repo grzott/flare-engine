@@ -207,7 +207,7 @@ for a contributor.
 | `@flare-engine/haptics` | shipping | `HapticsProvider` interface + Noop / Expo / Web-Vibration providers + context |
 | `@flare-engine/localization` | shipping | String tables, ICU plurals, locale resolution |
 | `@flare-engine/deep-links` | shipping | URL → scene router, history API, `Linking` integration |
-| `@flare-engine/share` | shipping | `captureScreenshot()` + Web Share API + `expo-sharing` fallback |
+| `@flare-engine/share` | shipping | `captureScreenshotAsync()` + Web Share API + `expo-sharing` fallback |
 
 ### Testing and debugging
 

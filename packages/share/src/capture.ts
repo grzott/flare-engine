@@ -40,8 +40,8 @@ export interface CaptureSource {
 
 /**
  * A Skia image whose encoders return their result or a promise of it:
- * react-native-skia 2.x returns the value, 3.x a promise. Every
- * `SkiaImageLike` is one of these.
+ * react-native-skia returns the value up to 3.8.1 and a promise from 3.9.0.
+ * Every `SkiaImageLike` is one of these.
  */
 export interface AsyncSkiaImageLike {
   width(): number;
@@ -68,7 +68,7 @@ const DEFAULT_QUALITY = 90;
 /**
  * @deprecated Use `captureScreenshotAsync`. This form reads each encoder's
  * result at once, so it cannot use an encoder that returns a promise, as
- * react-native-skia 3 does. Removal is planned for the minor that moves Flare
+ * react-native-skia does from 3.9.0. Removal is planned for the minor that moves Flare
  * to react-native-skia 3.
  */
 export function captureScreenshot(
@@ -87,7 +87,7 @@ export function captureScreenshot(
 
 /**
  * `captureScreenshot` with each encoder's result awaited, so the encoders may
- * return a value (react-native-skia 2.x) or a promise (3.x).
+ * return a value (react-native-skia up to 3.8.1) or a promise (from 3.9.0).
  * `encodeToBytes` settles before `encodeToBase64` is called. The promise
  * rejects when an encoder throws or rejects.
  */

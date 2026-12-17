@@ -8,15 +8,15 @@
  * and shared by every World in the run.
  */
 import { describe, expect, test } from 'bun:test';
-import { Position, World } from '@flare-engine/ecs';
 import type { Query } from '@flare-engine/ecs';
+import { Position, World } from '@flare-engine/ecs';
 import type { SpriteData } from '@flare-engine/render';
 import {
-  MAX_BULLETS,
-  MAX_ENEMIES,
   aabbOverlap,
   createShmupState,
   fireBullet,
+  MAX_BULLETS,
+  MAX_ENEMIES,
   setupShmup,
   spawnEnemy,
   stepShmup,
@@ -26,8 +26,8 @@ import {
 const FAKE_SPRITE = {} as unknown as SpriteData;
 
 /** `[x, y]` of every entity in the query, sorted by x then y. */
-function positionsOf(world: World, query: Query): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
+function positionsOf(world: World, query: Query): [number, number][] {
+  const out: [number, number][] = [];
   for (const id of query) {
     const pos = world.get(id, Position);
     if (pos !== undefined) out.push([pos.x, pos.y]);
@@ -166,8 +166,10 @@ describe('spawnEnemy', () => {
     const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
     stateRef.current = state;
 
-    bounds.minX = -1000; bounds.maxX = 1000;
-    bounds.minY = -1000; bounds.maxY = 100;
+    bounds.minX = -1000;
+    bounds.maxX = 1000;
+    bounds.minY = -1000;
+    bounds.maxY = 100;
 
     for (let i = 0; i < 3; i++) spawnEnemy(world, state, 100, FAKE_SPRITE);
     expect(state.enemyPool.length).toBe(MAX_ENEMIES - 3);
@@ -191,8 +193,10 @@ describe('stepShmup collision', () => {
     const world = new World();
     const { bounds, stateRef } = setupShmup(world);
     // Wide bounds so nothing is culled during this test.
-    bounds.minX = -9999; bounds.maxX = 9999;
-    bounds.minY = -9999; bounds.maxY = 9999;
+    bounds.minX = -9999;
+    bounds.maxX = 9999;
+    bounds.minY = -9999;
+    bounds.maxY = 9999;
 
     const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
     stateRef.current = state;
@@ -204,7 +208,10 @@ describe('stepShmup collision', () => {
     // Move the enemy to the bullet's y so they overlap.
     // world.get with the live Position ComponentDef (same module-cache entry).
     let enemyId: number | undefined;
-    for (const id of state.enemyQuery) { enemyId = id; break; }
+    for (const id of state.enemyQuery) {
+      enemyId = id;
+      break;
+    }
     expect(enemyId).not.toBeUndefined();
 
     const ePos = world.get(enemyId!, Position);
@@ -262,8 +269,10 @@ describe('stepShmup collision', () => {
   test('non-overlapping bullet and enemy produce zero kills', () => {
     const world = new World();
     const { bounds, stateRef } = setupShmup(world);
-    bounds.minX = -9999; bounds.maxX = 9999;
-    bounds.minY = -9999; bounds.maxY = 9999;
+    bounds.minX = -9999;
+    bounds.maxX = 9999;
+    bounds.minY = -9999;
+    bounds.maxY = 9999;
 
     const state = createShmupState(world, FAKE_SPRITE, FAKE_SPRITE);
     stateRef.current = state;

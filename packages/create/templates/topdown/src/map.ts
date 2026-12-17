@@ -1,7 +1,7 @@
-import { setSolidAt } from '@flare-engine/physics';
 import type { SolidGrid } from '@flare-engine/physics';
-import { parseTiled, setTileAt } from '@flare-engine/tilemap';
+import { setSolidAt } from '@flare-engine/physics';
 import type { TileLayer, TilemapData } from '@flare-engine/tilemap';
+import { parseTiled, setTileAt } from '@flare-engine/tilemap';
 
 export const TILE_SIZE = 16;
 
@@ -110,7 +110,9 @@ export function loadMap(): TilemapData {
  *  frame from the game loop. */
 export function isTouchingDoor(x: number, y: number, halfW: number, halfH: number): boolean {
   const halfTile = TILE_SIZE / 2;
-  return Math.abs(x - DOOR_WORLD_X) <= halfW + halfTile && Math.abs(y - DOOR_WORLD_Y) <= halfH + halfTile;
+  return (
+    Math.abs(x - DOOR_WORLD_X) <= halfW + halfTile && Math.abs(y - DOOR_WORLD_Y) <= halfH + halfTile
+  );
 }
 
 /**

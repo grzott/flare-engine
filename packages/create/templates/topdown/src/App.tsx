@@ -1,23 +1,20 @@
+import type { GameContextValue, VirtualJoystickState } from '@flare-engine/engine';
 import {
-  Position,
-  Sprite,
-  TilemapRenderer,
   buildSolidGrid,
   createProceduralAtlas,
   extractColliders,
   isSolidAt,
   moveAndSlideInto,
-} from "@flare-engine/engine";
-import type {
-  GameContextValue,
-  VirtualJoystickState,
-} from "@flare-engine/engine";
-import { GameView, VirtualJoystick, skiaAtlasModule } from "@flare-engine/react";
-import type React from "react";
-import { useMemo, useRef } from "react";
-import { StyleSheet, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import { DOOR_COL, DOOR_ROW, TILE_SIZE, isTouchingDoor, loadMap, openDoor } from "./map";
+  Position,
+  Sprite,
+  TilemapRenderer,
+} from '@flare-engine/engine';
+import { GameView, skiaAtlasModule, VirtualJoystick } from '@flare-engine/react';
+import type React from 'react';
+import { useMemo, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { DOOR_COL, DOOR_ROW, isTouchingDoor, loadMap, openDoor, TILE_SIZE } from './map';
 
 const SPEED = 96;
 const PLAYER_HALF = 6;
@@ -27,12 +24,12 @@ const PLAYER_START = { x: 24, y: 152 };
 // must stay aligned with the tileset GID math in map.ts (TILE_GRASS=1 → localId=0, etc.).
 // Reordering frames here without updating CHAR_TO_GID silently breaks tile rendering.
 const ATLAS_FRAMES = [
-  { name: "grass", w: TILE_SIZE, h: TILE_SIZE, color: 0xff3a7d44 },
-  { name: "wall", w: TILE_SIZE, h: TILE_SIZE, color: 0xff5a5a66 },
-  { name: "rock", w: TILE_SIZE, h: TILE_SIZE, color: 0xff8c8c8c },
-  { name: "doorClosed", w: TILE_SIZE, h: TILE_SIZE, color: 0xff8b5a2b },
-  { name: "doorOpen", w: TILE_SIZE, h: TILE_SIZE, color: 0xffd9b273 },
-  { name: "player", w: 12, h: 12, color: 0xfff2e9d8 },
+  { name: 'grass', w: TILE_SIZE, h: TILE_SIZE, color: 0xff3a7d44 },
+  { name: 'wall', w: TILE_SIZE, h: TILE_SIZE, color: 0xff5a5a66 },
+  { name: 'rock', w: TILE_SIZE, h: TILE_SIZE, color: 0xff8c8c8c },
+  { name: 'doorClosed', w: TILE_SIZE, h: TILE_SIZE, color: 0xff8b5a2b },
+  { name: 'doorOpen', w: TILE_SIZE, h: TILE_SIZE, color: 0xffd9b273 },
+  { name: 'player', w: 12, h: 12, color: 0xfff2e9d8 },
 ] as const;
 
 /**
@@ -63,22 +60,17 @@ export function App(): React.ReactElement {
     // Narrow to the single tile layer once, up front — openDoor needs a
     // mutable reference to its `tiles` array every time the door opens.
     const groundLayer = map.layers[0];
-    if (groundLayer === undefined || groundLayer.type !== "tile") return;
+    if (groundLayer === undefined || groundLayer.type !== 'tile') return;
 
     const tilemap = new TilemapRenderer(map);
-    tilemap.setTilesetImage("tiles", atlas.image);
+    tilemap.setTilesetImage('tiles', atlas.image);
     tilemapRef.current = tilemap;
 
-    const grid = buildSolidGrid(
-      map.width,
-      map.height,
-      TILE_SIZE,
-      extractColliders(map),
-    );
+    const grid = buildSolidGrid(map.width, map.height, TILE_SIZE, extractColliders(map));
 
     const player = ctx.world.spawn();
     ctx.world.add(player, Position, { x: PLAYER_START.x, y: PLAYER_START.y });
-    const playerFrame = atlas.sheet.frames.find((f) => f.name === "player");
+    const playerFrame = atlas.sheet.frames.find((f) => f.name === 'player');
     if (playerFrame) {
       ctx.world.add(player, Sprite, {
         image: atlas.image,
@@ -105,7 +97,10 @@ export function App(): React.ReactElement {
       // so walking into the closed door is the open action — no extra button.
       // Checked against the intended (pre-collision) position so the door
       // opens the same frame the player walks into it, not one frame late.
-      if (isSolidAt(grid, DOOR_COL, DOOR_ROW) && isTouchingDoor(pos.x + dx, pos.y + dy, PLAYER_HALF, PLAYER_HALF)) {
+      if (
+        isSolidAt(grid, DOOR_COL, DOOR_ROW) &&
+        isTouchingDoor(pos.x + dx, pos.y + dy, PLAYER_HALF, PLAYER_HALF)
+      ) {
         openDoor(groundLayer, grid);
       }
 
@@ -132,7 +127,7 @@ export function App(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#000" },
+  root: { flex: 1, backgroundColor: '#000' },
   game: { flex: 1 },
-  joystick: { position: "absolute", left: 24, bottom: 24 },
+  joystick: { position: 'absolute', left: 24, bottom: 24 },
 });

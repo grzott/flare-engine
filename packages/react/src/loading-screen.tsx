@@ -2,7 +2,7 @@ import type React from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
-/** Props for the <LoadingScreen> component. */
+/** Props for the `<LoadingScreen>` component. */
 export interface LoadingScreenProps {
   /** Progress in [0, 1]. Values outside this range are clamped. */
   progress: number;

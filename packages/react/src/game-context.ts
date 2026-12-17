@@ -31,6 +31,6 @@ export interface GameContextValue {
 
 /**
  * React context that provides access to core game objects.
- * Null if accessed outside a <GameView>.
+ * Null if accessed outside a `<GameView>`.
  */
 export const GameContext = createContext<GameContextValue | null>(null);

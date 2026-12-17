@@ -10,7 +10,7 @@ import { useCallback, useRef } from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
-/** Props for the <VirtualButton> component. */
+/** Props for the `<VirtualButton>` component. */
 export interface VirtualButtonProps {
   /** Called on each state change. */
   onStateChange?: (state: VirtualButtonState) => void;

@@ -3,8 +3,8 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { GameContext, type GameContextValue } from './game-context.js';
 
 /**
- * useGame — returns the GameContextValue from the nearest <GameView>.
- * Throws if called outside a <GameView>.
+ * useGame — returns the GameContextValue from the nearest `<GameView>`.
+ * Throws if called outside a `<GameView>`.
  */
 export function useGame(): GameContextValue {
   const ctx = useContext(GameContext);

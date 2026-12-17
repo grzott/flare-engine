@@ -14,6 +14,7 @@ import {
   createMounts,
   frame,
   installSafeAreaMock,
+  layOutModal,
   loadSafeAreaBeforeAll,
   markLayerEffects,
   Sent,
@@ -267,13 +268,14 @@ test('a toast inside a modal under a host plays its shatter exit on the modal’
     );
   }
   const r = mount(<App />);
+  const sheet = document.body.querySelector('section')!;
+  layOutModal(sheet);
   act(() => {
     store.show(<View testID="toast" />, { id: 'a' });
   });
   act(() => reanimated.flush());
   const timings = reanimated.timings.length;
 
-  const sheet = document.body.querySelector('section')!;
   const nested = sheet.querySelector('[data-skia="canvas"]')!;
   const root = [...r.container.querySelectorAll('[data-skia="canvas"]')].find(
     (canvas) => canvas !== nested,

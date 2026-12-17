@@ -620,6 +620,8 @@ A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a prese
 
 A modal covers everything outside it. On native it therefore has a `FlareProvider` of its own, with the registry, reduced motion and direction of the one above; on both platforms, under a `FlareFxHost`, it mounts a host of its own for the snapshot presets played inside it and by it. A `FlareToaster` or `FlareTooltip` that should show over a modal is rendered inside it.
 
+On Android the backdrop and the content are rendered, and so the enter starts, once the window of the modal has its final size: React Native lays that window out twice, first without the height of the system bars. The final size is taken to be the one `useWindowDimensions()` answers, within 1 dp. A modal that is not laid out at that size within 200 ms of its mount shows all the same. Once it shows it stays, whatever its size does next. A modal closed during the wait is removed at once with no exit, and `onClose` is called when it was the user who closed it. On iOS, react-native-web and the DOM there is no wait.
+
 `FlareToasterProps`:
 
 | Prop | Default | Description |

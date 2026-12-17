@@ -30,6 +30,8 @@ export const rn = {
   i18n: { isRTL: false },
   /** What `PixelRatio.get()` answers. */
   pixelRatio: 1,
+  /** What `useWindowDimensions()` answers. */
+  windowSize: { width: 360, height: 780, scale: 1, fontScale: 1 },
   handlers: new Map<string, Set<Handler>>(),
   /** The row indices a `FlatList` renders, both ends included. `null` renders every row. */
   listWindow: null as { first: number; last: number } | null,
@@ -77,6 +79,7 @@ export const rn = {
     rn.platform.OS = 'android';
     rn.i18n.isRTL = false;
     rn.pixelRatio = 1;
+    rn.windowSize = { width: 360, height: 780, scale: 1, fontScale: 1 };
     rn.listWindow = null;
   },
 };
@@ -244,6 +247,7 @@ const reactNativeModule = {
   Platform: rn.platform,
   I18nManager: rn.i18n,
   PixelRatio: { get: (): number => rn.pixelRatio },
+  useWindowDimensions: (): typeof rn.windowSize => rn.windowSize,
   findNodeHandle: (node: object | null): number | null => (node === null ? null : rn.tagOf(node)),
   AccessibilityInfo: {
     isReduceMotionEnabled: (): Promise<boolean> => rn.reduceMotionAnswer(),

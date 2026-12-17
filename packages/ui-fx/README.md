@@ -380,7 +380,8 @@ decides how:
 | Host | Darkens through | `filter` on the host |
 |---|---|---|
 | `FlareView`, `FlarePressable` and `FlareButton` with children that are not a function, and any `createFlareComponent` or `createFlarePressable` host other than `Text` and `Image` | An overlay child: one view over the host, border included, that is both the darkening and the shadow | Never set. The app's own `filter` stays |
-| `FlareText`, `FlareImage`, and a pressable whose `children` are a function | `filter: [{ brightness }]` in the animated style. No shadow is drawn | Set from the first live `emerge` on, for as long as the element is mounted, at `brightness: 1` when nothing darkens it. It overrides the app's own `filter` |
+| One of the hosts above whose style has an `overflow` other than `'visible'` and a border wider than 0 on any side | `filter: [{ brightness }]` in the animated style. The overlay child draws the shadow alone: a view in the shadow colour whose opacity is the shadow's | Set from the first live `emerge` on, for as long as the element is mounted, at `brightness: 1` when nothing darkens it. It overrides the app's own `filter` |
+| `FlareText`, `FlareImage`, and a pressable whose `children` are a function | `filter: [{ brightness }]` in the animated style. No shadow is drawn | As in the row above |
 
 - **A filtered host clips.** React Native treats a view whose style has a `filter` as filtered,
   whatever the value. On React Native 0.88.1 a badge that overhangs a card's corner was cut off
@@ -391,8 +392,17 @@ decides how:
   inside the card is dark and the part outside is not.
 - **The overlay is a child of the host.** A component that does not render its `children` neither
   darkens nor shows a shadow.
-- **Not tried on a device:** a shadow colour other than black, and a host with
-  `overflow: 'hidden'` and a border, which clips the overlay.
+- **A host that clips inside a border is filtered.** A host with `overflow: 'hidden'` clips the
+  overlay to the inside of its border: on a Pixel 7 with React Native 0.88.1 the border stayed at
+  full brightness for the whole `emerge`. So a host whose flattened style has an `overflow` other
+  than `'visible'` and a border wider than 0 on any side (`borderWidth`, a `border…Width` of one
+  side over it, `borderStartWidth` or `borderEndWidth`) darkens through `filter`, and its overlay
+  draws only the shadow. A pressable's `style` function is read as it is when not pressed. The
+  host's children are clipped by its own `overflow` already. A style that starts or stops
+  clipping so while the element is mounted may leave the `filter` or the overlay colour it had.
+- **Tried on a device:** a shadow colour other than black on an overlaid host, a blue one, which
+  blended as it should. **Not tried on a device:** the `filter` and the shadow overlay of a host
+  that clips inside a border.
 
 React DOM and react-native-web are not affected: there the element darkens through a CSS `filter`,
 which does not clip.

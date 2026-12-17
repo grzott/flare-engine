@@ -232,6 +232,24 @@ function overlayFrameOf(style: unknown): Record<string, unknown> {
   return frame;
 }
 
+/**
+ * Whether a host with `style` clips its children to the inside of a border, read from the style
+ * once flattened: it has an `overflow` other than `visible` and a border wider than 0 on a side.
+ * A side's width is its own key, or `borderWidth` where it sets none. No overlay reaches the
+ * border of such a host.
+ */
+function clipsInsideBorder(style: unknown): boolean {
+  const flat = StyleSheet.flatten(style as StyleProp<ViewStyle>);
+  if (flat == null || flat.overflow === undefined || flat.overflow === 'visible') return false;
+  for (const [, key] of BORDER_SIDES) {
+    if (widthOf(flat[key] ?? flat.borderWidth) > 0) return true;
+  }
+  for (const [, key] of BORDER_LOGICAL_SIDES) {
+    if (widthOf(flat[key]) > 0) return true;
+  }
+  return false;
+}
+
 interface PressState {
   pressed: boolean;
 }
@@ -434,8 +452,22 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     // is hidden until it plays instead of showing its rest pose for the first frame. On the web
     // that effect starts the animation before the first paint, so there is nothing to hide.
     // Under an FX host the view around the capture root shows the hide, not the host's style.
+    // A pressable calls `style` only when the prop itself is a function, and the animated host
+    // gets an array. So on native the function is called here, with a pressed state kept only
+    // for it: a press on an element with any other style renders nothing. react-native-web's
+    // pressable still gets a function, and calls it with its own state, which also has `hovered`
+    // and `focused`.
+    const [pressed, setPressed] = useState(false);
+    const styleFn = isStyleFn(style) ? style : null;
+    const tracksPress = !web && styleFn !== null;
+    const own = tracksPress ? styleFn(pressed ? PRESSED : NOT_PRESSED) : style;
+    const resting = tracksPress && pressed ? styleFn(NOT_PRESSED) : own;
+    // A style function is read as not pressed, so a press cannot change how the host darkens.
+    const clipsBorder = useMemo(() => !web && clipsInsideBorder(resting), [resting]);
     // A host that gets the overlay of a live emerge is darkened by it, and so takes no `filter`;
-    // `withOverlayChild` gives none to a host whose children are a function.
+    // `withOverlayChild` gives none to a host whose children are a function. A host that clips
+    // the overlay to the inside of its border darkens through `filter`, which reaches the border.
+    const overlayDarkens = overlaid && typeof rest.children !== 'function' && !clipsBorder;
     const {
       driver,
       style: animated,
@@ -445,14 +477,13 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       enter !== undefined && isPresent,
       recycleKey,
       capture !== null,
-      overlaid && typeof rest.children !== 'function',
+      overlayDarkens,
     );
     const host = useRef<unknown>(null);
     const captureRoot = useRef<ComponentRef<typeof View>>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
     const [origin, setOrigin] = useState<string | null>(null);
     const [shadow, setShadow] = useState<LiveShadow | null>(null);
-    const [pressed, setPressed] = useState(false);
     const webLive = useRef<WebLiveDriver | null>(null);
     const layout = useRef<Size | null>(null);
     const created = useRef<ElementPlatform | null>(null);
@@ -566,23 +597,14 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       webLive.current?.setShadow(isAnimatable(node) ? node : null);
     }, []);
 
-    // A pressable calls `style` only when the prop itself is a function, and the animated host
-    // gets an array. So on native the function is called here, with a pressed state kept only
-    // for it: a press on an element with any other style renders nothing. react-native-web's
-    // pressable still gets a function, and calls it with its own state, which also has `hovered`
-    // and `focused`.
-    const styleFn = isStyleFn(style) ? style : null;
-    const tracksPress = !web && styleFn !== null;
     // The `onPressOut` of a press that started an exit may come late or not at all.
     if (pressed && (exiting || !tracksPress)) setPressed(false);
 
-    const own = tracksPress ? styleFn(pressed ? PRESSED : NOT_PRESSED) : style;
     // Under an FX host the styles through which the parent sizes or places the element go to the
     // view around the capture root, which then stands where the element would, and the root and
     // the element fill it. A list's cell sets the size of a row, so nothing of a row is moved. A
     // style function is read as not pressed, so a press cannot change which view holds the keys.
     const moves = driver !== null && capture !== null && recycleKey === null;
-    const resting = tracksPress && pressed ? styleFn(NOT_PRESSED) : own;
     const moved = useMemo(() => (moves ? movedStyleOf(own, resting) : null), [moves, own, resting]);
 
     if (handle.phase === 'released') return null;
@@ -665,7 +687,19 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
             web ? (
               <Shadow key="flare-shadow" ref={attachShadow} style={SHADOW_FILL} />
             ) : (
-              <Shadow key="flare-shadow" style={[SHADOW_FILL, overlayFrameOf(own), shadowStyle]} />
+              <Shadow
+                key="flare-shadow"
+                style={
+                  overlayDarkens
+                    ? [SHADOW_FILL, overlayFrameOf(own), shadowStyle]
+                    : [
+                        SHADOW_FILL,
+                        overlayFrameOf(own),
+                        { backgroundColor: shadow.color },
+                        shadowStyle,
+                      ]
+                }
+              />
             ),
           );
     // Only under an FX host, so an app without one keeps the layout it has. The root grows only
@@ -731,16 +765,24 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * both darkens `C` and draws the shadow, as one layer whose colour and opacity follow the preset,
  * so the animated style sets no `filter` and the caller's own stays. What of a child of `C`
  * overhangs `C` is not under the overlay, and is not darkened. The shadow has no angled edge on
- * native. `C` must render its `children`, or it neither darkens nor shows a shadow. A `C` that
- * hides its overflow clips the overlay as it clips its other children; whether its border is
- * then darkened was not tried on a device, and neither was a shadow colour other than black.
+ * native. `C` must render its `children`, or it neither darkens nor shows a shadow.
+ *
+ * A `C` that clips its children to the inside of a border would stay bright along that border
+ * under the overlay, so it darkens through the animated style instead and its overlay draws the
+ * shadow alone: a view in the shadow colour whose opacity is the shadow's. That is a `C` whose
+ * `style`, flattened, has an `overflow` other than `'visible'` and a border wider than 0 on any
+ * side: `borderTopWidth`, `borderRightWidth`, `borderBottomWidth` or `borderLeftWidth`, each
+ * `borderWidth` where it is not set, or `borderStartWidth` or `borderEndWidth`. A pressable's
+ * `style` function is read as it is when not pressed. From its first live `emerge` on, the
+ * animated style of such a `C` sets `filter`, to a brightness, over the caller's own: 1 when no
+ * emerge darkens the element. This case was not tried on a device. A `style` that starts or
+ * stops clipping so while `C` is mounted may leave the `filter` or the overlay colour it had.
  *
  * A `Text`, an `Image`, and a host whose `children` are a function get no overlay: they show no
- * shadow, and darken through the animated style instead. From their first live `emerge` on it
- * sets `filter`, to a brightness, over the caller's own: 1 when no emerge darkens the element.
- * React Native treats a view with that key as filtered for as long as it has it: on React Native
- * 0.88.1 a child that overhangs such a view was cut off from the first emerge on. Of the three
- * only the last can have such a child; give it children that are not a function to avoid that.
+ * shadow, and darken through the same `filter`. React Native treats a view with that key as
+ * filtered for as long as it has it: on React Native 0.88.1 a child that overhangs such a view
+ * was cut off from the first emerge on. A host that hides its overflow has no such child, and of
+ * these three only the last can have one; give it children that are not a function to avoid that.
  *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the

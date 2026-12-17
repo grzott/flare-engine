@@ -59,7 +59,7 @@ What opens the bubble is `trigger`. The default, `'auto'`, is a long press of `o
 
 | | `variant: 'live'` (default) | `variant: 'shader'` |
 |---|---|---|
-| What moves | The bubble's own style, a translation and a brightness, plus a shadow overlay child | A capture of the bubble, drawn by the emerge shader on the FX overlay |
+| What moves | The bubble's own style, a translation, plus an overlay child. On native the overlay both darkens the bubble and draws the shadow. On the web the style also moves a brightness, and the overlay draws the shadow alone | A capture of the bubble, drawn by the emerge shader on the FX overlay |
 | Needs | Nothing beyond `FlareProvider` | A `FlareFxHost` above the tooltip, and on the web a rasterizer |
 | Shadow on native | A view in the shadow colour over the bubble, whose opacity animates: a rectangle the size of the bubble. No angled edge | An edge that crosses the bubble along `angle` |
 | Shadow on the web | A gradient at the preset's `angle` | The same shader as native |

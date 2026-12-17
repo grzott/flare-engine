@@ -15,6 +15,7 @@ import { type FlareContextValue, useFlareContext } from '../../src/runtime/provi
 import { type Rendered, render } from './dom';
 import { staticReducedMotion } from './fakes';
 import { reanimated } from './mock-reanimated';
+import { rn } from './mock-rn';
 
 // Read when a fixture renders, not when this file loads: a static import would run before the
 // test file's `installRnMock()`.
@@ -134,6 +135,41 @@ export const markLayerEffects = (): { layers: EffectLayerProps[]; effects: Nativ
     return <i data-fx-layer="" />;
   }
   return { layers, effects: () => ({ sprites: () => 0, Layer: MarkLayer }) };
+};
+
+/** The view that fills the `FlareModal` in `sheet` and reports the size of its window. */
+const modalFill = (sheet: Element): Element => {
+  const found = [...sheet.querySelectorAll('div')].find((node) => {
+    try {
+      const { onLayout, pointerEvents, style } = rn.props(node);
+      return (
+        typeof onLayout === 'function' &&
+        pointerEvents === 'none' &&
+        (style as { position?: unknown } | undefined)?.position === 'absolute'
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (found === undefined) throw new Error('rn-harness: the modal has no view that fills it');
+  return found;
+};
+
+/**
+ * Lays out the `FlareModal` in `sheet`, the mocked `Modal`, at `width` by `height`. Without a
+ * size it is the one `useWindowDimensions()` answers, which is when a modal on Android shows.
+ */
+export const layOutModal = (
+  sheet: Element | null,
+  width = rn.windowSize.width,
+  height = rn.windowSize.height,
+): void => {
+  if (sheet === null) throw new Error('rn-harness: no modal is mounted');
+  const onLayout = rn.props(modalFill(sheet)).onLayout;
+  if (typeof onLayout !== 'function') throw new Error('rn-harness: the view has no onLayout');
+  act(() => {
+    onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } });
+  });
 };
 
 /** One UI frame at `seconds` on the frame clock of `mock-reanimated`. */

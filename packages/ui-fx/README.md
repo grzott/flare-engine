@@ -400,12 +400,28 @@ decides how:
   draws only the shadow. A pressable's `style` function is read as it is when not pressed. The
   host's children are clipped by its own `overflow` already. A style that starts or stops
   clipping so while the element is mounted may leave the `filter` or the overlay colour it had.
-- **Tried on a device:** a shadow colour other than black on an overlaid host, a blue one, which
-  blended as it should. **Not tried on a device:** the `filter` and the shadow overlay of a host
-  that clips inside a border.
+- **A coloured shadow starts black on a host that clips inside a border.** A `filter` darkens a
+  view with its children, and the shadow overlay is a child, so the `filter` darkens the shadow
+  too. On an overlaid host the shadow is over the darkened colour. With the default black shadow
+  the two look the same; with another colour they do not, until the `emerge` ends.
 
-React DOM and react-native-web are not affected: there the element darkens through a CSS `filter`,
-which does not clip.
+Tried on a Pixel 7 with React Native 0.88.1, on 2026-12-17. On a host that clips inside a border
+the border went from black to its colour with the rest of the box, and with the default black
+shadow the inside had the colour of an overlaid host to within 2 of 255. A shadow colour other than
+black, a blue one, blended as it should on an overlaid host. The colour of the inside during
+`emerge({ duration: 3, shadow: { opacity: 1, color: '#1565ff' } })`:
+
+| Time after the start | Overlaid host | Host that clips inside a border |
+|---|---|---|
+| Start | (18, 85, 218) | (0, 0, 0) |
+| 1 s | (40, 78, 140) | (32, 38, 42) |
+| 2 s | (155, 144, 90) | (153, 137, 77) |
+| End | the same | the same |
+
+React DOM and react-native-web do not clip: there the element darkens through a CSS `filter`, which
+leaves what overhangs it. The shadow overlay is a child of the element there too, and a CSS
+`filter` darkens an element with its children. So, by the code, a coloured shadow starts black on
+every host on the web; that was not tried in a browser.
 
 ### Observed on the web
 

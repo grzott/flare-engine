@@ -837,8 +837,15 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * `borderWidth` where it is not set, or `borderStartWidth` or `borderEndWidth`. A pressable's
  * `style` function is read as it is when not pressed. From its first live `emerge` on, the
  * animated style of such a `C` sets `filter`, to a brightness, over the caller's own: 1 when no
- * emerge darkens the element. This case was not tried on a device. A `style` that starts or
- * stops clipping so while `C` is mounted may leave the `filter` or the overlay colour it had.
+ * emerge darkens the element. A `style` that starts or stops clipping so while `C` is mounted may
+ * leave the `filter` or the overlay colour it had.
+ *
+ * A `filter` darkens a view with its children, so on such a `C` it darkens the shadow as well,
+ * where the overlay of any other `C` has the shadow over the darkened colour. With the default
+ * black shadow the two look the same: on a Pixel 7 with React Native 0.88.1 the inside of the two
+ * had the same colour to within 2 of 255, and the border darkened with the rest. A shadow colour
+ * other than black starts black on such a `C`: there a shadow of `#1565ff` and opacity 1 started
+ * at (0, 0, 0), and at (18, 85, 218) on another `C`. The two were the same again at the end.
  *
  * A `Text`, an `Image`, and a host whose `children` are a function get no overlay: they show no
  * shadow, and darken through the same `filter`. React Native treats a view with that key as
@@ -850,7 +857,9 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * reach a DOM node. The element is animated through the Web Animations API instead: the
  * transform adds to the node's own, and the opacity replaces it once a preset has played. The
  * shadow overlay of a live emerge is a plain `View` there, drawn by the same driver as a gradient
- * at the preset's angle.
+ * at the preset's angle. `C` darkens through a CSS `filter` there, which darkens an element with
+ * its children, so by the code a shadow colour other than black starts black on every `C`; that
+ * was not tried in a browser.
  *
  * Under a `FlareFxHost` on native, `C` is rendered inside two more views. The inner one is what a
  * snapshot effect captures: it is `collapsable={false}`, lets touches through, and is larger than
@@ -870,9 +879,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * rest of `style`, then `flexGrow: 1, flexShrink: 1`, and the inner view grows and shrinks too.
  * Where that `style` has a percent `width` and no `height`, or a `height` of `'auto'`, the outer
  * and the inner view also get `flexDirection: 'row'`, so the inner view and `C` grow along the
- * width and the outer view is as high as its content. This was measured on Android with plain
- * views in place of the three, not through the wrapper, and not for the logical insets and
- * margins, `inset*`, the minimum and maximum sizes, `aspectRatio`, `zIndex` or `display`.
+ * width and the outer view is as high as its content. This was measured on Android through
+ * the wrapper: of 100 layouts of `FlareView` and `FlareText` under a `FlareFxHost`, 94 were as
+ * with a plain `View` and `Text`. The insets `top`, `right`, `bottom` and `left`, the minimum and
+ * maximum sizes and `aspectRatio` were among the styles; the logical insets and margins,
+ * `inset*`, `zIndex` and `display` were not.
  *
  * A `C` the parent does not size or place that way, but which shrinks or sets where it stands,
  * gives the outer view only its width and that. That is when `style`, flattened and read the same
@@ -890,8 +901,11 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * stretched to the height of the row, with `alignSelf: 'stretch'` too. And a `C` with a `flex` or
  * `flexGrow` above 0 and no height of its own is stretched to the height of the row also when the
  * row centres its children and has a set height, where a `View` is as high as its content and
- * centred. In the row of a recycling list nothing is moved: the outer and the inner view fill the
- * view the list renders the row in.
+ * centred. One case in a column is not laid out as on a plain `View` either: a `C` with a
+ * `flexShrink` above 0 and a `flexBasis` is as high as its content. Two of
+ * `flexShrink: 1, flexBasis: 200` in a column 300 high are 150 high each as `View`s; through the
+ * wrapper the second was 40 high. In the row of a recycling list nothing is moved: the outer and
+ * the inner view fill the view the list renders the row in.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

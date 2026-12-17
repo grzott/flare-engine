@@ -1128,7 +1128,7 @@ Node-only developer tools. Not shipped to device; excluded from device bundle si
 | `scaffoldApp(opts)` | Programmatic form. `opts`: `{ name, template?, packageManager?, skipInstall?, targetDir?, templatesDir?, flareVersion? }`; resolves to `{ targetDir, template, packageManager, installed }`. |
 | Template `blank` | Empty scene, single sprite, `GameView` wired via `@flare-engine/react`. Smallest starting point. |
 | Template `topdown` | Player with analog joystick movement, tilemap + tile-collision + camera follow. Exercises `tilemap` + `physics` + `input` + `ecs`. |
-| Template `shmup` | Auto-fire player, enemy spawner, HUD score — minimum vertical-slice shmup. Exercises `particles` + `audio` + `scene`. For full-scope showcases, see [flareengine.dev](https://flareengine.dev). |
+| Template `shmup` | Auto-fire player, enemy spawner, HUD score — minimum vertical-slice shmup. Exercises `ecs` + `render` in a React- and Skia-free `src/logic.ts` tested headless under `bun test` (tag components via `defineComponent`, `createMovementSystem`, `createBoundsCullSystem`, pooled `Position` objects, queries registered once at setup), with `engine` + `react` in the `src/App.tsx` shell. For full-scope showcases, see [flareengine.dev](https://flareengine.dev). |
 | `TemplateManifest` | Exported type: `{ id, displayName, description, engines, postInstall? }`. Declared per template so contributor-authored templates can plug in identically. |
 
 **Implementation notes:**

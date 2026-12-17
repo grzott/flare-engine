@@ -99,7 +99,11 @@ export function bytesToBase64(bytes: Uint8Array): string {
 
 export function base64ToBytes(input: string): Uint8Array {
   const clean = input.replace(/[^A-Za-z0-9+/=]/g, '');
-  const padded = clean.replace(/=+$/, '');
+  // A loop, not /=+$/: on a long row of '=' that is not at the end, the regex
+  // retries from every '=' and takes quadratic time.
+  let end = clean.length;
+  while (end > 0 && clean[end - 1] === '=') end--;
+  const padded = clean.slice(0, end);
   const len = padded.length;
   const outLen = Math.floor((len * 3) / 4);
   const out = new Uint8Array(outLen);

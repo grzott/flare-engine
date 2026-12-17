@@ -75,6 +75,31 @@ describe('base64 roundtrip', () => {
     const decoded = base64ToBytes(encoded);
     expect(decoded).toEqual(src);
   });
+
+  // Only the '=' at the end is padding. One anywhere else is not in the
+  // alphabet, so it decodes as sextet -1 and sets every bit above its place.
+  // These bytes are what the decoder returned before the padding was found
+  // with a loop instead of /=+$/; they are pinned, not specified.
+  test('padding is removed at the end only', () => {
+    expect(base64ToBytes('=')).toEqual(new Uint8Array([]));
+    expect(base64ToBytes('====')).toEqual(new Uint8Array([]));
+    expect(base64ToBytes('Zm9v====')).toEqual(new Uint8Array([102, 111, 111]));
+    expect(base64ToBytes('Zm9vYg=\n=\n')).toEqual(new Uint8Array([102, 111, 111, 98]));
+    expect(base64ToBytes('Zm=9v')).toEqual(new Uint8Array([0xff, 0xff, 0xfd]));
+    expect(base64ToBytes('Zm=9vYg==')).toEqual(new Uint8Array([0xff, 0xff, 0xfd, 0xbd, 0x88]));
+    expect(base64ToBytes('Zm=9vYmE=')).toEqual(
+      new Uint8Array([0xff, 0xff, 0xfd, 0xbd, 0x89, 0x84]),
+    );
+    expect(base64ToBytes('=Zm9v==')).toEqual(new Uint8Array([0xfd, 0x99, 0xbd]));
+  });
+
+  test('a long row of = that is not at the end decodes to the same bytes', () => {
+    // 80,002 characters make 60,001 bytes: 20,000 groups that hold a '=' give
+    // 0xff each, and the last group '=A' gives 0xfc.
+    const expected = new Uint8Array(60001).fill(0xff);
+    expected[60000] = 0xfc;
+    expect(base64ToBytes(`A${'='.repeat(80000)}A`)).toEqual(expected);
+  });
 });
 
 describe('captureScreenshot', () => {

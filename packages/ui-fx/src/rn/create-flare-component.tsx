@@ -319,10 +319,12 @@ const PLACING_KEYS: ReadonlySet<string> = new Set([
   'display',
 ]);
 
-// The placing keys a view that shrinks, aligns itself or has an auto margin gives the view around
-// the capture root. Its height is not among them: the root in that view does not grow, so the
-// height has to stay on the element.
-const WIDTH_KEYS: ReadonlySet<string> = new Set([
+// The placing keys that set the width of a view or where it stands. A view the parent does not
+// size or place gives them to the view around the capture root, so it has no margin and no inset
+// of its own inside the root: the layers draw a capture as if the element stood at the capture
+// padding from the root's left and top. Its height is not among them: the root in that view does
+// not grow, so the height has to stay on the element.
+const WIDTH_AND_PLACE_KEYS: ReadonlySet<string> = new Set([
   'alignSelf',
   'flexShrink',
   'flexBasis',
@@ -330,6 +332,22 @@ const WIDTH_KEYS: ReadonlySet<string> = new Set([
   'width',
   'minWidth',
   'maxWidth',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'start',
+  'end',
+  'inset',
+  'insetBlock',
+  'insetBlockStart',
+  'insetBlockEnd',
+  'insetInline',
+  'insetInlineStart',
+  'insetInlineEnd',
+  'zIndex',
+  'display',
 ]);
 
 const isPercent = (length: unknown): boolean => typeof length === 'string' && length.endsWith('%');
@@ -349,28 +367,27 @@ function isPlaced(flat: ViewStyle): boolean {
 }
 
 /**
- * Whether a view with the flattened style `flat` gets no larger than its parent has room for, or
- * is put somewhere in it by its own style: it has a `flexShrink` above 0, an `alignSelf` other
- * than `'auto'`, or a margin of `'auto'`.
+ * Whether the flattened style `flat` sets the width of a view or where it stands: it has a key of
+ * `WIDTH_AND_PLACE_KEYS` whose value is not `undefined`.
  */
-function isShrunkOrAligned(flat: ViewStyle): boolean {
-  if (Number(flat.flexShrink) > 0) return true;
-  if (flat.alignSelf !== undefined && flat.alignSelf !== 'auto') return true;
-  return MARGIN_KEYS.some((key) => flat[key] === 'auto');
+function setsWidthOrPlace(flat: ViewStyle): boolean {
+  return Object.entries(flat).some(
+    ([key, value]) => value !== undefined && WIDTH_AND_PLACE_KEYS.has(key),
+  );
 }
 
 /**
  * How the capture root of a view with the flattened style `flat` lies in the view around it, or
  * `null` for a view that keeps its whole style. A placed view with a percent `width` and no
  * `height` is laid out through rows, any other placed view through a root that fills, and a view
- * that is not placed but shrinks or aligns itself through a root that only shrinks.
+ * that is not placed but sets its width or where it stands through a root that only shrinks.
  */
 function flowOf(flat: ViewStyle): RootFlow | null {
   if (isPlaced(flat)) {
     const sized = flat.height !== undefined && flat.height !== 'auto';
     return isPercent(flat.width) && !sized ? 'row' : 'fills';
   }
-  return isShrunkOrAligned(flat) ? 'shrinks' : null;
+  return setsWidthOrPlace(flat) ? 'shrinks' : null;
 }
 
 /**
@@ -404,7 +421,7 @@ function movedStyleOf(style: unknown, resting: unknown): MovedStyle | null {
   const atRest = StyleSheet.flatten(resting as StyleProp<ViewStyle>);
   const flow = atRest == null ? null : flowOf(atRest);
   if (flow === null) return null;
-  const moved = flow === 'shrinks' ? WIDTH_KEYS : PLACING_KEYS;
+  const moved = flow === 'shrinks' ? WIDTH_AND_PLACE_KEYS : PLACING_KEYS;
   const flat = style === resting ? atRest : StyleSheet.flatten(style as StyleProp<ViewStyle>);
   const outer: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(flat ?? {})) {
@@ -658,9 +675,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
 
     // Under an FX host the styles through which the parent sizes or places the element go to the
     // view around the capture root, which then stands where the element would, and the root and
-    // the element fill it. Of an element that is not placed but shrinks or aligns itself, that
-    // view takes the keys that set its width and where it stands, and the root and the element
-    // only shrink. A list's cell sets the size of a row, so nothing of a row is moved. A style
+    // the element fill it. Of an element that is not placed but has a key that sets its width or
+    // where it stands, that view takes those keys, and the root and the element only shrink: the
+    // element then has no margin and no inset inside the root, which a snapshot effect would be
+    // drawn shifted by. A list's cell sets the size of a row, so nothing of a row is moved. A style
     // function is read as not pressed, so a press cannot change which view holds the keys.
     const moves = driver !== null && capture !== null && recycleKey === null;
     const moved = useMemo(() => (moves ? movedStyleOf(own, resting) : null), [moves, own, resting]);
@@ -874,12 +892,17 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * views in place of the three, not through the wrapper, and not for the logical insets and
  * margins, `inset*`, the minimum and maximum sizes, `aspectRatio`, `zIndex` or `display`.
  *
- * A `C` the parent does not size or place that way, but which shrinks or sets where it stands,
- * gives the outer view only its width and that. That is when `style`, flattened and read the same
- * way, has a `flexShrink` above 0, an `alignSelf` other than `'auto'`, or a margin of `'auto'`.
- * The outer view is then given `alignSelf`, `flexShrink`, `flexBasis`, the margins, `width`,
- * `minWidth` and `maxWidth`. `C` gets the rest of `style`, its height among it, then
- * `flexShrink: 1`; the inner view shrinks too, and neither grows.
+ * A `C` the parent does not size or place that way, but whose `style` sets its width or where it
+ * stands, gives the outer view those keys. That is when `style`, flattened and read the same way,
+ * has any of these keys with a value other than `undefined`: `alignSelf`, `flexShrink`,
+ * `flexBasis`, a margin, `width`, `minWidth`, `maxWidth`, `position`, an inset (`top`, `right`,
+ * `bottom`, `left`, `start`, `end` and the `inset*` keys), `zIndex` or `display`. The outer view
+ * is then given every one of them that `style` has. `C` gets the rest of `style`, its height
+ * among it, then `flexShrink: 1`; the inner view shrinks too, and neither grows. So `C` has no
+ * margin and no inset of its own inside the inner view. A snapshot effect is drawn as if `C` stood
+ * at the capture padding from the left and the top of the inner view, and a margin or an inset
+ * that `C` kept would shift what is drawn by its size. A `zIndex` on the outer view orders `C`
+ * among its siblings, which one on `C` inside that view would not.
  *
  * Any other `C` keeps its whole `style`, and the outer view has no layout style: it is as large as
  * `C`, and a parent that centres its children centres `C`. React Native keeps Yoga's legacy

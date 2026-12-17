@@ -198,14 +198,18 @@ test.each<{
   });
 });
 
+// None of these has a key that sets a width or where the element stands.
 test.each<{ name: string; style: ViewStyle | undefined }>([
   { name: 'no style', style: undefined },
-  { name: 'a fixed size', style: { width: 100, height: 50 } },
+  { name: 'a look alone', style: { backgroundColor: 'red', padding: 4, overflow: 'hidden' } },
+  { name: 'a height alone', style: { height: 50 } },
+  {
+    name: 'every key that sets a height',
+    style: { height: 50, minHeight: 5, maxHeight: 70, aspectRatio: 2 },
+  },
   { name: 'flex: 0', style: { flex: 0 } },
   { name: 'flexGrow: 0', style: { flexGrow: 0 } },
-  { name: 'a margin and an alignSelf of auto', style: { margin: 8, alignSelf: 'auto' } },
-  { name: 'flexShrink: 0', style: { width: 80, flexShrink: 0 } },
-  { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
+  { name: 'a margin that is undefined', style: { height: 50, margin: undefined } },
 ])('under a host an element with $name is not placed, and keeps its style', ({ style }) => {
   const r = mount(underHost(<FlareView testID="box" style={style} />));
 
@@ -310,6 +314,200 @@ test.each<{
   });
 });
 
+const RTL_COLUMN = { ...COLUMN, direction: 'rtl' } as const;
+
+// The table in #965, and the styles that kept the element's whole style before it. `moved` is
+// what the outer view takes of `style`.
+test.each<{
+  name: string;
+  parent?: ViewStyle;
+  style: ViewStyle;
+  moved: ViewStyle;
+  kept: ViewStyle;
+}>([
+  {
+    name: 'margin: 40',
+    style: { ...BOX, margin: 40 },
+    moved: { width: 80, margin: 40 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'marginHorizontal: 16',
+    style: { height: 40, marginHorizontal: 16 },
+    moved: { marginHorizontal: 16 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'marginTop: 16',
+    style: { height: 40, marginTop: 16 },
+    moved: { marginTop: 16 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'marginStart: 16',
+    style: { height: 40, marginStart: 16 },
+    moved: { marginStart: 16 },
+    kept: { height: 40 },
+  },
+  {
+    name: "margin: '10%'",
+    style: { height: 40, margin: '10%' },
+    moved: { margin: '10%' },
+    kept: { height: 40 },
+  },
+  {
+    name: 'marginLeft: -8',
+    style: { height: 40, marginLeft: -8 },
+    moved: { marginLeft: -8 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'a margin and an alignSelf of auto',
+    style: { margin: 8, alignSelf: 'auto' },
+    moved: { margin: 8, alignSelf: 'auto' },
+    kept: {},
+  },
+  {
+    name: 'top: 4 and no position',
+    style: { height: 40, top: 4 },
+    moved: { top: 4 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'left: 4 and no position',
+    style: { height: 40, left: 4 },
+    moved: { left: 4 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'bottom: 4 and no position',
+    style: { height: 40, bottom: 4 },
+    moved: { bottom: 4 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'relative insets',
+    style: { position: 'relative', top: 4, left: 4 },
+    moved: { position: 'relative', top: 4, left: 4 },
+    kept: {},
+  },
+  {
+    name: 'an inset beside an alignSelf',
+    style: { ...BOX, alignSelf: 'center', top: 4 },
+    moved: { width: 80, alignSelf: 'center', top: 4 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'width: 100 in a right-to-left column 200 wide',
+    parent: RTL_COLUMN,
+    style: { width: 100, height: 50 },
+    moved: { width: 100 },
+    kept: { height: 50 },
+  },
+  {
+    name: 'maxWidth: 100 in a right-to-left column 200 wide',
+    parent: RTL_COLUMN,
+    style: { maxWidth: 100, height: 50 },
+    moved: { maxWidth: 100 },
+    kept: { height: 50 },
+  },
+  {
+    name: 'a fixed size',
+    style: { width: 100, height: 50 },
+    moved: { width: 100 },
+    kept: { height: 50 },
+  },
+  {
+    name: 'flexShrink: 0',
+    style: { width: 80, flexShrink: 0 },
+    moved: { width: 80, flexShrink: 0 },
+    kept: {},
+  },
+  {
+    name: 'zIndex: 2',
+    style: { height: 40, zIndex: 2 },
+    moved: { zIndex: 2 },
+    kept: { height: 40 },
+  },
+  {
+    name: "display: 'none'",
+    style: { height: 40, display: 'none' },
+    moved: { display: 'none' },
+    kept: { height: 40 },
+  },
+])(
+  'under a host an element with $name is laid out through the outer view, and nothing grows',
+  (c) => {
+    const look = { backgroundColor: 'red' };
+    const r = mount(
+      underHost(
+        <View style={c.parent ?? COLUMN}>
+          <FlareView testID="box" style={[look, c.style]} />
+        </View>,
+      ),
+    );
+
+    expect(viewsOf(r, 'box')).toEqual({
+      outer: c.moved,
+      root: SHRINKING_ROOT,
+      element: { ...look, ...c.kept, ...SHRINKS },
+    });
+  },
+);
+
+const MARGIN_AND_INSET_KEYS = [
+  'margin',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'marginStart',
+  'marginEnd',
+  'marginHorizontal',
+  'marginVertical',
+  'marginBlock',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInline',
+  'marginInlineStart',
+  'marginInlineEnd',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'start',
+  'end',
+  'inset',
+  'insetBlock',
+  'insetBlockStart',
+  'insetBlockEnd',
+  'insetInline',
+  'insetInlineStart',
+  'insetInlineEnd',
+] as const;
+
+// The layers draw a capture `image.padding` before the measured element, so the element has to
+// stand at the capture padding from the left and the top of the root. A margin or an inset of its
+// own inside the root would put it farther in, and the effect would be drawn shifted by it (#965).
+test.each(MARGIN_AND_INSET_KEYS)(
+  'under a host an element has no %s of its own inside the capture root',
+  (key) => {
+    for (const value of [8, -8, '10%'] as const) {
+      const style = { height: 40, position: 'relative', [key]: value } as const;
+      const r = mount(underHost(<FlareView testID="box" style={style} />));
+      const views = viewsOf(r, 'box');
+
+      expect(views.outer).toEqual({ position: 'relative', [key]: value });
+      expect(views.root).toEqual({
+        ...SHRINKS,
+        padding: CAPTURE_PADDING,
+        margin: -CAPTURE_PADDING,
+      });
+      expect(views.element).toEqual({ height: 40, ...SHRINKS });
+    }
+  },
+);
+
 // The tenth row of the table in #953.
 test("under a host an element with width: '50%' and no height is laid out through two rows", () => {
   const r = mount(
@@ -380,45 +578,81 @@ test.each<{ name: string; style: ViewStyle }>([
   });
 });
 
-const EVERY_WIDTH_KIND: ViewStyle = {
+// Each key the outer view of an element that is not placed takes.
+const EVERY_WIDTH_AND_PLACE_KEY: ViewStyle = {
   alignSelf: 'flex-start',
   flexShrink: 2,
   flexBasis: 10,
   width: 80,
   minWidth: 6,
   maxWidth: 90,
-  margin: 8,
-  marginTop: 9,
-  marginHorizontal: 10,
-  marginInlineEnd: 11,
+  margin: 24,
+  marginTop: 25,
+  marginRight: 26,
+  marginBottom: 27,
+  marginLeft: 28,
+  marginStart: 29,
+  marginEnd: 30,
+  marginHorizontal: 31,
+  marginVertical: 32,
+  marginBlock: 33,
+  marginBlockStart: 34,
+  marginBlockEnd: 35,
+  marginInline: 36,
+  marginInlineStart: 37,
+  marginInlineEnd: 38,
+  position: 'relative',
+  top: 5,
+  right: 6,
+  bottom: 7,
+  left: 8,
+  start: 9,
+  end: 10,
+  inset: 11,
+  insetBlock: 12,
+  insetBlockStart: 13,
+  insetBlockEnd: 14,
+  insetInline: 15,
+  insetInlineStart: 16,
+  insetInlineEnd: 17,
+  zIndex: 3,
+  display: 'flex',
 };
 
 const EVERY_KEPT_KIND: ViewStyle = {
   flex: 0,
   flexGrow: 0,
-  position: 'relative',
-  top: 1,
-  inset: 3,
   height: 40,
   minHeight: 5,
   maxHeight: 70,
   aspectRatio: 2,
-  zIndex: 3,
-  display: 'flex',
   overflow: 'hidden',
 };
 
-test('under a host an element that shrinks keeps its height and whatever sets no width', () => {
+test('under a host an element that is not placed keeps its height and whatever sets no width or place', () => {
   const r = mount(
-    underHost(<FlareView testID="box" style={[EVERY_WIDTH_KIND, EVERY_KEPT_KIND]} />),
+    underHost(<FlareView testID="box" style={[EVERY_WIDTH_AND_PLACE_KEY, EVERY_KEPT_KIND]} />),
   );
 
   expect(viewsOf(r, 'box')).toEqual({
-    outer: EVERY_WIDTH_KIND,
+    outer: EVERY_WIDTH_AND_PLACE_KEY,
     root: SHRINKING_ROOT,
     element: { ...EVERY_KEPT_KIND, ...SHRINKS },
   });
 });
+
+test.each(Object.entries(EVERY_WIDTH_AND_PLACE_KEY))(
+  'under a host %s alone takes an element that is not placed through the outer view',
+  (key, value) => {
+    const r = mount(underHost(<FlareView testID="box" style={{ height: 40, [key]: value }} />));
+
+    expect(viewsOf(r, 'box')).toEqual({
+      outer: { [key]: value },
+      root: SHRINKING_ROOT,
+      element: { height: 40, ...SHRINKS },
+    });
+  },
+);
 
 test.each<{ name: string; style: ViewStyle }>([
   { name: 'marginHorizontal', style: { marginHorizontal: 'auto' } },
@@ -632,6 +866,9 @@ test.each<{ name: string; style: ViewStyle }>([
   { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80, backgroundColor: 'red' } },
   { name: "alignSelf: 'center'", style: { alignSelf: 'center', backgroundColor: 'red' } },
   { name: "marginLeft: 'auto'", style: { marginLeft: 'auto', backgroundColor: 'red' } },
+  { name: 'margin: 40', style: { margin: 40, backgroundColor: 'red' } },
+  { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
+  { name: 'zIndex: 2', style: { zIndex: 2, width: 80 } },
   { name: "width: '50%'", style: { width: '50%', backgroundColor: 'red' } },
 ])('without a host nothing is moved off an element with $name', ({ style }) => {
   const r = mount(underProvider(<FlareView testID="box" style={style} />));
@@ -906,15 +1143,18 @@ test('a press does not change whether the outer view takes the width of a pressa
     height: 40,
     flexShrink: pressed ? 0 : 1,
   });
-  const fixed = ({ pressed }: { pressed: boolean }) => ({
-    width: 80,
-    alignSelf: pressed ? ('center' as const) : ('auto' as const),
-  });
+  // Only the pressed style has a key that sets a width or a place.
+  const fixed = ({ pressed }: { pressed: boolean }) =>
+    pressed ? { height: 40, width: 80, margin: 8 } : { height: 40 };
+  // Only the style that is not pressed has one.
+  const moved = ({ pressed }: { pressed: boolean }) =>
+    pressed ? { height: 40 } : { height: 40, margin: 8 };
   const r = mount(
     underHost(
       <>
         <FlarePressable testID="shrinking" style={shrinking} />
         <FlarePressable testID="fixed" style={fixed} />
+        <FlarePressable testID="moved" style={moved} />
       </>,
     ),
   );
@@ -923,18 +1163,32 @@ test('a press does not change whether the outer view takes the width of a pressa
     root: SHRINKING_ROOT,
     element: { height: 40, ...SHRINKS },
   });
+  expect(viewsOf(r, 'fixed')).toEqual({ outer: {}, root: PLAIN_ROOT, element: { height: 40 } });
+  expect(viewsOf(r, 'moved')).toEqual({
+    outer: { margin: 8 },
+    root: SHRINKING_ROOT,
+    element: { height: 40, ...SHRINKS },
+  });
 
   pressInOn(r, 'shrinking');
   pressInOn(r, 'fixed');
+  pressInOn(r, 'moved');
   expect(viewsOf(r, 'shrinking')).toEqual({
     outer: { width: 80, flexShrink: 0 },
     root: SHRINKING_ROOT,
     element: { height: 40, ...SHRINKS },
   });
+  // The element holds the keys still, those of the pressed style among them.
   expect(viewsOf(r, 'fixed')).toEqual({
     outer: {},
     root: PLAIN_ROOT,
-    element: { width: 80, alignSelf: 'center' },
+    element: { height: 40, width: 80, margin: 8 },
+  });
+  // The outer view holds the keys still, and the pressed style has none.
+  expect(viewsOf(r, 'moved')).toEqual({
+    outer: {},
+    root: SHRINKING_ROOT,
+    element: { height: 40, ...SHRINKS },
   });
 });
 
@@ -958,6 +1212,9 @@ test.each<{ name: string; style: ViewStyle }>([
   { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80 } },
   { name: "alignSelf: 'center'", style: { alignSelf: 'center', width: 80 } },
   { name: "marginLeft: 'auto'", style: { marginLeft: 'auto', width: 80 } },
+  { name: 'margin: 40', style: { margin: 40, height: 50 } },
+  { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
+  { name: 'zIndex: 2', style: { zIndex: 2, width: 80 } },
   { name: "width: '50%' and no height", style: { width: '50%' } },
 ])('under a host the row of a recycling list with $name keeps its style', ({ style }) => {
   const r = mount(

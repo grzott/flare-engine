@@ -52,7 +52,7 @@ What each part does:
 - **`fx.play(burst)`** plays the preset in the exit direction. `shatter` breaks around `'press'` by default, and a `play()` uses the last press point on the `FlareView`, so the card breaks from where the button was tapped.
 - **Unmount it yourself.** `play()` is not an exit: it does not remove the element, and a snapshot preset leaves it hidden once the overlay has taken over. The `claimed` state above is what takes the card out of the tree.
 
-`shatter` is a snapshot preset. Under a `FlareFxHost` (see the [ui-fx quickstarts](../../packages/ui-fx/README.md#quickstarts)) the card is captured and the shards are drawn on the overlay; without one `play()` runs the preset's live fallback, a 0.15 s fade, and still resolves.
+`shatter` is a snapshot preset. Under a `FlareFxHost` (see the [ui-fx quickstarts](https://github.com/grzott/flare-engine/blob/main/packages/ui-fx/README.md#quickstarts)) the card is captured and the shards are drawn on the overlay; without one `play()` runs the preset's live fallback, a 0.15 s fade, and still resolves.
 
 ---
 

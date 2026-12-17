@@ -34,7 +34,7 @@ export function migrateSave(raw: unknown, storedVersion: number): unknown {
 }
 ```
 
-`defineMigrationChain` validates that steps are contiguous (each `to === next.from`) and that each step advances by exactly one version. It throws at definition time on any gap, overlap, or non-positive version — not at runtime when a user loads a save.
+`defineMigrationChain` validates that steps are contiguous (each `to === next.from`) and that each step advances by exactly one version. It throws at definition time on any gap, overlap, or non-positive version - not at runtime when a user loads a save.
 
 The resulting `Migration[]` is directly compatible with `runMigrations`: each step is mapped to `{ version: step.to, migrate: step.migrate }`.
 
@@ -73,7 +73,7 @@ Pattern from Pan Tvardowski's `tests/save-migrator.test.ts` (private repo).
 
 Key points:
 
-- **Fix the fixture at the version it was written** — do not back-fill new fields into old fixtures.
+- **Fix the fixture at the version it was written** - do not back-fill new fields into old fixtures.
 - **Assert the migrated output shape**, not just that it doesn't throw.
 - **Cover each version individually** (v1→current, v2→current, …) to catch regressions when a new step is added.
 - Use `runMigrations(fixture, storedVersion, CURRENT_VERSION, migrations)` directly in tests so you cover the same code path as production.
@@ -98,3 +98,10 @@ describe('save migrator', () => {
   });
 });
 ```
+
+---
+
+## Where to go next
+
+- [The `@flare-engine/storage` README](https://github.com/grzott/flare-engine/blob/main/packages/storage/README.md): the save and load API the migrated data goes through.
+- [Testing ui and ui-shop under bun test](https://github.com/grzott/flare-engine/blob/main/docs/recipes/testing-ui-under-bun.md): run the rest of an app's tests under `bun test`.

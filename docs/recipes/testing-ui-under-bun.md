@@ -95,10 +95,10 @@ mock.module('react-native', () => ({
 
 Elements are plain `{ type, props }` objects, and the React Native components are string tags, so a rendered `Label` is `{ type: 'Text', props: { … } }`. One `mock.module` per module the packages reach:
 
-- `react-native` — the Flow entry above. Replacing it is what makes the import succeed at all.
-- `react` — the components call hooks. With only `react-native` mocked both packages import, but calling a component throws `TypeError: null is not an object (evaluating 'dispatcher.useContext')`, because the real hooks need a renderer. The stub turns them into plain functions; `createContext` and `useContext` hand back the default value.
-- `react/jsx-runtime` — the built packages compile JSX to `jsx` / `jsxs` calls. With `react` mocked, the real runtime throws `TypeError: undefined is not an object (evaluating 'ReactSharedInternals.recentlyCreatedOwnerStacks')`, so it is replaced too.
-- `react/jsx-dev-runtime` — covers JSX written in your own `.tsx` test files, which bun compiles to `jsxDEV`.
+- `react-native` - the Flow entry above. Replacing it is what makes the import succeed at all.
+- `react` - the components call hooks. With only `react-native` mocked both packages import, but calling a component throws `TypeError: null is not an object (evaluating 'dispatcher.useContext')`, because the real hooks need a renderer. The stub turns them into plain functions; `createContext` and `useContext` hand back the default value.
+- `react/jsx-runtime` - the built packages compile JSX to `jsx` / `jsxs` calls. With `react` mocked, the real runtime throws `TypeError: undefined is not an object (evaluating 'ReactSharedInternals.recentlyCreatedOwnerStacks')`, so it is replaced too.
+- `react/jsx-dev-runtime` - covers JSX written in your own `.tsx` test files, which bun compiles to `jsxDEV`.
 
 A stub must export every name the packages import. A missing one fails at import time with `SyntaxError: Export named 'Children' not found in module '…/react/index.js'`. The `react` stub above carries the full set the two packages use: `Children`, `Fragment`, `createContext`, `createElement`, `useContext`, `useEffect`, `useId`, `useMemo`, `useRef`, `useState`.
 
@@ -108,7 +108,7 @@ A stub must export every name the packages import. A missing one fails at import
 
 `mock.module` has to run before the module it replaces is loaded. Two ways to guarantee that:
 
-**Preload** — register the stubs once for the whole run, then write ordinary static imports in every test file.
+**Preload** - register the stubs once for the whole run, then write ordinary static imports in every test file.
 
 ```toml
 # bunfig.toml
@@ -118,7 +118,7 @@ preload = ["./test/flare-ui-mocks.ts"]
 
 `bun test --preload ./test/flare-ui-mocks.ts` does the same for a single invocation.
 
-**Per file** — load the stubs at the top of the test file and bring the packages in with a dynamic import. A static `import` of the package is hoisted above the `mock.module` calls and loads the real `react-native` first, so it must be `await import(...)`.
+**Per file** - load the stubs at the top of the test file and bring the packages in with a dynamic import. A static `import` of the package is hoisted above the `mock.module` calls and loads the real `react-native` first, so it must be `await import(...)`.
 
 ```ts
 import './flare-ui-mocks';
@@ -131,7 +131,7 @@ Pasting the stubs inline above the dynamic import works the same way.
 
 Two caveats:
 
-- Whichever file mocks `react` first freezes the named-export set bun uses for the rest of the run; a later file that adds a new key is silently ignored. Every file that mocks `react` must therefore carry the full key set — sharing the one stubs file above satisfies this automatically.
+- Whichever file mocks `react` first freezes the named-export set bun uses for the rest of the run; a later file that adds a new key is silently ignored. Every file that mocks `react` must therefore carry the full key set - sharing the one stubs file above satisfies this automatically.
 - A preload mocks React for every test file in the run. Tests that need the real React (anything driven by a renderer) belong in a separate `bun test` invocation without the preload.
 
 ---
@@ -164,3 +164,11 @@ test('ui-shop loads under the same stubs', () => {
 ## Scope
 
 These stubs cover `@flare-engine/ui` and `@flare-engine/ui-shop` only. `@flare-engine/devtools` and `@flare-engine/react` also load `react-native` at module scope, and `@flare-engine/react` additionally loads `@shopify/react-native-skia`, `react-native-reanimated`, `react-native-worklets` and `react-native-safe-area-context`; this recipe does not cover them.
+
+---
+
+## Where to go next
+
+- [The `@flare-engine/ui` README](https://github.com/grzott/flare-engine/blob/main/packages/ui/README.md): the components and the focus manager these stubs let you test.
+- [The `@flare-engine/ui-shop` README](https://github.com/grzott/flare-engine/blob/main/packages/ui-shop/README.md): the shop components that load under the same stubs.
+- [Tilemap collision](https://github.com/grzott/flare-engine/blob/main/docs/recipes/tilemap-collision.md): game logic that runs under `bun test` with no stubs at all.

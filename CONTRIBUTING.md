@@ -24,7 +24,7 @@ lockfile format, which older Bun releases cannot read.
 
 - **Bug reports.** Open a GitHub Issue with a minimal reproduction — a failing `bun test` snippet or a small standalone repo is ideal.
 - **Feature requests.** Open a Discussion first so we can scope it against the [roadmap](docs/plans/roadmap.md).
-- **Docs.** Typos, clarifications, new examples — all welcome. Docs live under [docs/](docs/README.md) and in each package's README.
+- **Docs.** Typos, clarifications, new examples — all welcome. Docs live under [docs/](docs/README.md) and in each package's README, and follow the [documentation standard](docs/documentation-standard.md).
 - **Code.** See the workflow below.
 
 ---

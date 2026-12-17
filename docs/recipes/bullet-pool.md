@@ -8,12 +8,12 @@ How to fire and recycle bullets in a `GameView` scene without allocating during 
 
 The engine's hot-path rules (AGENTS.md, "Performance (hot paths)") apply to game code the same way:
 
-- **Zero-alloc in `update()` / `render()`** — no `new`, no object literals, no arrays created inside the frame.
-- **Pre-allocate and reuse buffers** — a free-list of `Position` objects for bullets, grow-only scratch arrays for this frame's hits.
+- **Zero-alloc in `update()` / `render()`** - no `new`, no object literals, no arrays created inside the frame.
+- **Pre-allocate and reuse buffers** - a free-list of `Position` objects for bullets, grow-only scratch arrays for this frame's hits.
 - **Pre-create queries outside the loop.** `world.query(...)` registers the query on the world permanently: every later `add`, `remove` and `destroy` re-checks it, and nothing drops it until `world.removeQuery(q)`. A `query()` call inside `onUpdate` adds one more such query every frame. Create it once in `onReady`.
-- **`Float32Array` for bulk numeric data** — not needed here; a few dozen `{ x, y }` objects are the bulk.
+- **`Float32Array` for bulk numeric data** - not needed here; a few dozen `{ x, y }` objects are the bulk.
 
-Two ECS facts shape the code below. Component data is stored by reference, so a pooled `Position` handed to `world.add` is the object the movement system mutates, and the same reference can go back to the pool when the bullet dies. And `query.entities` is the live id array: walk it by index (a `for...of` allocates an iterator, and on Hermes a result object per entity) and never destroy while walking — destroying swaps another id into the slot under you. Collect first, act after.
+Two ECS facts shape the code below. Component data is stored by reference, so a pooled `Position` handed to `world.add` is the object the movement system mutates, and the same reference can go back to the pool when the bullet dies. And `query.entities` is the live id array: walk it by index (a `for...of` allocates an iterator, and on Hermes a result object per entity) and never destroy while walking - destroying swaps another id into the slot under you. Collect first, act after.
 
 ---
 
@@ -85,7 +85,7 @@ export function fireBullet(world: World, x: number, y: number): void {
 }
 ```
 
-When the pool is empty, `pop()` returns `undefined` and `fireBullet` returns before `world.spawn()`: no entity, no throw, no allocation — the shot simply does not happen. `MAX_BULLETS` is therefore the hard cap on live bullets, and the pool is the only thing that enforces it. The `shmup` template's `fireBullet` and `spawnEnemy` both behave this way.
+When the pool is empty, `pop()` returns `undefined` and `fireBullet` returns before `world.spawn()`: no entity, no throw, no allocation - the shot simply does not happen. `MAX_BULLETS` is therefore the hard cap on live bullets, and the pool is the only thing that enforces it. The `shmup` template's `fireBullet` and `spawnEnemy` both behave this way.
 
 ---
 
@@ -93,7 +93,7 @@ When the pool is empty, `pop()` returns `undefined` and `fireBullet` returns bef
 
 A bullet leaves in two ways: off screen, or on a hit. Both paths must push its `Position` back to the pool *before* `world.destroy(id)`, because `destroy` drops the component data and the reference with it.
 
-The off-screen path is the engine's bounds-cull system. It never destroys on its own — `onCull` is your destroy-or-pool policy, called after the read loop. Pass the bullet query as its fourth argument so it scans bullets only and registers no query of its own.
+The off-screen path is the engine's bounds-cull system. It never destroys on its own - `onCull` is your destroy-or-pool policy, called after the read loop. Pass the bullet query as its fourth argument so it scans bullets only and registers no query of its own.
 
 ```ts
 import {
@@ -211,3 +211,11 @@ ctx.loop.onUpdate.add((dt) => {
 ```
 
 Real-world reference: the `shmup` template (`npm create @flare-engine my-game -- --template shmup`) keeps all of this in `src/logic.ts` with no React or Skia import, so `tests/logic.test.ts` runs it under `bun test` without mocks; `src/App.tsx` is the thin shell that builds the atlas, spawns the player and wires `onUpdate`.
+
+---
+
+## Where to go next
+
+- [Tilemap collision](https://github.com/grzott/flare-engine/blob/main/docs/recipes/tilemap-collision.md): move a body against the solid tiles of a map.
+- [A postfx pass](https://github.com/grzott/flare-engine/blob/main/docs/recipes/postfx-pass.md): fire a hit flash when a bullet lands.
+- [The `@flare-engine/ecs` README](https://github.com/grzott/flare-engine/blob/main/packages/ecs/README.md): the world, queries and systems this recipe uses.

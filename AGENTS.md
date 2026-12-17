@@ -46,6 +46,9 @@ Roadmap: [docs/plans/roadmap.md](docs/plans/roadmap.md). Architecture: [docs/des
   claude.ai session link in a commit, PR, issue or comment. `.claude/hooks/pre-bash-guard.sh`
   refuses such a write and `ci` fails such a PR; both read `.github/attribution-markers.json`
 - One source per fact (no mirror rows, no duplicate changelogs)
+- Documentation follows [docs/documentation-standard.md](docs/documentation-standard.md), a verbatim
+  copy of the docs site's master: change it there first. `bun run check:recipes` holds
+  `docs/recipes/*.md` to its how-to format
 - Status: **public since 2026-10-26** — the repo and every `@flare-engine/*` package; read
   `CHANGELOG.md` for the current version rather than trusting a literal here. The launch record is
   [docs/plans/road-to-oss-2026-09.md](docs/plans/road-to-oss-2026-09.md)

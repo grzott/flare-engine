@@ -16,15 +16,16 @@
  *   - world.step(dt) is NOT called here — the shell's onUpdate must call it
  *     before stepShmup so movement and bounds-cull run first.
  */
+
+import type { Query, World } from '@flare-engine/ecs';
 import {
   type CullBounds,
-  Position,
-  Velocity,
   createBoundsCullSystem,
   createMovementSystem,
   defineComponent,
+  Position,
+  Velocity,
 } from '@flare-engine/ecs';
-import type { Query, World } from '@flare-engine/ecs';
 import type { SpriteData } from '@flare-engine/render';
 import { Sprite } from '@flare-engine/render';
 
@@ -121,8 +122,14 @@ export interface ShmupState {
  * Parameters are center positions and half-extents (px).
  */
 export function aabbOverlap(
-  ax: number, ay: number, ahw: number, ahh: number,
-  bx: number, by: number, bhw: number, bhh: number,
+  ax: number,
+  ay: number,
+  ahw: number,
+  ahh: number,
+  bx: number,
+  by: number,
+  bhw: number,
+  bhh: number,
 ): boolean {
   return Math.abs(ax - bx) <= ahw + bhw && Math.abs(ay - by) <= ahh + bhh;
 }
@@ -149,25 +156,21 @@ export function setupShmup(world: World): ShmupSetup {
   // Forward reference so onCull can access pools even though state is created after setup.
   const stateRef: { current: ShmupState | null } = { current: null };
 
-  const cullSys = createBoundsCullSystem(
-    world,
-    bounds as CullBounds,
-    (id, w) => {
-      const state = stateRef.current;
-      if (state === null) return;
+  const cullSys = createBoundsCullSystem(world, bounds as CullBounds, (id, w) => {
+    const state = stateRef.current;
+    if (state === null) return;
 
-      // Return pooled Position before destroying; player has neither tag → skip.
-      if (w.has(id, Bullet)) {
-        const pos = w.get(id, Position);
-        if (pos !== undefined) state.bulletPool.push(pos);
-        w.destroy(id);
-      } else if (w.has(id, Enemy)) {
-        const pos = w.get(id, Position);
-        if (pos !== undefined) state.enemyPool.push(pos);
-        w.destroy(id);
-      }
-    },
-  );
+    // Return pooled Position before destroying; player has neither tag → skip.
+    if (w.has(id, Bullet)) {
+      const pos = w.get(id, Position);
+      if (pos !== undefined) state.bulletPool.push(pos);
+      w.destroy(id);
+    } else if (w.has(id, Enemy)) {
+      const pos = w.get(id, Position);
+      if (pos !== undefined) state.enemyPool.push(pos);
+      w.destroy(id);
+    }
+  });
   world.addSystem(cullSys.worldFn, 2); // priority 2: cull after movement
 
   return { bounds, stateRef };
@@ -236,7 +239,7 @@ export function fireBullet(
   const id = world.spawn();
   world.add(id, Position, pos);
   world.add(id, Velocity, state.bulletVel); // shared ref — no copy
-  world.add(id, Sprite, sprite);            // shared ref — no copy
+  world.add(id, Sprite, sprite); // shared ref — no copy
   world.add(id, Bullet);
 }
 
@@ -245,12 +248,7 @@ export function fireBullet(
  *
  * Zero heap allocation: same discipline as fireBullet.
  */
-export function spawnEnemy(
-  world: World,
-  state: ShmupState,
-  x: number,
-  sprite: SpriteData,
-): void {
+export function spawnEnemy(world: World, state: ShmupState, x: number, sprite: SpriteData): void {
   const pos = state.enemyPool.pop();
   if (pos === undefined) return; // pool exhausted — skip silently
 
@@ -259,7 +257,7 @@ export function spawnEnemy(
   const id = world.spawn();
   world.add(id, Position, pos);
   world.add(id, Velocity, state.enemyVel); // shared ref
-  world.add(id, Sprite, sprite);           // shared ref
+  world.add(id, Sprite, sprite); // shared ref
   world.add(id, Enemy);
 }
 

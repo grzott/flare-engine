@@ -1,19 +1,19 @@
-import { Position, Sprite, createProceduralAtlas } from "@flare-engine/engine";
-import type { GameContextValue } from "@flare-engine/engine";
-import { GameView, skiaAtlasModule } from "@flare-engine/react";
-import type React from "react";
-import { StyleSheet, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import type { GameContextValue } from '@flare-engine/engine';
+import { createProceduralAtlas, Position, Sprite } from '@flare-engine/engine';
+import { GameView, skiaAtlasModule } from '@flare-engine/react';
+import type React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 // One cyan square rendered at world origin.
 // Camera default is also (0, 0), so worldToScreen(0, 0) = screen center.
-const ATLAS_FRAMES = [{ name: "sprite", w: 64, h: 64, color: 0xff6bcfff }] as const;
+const ATLAS_FRAMES = [{ name: 'sprite', w: 64, h: 64, color: 0xff6bcfff }] as const;
 
 function onReady(ctx: GameContextValue): void {
   // createProceduralAtlas draws colored rects onto a Skia surface.
   // Must be called inside onReady — Skia context is live by this point.
   const atlas = createProceduralAtlas(skiaAtlasModule, ATLAS_FRAMES);
-  const frame = atlas.sheet.frames.find((f) => f.name === "sprite");
+  const frame = atlas.sheet.frames.find((f) => f.name === 'sprite');
   if (!frame) return;
 
   const entity = ctx.world.spawn();
@@ -40,6 +40,6 @@ export function App(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#000" },
+  root: { flex: 1, backgroundColor: '#000' },
   game: { flex: 1 },
 });

@@ -51,7 +51,6 @@
       "!**/.turbo",
       "!**/coverage",
       "!**/*.d.ts",
-      "!**/packages/create/templates",
       "!**/*.md",
       "!**/*.yml",
       "!**/*.yaml"

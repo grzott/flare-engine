@@ -14,37 +14,34 @@
  *   DO call ctx.world.step(dt) in onUpdate — GameLoop does NOT auto-step the world.
  *   Create all ECS queries in onReady (World.query() registers a permanent query).
  */
-import { Position, Sprite, createProceduralAtlas } from "@flare-engine/engine";
-import type { GameContextValue, VirtualJoystickState } from "@flare-engine/engine";
-import { GameView, VirtualJoystick, skiaAtlasModule } from "@flare-engine/react";
-import type React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
-import {
-  createShmupState,
-  setupShmup,
-  stepShmup,
-} from "./logic";
+
+import type { GameContextValue, VirtualJoystickState } from '@flare-engine/engine';
+import { createProceduralAtlas, Position, Sprite } from '@flare-engine/engine';
+import { GameView, skiaAtlasModule, VirtualJoystick } from '@flare-engine/react';
+import type React from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { createShmupState, setupShmup, stepShmup } from './logic';
 
 // ─── Colour palette ───────────────────────────────────────────────────────────
 // ARGB hex constants.  Change these to re-skin the whole game in seconds.
-const COLOR_PLAYER  = 0xff6bcfff; // cyan-ish ship
-const COLOR_BULLET  = 0xffffe566; // bright yellow
-const COLOR_ENEMY   = 0xffff5454; // hostile red
+const COLOR_PLAYER = 0xff6bcfff; // cyan-ish ship
+const COLOR_BULLET = 0xffffe566; // bright yellow
+const COLOR_ENEMY = 0xffff5454; // hostile red
 
 // ─── Atlas frames ─────────────────────────────────────────────────────────────
 const ATLAS_FRAMES = [
-  { name: "player", w: 16, h: 20, color: COLOR_PLAYER },
-  { name: "bullet", w:  6, h: 12, color: COLOR_BULLET },
-  { name: "enemy",  w: 24, h: 24, color: COLOR_ENEMY  },
+  { name: 'player', w: 16, h: 20, color: COLOR_PLAYER },
+  { name: 'bullet', w: 6, h: 12, color: COLOR_BULLET },
+  { name: 'enemy', w: 24, h: 24, color: COLOR_ENEMY },
 ] as const;
 
 const PLAYER_START_X = 160;
 const PLAYER_START_Y = 600;
-const PLAYER_HALF_W  = 8;
-const PLAYER_HALF_H  = 10;
-const PLAYER_SPEED   = 200; // px/s
+const PLAYER_HALF_W = 8;
+const PLAYER_HALF_H = 10;
+const PLAYER_SPEED = 200; // px/s
 
 export function App(): React.ReactElement {
   const dirRef = useRef({ x: 0, y: 0 });
@@ -61,9 +58,9 @@ export function App(): React.ReactElement {
     // skiaAtlasModule centralises the Skia → SkiaAtlasModuleLike adaptation.
     const atlas = createProceduralAtlas(skiaAtlasModule, ATLAS_FRAMES);
 
-    const playerFrame = atlas.sheet.frames.find((f) => f.name === "player")!;
-    const bulletFrame = atlas.sheet.frames.find((f) => f.name === "bullet")!;
-    const enemyFrame  = atlas.sheet.frames.find((f) => f.name === "enemy")!;
+    const playerFrame = atlas.sheet.frames.find((f) => f.name === 'player')!;
+    const bulletFrame = atlas.sheet.frames.find((f) => f.name === 'bullet')!;
+    const enemyFrame = atlas.sheet.frames.find((f) => f.name === 'enemy')!;
 
     // ── Register engine systems + get the mutable bounds handle ──────────────
     // setupShmup registers createMovementSystem (priority 0) and
@@ -115,7 +112,7 @@ export function App(): React.ReactElement {
       // Keep bounds in sync with the live viewport every frame.
       // camera.viewportWidth is 0 at onReady (layout not measured yet), so we
       // update here — pure number writes, no allocation.
-      const vw = ctx.camera.viewportWidth  > 0 ? ctx.camera.viewportWidth  : 400;
+      const vw = ctx.camera.viewportWidth > 0 ? ctx.camera.viewportWidth : 400;
       const vh = ctx.camera.viewportHeight > 0 ? ctx.camera.viewportHeight : 750;
       bounds.minX = -32;
       bounds.minY = -64;
@@ -125,8 +122,14 @@ export function App(): React.ReactElement {
       // 1. Move player in-place from joystick, clamped to the live viewport.
       const pos = ctx.world.get(player, Position);
       if (pos !== undefined) {
-        pos.x = Math.max(PLAYER_HALF_W, Math.min(vw - PLAYER_HALF_W, pos.x + dirRef.current.x * PLAYER_SPEED * dt));
-        pos.y = Math.max(PLAYER_HALF_H, Math.min(vh - PLAYER_HALF_H, pos.y + dirRef.current.y * PLAYER_SPEED * dt));
+        pos.x = Math.max(
+          PLAYER_HALF_W,
+          Math.min(vw - PLAYER_HALF_W, pos.x + dirRef.current.x * PLAYER_SPEED * dt),
+        );
+        pos.y = Math.max(
+          PLAYER_HALF_H,
+          Math.min(vh - PLAYER_HALF_H, pos.y + dirRef.current.y * PLAYER_SPEED * dt),
+        );
       }
 
       // 2. Step world systems: movement integrates velocities, cull removes
@@ -136,14 +139,20 @@ export function App(): React.ReactElement {
       ctx.world.step(dt);
 
       // 3. Game logic: fire bullets, spawn enemies, detect collisions.
-      const kills = stepShmup(ctx.world, state, dt, pos?.x ?? PLAYER_START_X, pos?.y ?? PLAYER_START_Y);
+      const kills = stepShmup(
+        ctx.world,
+        state,
+        dt,
+        pos?.x ?? PLAYER_START_X,
+        pos?.y ?? PLAYER_START_Y,
+      );
 
       // Update score only on kills — not every frame — to keep React renders minimal.
       if (kills > 0) setScore((s) => s + kills);
     });
 
     // NOTE: Do NOT call ctx.loop.start() — GameView calls it after onReady returns.
-  }, []); // biome-ignore lint/correctness/useExhaustiveDependencies: intentional mount-only
+  }, []); // intentional mount-only
 
   const handleJoystick = useCallback((state: VirtualJoystickState): void => {
     dirRef.current.x = state.direction.x;
@@ -164,8 +173,8 @@ export function App(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  root:    { flex: 1, backgroundColor: "#000" },
-  game:    { flex: 1 },
-  score:   { position: "absolute", top: 24, right: 24, color: "#fff", fontSize: 18 },
-  joystick:{ position: "absolute", left: 24, bottom: 24 },
+  root: { flex: 1, backgroundColor: '#000' },
+  game: { flex: 1 },
+  score: { position: 'absolute', top: 24, right: 24, color: '#fff', fontSize: 18 },
+  joystick: { position: 'absolute', left: 24, bottom: 24 },
 });

@@ -1,28 +1,20 @@
 import { describe, expect, test } from 'bun:test';
+import { buildSolidGrid, isBlockedAABB, isSolidAt, moveAndSlideInto } from '@flare-engine/physics';
+import { extractColliders, getTileAt } from '@flare-engine/tilemap';
 import {
-  buildSolidGrid,
-  isBlockedAABB,
-  isSolidAt,
-  moveAndSlideInto,
-} from '@flare-engine/physics';
-import {
-  extractColliders,
-  getTileAt,
-} from '@flare-engine/tilemap';
-import {
+  buildTiledMapJson,
   DOOR_COL,
   DOOR_ROW,
   DOOR_WORLD_X,
   DOOR_WORLD_Y,
+  isTouchingDoor,
+  loadMap,
+  openDoor,
   TILE_DOOR_CLOSED,
   TILE_DOOR_OPEN,
   TILE_ROCK,
   TILE_SIZE,
   TILE_WALL,
-  buildTiledMapJson,
-  isTouchingDoor,
-  loadMap,
-  openDoor,
 } from '../src/map';
 
 const MAP_WIDTH = 12;
@@ -195,7 +187,7 @@ describe('collision: wall, rock, and door', () => {
     // PLAYER_START position with dy=2 stays on open field grass -> movement applies
     const out2 = { x: PLAYER_X, y: PLAYER_Y };
     moveAndSlideInto(grid, PLAYER_X, PLAYER_Y, 0, 2, PLAYER_HALF, PLAYER_HALF, out2);
-    expect(out2.x).toBe(PLAYER_X);     // x unchanged — no dx
+    expect(out2.x).toBe(PLAYER_X); // x unchanged — no dx
     expect(out2.y).toBe(PLAYER_Y + 2); // y advances
   });
 });

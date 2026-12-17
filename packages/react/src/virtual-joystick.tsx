@@ -10,7 +10,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { GestureResponderEvent, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
-/** Props for the <VirtualJoystick> component. */
+/** Props for the `<VirtualJoystick>` component. */
 export interface VirtualJoystickProps {
   /** Joystick configuration (dead zone, max radius). */
   config?: VirtualJoystickConfig;
@@ -38,7 +38,7 @@ interface Finger {
  *
  * Renders a base circle and a knob that follows the user's touch.
  * Claims the React Native touch responder so children of a parent that
- * also claims the responder (e.g. <GameView>) still receive move/end events.
+ * also claims the responder (e.g. `<GameView>`) still receive move/end events.
  */
 export function VirtualJoystick({
   config,

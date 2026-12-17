@@ -107,7 +107,7 @@ export type PostFxRenderHook = (
   bridge: import('./skia-bridge.js').SkiaFrameRenderer | null,
 ) => void;
 
-/** Configuration passed to <GameView>. */
+/** Configuration passed to `<GameView>`. */
 export interface GameConfig {
   /** Fixed timestep in seconds (default 1/60). */
   fixedDt?: number;
@@ -147,7 +147,7 @@ export interface GameConfig {
   opaque?: boolean;
 }
 
-/** Props for the <GameView> component. */
+/** Props for the `<GameView>` component. */
 export interface GameViewProps {
   /** Game configuration. */
   config?: GameConfig;

@@ -70,8 +70,9 @@ interface DrivenRow {
  *
  * A live emerge darkens the element and draws a shadow over it. `overlaid` says which of the two
  * styles does the darkening, and is `true` for an element that mounts a view with `shadowStyle`
- * over all of itself, border included, while a live emerge is the last preset played. The shadow
- * has no angled edge here; that is the shader variant's.
+ * over all of itself, border included, while a live emerge is the last preset played. An element
+ * that clips its children to the inside of its border cannot mount one there, and is rendered
+ * without `overlaid`. The shadow has no angled edge here; that is the shader variant's.
  *
  * With `overlaid`, `shadowStyle` does both and the style never has a `filter` key. For a
  * brightness `b` and a shadow of opacity `s`, the alpha of the shadow colour counted in, its
@@ -89,7 +90,8 @@ interface DrivenRow {
  * the opacity of the shadow alone, 0 when no emerge plays, for a view in the shadow colour.
  *
  * `overlaid` is read by the render: a driver that has set `filter` and is then rendered with
- * `overlaid` drops the key, and Reanimated leaves the view the value it last had.
+ * `overlaid` drops the key, and Reanimated leaves the view the value it last had. The same holds
+ * for the `backgroundColor` of `shadowStyle` when a render stops passing `overlaid`.
  *
  * A play on its own clock ends through `onEnd` exactly once: `true` when the timing ran out,
  * `false` when `cancel`, `reverse` or another `play` got there first. A play that follows

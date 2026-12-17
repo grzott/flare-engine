@@ -414,6 +414,96 @@ test('a pressable whose children are not a function has an overlay, and no filte
   expect('filter' in styleOf(pressable)).toBe(false);
 });
 
+const filterOf = (node: Element | null): unknown =>
+  (styleOf(node) as Style & { filter?: unknown }).filter;
+
+test('a host that hides its overflow and has a border darkens through filter, and its overlay has the opacity of the shadow alone', () => {
+  const dark = emerge({ shadow: { color: 'navy', opacity: 0.5 } });
+  const r = mount(
+    <>
+      <FlareView testID="all" style={{ overflow: 'hidden', borderWidth: 2 }} enter={dark}>
+        <Text testID="content">Hello</Text>
+      </FlareView>
+      <FlareView
+        testID="side"
+        style={[{ overflow: 'scroll' }, { borderTopWidth: 1 }]}
+        enter={dark}
+      />
+      <FlareView testID="logical" style={{ overflow: 'hidden', borderEndWidth: 3 }} enter={dark} />
+    </>,
+  );
+  const all = find(r, 'all')!;
+  expect(all.children).toHaveLength(2);
+  expectSameNode(all.firstElementChild, find(r, 'content'));
+  for (const id of ['all', 'side', 'logical']) {
+    const host = find(r, id)!;
+    const overlay = host.lastElementChild;
+    expect(filterOf(host)).toEqual([{ brightness: 0.5 }]);
+    expect(plainStyleOf(overlay).backgroundColor).toBe('navy');
+    expect(reanimated.styleOf(rn.props(overlay).style)).toEqual({ opacity: 0.5 });
+  }
+  act(() => reanimated.flush());
+  for (const id of ['all', 'side', 'logical']) {
+    const host = find(r, id)!;
+    expect(filterOf(host)).toEqual([{ brightness: 1 }]);
+    expect(reanimated.styleOf(rn.props(host.lastElementChild).style)).toEqual({ opacity: 0 });
+  }
+});
+
+test('a host with only a hidden overflow, or only a border, has no filter: its overlay darkens it', () => {
+  const dark = emerge({ shadow: { color: 'navy', opacity: 0.5 } });
+  const r = mount(
+    <>
+      <FlareView testID="clipped" style={{ overflow: 'hidden' }} enter={dark} />
+      <FlareView testID="bordered" style={{ borderWidth: 2 }} enter={dark} />
+      <FlareView testID="visible" style={{ overflow: 'visible', borderWidth: 2 }} enter={dark} />
+      <FlareView
+        testID="no-width"
+        style={{ overflow: 'hidden', borderWidth: 0, borderColor: 'red' }}
+        enter={dark}
+      />
+      <FlareView
+        testID="sides-off"
+        style={{
+          overflow: 'hidden',
+          borderWidth: 2,
+          borderTopWidth: 0,
+          borderRightWidth: 0,
+          borderBottomWidth: 0,
+          borderLeftWidth: 0,
+        }}
+        enter={dark}
+      />
+    </>,
+  );
+  const ids = ['clipped', 'bordered', 'visible', 'no-width', 'sides-off'];
+  for (const id of ids) {
+    const host = find(r, id)!;
+    expect('filter' in styleOf(host)).toBe(false);
+    expect(reanimated.styleOf(rn.props(host.lastElementChild).style)).toEqual({
+      opacity: 0.75,
+      backgroundColor: 'rgb(0, 0, 85)',
+    });
+  }
+  act(() => reanimated.flush());
+  for (const id of ids) expect('filter' in styleOf(find(r, id))).toBe(false);
+});
+
+test('a pressable whose style function gives a hidden overflow and a border darkens through filter, pressed or not', () => {
+  const r = mount(
+    <FlarePressable
+      testID="pressable"
+      style={({ pressed }) => ({ overflow: 'hidden', borderWidth: pressed ? 0 : 1 })}
+      enter={emerge({ shadow: { opacity: 0.5 } })}
+    >
+      <Text>Go</Text>
+    </FlarePressable>,
+  );
+  expect(filterOf(find(r, 'pressable'))).toEqual([{ brightness: 0.5 }]);
+  fire(find(r, 'pressable'), 'onPressIn', touch(1, 1));
+  expect('filter' in styleOf(find(r, 'pressable'))).toBe(true);
+});
+
 test('a FlareButton exitOn="press" plays its exit on press, then calls onExited(true)', () => {
   const onExited = mock((_finished: boolean) => {});
   const onPress = mock(() => {});

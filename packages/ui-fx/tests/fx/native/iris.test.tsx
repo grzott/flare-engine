@@ -21,6 +21,7 @@ import {
   propOf,
   RECT,
   unmountAll,
+  withheldDone,
 } from './support';
 
 installDom();
@@ -30,7 +31,7 @@ const skia = installSkiaMock();
 displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { FlareFxHost, NativeFxHost } = await import('../../../src/fx/native/host');
 let { irisEffect } = await import('../../../src/fx/native/layers/iris');
 
 type Uniforms = Record<(typeof IRIS_UNIFORMS)[number], number | number[]>;
@@ -38,7 +39,7 @@ type Uniforms = Record<(typeof IRIS_UNIFORMS)[number], number | number[]>;
 beforeEach(async () => {
   // The layer keeps its compiled shader for the life of the process, so each test takes a new
   // one: it has compiled nothing, whatever ran before.
-  ({ FlareFxHost } = await freshHost('fx/native/layers/iris'));
+  ({ FlareFxHost, NativeFxHost } = await freshHost('fx/native/layers/iris'));
   ({ irisEffect } = await import('../../../src/fx/native/layers/iris'));
   skia.reset();
   reanimated.reset();
@@ -226,6 +227,19 @@ describe('the iris layer', () => {
     given.u_progress = 0.123;
     frame(2);
     expect(uniforms().u_progress).toBe(0.123);
+  });
+
+  test('a frame after the last one does not call onDone a second time', async () => {
+    const { effects, reported } = withheldDone(irisEffect());
+    await playOn(mountHost(<NativeFxHost effects={effects} />).fx, linear());
+    frame(0);
+    frame(0.99);
+    expect(reported).toEqual([]);
+    frame(1);
+    expect(reported).toEqual([true]);
+
+    frame(2);
+    expect(reported).toEqual([true]);
   });
 });
 

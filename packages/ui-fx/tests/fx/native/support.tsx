@@ -1,7 +1,7 @@
 import { act, cloneElement, type ReactElement, type ReactNode, useLayoutEffect } from 'react';
 import type { RectLike } from '../../../src/core/placement';
 import type { SnapshotPreset } from '../../../src/core/presets';
-import type { EffectLayerProps, NativeEffects } from '../../../src/fx/native/host';
+import type { EffectLayerProps, NativeEffect, NativeEffects } from '../../../src/fx/native/host';
 import type { FxImage, FxRun, FxRuntime, ProgressSource } from '../../../src/runtime/contracts';
 import type { FlareContextValue } from '../../../src/runtime/provider-context';
 import { ContextProbe } from '../../support/context-probe';
@@ -69,6 +69,29 @@ function TestLayer(props: EffectLayerProps): ReactNode {
 export const layerEffects =
   (sprites = 0): NativeEffects =>
   () => ({ sprites: () => sprites, Layer: TestLayer });
+
+/**
+ * `effect` for every preset, with what its layer gives `onDone` kept from the host and recorded
+ * in `reported`. The host then neither ends the run nor unmounts the layer, so only the layer's
+ * own worklet decides what a frame after its last one does: on a device the layer stays mounted
+ * for some frames after it.
+ */
+export function withheldDone(effect: NativeEffect | null): {
+  effects: NativeEffects;
+  reported: boolean[];
+} {
+  if (effect === null) throw new Error('the effect is not available');
+  const reported: boolean[] = [];
+  const onDone = (finished: boolean): void => {
+    reported.push(finished);
+  };
+  const { Layer } = effect;
+  const withheld: NativeEffect = {
+    sprites: effect.sprites,
+    Layer: (props) => <Layer {...props} onDone={onDone} />,
+  };
+  return { effects: () => withheld, reported };
+}
 
 /** What a layer's first-frame worklet does on the UI thread, without the hop back to JS. */
 export const drawFirstFrame = (layer: EffectLayerProps): void => {

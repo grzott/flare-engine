@@ -23,6 +23,7 @@ import {
   propOf,
   RECT,
   unmountAll,
+  withheldDone,
 } from './support';
 
 installDom();
@@ -32,7 +33,7 @@ const skia = installSkiaMock();
 displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { FlareFxHost, NativeFxHost } = await import('../../../src/fx/native/host');
 let { emergeEffect } = await import('../../../src/fx/native/layers/emerge');
 
 type Uniforms = Record<(typeof EMERGE_UNIFORMS)[number], number | number[]>;
@@ -40,7 +41,7 @@ type Uniforms = Record<(typeof EMERGE_UNIFORMS)[number], number | number[]>;
 beforeEach(async () => {
   // The layer keeps its compiled shader for the life of the process, so each test takes a new
   // one: it has compiled nothing, whatever ran before.
-  ({ FlareFxHost } = await freshHost('fx/native/layers/emerge'));
+  ({ FlareFxHost, NativeFxHost } = await freshHost('fx/native/layers/emerge'));
   ({ emergeEffect } = await import('../../../src/fx/native/layers/emerge'));
   skia.reset();
   reanimated.reset();
@@ -251,6 +252,20 @@ describe('the shader emerge layer', () => {
     frame(62);
     expect(uniforms().u_progress).toBe(1);
     expect(events).toEqual(['handoff']);
+  });
+
+  test('a frame after the last one does not call onDone a second time', async () => {
+    const { effects, reported } = withheldDone(emergeEffect());
+    const preset = shader({ duration: 1 });
+    await playOn(mountHost(<NativeFxHost effects={effects} />).fx, preset);
+    frame(0);
+    frame(presetDuration(preset) - 0.01);
+    expect(reported).toEqual([]);
+    frame(presetDuration(preset));
+    expect(reported).toEqual([true]);
+
+    frame(presetDuration(preset) + 1);
+    expect(reported).toEqual([true]);
   });
 
   test('it claims no pool sprite', async () => {

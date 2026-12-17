@@ -129,11 +129,12 @@ function warnOnce(key: string, message: string): void {
  *
  * A run measures, captures at 2048 px, uploads the capture and waits for a frame. In that frame's
  * callback it draws, flushes, hides the target and calls `onHandoff`, in that order, so `cancel()`
- * returns `false` exactly from `onHandoff` on. A swap run never hides its target, and every frame
- * it draws is its first, at time 0, until `resume()`. When the capture, the kit or WebGL is
- * missing, or the effect cannot compile what the preset needs, the run calls `onFallback`. A lost
- * WebGL context ends every run that was handed off with `onEnd(false)`; the canvas is cleared when
- * the context comes back.
+ * of an exit returns `false` exactly from `onHandoff` on. `cancel()` of an enter ends it at any
+ * stage: it is drawn no more, and its target is shown. A swap run never hides its target, and
+ * every frame it draws is its first, at time 0, until `resume()`. When the capture, the kit or
+ * WebGL is missing, or the effect cannot compile what the preset needs, the run calls
+ * `onFallback`. A lost WebGL context ends every run that was handed off with `onEnd(false)`; the
+ * canvas is cleared when the context comes back.
  */
 export function createWebFxRuntime(o: {
   kit: () => Promise<CanvasKit>;
@@ -423,10 +424,12 @@ export function createWebFxRuntime(o: {
 
     return {
       cancel() {
-        if (cancelled || stage === 'handed' || stage === 'ended') return false;
+        if (cancelled || stage === 'ended') return false;
+        // An exit that was handed off has no live view to cut back to. An enter still has its own.
+        if (stage === 'handed' && options.direction !== 1) return false;
         cancelled = true;
         // A capture or a kit still on its way ends the run when it lands.
-        if (stage === 'ready') abort();
+        if (stage !== 'capturing') abort();
         return true;
       },
       resume() {

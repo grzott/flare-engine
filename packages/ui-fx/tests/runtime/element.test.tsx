@@ -841,6 +841,57 @@ test('an element removed while entering: the enter ends unfinished and its late 
   expect(events.at(-1)).toBe('exit:end:true');
 });
 
+test.each([
+  ['without holdSpace', false],
+  ['with holdSpace', true],
+])(
+  'an exit during a drawing snapshot enter leaves one run playing, %s',
+  async (_name, holdSpace) => {
+    const h = harness();
+    const events: string[] = [];
+    const options: FlareElementOptions = {
+      enter: shatter(),
+      exit: shatter(),
+      holdSpace,
+      onFx: (e) => events.push(`${e.cause}:${e.phase}:${e.finished}`),
+    };
+    const r = h.mount(options);
+    await settleAll();
+    act(() => h.fx.handoff());
+    const enter = h.fx.runs[0]!;
+    expect(enter.options.direction).toBe(1);
+    expect(enter.mounted).toBe(true);
+    expect(h.target.hidden.value).toBe(1);
+
+    r.rerender(h.tree(false, options));
+    // The enter's overlay is gone and the element is whole again, for the exit to capture.
+    expect(enter.cancelResults).toEqual([true]);
+    expect(enter.mounted).toBe(false);
+    expect(h.target.hidden.value).toBe(0);
+    expect(events).toEqual(['enter:start:false', 'enter:end:false', 'exit:start:false']);
+
+    await settleAll();
+    expect(h.fx.runs).toHaveLength(2);
+    expect(h.fx.runs.filter((run) => run.mounted)).toEqual([h.fx.runs[1]!]);
+    act(() => h.fx.handoff());
+    expect(h.target.hidden.value).toBe(1);
+    expect(boxes(r)).toHaveLength(holdSpace ? 1 : 0);
+    expect(h.onEntered).not.toHaveBeenCalled();
+    expect(h.onExited).not.toHaveBeenCalled();
+
+    act(() => h.fx.end(true));
+    expect(boxes(r)).toHaveLength(0);
+    expect(h.onEntered).not.toHaveBeenCalled();
+    expect(h.onExited.mock.calls).toEqual([[true]]);
+    expect(events).toEqual([
+      'enter:start:false',
+      'enter:end:false',
+      'exit:start:false',
+      'exit:end:true',
+    ]);
+  },
+);
+
 test('a removed element without an exit preset is released at once', () => {
   const h = harness();
   const r = h.mount();

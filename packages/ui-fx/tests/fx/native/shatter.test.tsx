@@ -16,6 +16,7 @@ import { installRnMock } from '../../support/mock-rn';
 import { installSkiaMock, type MockPaint } from '../../support/mock-skia';
 import {
   atlasProp,
+  cancelThenLateFrame,
   displayMode,
   frame,
   mountHost,
@@ -423,5 +424,24 @@ describe('an enter', () => {
     expectAtHome(meshOf(preset));
     expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['handoff', 'end:true']);
+  });
+
+  test('a cancelled enter does not show the element on a frame that runs after the exit hid it', async () => {
+    const played = await play(shatter(), { direction: 1 });
+    frame(0);
+    expect(played.events).toEqual(['handoff']);
+
+    // The late frame is the one the enter would have ended on.
+    expect(cancelThenLateFrame(played, 60, true)).toBe(true);
+    expect(played.target.hidden.value).toBe(1);
+    expect(played.events).toEqual(['handoff', 'end:false']);
+  });
+
+  test('a cancelled enter does not hide the element on a first frame that runs late', async () => {
+    const played = await play(shatter(), { direction: 1 });
+
+    expect(cancelThenLateFrame(played, 0, false)).toBe(true);
+    expect(played.target.hidden.value).toBe(0);
+    expect(played.events).toEqual(['end:false']);
   });
 });

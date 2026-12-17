@@ -103,9 +103,11 @@ export interface NativeRunState {
    */
   startTime: SharedValue<number>;
   /**
-   * Whether the run has ended. The host sets it before it frees the run's pool sprites, and a
-   * layer's frame worklet sets it on the frame the effect runs out. A worklet that writes pool
-   * sprites returns on it: its layer stays mounted for some frames after the sprites are freed.
+   * Whether the run has ended. The host sets it when it ends the run, before it frees the run's
+   * pool sprites or shows the target of a cancelled run, and a layer's frame worklet sets it on
+   * the frame the effect runs out. A frame worklet returns on it before it writes anything: its
+   * layer stays mounted for some frames after the run ended, when the sprites are freed and
+   * `hidden` is for the run that came next to write.
    */
   ended: SharedValue<boolean>;
   pool: SpritePool;
@@ -195,15 +197,15 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
   const swap = o.swap === true;
   const held = makeMutable(swap ? 1 : 0);
 
-  const end = (finished: boolean): void => {
+  const end = (finished: boolean, reveal = false): void => {
     if (stage === 'ended') return;
     stage = 'ended';
     host.aborts.delete(abort);
     if (layer !== null) {
       const gone = layer;
       const { spriteStart, spriteCount } = gone.props.run;
-      // Before the free: the UI thread applies the two in this order, so no frame of the layer
-      // that is still mounted writes a freed sprite.
+      // Before the free and the reveal: the UI thread applies them in this order, so no frame of
+      // the layer that is still mounted writes a freed sprite, or `hidden` after the reveal.
       gone.props.run.ended.value = true;
       host.setLayers((layers) => layers.filter((mounted) => mounted !== gone));
       if (spriteCount > 0) {
@@ -211,6 +213,7 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
         if (--host.poolRuns === 0) host.poolImage.value = null;
       }
     }
+    if (reveal) t.hidden.value = 0;
     releaseDisplayMode?.();
     o.onEnd(finished);
   };
@@ -218,8 +221,7 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
   function abort(): void {
     // The UI thread may have hidden the target already, with `onFirstFrame` still on its way.
     // An enter that was handed off has nothing left to reveal its element either.
-    if (stage === 'mounted' || (stage === 'handed' && o.direction === 1)) t.hidden.value = 0;
-    end(false);
+    end(false, stage === 'mounted' || (stage === 'handed' && o.direction === 1));
   }
 
   const fallBack = (): void => {
@@ -312,10 +314,12 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
 
   return {
     cancel() {
-      if (cancelled || stage === 'handed' || stage === 'ended') return false;
+      if (cancelled || stage === 'ended') return false;
+      // An exit that was handed off has no live view to cut back to. An enter still has its own.
+      if (stage === 'handed' && o.direction !== 1) return false;
       cancelled = true;
       // A capture still in flight ends the run when it lands.
-      if (stage === 'mounted') abort();
+      if (stage !== 'capturing') abort();
       return true;
     },
     resume() {

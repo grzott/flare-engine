@@ -368,6 +368,50 @@ describe('cancel', () => {
     expect(mk.callsOf('drawAtlas')).toHaveLength(2);
   });
 
+  test('of an enter after onHandoff it returns true, draws the overlay no more, shows the element and ends once', async () => {
+    const { fx, mk } = mount();
+    const { target, run, events } = start(fx, shatter(), { direction: 1 });
+    await settle();
+    await flushFrames(1);
+    expect(events).toEqual(['handoff']);
+    expect(target.hidden.value).toBe(1);
+    expect(target.hideSyncs).toBe(1);
+
+    expect(run.cancel()).toBe(true);
+
+    expect(events).toEqual(['handoff', 'end:false']);
+    expect(target.hidden.value).toBe(0);
+    expect(target.hideSyncs).toBe(2);
+    expect(mk.images[0]?.deleted).toBe(true);
+    expect(pendingFrameCount()).toBe(0);
+
+    expect(run.cancel()).toBe(false);
+    await flushFrames(2);
+    expect(events).toEqual(['handoff', 'end:false']);
+    expect(mk.callsOf('drawAtlas')).toHaveLength(1);
+    // Nothing of the cancelled enter writes the target again: an exit may have hidden it since.
+    expect(target.hideSyncs).toBe(2);
+  });
+
+  test('of an enter, the other runs draw on and the cancelled one leaves the canvas', async () => {
+    const { fx, mk } = mount();
+    const enter = start(fx, shatter(), { direction: 1 });
+    const exit = start(fx, shatter());
+    await settle();
+    await flushFrames(1);
+    expect(mk.callsOf('drawAtlas')).toHaveLength(2);
+
+    expect(enter.run.cancel()).toBe(true);
+    // As the first frame of the exit that replaces the enter leaves the element.
+    enter.target.hidden.value = 1;
+    await flushFrames(1);
+
+    expect(mk.callsOf('drawAtlas')).toHaveLength(3);
+    expect(enter.target.hidden.value).toBe(1);
+    expect(enter.events).toEqual(['handoff', 'end:false']);
+    expect(exit.events).toEqual(['handoff']);
+  });
+
   test('from inside onHandoff it returns false: the overlay has already taken over', async () => {
     const { fx } = mount();
     const target = createFakeTarget();

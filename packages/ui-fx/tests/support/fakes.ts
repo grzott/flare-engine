@@ -155,7 +155,8 @@ export interface FakeFxRuntime extends FxRuntime {
 /**
  * A snapshot runtime with the real one's order: `run` measures, then captures at 2048 px, then
  * mounts. A run cancelled before handoff never mounts and ends with `onEnd(false)`, once its
- * capture has landed.
+ * capture has landed. After handoff only an enter can be cancelled: it unmounts, shows its target
+ * and ends with `onEnd(false)`.
  */
 export const createFakeFxRuntime = (): FakeFxRuntime => {
   const latest = (): FakeRun => {
@@ -194,11 +195,15 @@ export const createFakeFxRuntime = (): FakeFxRuntime => {
         });
       return {
         cancel() {
-          const before = !run.handedOff && !run.cancelled;
-          run.cancelResults.push(before);
-          if (!before) return false;
+          const stops = !run.cancelled && (!run.handedOff || options.direction === 1);
+          run.cancelResults.push(stops);
+          if (!stops) return false;
           run.cancelled = true;
           run.mounted = false;
+          if (run.handedOff) {
+            target.hidden.value = 0;
+            target.hideSync();
+          }
           if (landed) options.onEnd(false);
           return true;
         },

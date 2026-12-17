@@ -65,7 +65,7 @@ function IrisRect({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { preset: IrisRunPreset; source: SkRuntimeEffect }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction, press, swap } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction, press, swap } = run;
   const iris = useMemo(
     () => createIrisRun(preset, rect, image, press, swap),
     [preset, rect, image, press, swap],
@@ -75,10 +75,10 @@ function IrisRect({
   const scale = 1 / image.pixelRatio;
 
   const uniforms = useSharedValue(useMemo(() => namedUniforms(iris.uniforms), [iris]));
-  const ended = useSharedValue(false);
 
   useFrameCallback((frame) => {
     'worklet';
+    // The host ends a run that is cancelled: nothing of it may write `hidden` after.
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;

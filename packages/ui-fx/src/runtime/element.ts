@@ -360,7 +360,9 @@ function supersede(m: Machine): void {
   if (op === null || op.settled) return;
   op.settled = true;
   m.op = null;
-  if (op.stage === 'run') op.run?.cancel();
+  // A snapshot enter that was handed off is cancelled too: its overlay would play on over what
+  // replaces it, and show the element at its end.
+  if (op.stage === 'run' || (op.stage === 'handed' && op.cause === 'enter')) op.run?.cancel();
   if (op.cause === 'enter') m.entered = true;
   op.resolve?.(false);
   emit(m, 'end', op.cause, false);

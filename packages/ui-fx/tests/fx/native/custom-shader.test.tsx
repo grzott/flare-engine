@@ -6,6 +6,7 @@ import { installReanimatedMock } from '../../support/mock-reanimated';
 import { installRnMock } from '../../support/mock-rn';
 import { installSkiaMock } from '../../support/mock-skia';
 import {
+  cancelThenLateFrame,
   captureOf,
   displayMode,
   frame,
@@ -264,6 +265,25 @@ describe('the shader effect layer', () => {
     frame(1);
     expect(target.hidden.value).toBe(0);
     expect(events).toEqual(['handoff', 'end:true']);
+  });
+
+  test('a cancelled enter does not show the element on a frame that runs after the exit hid it', async () => {
+    const played = await play(shaderEffect({ sksl: PLAIN_SKSL, duration: 1 }), { direction: 1 });
+    frame(0);
+    expect(played.events).toEqual(['handoff']);
+
+    // The late frame is the one the enter would have ended on.
+    expect(cancelThenLateFrame(played, 60, true)).toBe(true);
+    expect(played.target.hidden.value).toBe(1);
+    expect(played.events).toEqual(['handoff', 'end:false']);
+  });
+
+  test('a cancelled enter does not hide the element on a first frame that runs late', async () => {
+    const played = await play(shaderEffect({ sksl: PLAIN_SKSL, duration: 1 }), { direction: 1 });
+
+    expect(cancelThenLateFrame(played, 0, false)).toBe(true);
+    expect(played.target.hidden.value).toBe(0);
+    expect(played.events).toEqual(['end:false']);
   });
 
   test('claims no pool sprite, and draws nothing for another preset', () => {

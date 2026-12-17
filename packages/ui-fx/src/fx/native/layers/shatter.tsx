@@ -136,7 +136,7 @@ function ShardLayer({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { fragments: FragmentRun }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction } = run;
   const { mesh, state, phys, delay, duration } = fragments;
   const geometry = useMemo(() => shardGeometry(mesh, rect, image), [mesh, rect, image]);
   const paint = useMemo(() => shardPaint(image), [image]);
@@ -148,12 +148,13 @@ function ShardLayer({
 
   /** Seconds into the run. */
   const time = useSharedValue(0);
-  const ended = useSharedValue(false);
   // A shared value, so the arrays the worklet rewrites each frame are the ones Skia reads.
   const tints = useSharedValue(geometry.colors);
 
   useFrameCallback((frame) => {
     'worklet';
+    // The host ends a run that is cancelled: nothing of it may write `hidden` after.
+    if (ended.value) return;
     const now = frame.timestamp / 1000;
     if (startTime.value < 0) {
       startTime.value = now;
@@ -168,7 +169,6 @@ function ShardLayer({
       time.value = elapsed;
       return;
     }
-    if (ended.value) return;
     ended.value = true;
     time.value = duration;
     // An enter ends with its pieces at home: the element takes over on this same frame.

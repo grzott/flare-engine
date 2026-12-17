@@ -463,6 +463,52 @@ describe('a run', () => {
     expect(events).toEqual(['handoff', 'end:true']);
   });
 
+  test('a cancel of an enter after onHandoff unmounts its layer, shows the target and ends the run once', async () => {
+    const { fx } = mount();
+    const { target, run, events } = start(fx, shatter(), { direction: 1 });
+    await settle();
+    const layer = layers[0]!;
+    firstFrame(layer);
+    expect(target.hidden.value).toBe(1);
+    expect(displayMode.calls.at(-1)).toBe('set');
+
+    expect(cancel(run)).toBe(true);
+    expect(layers).toHaveLength(0);
+    expect(target.hidden.value).toBe(0);
+    expect(layer.run.ended.value).toBe(true);
+    expect(events).toEqual(['handoff', 'end:false']);
+    expect(displayMode.calls.at(-1)).toBe('clear');
+
+    // The layer's own end reaches JS late, and so does a second cancel: the run is over.
+    layer.onDone(true);
+    expect(cancel(run)).toBe(false);
+    expect(events).toEqual(['handoff', 'end:false']);
+  });
+
+  test('a cancelled enter is marked as ended before its target is shown', async () => {
+    const { fx } = mount();
+    const target = createFakeTarget();
+    const seen: boolean[] = [];
+    let value = 0;
+    target.hidden = {
+      get value(): number {
+        return value;
+      },
+      set value(next: number) {
+        // The UI thread applies the two writes in the order JS made them.
+        if (next === 0) seen.push(layers[0]?.run.ended.value === true);
+        value = next;
+      },
+    };
+    const { run } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+    firstFrame(layers[0]!);
+
+    expect(cancel(run)).toBe(true);
+    expect(value).toBe(0);
+    expect(seen).toEqual([true]);
+  });
+
   test('a second cancel returns false and ends nothing twice', async () => {
     const { fx } = mount();
     const { run, events } = start(fx, shatter());

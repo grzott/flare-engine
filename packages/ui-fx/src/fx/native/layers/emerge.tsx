@@ -65,16 +65,16 @@ function EmergeRect({
   onFirstFrame,
   onDone,
 }: EffectLayerProps & { preset: EmergeRunPreset; source: SkRuntimeEffect }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction } = run;
   const emerge = useMemo(() => createEmergeRun(preset, rect, image), [preset, rect, image]);
   const { samples, delay, duration, total, reach } = emerge;
   const scale = 1 / image.pixelRatio;
 
   const uniforms = useSharedValue(useMemo(() => namedUniforms(emerge.uniforms), [emerge]));
-  const ended = useSharedValue(false);
 
   useFrameCallback((frame) => {
     'worklet';
+    // The host ends a run that is cancelled: nothing of it may write `hidden` after.
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;

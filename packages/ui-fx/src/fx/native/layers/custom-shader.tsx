@@ -112,7 +112,7 @@ function CustomShaderRect({
   preset: CustomShaderRunPreset;
   shader: CompiledCustomShader;
 }): ReactNode {
-  const { rect, image, hidden, held, startTime, progress, direction } = run;
+  const { rect, image, hidden, held, startTime, ended, progress, direction } = run;
   const { samples, delay, duration, total } = useMemo(
     () => createCustomShaderRun(preset),
     [preset],
@@ -126,10 +126,10 @@ function CustomShaderRect({
       [shader, rect],
     ),
   );
-  const ended = useSharedValue(false);
 
   useFrameCallback((frame) => {
     'worklet';
+    // The host ends a run that is cancelled: nothing of it may write `hidden` after.
     if (ended.value) return;
     const now = frame.timestamp / 1000;
     const first = startTime.value < 0;

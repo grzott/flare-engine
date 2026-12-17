@@ -220,6 +220,21 @@ export const frame = (seconds: number): void => {
   });
 };
 
+/**
+ * Cancels `played` and runs one more UI frame, at `seconds` on the frame clock, of its layer,
+ * which React has not unmounted yet. With `exitHid` the target is hidden between the two, as the
+ * first frame of the exit that interrupts an enter hides it. Returns what `cancel()` returned.
+ */
+export const cancelThenLateFrame = (played: Played, seconds: number, exitHid: boolean): boolean => {
+  let stopped = false;
+  act(() => {
+    stopped = played.run.cancel();
+    if (exitHid) played.target.hidden.value = 1;
+    reanimated.frame(seconds * 1000);
+  });
+  return stopped;
+};
+
 /** A prop of the latest node of one kind, as `skia.shader.props`: an animated one is read now. */
 export const propOf = <T,>(props: Record<string, unknown> | null, name: string): T => {
   if (props === null) throw new Error(`nothing was rendered to read ${name} from`);

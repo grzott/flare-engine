@@ -82,7 +82,18 @@ export interface FxRunOptions {
 }
 
 export interface FxRun {
-  /** Stop the run. `true` only when it was cancelled before handoff. */
+  /**
+   * Stop the run. It returns whether this call stopped it.
+   *
+   * Before handoff every run stops, and ends with `onEnd(false)` and its element showing: at once,
+   * or when the capture it waits for lands. After handoff a run with `direction: -1` cannot be
+   * stopped, because the live view is gone: `cancel()` returns `false` and the run plays on. An
+   * enter, a run with `direction: 1`, still has its live view, so after handoff it stops too: its
+   * overlay goes, its element is shown, `onEnd(false)` is called once and `cancel()` returns
+   * `true`.
+   *
+   * It returns `false` for a run that has ended, has fallen back or was cancelled before.
+   */
   cancel(): boolean;
   /** Let a swap run leave its first frame. It does nothing on any other run, or a second time. */
   resume(): void;

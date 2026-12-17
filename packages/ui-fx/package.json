@@ -113,10 +113,11 @@
   "files": ["dist", "android", "expo-module.config.json", "README.md", "LICENSE", "NOTICE"],
   "scripts": {
     "build": "tsdown",
-    "test": "bun ../../scripts/test-isolated.mjs",
+    "test": "bun ../../scripts/test-isolated.mjs && bun run typecheck:rn-strict-dist",
     "lint": "biome check src/",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e && bun run typecheck:rn-strict",
     "typecheck:rn-strict": "tsc -p tsconfig.rn-strict.json",
+    "typecheck:rn-strict-dist": "tsc -p tsconfig.rn-strict-dist.json",
     "e2e": "node e2e/run.mjs"
   },
   "devDependencies": {

@@ -1,0 +1,6 @@
+{
+  // `tsconfig.rn-strict.json` over the built declarations: the probe imports this package by name,
+  // which resolves to `dist`, so it reads the types an app gets and not `src` (#939).
+  "extends": "./tsconfig.rn-strict.json",
+  "include": ["tests/rn/built-ref-assignability.tsx"]
+}

@@ -37,19 +37,21 @@ work itself lives in [GitHub issues](https://github.com/grzott/flare-engine/issu
 
 | Milestone | What it holds |
 | --- | --- |
-| [Release health](https://github.com/grzott/flare-engine/milestone/2) | The token teardown and the bench baselines before the 30-day refusal |
-| [Deferred defects](https://github.com/grzott/flare-engine/milestone/3) | Consumer-visible defects held past the October freeze, and the CI gaps |
-| [Post-release verification](https://github.com/grzott/flare-engine/milestone/4) | The npm install path, fresh machines, Expo SDK 58 templates |
-| [Hygiene](https://github.com/grzott/flare-engine/milestone/5) | Audit findings, one issue per finding |
+| [Deferred defects](https://github.com/grzott/flare-engine/milestone/3) | Consumer-visible engine defects held past the October freeze, and the CI gaps |
+| [0.5.0](https://github.com/grzott/flare-engine/milestone/9) | The next planned minor: the breaking changes held back during `0.4.x`, each behind an ADR, and the first publish of `@flare-engine/ui-fx` (animated RN, react-native-web and React DOM component wrappers, [plan](ui-fx-2026-11-tasks.md)) as Beta |
+| [TypeScript 7](https://github.com/grzott/flare-engine/milestone/14) | The typecheck gates and tooling on the Go-native TypeScript 7 compiler; shipped JS and `.d.ts` stay byte-identical |
+| [0.5.1](https://github.com/grzott/flare-engine/milestone/16) | The first patch after 0.5.0, which proves the npm trusted-publisher re-bind after the org move |
+| [Company page](https://github.com/grzott/flare-engine/milestone/12) | The web effects the owner's company page needs from ui-fx; the page is ui-fx's dogfood |
 | [Consumer asks](https://github.com/grzott/flare-engine/milestone/6) | Additive features a named consumer asked for |
+| [Adoption basics](https://github.com/grzott/flare-engine/milestone/8) | Quickstart, the documentation standard, TSDoc coverage, first issues |
+| [Skia 3 and Graphite](https://github.com/grzott/flare-engine/milestone/15) | Getting ready for react-native-skia 3.x: Graphite measured on the Pixel 7, additive API changes, the ADR; the move itself waits for an Expo SDK that bundles 3.x |
 | [Perf](https://github.com/grzott/flare-engine/milestone/7) | Benchmark suites, device lanes, perf-protocol automation |
-| [Adoption basics](https://github.com/grzott/flare-engine/milestone/8) | Quickstart, recipes, first issues, Discussions |
-| [UI FX](https://github.com/grzott/flare-engine/milestone/10) | `@flare-engine/ui-fx`, animated RN, react-native-web and React DOM component wrappers ([plan](ui-fx-2026-11-tasks.md)); it publishes in 0.5.0 |
-| [0.5.0](https://github.com/grzott/flare-engine/milestone/9) | The breaking changes held back during `0.4.x`, each behind an ADR |
-| [UI Canvas](https://github.com/grzott/flare-engine/milestone/11) | `@flare-engine/ui-canvas`, Skia-drawn components on the UI thread, animated by ui-fx and built on `ui` ([plan](ui-canvas-2026-11.md)); Gate 0 now, build after 0.5.0 |
+| [Owned devices](https://github.com/grzott/flare-engine/milestone/13) | Work that waits on the owner's Mac, iPhone or a floor Android phone |
+| [UI Canvas](https://github.com/grzott/flare-engine/milestone/11) | `@flare-engine/ui-canvas`, Skia-drawn components on the UI thread, animated by ui-fx and built on `ui` ([plan](ui-canvas-2026-11.md)); build work starts after 0.5.0 |
 
-In due-date order. The dates live on the [milestones page](https://github.com/grzott/flare-engine/milestones);
-they are targets, and the owner moves them.
+In due-date order; a milestone with no due date comes last. The dates live on the
+[milestones page](https://github.com/grzott/flare-engine/milestones); they are targets, and the owner
+moves them.
 
 ## Epics
 

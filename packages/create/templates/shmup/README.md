@@ -58,9 +58,22 @@ The binary is ~8 MB and is `.gitignore`d: it is a copy of
 It must be the `full` build; the smaller default build is ABI-incompatible with
 the loader.
 
+## What this template demonstrates
+
+A vertical shooter built around one idea: the game logic lives in a module
+that imports neither React nor Skia, so it runs under `bun test` with no mocks.
+
+- `src/logic.ts` — all the rules: fire and spawn timers, bullet-enemy AABB hits, and the score. Its only imports are `@flare-engine/ecs` and `@flare-engine/render`; `src/App.tsx` is the shell that builds the atlas, spawns the player, and wires `onUpdate`.
+- Tag components: `Bullet` and `Enemy` are `defineComponent` tags with no data. They select entities for the two queries and tell the cull callback which pool a `Position` goes back to.
+- Engine systems: `setupShmup` registers `createMovementSystem` (priority 0) and `createBoundsCullSystem` (priority 2). They run when `App.tsx` calls `ctx.world.step(dt)` in `onUpdate`; the game loop does not step the world for you.
+- Pooled `Position` objects: `createShmupState` pre-allocates `MAX_BULLETS` and `MAX_ENEMIES` of them. `fireBullet` and `spawnEnemy` pop one, and skip the spawn when the pool is empty; a hit or a cull pushes it back. Every bullet shares one `Velocity` and one `Sprite` object, and so does every enemy.
+- Queries registered once: `createShmupState` calls `world.query` for bullets and for enemies at setup, and `stepShmup` walks their `entities` arrays by index each frame.
+- A `VirtualJoystick` moves the player, and the score `Text` re-renders only when a kill lands.
+
 ## Layout
 
 - `src/App.tsx` — root component; mounts `<GameView>` and configures the Flare game loop.
+- `src/logic.ts` — headless game logic: tag components, pools, system setup, and `stepShmup`.
 - `index.ts` — Expo entry that registers `App` as the root component (native).
 - `index.web.ts` — web entry; awaits `LoadSkiaWeb()` **before** importing `App`.
   `package.json`'s `main` is extensionless so Metro resolves the right entry per
@@ -70,6 +83,7 @@ the loader.
   web build.
 - `plugins/with-windows-cmake.js` — Expo config plugin; on Windows, points the
   Android build at the SDK's CMake 3.31.6 or a newer 3.x (see Develop).
+- `tests/` — headless tests; `tests/logic.test.ts` covers `src/logic.ts` (see Tests).
 - `app.json` — Expo configuration.
 
 ## Tests

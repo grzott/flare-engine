@@ -2,10 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  type AsyncSkiaImageLike,
   base64ToBytes,
   bytesToBase64,
   type CaptureOptions,
   captureScreenshot,
+  captureScreenshotAsync,
+  type SkiaImageLike,
 } from '../src/capture.js';
 
 describe('base64 roundtrip', () => {
@@ -214,6 +217,184 @@ describe('captureScreenshot — format and quality reach the encoder', () => {
   test('quality 0 is a value, not a request for the default', () => {
     const { bytesArgs } = encoderArgs({ format: 'jpeg', quality: 0 });
     expect(bytesArgs).toEqual([[3, 0]]);
+  });
+});
+
+interface EncoderResults {
+  bytes?: Uint8Array | null;
+  base64?: string | null;
+}
+
+type EncoderCall = ['bytes' | 'base64', number | undefined, number | undefined];
+
+// react-native-skia 2.x: both encoders return their value.
+function v2Image(results: EncoderResults, calls: EncoderCall[] = []): SkiaImageLike {
+  const image: SkiaImageLike = { width: () => 64, height: () => 32 };
+  if (results.bytes !== undefined) {
+    const bytes = results.bytes;
+    image.encodeToBytes = (fmt, quality) => {
+      calls.push(['bytes', fmt, quality]);
+      return bytes;
+    };
+  }
+  if (results.base64 !== undefined) {
+    const base64 = results.base64;
+    image.encodeToBase64 = (fmt, quality) => {
+      calls.push(['base64', fmt, quality]);
+      return base64;
+    };
+  }
+  return image;
+}
+
+// react-native-skia 3.x: both encoders return a promise of it.
+function v3Image(results: EncoderResults, calls: EncoderCall[] = []): AsyncSkiaImageLike {
+  const image: AsyncSkiaImageLike = { width: () => 64, height: () => 32 };
+  if (results.bytes !== undefined) {
+    const bytes = results.bytes;
+    image.encodeToBytes = (fmt, quality) => {
+      calls.push(['bytes', fmt, quality]);
+      return Promise.resolve(bytes);
+    };
+  }
+  if (results.base64 !== undefined) {
+    const base64 = results.base64;
+    image.encodeToBase64 = (fmt, quality) => {
+      calls.push(['base64', fmt, quality]);
+      return Promise.resolve(base64);
+    };
+  }
+  return image;
+}
+
+describe('captureScreenshot — v2-shaped and v3-shaped images', () => {
+  test('gives the same screenshot as captureScreenshotAsync for a v2-shaped image', async () => {
+    const results = { bytes: new Uint8Array([1, 2, 3]), base64: 'AQID' };
+    const sync = captureScreenshot(
+      { makeImageSnapshot: () => v2Image(results) },
+      { format: 'jpeg' },
+    );
+    const twin = await captureScreenshotAsync(
+      { makeImageSnapshot: () => v2Image(results) },
+      { format: 'jpeg' },
+    );
+    expect(sync).toEqual({
+      bytes: new Uint8Array([1, 2, 3]),
+      base64: 'AQID',
+      format: 'jpeg',
+      width: 64,
+      height: 32,
+    });
+    expect(twin).toEqual(sync);
+  });
+
+  test('a v3-shaped image does not type-check as a SkiaImageLike', () => {
+    // @ts-expect-error the sync form cannot read an encoder that returns a promise
+    const image: SkiaImageLike = v3Image({ bytes: new Uint8Array([1]) });
+    expect(image.encodeToBytes?.()).toBeInstanceOf(Promise);
+  });
+});
+
+for (const [shape, makeImage] of [
+  ['v2-shaped (sync encoders)', v2Image],
+  ['v3-shaped (async encoders)', v3Image],
+] as const) {
+  describe(`captureScreenshotAsync — ${shape}`, () => {
+    test('uses encodeToBytes and computes base64', async () => {
+      const bytes = new Uint8Array([1, 2, 3]);
+      const shot = await captureScreenshotAsync({ makeImageSnapshot: () => makeImage({ bytes }) });
+      expect(shot?.bytes).toBe(bytes);
+      expect(shot?.base64).toBe('AQID');
+      expect(shot?.format).toBe('png');
+      expect(shot?.width).toBe(64);
+      expect(shot?.height).toBe(32);
+    });
+
+    test('falls back to encodeToBase64 when bytes are unavailable', async () => {
+      const shot = await captureScreenshotAsync({
+        makeImageSnapshot: () => makeImage({ base64: 'Zm9v' }),
+      });
+      expect(shot?.base64).toBe('Zm9v');
+      expect(shot?.bytes).toEqual(new Uint8Array([102, 111, 111]));
+    });
+
+    test('falls back to encodeToBase64 when encodeToBytes yields null', async () => {
+      const shot = await captureScreenshotAsync({
+        makeImageSnapshot: () => makeImage({ bytes: null, base64: 'Zm9v' }),
+      });
+      expect(shot?.bytes).toEqual(new Uint8Array([102, 111, 111]));
+    });
+
+    test('returns null when neither encoder works', async () => {
+      const shot = await captureScreenshotAsync({
+        makeImageSnapshot: () => makeImage({ bytes: null, base64: null }),
+      });
+      expect(shot).toBeNull();
+    });
+
+    test('returns null when the image has no encoder', async () => {
+      const shot = await captureScreenshotAsync({ makeImageSnapshot: () => makeImage({}) });
+      expect(shot).toBeNull();
+    });
+
+    test('format and quality reach both encoders, bytes first', async () => {
+      const calls: EncoderCall[] = [];
+      const results = { bytes: new Uint8Array([1, 2, 3]), base64: 'AQID' };
+      const shot = await captureScreenshotAsync(
+        { makeImageSnapshot: () => makeImage(results, calls) },
+        { format: 'jpeg', quality: 0 },
+      );
+      expect(calls).toEqual([
+        ['bytes', 3, 0],
+        ['base64', 3, 0],
+      ]);
+      expect(shot?.format).toBe('jpeg');
+    });
+
+    test('omitted options default to png at quality 90', async () => {
+      const calls: EncoderCall[] = [];
+      await captureScreenshotAsync({
+        makeImageSnapshot: () => makeImage({ bytes: new Uint8Array([1]) }, calls),
+      });
+      expect(calls).toEqual([['bytes', 4, 90]]);
+    });
+  });
+}
+
+describe('captureScreenshotAsync — no image, and failures', () => {
+  test('resolves to null when the source yields no image', async () => {
+    const pending = captureScreenshotAsync({ makeImageSnapshot: () => null });
+    expect(pending).toBeInstanceOf(Promise);
+    expect(await pending).toBeNull();
+  });
+
+  test('rejects with the reason a v3-shaped encoder rejects with', async () => {
+    const reason = new Error('encode failed');
+    const pending = captureScreenshotAsync({
+      makeImageSnapshot: () => ({
+        width: () => 1,
+        height: () => 1,
+        encodeToBytes: () => Promise.reject(reason),
+      }),
+    });
+    await expect(pending).rejects.toBe(reason);
+  });
+
+  test('rejects, rather than throwing, when a v2-shaped encoder throws', async () => {
+    const reason = new Error('encode failed');
+    let pending: Promise<unknown> = Promise.resolve();
+    expect(() => {
+      pending = captureScreenshotAsync({
+        makeImageSnapshot: () => ({
+          width: () => 1,
+          height: () => 1,
+          encodeToBytes: () => {
+            throw reason;
+          },
+        }),
+      });
+    }).not.toThrow();
+    await expect(pending).rejects.toBe(reason);
   });
 });
 

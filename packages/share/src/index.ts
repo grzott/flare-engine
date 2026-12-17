@@ -1,9 +1,12 @@
 export {
+  type AsyncCaptureSource,
+  type AsyncSkiaImageLike,
   base64ToBytes,
   bytesToBase64,
   type CaptureOptions,
   type CaptureSource,
   captureScreenshot,
+  captureScreenshotAsync,
   type ImageFormat,
   type Screenshot,
   type SkiaImageLike,

@@ -5,6 +5,19 @@
 ```ts
 
 // @public
+export interface AsyncCaptureSource {
+    makeImageSnapshot(): AsyncSkiaImageLike | null;
+}
+
+// @public
+export interface AsyncSkiaImageLike {
+    encodeToBase64?(format?: number, quality?: number): string | null | PromiseLike<string | null>;
+    encodeToBytes?(format?: number, quality?: number): Uint8Array | null | PromiseLike<Uint8Array | null>;
+    height(): number;
+    width(): number;
+}
+
+// @public
 export function base64ToBytes(input: string): Uint8Array;
 
 // @public
@@ -16,8 +29,11 @@ export interface CaptureOptions {
     quality?: number;
 }
 
-// @public
+// @public @deprecated
 export function captureScreenshot(source: CaptureSource, options?: CaptureOptions): Screenshot | null;
+
+// @public
+export function captureScreenshotAsync(source: AsyncCaptureSource, options?: CaptureOptions): Promise<Screenshot | null>;
 
 // @public
 export interface CaptureSource {

@@ -38,30 +38,80 @@ export interface CaptureSource {
   makeImageSnapshot(): SkiaImageLike | null;
 }
 
+/**
+ * A Skia image whose encoders return their result or a promise of it:
+ * react-native-skia 2.x returns the value, 3.x a promise. Every
+ * `SkiaImageLike` is one of these.
+ */
+export interface AsyncSkiaImageLike {
+  width(): number;
+  height(): number;
+  encodeToBytes?(
+    format?: number,
+    quality?: number,
+  ): Uint8Array | null | PromiseLike<Uint8Array | null>;
+  encodeToBase64?(format?: number, quality?: number): string | null | PromiseLike<string | null>;
+}
+
+/** Source for `captureScreenshotAsync`. Every `CaptureSource` is one of these. */
+export interface AsyncCaptureSource {
+  makeImageSnapshot(): AsyncSkiaImageLike | null;
+}
+
 // Must equal RN-Skia's ImageFormat enum: JPEG=3, PNG=4, WEBP=6
 // (@shopify/react-native-skia 2.4.18). Locked by the contract test in capture.test.ts.
 const FORMAT_CODES: Record<ImageFormat, number> = { png: 4, jpeg: 3 };
 
+const DEFAULT_FORMAT: ImageFormat = 'png';
+const DEFAULT_QUALITY = 90;
+
+/**
+ * @deprecated Use `captureScreenshotAsync`. This form reads each encoder's
+ * result at once, so it cannot use an encoder that returns a promise, as
+ * react-native-skia 3 does. Removal is planned for the minor that moves Flare
+ * to react-native-skia 3.
+ */
 export function captureScreenshot(
   source: CaptureSource,
   options: CaptureOptions = {},
 ): Screenshot | null {
   const image = source.makeImageSnapshot();
   if (!image) return null;
-  const format = options.format ?? 'png';
-  const quality = options.quality ?? 90;
+  const format = options.format ?? DEFAULT_FORMAT;
+  const quality = options.quality ?? DEFAULT_QUALITY;
   const code = FORMAT_CODES[format];
+  const bytes = image.encodeToBytes ? image.encodeToBytes(code, quality) : null;
+  const base64 = image.encodeToBase64 ? image.encodeToBase64(code, quality) : null;
+  return toScreenshot(image, format, bytes ?? null, base64 ?? null);
+}
 
-  let bytes: Uint8Array | null = null;
-  let base64: string | null = null;
+/**
+ * `captureScreenshot` with each encoder's result awaited, so the encoders may
+ * return a value (react-native-skia 2.x) or a promise (3.x).
+ * `encodeToBytes` settles before `encodeToBase64` is called. The promise
+ * rejects when an encoder throws or rejects.
+ */
+export async function captureScreenshotAsync(
+  source: AsyncCaptureSource,
+  options: CaptureOptions = {},
+): Promise<Screenshot | null> {
+  const image = source.makeImageSnapshot();
+  if (!image) return null;
+  const format = options.format ?? DEFAULT_FORMAT;
+  const quality = options.quality ?? DEFAULT_QUALITY;
+  const code = FORMAT_CODES[format];
+  const bytes = image.encodeToBytes ? await image.encodeToBytes(code, quality) : null;
+  const base64 = image.encodeToBase64 ? await image.encodeToBase64(code, quality) : null;
+  return toScreenshot(image, format, bytes ?? null, base64 ?? null);
+}
 
-  if (image.encodeToBytes) {
-    bytes = image.encodeToBytes(code, quality) ?? null;
-  }
-  if (image.encodeToBase64) {
-    base64 = image.encodeToBase64(code, quality) ?? null;
-  }
-
+// Fills in whichever encoding the image did not give.
+function toScreenshot(
+  image: AsyncSkiaImageLike,
+  format: ImageFormat,
+  bytes: Uint8Array | null,
+  base64: string | null,
+): Screenshot | null {
   if (!bytes && !base64) return null;
   if (!bytes && base64) bytes = base64ToBytes(base64);
   if (!base64 && bytes) base64 = bytesToBase64(bytes);

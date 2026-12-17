@@ -5,15 +5,25 @@ import type {
   GainNodeLike,
 } from '../../src/audio-manager.js';
 
-/** Seconds between two renders of the native mode: 128 frames at 44.1 kHz. */
-export const RENDER_QUANTUM = 128 / 44100;
+const RENDER_FRAMES = 128;
+const SAMPLE_RATE = 44100;
+
+/** Seconds one render of the native mode covers: 128 frames at 44.1 kHz. */
+export const RENDER_QUANTUM = RENDER_FRAMES / SAMPLE_RATE;
+
+/**
+ * How often the native mode computes a param. The `web` mode makes no difference.
+ * `sample`: for every frame of a render, as it does a gain.
+ * `render`: once, for the first frame of a render, as it does a `playbackRate`.
+ */
+export type ParamRate = 'sample' | 'render';
 
 export interface TimelineContextOptions {
   /**
    * Whose param rules apply.
    * `web`: the Web Audio specification. `value` is computed from the events at the clock.
    * `native`: `react-native-audio-api` 0.11.7. `value` is what the last render left, or a
-   * later direct assignment.
+   * later direct assignment. A scheduling call takes effect at the start of the next render.
    */
   mode: 'web' | 'native';
   /** `web` only: `false` leaves `cancelAndHoldAtTime` off every param, as in Firefox. Default `true`. */
@@ -40,12 +50,17 @@ export interface TimelineContext {
   /** The context clock. */
   readonly now: number;
   /**
-   * Moves the context clock forward. In the `native` mode it renders every
-   * `RENDER_QUANTUM` on the way and once at the end; `advance(RENDER_QUANTUM)` is one render.
+   * Moves the context clock forward. In the `native` mode it renders at the clock, where the
+   * first render after a call starts, then every `RENDER_QUANTUM` on the way, and then one
+   * frame at the new clock, so that `value` is the one computed there. `advance(0)` computes
+   * the first frame of the next render, twice.
    */
   advance(seconds: number): void;
-  /** A param of the mode that belongs to no node. Starts at 1 unless `initial` is given. */
-  createParam(initial?: number): AudioParamLike;
+  /**
+   * A param of the mode that belongs to no node. Starts at 1 unless `initial` is given, and
+   * is computed once per render unless `rate` is given.
+   */
+  createParam(initial?: number, rate?: ParamRate): AudioParamLike;
 }
 
 /** `set` holds `value` from `time` on; `ramp` reaches `value` at `time`, from the event before it. */
@@ -105,7 +120,9 @@ function createWebParam(clock: () => number, initial: number, hold: boolean): Au
     },
   };
   if (hold) {
-    param.cancelAndHoldAtTime = (time) => {
+    param.cancelAndHoldAtTime = (cancelTime) => {
+      // A time in the past is clamped to the clock.
+      const time = Math.max(cancelTime, clock());
       const held = valueAt(time);
       const next = events.find((event) => event.time > time);
       events = events.filter((event) => event.time <= time);
@@ -130,29 +147,43 @@ function nativeEventValue(event: NativeEvent, time: number): number {
   return event.from + ((event.to - event.from) * (time - event.start)) / (event.end - event.start);
 }
 
-function createNativeParam(initial: number, renders: ((time: number) => void)[]): AudioParamLike {
+/** Renders a param from `time`, its first frame, up to but not including `until`. */
+type NativeRender = (time: number, until: number) => void;
+
+function createNativeParam(
+  initial: number,
+  rate: ParamRate,
+  renders: NativeRender[],
+): AudioParamLike {
   let value = initial;
-  /** The event the last render computed the value from. `queue` holds the ones after it. */
+  /** The event the value was last computed from. `queue` holds the ones after it. */
   let current: NativeEvent | undefined;
   const queue: NativeEvent[] = [];
-  let ramped = false;
-  /** `current` has not yet reached its end, so a render still has to follow it. */
-  let live = false;
+  /** The scheduling calls made since the last render. */
+  const calls: (() => void)[] = [];
 
   const last = (): NativeEvent | undefined => queue[queue.length - 1] ?? current;
 
-  // A render takes up at most one queued event, and only once the one before it has ended.
-  renders.push((time) => {
+  // Takes up at most one queued event, and only once the one before it has ended. From the
+  // first event on the value is always computed, so a direct assignment does not last.
+  function compute(time: number): void {
     const next = queue[0];
     if (next && (current?.end ?? 0) < time) {
       queue.shift();
       current = next;
-      live = true;
-      if (next.kind === 'ramp') ramped = true;
     }
-    if (!current || !(ramped || live)) return;
-    value = nativeEventValue(current, time);
-    live = time < current.end;
+    if (current) value = nativeEventValue(current, time);
+  }
+
+  renders.push((time, until) => {
+    for (const call of calls.splice(0)) call();
+    compute(time);
+    if (rate === 'render') return;
+    for (let frame = 1; frame < RENDER_FRAMES; frame++) {
+      const sample = time + frame / SAMPLE_RATE;
+      if (sample >= until) break;
+      compute(sample);
+    }
   });
 
   return {
@@ -163,38 +194,52 @@ function createNativeParam(initial: number, renders: ((time: number) => void)[])
       value = v;
     },
     setValueAtTime(v, time) {
-      const end = last();
-      if (end && time < end.end) return;
-      queue.push({ kind: 'set', start: time, end: time, from: end?.to ?? value, to: v });
+      calls.push(() => {
+        const end = last();
+        if (end && time < end.end) return;
+        queue.push({ kind: 'set', start: time, end: time, from: end?.to ?? value, to: v });
+      });
     },
     linearRampToValueAtTime(v, time) {
-      const end = last();
-      if (end && time < end.end) return;
-      queue.push({ kind: 'ramp', start: end?.end ?? 0, end: time, from: end?.to ?? value, to: v });
+      calls.push(() => {
+        const end = last();
+        if (end && time < end.end) return;
+        const start = end?.end ?? 0;
+        queue.push({ kind: 'ramp', start, end: time, from: end?.to ?? value, to: v });
+      });
     },
     cancelScheduledValues(time) {
-      for (let back = queue[queue.length - 1]; back; back = queue[queue.length - 1]) {
-        if (back.start >= time) {
-          queue.pop();
-        } else if (back.end > time) {
-          throw new Error(
-            `cancelScheduledValues(${time}): a queued ramp from ${back.start} to ${back.end} makes react-native-audio-api 0.11.7 loop forever`,
-          );
-        } else {
-          break;
+      calls.push(() => {
+        for (let back = queue[queue.length - 1]; back; back = queue[queue.length - 1]) {
+          if (back.start >= time) {
+            queue.pop();
+          } else if (back.end > time) {
+            throw new Error(
+              `cancelScheduledValues(${time}): a queued ramp from ${back.start} to ${back.end} makes react-native-audio-api 0.11.7 loop forever`,
+            );
+          } else {
+            break;
+          }
         }
-      }
+      });
     },
     cancelAndHoldAtTime(time) {
-      for (let back = queue[queue.length - 1]; back; back = queue[queue.length - 1]) {
-        if (back.start <= time) break;
-        queue.pop();
-      }
-      const running = last();
-      if (running && running.end > time) {
-        running.to = nativeEventValue(running, time);
-        running.end = time;
-      }
+      calls.push(() => {
+        for (let back = queue[queue.length - 1]; back; back = queue[queue.length - 1]) {
+          if (back.start <= time) break;
+          queue.pop();
+        }
+        const queued = queue[queue.length - 1];
+        if (queued) {
+          if (queued.end > time) {
+            queued.to = nativeEventValue(queued, time);
+            queued.end = time;
+          }
+        } else if (current && current.end > time) {
+          // The running event keeps its end value, so from `time` on it computes its old target.
+          current.end = time;
+        }
+      });
     },
   };
 }
@@ -206,16 +251,16 @@ function createNativeParam(initial: number, renders: ((time: number) => void)[])
 export function createTimelineContext(options: TimelineContextOptions): TimelineContext {
   const { mode, cancelAndHoldAtTime = true, playbackRate = 'param', rate = 1 } = options;
   let now = options.currentTime ?? 0;
-  const renders: ((time: number) => void)[] = [];
+  const renders: NativeRender[] = [];
 
-  function createParam(initial = 1): AudioParamLike {
+  function createParam(initial = 1, paramRate: ParamRate = 'render'): AudioParamLike {
     return mode === 'web'
       ? createWebParam(() => now, initial, cancelAndHoldAtTime)
-      : createNativeParam(initial, renders);
+      : createNativeParam(initial, paramRate, renders);
   }
 
   function createGain(): GainNodeLike {
-    const node: GainNodeLike = { gain: createParam(), connect() {}, disconnect() {} };
+    const node: GainNodeLike = { gain: createParam(1, 'sample'), connect() {}, disconnect() {} };
     rig.gains.push(node);
     return node;
   }
@@ -236,8 +281,9 @@ export function createTimelineContext(options: TimelineContextOptions): Timeline
     return node;
   }
 
-  function render(): void {
-    for (const renderParam of renders) renderParam(now);
+  /** In the `web` mode there is nothing to render. */
+  function render(until: number): void {
+    for (const renderParam of renders) renderParam(now, until);
   }
 
   const rig: TimelineContext = {
@@ -248,14 +294,13 @@ export function createTimelineContext(options: TimelineContextOptions): Timeline
     },
     advance(seconds) {
       const target = now + seconds;
-      if (mode === 'native') {
-        while (now + RENDER_QUANTUM < target) {
-          now += RENDER_QUANTUM;
-          render();
-        }
+      render(Math.min(now + RENDER_QUANTUM, target));
+      while (now + RENDER_QUANTUM < target) {
+        now += RENDER_QUANTUM;
+        render(Math.min(now + RENDER_QUANTUM, target));
       }
       now = target;
-      render();
+      render(now);
     },
     createParam,
     output: {

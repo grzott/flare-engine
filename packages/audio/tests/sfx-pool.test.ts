@@ -679,12 +679,13 @@ describe('SFXHandle setRate and setVolume', () => {
   });
 
   it.each([
-    ['hold', 'cancelAndHoldAtTime'],
-    ['values', 'cancelScheduledValues'],
-    ['hold-throws', 'cancelScheduledValues'],
+    // A hold is made just before the clock, so that the value scheduled at the clock is taken at once.
+    ['hold', 'cancelAndHoldAtTime(9.9999)'],
+    ['values', 'cancelScheduledValues(10)'],
+    ['hold-throws', 'cancelScheduledValues(10)'],
   ] as const)(
     'with cancel methods "%s", both end an earlier ramp through %s first',
-    (cancel, method) => {
+    (cancel, call) => {
       const { pool, rig } = playing({ cancel });
       const handle = pool.play('a', { loop: true, volume: 0.5 });
       rig.log.length = 0;
@@ -695,21 +696,36 @@ describe('SFXHandle setRate and setVolume', () => {
       handle?.setRate(1);
 
       expect(rig.log).toEqual([
-        `gain1.gain.${method}(10)`,
+        `gain1.gain.${call}`,
         'gain1.gain.setValueAtTime(0.5,10)',
         'gain1.gain.linearRampToValueAtTime(0.2,13)',
-        `gain1.gain.${method}(10)`,
+        `gain1.gain.${call}`,
         'gain1.gain.value=0.9',
         'gain1.gain.setValueAtTime(0.9,10)',
-        `rate1.${method}(10)`,
+        `rate1.${call}`,
         'rate1.setValueAtTime(1,10)',
         'rate1.linearRampToValueAtTime(2,11)',
-        `rate1.${method}(10)`,
+        `rate1.${call}`,
         'rate1.value=1',
         'rate1.setValueAtTime(1,10)',
       ]);
     },
   );
+
+  it('with the context clock at 0, the hold is made at 0 and not at a negative time', () => {
+    const { pool, rig } = playing({ cancel: 'hold' });
+    const handle = pool.play('a', { loop: true });
+    rig.now = 0;
+    rig.log.length = 0;
+
+    handle?.setVolume(0.9);
+
+    expect(rig.log).toEqual([
+      'gain1.gain.cancelAndHoldAtTime(0)',
+      'gain1.gain.value=0.9',
+      'gain1.gain.setValueAtTime(0.9,0)',
+    ]);
+  });
 
   it('setRate assigns at once, also with a ramp, when playbackRate is a bare { value }', () => {
     const { pool, rig } = playing({ playbackRate: false });

@@ -161,6 +161,34 @@ describe.each(MODES)('final value of a param, %s', (_mode, options) => {
       expect(subject.read()).toBeCloseTo(0.3, 9);
     });
 
+    it('a new ramp during a running one starts at the value reached, from the first render after the call', () => {
+      const rig = createRig();
+      const subject = createSubject(rig);
+      subject.set(0, 4);
+      rig.advance(1);
+      expect(subject.read()).toBeCloseTo(0.75, 9);
+
+      subject.set(0.5, 0.25);
+      // No time passes: this is the render that starts at the clock the call read.
+      rig.advance(0);
+      expect(subject.read()).toBeCloseTo(0.75, 9);
+      rig.advance(0.125);
+      expect(subject.read()).toBeCloseTo(0.625, 9);
+    });
+
+    it('an assignment during a running ramp is the value from the first render after the call', () => {
+      const rig = createRig();
+      const subject = createSubject(rig);
+      subject.set(0, 4);
+      rig.advance(1);
+
+      subject.set(0.3);
+      rig.advance(0);
+      expect(subject.read()).toBeCloseTo(0.3, 9);
+      rig.advance(RENDER_QUANTUM);
+      expect(subject.read()).toBeCloseTo(0.3, 9);
+    });
+
     it('an assignment and a ramp at the same time end at the ramp target', () => {
       const rig = createRig();
       const subject = createSubject(rig);
@@ -214,6 +242,19 @@ describe.each(MODES)('final value of a param, %s', (_mode, options) => {
       rig.advance(4);
       expect(rig.gains[0]?.gain.value).toBeCloseTo(0, 9);
       expect(rig.gains[1]?.gain.value).toBeCloseTo(1, 9);
+    });
+
+    it('a crossfadeTo during a setVolume ramp starts the fade-out at the volume reached, from the first render after the call', () => {
+      const rig = createRig();
+      const music = connectedMusic(rig);
+      music.play('a');
+      music.setVolume(0, 4);
+      rig.advance(1);
+      expect(rig.gains[0]?.gain.value).toBeCloseTo(0.75, 9);
+
+      music.crossfadeTo('b', 1);
+      rig.advance(0);
+      expect(rig.gains[0]?.gain.value).toBeCloseTo(0.75, 9);
     });
 
     it('a second crossfadeTo during the fade-in fades that track out from the value it had reached', () => {

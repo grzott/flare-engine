@@ -23,7 +23,7 @@ export interface AudioBufferSourceNodeLike {
     readonly playbackRate?: {
         value: number;
     } & Partial<AudioParamLike>;
-    start(when?: number): void;
+    start(when?: number, offset?: number): void;
     stop(when?: number): void;
 }
 
@@ -95,8 +95,9 @@ export interface GainNodeLike {
 export class Music {
     connect(ctx: AudioContextLike, output: GainNodeLike): void;
     crossfadeTo(name: string, duration: number, loop?: boolean): void;
-    play(name: string, loop?: boolean): void;
+    play(name: string, loop?: boolean, offset?: number): void;
     get playing(): string | null;
+    get position(): number;
     register(name: string, buffer: AudioBufferLike): void;
     setRate(value: number, rampSeconds?: number): void;
     setVolume(value: number, rampSeconds?: number): void;
@@ -112,6 +113,7 @@ export interface PCMBufferLike extends AudioBufferLike {
 export interface PlaySFXOptions {
     delay?: number;
     loop?: boolean;
+    offset?: number;
     rate?: number;
     volume?: number;
 }

@@ -38,7 +38,30 @@ sfx.connect(ctx, channels.get('sfx')!.node);
 sfx.register('shoot', shootBuffer);
 sfx.play('shoot', { volume: 0.8, rate: 1.25 });
 sfx.play('hit', { delay: 0.35 }); // start 350 ms from now on the audio clock
+sfx.play('shoot', { offset: 0.1 }); // skip the first 100 ms of the buffer
 ```
+
+## Resuming a music track
+
+`Music.play` takes a start offset in seconds, and `Music.position` reports how far into its buffer the current track is. Read `playing` and `position` before `stop`: both reset when the track stops.
+
+```ts
+import type { Music } from '@flare-engine/audio';
+
+declare const music: Music;
+
+const track = music.playing;
+const position = music.position;
+music.stop();
+
+// Later: carry on where it stopped.
+if (track) music.play(track, true, position);
+```
+
+- An offset that is `NaN`, zero or negative starts at the beginning. One past the buffer's end is clamped to the buffer's `duration`, for `SFXPool.play` too: a sound that does not loop then ends at once, and a looping one starts from the beginning.
+- `position` is computed from the context clock, the start offset and the rates set through `Music.setRate`, so it stands still while the context is suspended. It is not read from the audio node.
+- A looping track's `position` wraps at the buffer's `duration`. It is 0 when no track is current.
+- After `crossfadeTo`, which always starts its track at the beginning, `position` is that of the track fading in.
 
 ## Changing a playing sound
 

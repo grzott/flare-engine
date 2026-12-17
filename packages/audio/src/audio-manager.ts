@@ -51,7 +51,11 @@ export interface AudioBufferSourceNodeLike {
   readonly playbackRate?: { value: number } & Partial<AudioParamLike>;
   connect(dest: GainNodeLike | AudioDestinationNodeLike): void;
   disconnect(): void;
-  start(when?: number): void;
+  /**
+   * Starts playback at `when` on the context clock (0 or omitted: at once), `offset`
+   * seconds into the buffer, as Web Audio's `start(when, offset)` does.
+   */
+  start(when?: number, offset?: number): void;
   stop(when?: number): void;
   onended: ((this: AudioBufferSourceNodeLike, ev: unknown) => void) | null;
   /**
@@ -100,6 +104,19 @@ export function setSourceEndHandler(source: AudioBufferSourceNodeLike, handler: 
   }
 }
 
+/**
+ * A start offset in seconds that a source can take: `undefined`, `NaN` and negative
+ * values give 0, and a value past the buffer's end gives its `duration`. A buffer
+ * whose `duration` is not a finite number sets no upper bound, and `Infinity` then
+ * gives 0, since a source takes no infinite offset.
+ */
+export function clampOffset(offset: number | undefined, buffer: AudioBufferLike): number {
+  if (offset === undefined || !(offset > 0)) return 0;
+  const duration = buffer.duration;
+  if (!Number.isFinite(duration)) return Number.isFinite(offset) ? offset : 0;
+  return offset > duration ? Math.max(duration, 0) : offset;
+}
+
 /** A param that may have only a `value`. */
 type ParamLike = { value: number } & Partial<AudioParamLike>;
 
@@ -123,14 +140,14 @@ export function endRamp(param: ParamLike, now: number): number {
 /**
  * Moves a param to `value` and ends any earlier ramp: assigned at once, or ramped
  * linearly from its present value over `rampSeconds` from `now` when that is finite
- * and positive and the param can ramp.
+ * and positive and the param can ramp. Returns whether it ramped.
  */
 export function setParam(
   param: ParamLike,
   value: number,
   now: number,
   rampSeconds: number | undefined,
-): void {
+): boolean {
   const present = endRamp(param, now);
   if (
     rampSeconds !== undefined &&
@@ -142,12 +159,13 @@ export function setParam(
     // A ramp starts from the previous scheduled event, so anchor one at `now` first.
     param.setValueAtTime(present, now);
     param.linearRampToValueAtTime(value, now + rampSeconds);
-  } else {
-    param.value = value;
-    // Once a param has ramped, react-native-audio-api overwrites a plain assignment at the
-    // next render; a scheduled value stays.
-    param.setValueAtTime?.(value, now);
+    return true;
   }
+  param.value = value;
+  // Once a param has ramped, react-native-audio-api overwrites a plain assignment at the
+  // next render; a scheduled value stays.
+  param.setValueAtTime?.(value, now);
+  return false;
 }
 
 /** Audio context state. */

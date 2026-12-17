@@ -34,8 +34,13 @@ const RESTITUTION = 0.35;
 /** Share of its speed along a wall, and of its spin, that a piece keeps through a contact. */
 const FRICTION = 0.8;
 
-/** Steps between two checkpoints of a piece. */
+/**
+ * Steps between two checkpoints of a piece, unless its run lives longer than `MAX_CHECKPOINTS` of
+ * them cover: `checkpointSpacing` is the spacing a run gets.
+ */
 export const CHECKPOINT_STEPS = 16;
+/** The most checkpoints a run keeps per piece. */
+const MAX_CHECKPOINTS = 64;
 /** Floats per checkpoint: position, velocity, rotation and spin, in the order of a collision row. */
 export const CHECKPOINT_STRIDE = 6;
 
@@ -51,10 +56,28 @@ export function fragmentStateLength(count: number, collide: PhysicsSpec['collide
 }
 
 /**
- * Floats the state buffer of `count` pieces needs for every piece to keep a checkpoint each
- * `CHECKPOINT_STEPS` steps of a life of `seconds`: `fragmentStateLength`, and for a colliding run
- * the checkpoint block after it. That block is one float, the checkpoints per piece, then for
- * each piece the number it has taken so far and `CHECKPOINT_STRIDE` floats per checkpoint.
+ * Steps between two checkpoints of a run whose longest life is `seconds`: `CHECKPOINT_STEPS`, or
+ * more when `MAX_CHECKPOINTS` of them that far apart would end a spacing or more before the life
+ * does. Then it is the smallest spacing whose last checkpoint is less than one spacing before the
+ * end of the life: one more than the steps of the life divided by 65, rounded down.
+ *
+ * A life of up to 1,039 steps, 8.66 s, has checkpoints 16 steps apart. One of 12 s has them 23
+ * apart, one of 30 s 56 apart, and one of 60 s 111 apart. Stepping to an earlier time takes fewer
+ * steps than the spacing.
+ */
+export function checkpointSpacing(seconds: number): number {
+  const wide = Math.floor(Math.floor(seconds * STEP_RATE) / (MAX_CHECKPOINTS + 1)) + 1;
+  return wide > CHECKPOINT_STEPS ? wide : CHECKPOINT_STEPS;
+}
+
+/**
+ * Floats the state buffer of `count` pieces needs for every piece to keep its checkpoints over a
+ * life of `seconds`: one each `CHECKPOINT_STEPS` steps, and no more than 64 per piece, which a
+ * life over 8.66 s has `checkpointSpacing(seconds)` steps apart instead. That is
+ * `fragmentStateLength`, and for a colliding run the checkpoint block after it: one float, the
+ * steps between two checkpoints, then for each piece the number it has taken so far and
+ * `CHECKPOINT_STRIDE` floats per checkpoint. A piece's checkpoints are at most 1 + 64 × 6 floats,
+ * 1,540 bytes, however long it lives.
  */
 export function checkpointedStateLength(
   count: number,
@@ -63,7 +86,8 @@ export function checkpointedStateLength(
 ): number {
   const length = fragmentStateLength(count, collide);
   if (collide === 'none') return length;
-  const kept = Math.floor((seconds * STEP_RATE) / CHECKPOINT_STEPS);
+  const every = Math.floor((seconds * STEP_RATE) / CHECKPOINT_STEPS);
+  const kept = every < MAX_CHECKPOINTS ? every : MAX_CHECKPOINTS;
   return length + 1 + count * (1 + kept * CHECKPOINT_STRIDE);
 }
 
@@ -76,8 +100,9 @@ export function checkpointedStateLength(
  * four edges. A piece collides at its centroid.
  *
  * Floats of `state` after the collision block become checkpoints and are written to: one float,
- * then for each piece one float and 6 per checkpoint, as many checkpoints as fit. A piece takes a
- * checkpoint each 16 steps of 1/120 s. A buffer of `fragmentStateLength` floats has none.
+ * the steps between two checkpoints, then for each piece one float and 6 per checkpoint, as many
+ * checkpoints as fit. A piece takes a checkpoint each `spacing` steps of 1/120 s, a whole number
+ * of 1 or more, which is 16 unless given. A buffer of `fragmentStateLength` floats has none.
  *
  * Throws a `RangeError` when `state` holds fewer than `fragmentStateLength(count, collide)`
  * floats, or `phys` fewer than `PHYS_LEN`.
@@ -89,6 +114,7 @@ export function initCollisionInto(
   heightPx: number,
   state: Float32Array,
   phys: Float32Array,
+  spacing: number = CHECKPOINT_STEPS,
 ): void {
   const needed = fragmentStateLength(count, collide);
   if (state.length < needed) {
@@ -107,7 +133,7 @@ export function initCollisionInto(
   if (state.length > needed) {
     const room = count > 0 ? (state.length - needed - 1) / count - 1 : 0;
     const kept = room > 0 ? Math.floor(room / CHECKPOINT_STRIDE) : 0;
-    state[needed] = kept;
+    state[needed] = kept > 0 ? spacing : 0;
     const row = 1 + kept * CHECKPOINT_STRIDE;
     if (kept > 0) for (let i = 0; i < count; i++) state[needed + 1 + i * row] = 0;
   }
@@ -126,9 +152,13 @@ export function initCollisionInto(
  * buffer's own precision. Between two steps the piece moves along its velocity, held inside the
  * walls.
  *
- * A piece's checkpoints are taken in order as it is first stepped past them, one each
- * `CHECKPOINT_STEPS` steps. So once a piece has been stepped to its latest time, any `tau` up to
- * the last checkpoint the buffer has room for costs fewer than `CHECKPOINT_STEPS` steps.
+ * A piece's checkpoints are taken in order as it is first stepped past them. The steps between
+ * two of them are read from the first float of the checkpoint block of `state`: the spacing
+ * `initCollisionInto` was given, 16 by default. So once a piece has been stepped to its latest
+ * time, any `tau` less than one spacing past the last checkpoint the buffer has room for costs
+ * fewer steps than that spacing. For a run of `createFragmentRun` that is every `tau` of its
+ * life, at the spacing of `checkpointSpacing`: 16 steps for a life of up to 8.66 s, 111 for one
+ * of 60 s.
  */
 export function collidePoseInto(
   state: Float32Array,
@@ -148,17 +178,20 @@ export function collidePoseInto(
 
   // The launch rows end where the collision block starts, and the checkpoint block follows it.
   const marks = walls + SIM_HEADER + (walls / FRAG_STRIDE) * SIM_STRIDE;
-  const kept = marks < state.length ? state[marks]! : 0;
+  const spacing = marks < state.length ? state[marks]! : 0;
+  // As many as `initCollisionInto` found room for: it writes a spacing only when that is some.
+  const room = spacing > 0 ? (state.length - marks - 1) / (walls / FRAG_STRIDE) - 1 : 0;
+  const kept = Math.floor(room / CHECKPOINT_STRIDE);
   const c = marks + 1 + i * (1 + kept * CHECKPOINT_STRIDE);
   let taken = kept > 0 ? state[c]! : 0;
   // The last checkpoint taken, or an earlier one when the target is before it.
   let from = taken;
-  if (target < taken * CHECKPOINT_STEPS) {
-    from = target > 0 ? Math.floor(target / CHECKPOINT_STEPS) : 0;
+  if (target < taken * spacing) {
+    from = target > 0 ? Math.floor(target / spacing) : 0;
   }
 
   let steps = state[s + SIM_STEPS]!;
-  if (steps < 0 || target < steps || steps < from * CHECKPOINT_STEPS) {
+  if (steps < 0 || target < steps || steps < from * spacing) {
     if (from === 0) {
       const o = i * FRAG_STRIDE;
       state[s + SIM_X] = state[o + HX]!;
@@ -176,7 +209,7 @@ export function collidePoseInto(
       state[s + SIM_ROTATION] = state[o + SIM_ROTATION]!;
       state[s + SIM_OMEGA] = state[o + SIM_OMEGA]!;
     }
-    steps = from * CHECKPOINT_STEPS;
+    steps = from * spacing;
   }
   let x = state[s + SIM_X]!;
   let y = state[s + SIM_Y]!;
@@ -195,7 +228,7 @@ export function collidePoseInto(
     const restX = dvx < 0 ? -dvx : dvx;
     const restY = dvy < 0 ? -dvy : dvy;
     // The step the next checkpoint is taken after, if the buffer has room for one more.
-    let mark = taken < kept ? (taken + 1) * CHECKPOINT_STEPS : -1;
+    let mark = taken < kept ? (taken + 1) * spacing : -1;
     for (; steps < target; steps++) {
       vx = Math.fround(vx * keep + dvx);
       vy = Math.fround(vy * keep + dvy);
@@ -232,7 +265,7 @@ export function collidePoseInto(
         state[o + SIM_OMEGA] = omega;
         taken++;
         state[c] = taken;
-        mark = taken < kept ? mark + CHECKPOINT_STEPS : -1;
+        mark = taken < kept ? mark + spacing : -1;
       }
     }
     state[s + SIM_X] = x;

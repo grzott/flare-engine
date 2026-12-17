@@ -62,7 +62,9 @@ Under a `FlareFxHost` on native, every Flare component is rendered inside two mo
 
 When the parent sizes or places the `FlareView`, the outer view takes the styles that do it and the other two fill it. That is when its style has a `flex` or `flexGrow` above 0, `position: 'absolute'`, or a percent `width` or `height`. With a percent `width` and no `height`, the outer and the inner view are also rows, so the outer view is as high as its content.
 
-A `FlareView` that is not sized or placed that way, but has a `flexShrink` above 0, an `alignSelf` other than `'auto'`, or a margin of `'auto'`, gives the outer view those keys with `flexBasis`, the margins, `width`, `minWidth` and `maxWidth`. It keeps its height and the rest of its style, and the inner view and the component shrink with the outer one without growing. A `FlareView` with any other style keeps it, and the outer view is as large as the component.
+A `FlareView` that is not sized or placed that way, but whose style sets its width or where it stands, gives the outer view the keys that do. Those keys are `alignSelf`, `flexShrink`, `flexBasis`, the margins, `width`, `minWidth`, `maxWidth`, `position`, the insets (`top`, `right`, `bottom`, `left`, `start`, `end` and the `inset*` keys), `zIndex` and `display`, and one of them is enough. The component keeps its height and the rest of its style, and the inner view and the component shrink with the outer one without growing. A `FlareView` with none of those keys keeps its whole style, and the outer view is as large as the component.
+
+The component so has no margin and no inset of its own inside the captured view. A snapshot effect is drawn as if the component stood 24 px from the left and the top of that view, so a margin the component kept would shift the effect by the margin. A `zIndex` is on the outer view for the same reason a margin is: there it orders the component among its siblings.
 
 Two cases in a row are not laid out as on a plain `View`:
 

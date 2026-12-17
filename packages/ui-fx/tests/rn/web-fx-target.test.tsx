@@ -106,6 +106,9 @@ test.each([
   { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80 } },
   { name: "alignSelf: 'center'", style: { alignSelf: 'center' } },
   { name: "marginLeft: 'auto'", style: { marginLeft: 'auto' } },
+  { name: 'margin: 40', style: { margin: 40 } },
+  { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
+  { name: 'zIndex: 2', style: { zIndex: 2, width: 80 } },
   { name: "width: '50%'", style: { width: '50%' } },
 ] as const)('on the web a host moves nothing off an element with $name', ({ style }) => {
   const r = mount(

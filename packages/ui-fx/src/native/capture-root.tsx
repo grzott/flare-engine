@@ -92,6 +92,12 @@ export const SHRINKS_IN_PARENT = { flexShrink: 1 } as const;
  * behaviour of Yoga that React Native keeps, so an element its parent centres along a column
  * would stand at the start. It grows only where the outer view is sized or placed from outside,
  * and `flow` says how it lies in such a view.
+ *
+ * The layers draw a capture as if the element stood at the padding from the left and the top of
+ * the root. A margin or an inset the element had inside the root would put it farther in, and the
+ * effect would be drawn shifted by it. So an element whose style has a margin, an inset or
+ * another key that sets its width or where it stands gives those keys to the outer view through
+ * `placement`, with a `flow` of `'shrinks'` where the parent does not size or place it.
  */
 export function FxHiddenCaptureRoot({
   children,
@@ -106,8 +112,9 @@ export function FxHiddenCaptureRoot({
   /** A shared value: 1 hides the element. */
   hidden: { value: number };
   /**
-   * The styles through which the parent sizes or places the element. The outer view takes them,
-   * and the root lies in it as `flow` says. Defaults to `null`.
+   * The styles through which the parent sizes or places the element, or those that set its width
+   * and where it stands. The outer view takes them, and the root lies in it as `flow` says.
+   * Defaults to `null`.
    */
   placement?: ViewStyle | null;
   /** The outer view gets `FILLS_PARENT`, and the root fills it. Defaults to `false`. */

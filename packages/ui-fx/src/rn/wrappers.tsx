@@ -1,7 +1,11 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import type { FlareElementOptions } from '../runtime/element';
-import { createFlareComponent, createFlarePressable } from './create-flare-component';
+import {
+  createFlareComponent,
+  createFlarePressable,
+  type FlareComponent,
+} from './create-flare-component';
 
 /** A `View` with the Flare element options. It reads the press point from `onTouchStart`. */
 export const FlareView = /* @__PURE__ */ createFlareComponent(View);
@@ -13,7 +17,11 @@ export const FlareText = /* @__PURE__ */ createFlareComponent(Text);
 export const FlareImage = /* @__PURE__ */ createFlareComponent(Image);
 
 /** A `Pressable` with the Flare element options. It reads the press point from `onPressIn`. */
-export const FlarePressable = /* @__PURE__ */ createFlarePressable(Pressable);
+// Annotated because `Pressable` is a value of an anonymous type: left inferred, the declaration
+// build spells that type out with the installed React Native's `RefAttributes<View>`, which under
+// the generated types names the component and not the mounted view (#939).
+export const FlarePressable: FlareComponent<typeof Pressable> =
+  /* @__PURE__ */ createFlarePressable(Pressable);
 
 export type FlareButtonProps = ComponentPropsWithRef<typeof Pressable> &
   FlareElementOptions & {

@@ -120,12 +120,18 @@ export function clampOffset(offset: number | undefined, buffer: AudioBufferLike)
 /** A param that may have only a `value`. */
 type ParamLike = { value: number } & Partial<AudioParamLike>;
 
+/** How long before `now` a running ramp is held, in seconds. */
+const HOLD_LEAD = 0.0001;
+
 /** Ends what an earlier call scheduled on a param, and returns the value it has at that moment. */
 export function endRamp(param: ParamLike, now: number): number {
   const present = param.value;
   try {
     if (param.cancelAndHoldAtTime) {
-      param.cancelAndHoldAtTime(now);
+      // Native react-native-audio-api 0.11 computes a held ramp at its old target until a time
+      // after the hold, so a hold at `now` plays that target once before a value scheduled at
+      // `now`. Web Audio clamps a time in the past to `currentTime`, and throws on a negative one.
+      param.cancelAndHoldAtTime(Math.max(now - HOLD_LEAD, 0));
       return present;
     }
   } catch {

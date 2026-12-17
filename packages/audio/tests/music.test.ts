@@ -1117,11 +1117,11 @@ describe('Music setRate and setVolume', () => {
   });
 
   it.each([
-    ['hold', 'cancelAndHoldAtTime'],
-    ['values', 'cancelScheduledValues'],
+    ['hold', 'cancelAndHoldAtTime(9.9999)'],
+    ['values', 'cancelScheduledValues(10)'],
   ] as const)(
     'with cancel methods "%s", setVolume ends the fade-in of a crossfade first',
-    (cancel, method) => {
+    (cancel, call) => {
       const { rig, music } = createMusic({ cancel });
       music.play('a');
       music.crossfadeTo('b', 2);
@@ -1130,7 +1130,7 @@ describe('Music setRate and setVolume', () => {
       music.setVolume(0.3);
 
       expect(rig.log).toEqual([
-        `gain2.gain.${method}(10)`,
+        `gain2.gain.${call}`,
         'gain2.gain.value=0.3',
         'gain2.gain.setValueAtTime(0.3,10)',
       ]);
@@ -1138,11 +1138,11 @@ describe('Music setRate and setVolume', () => {
   );
 
   it.each([
-    ['hold', 'cancelAndHoldAtTime'],
-    ['values', 'cancelScheduledValues'],
+    ['hold', 'cancelAndHoldAtTime(9.9999)'],
+    ['values', 'cancelScheduledValues(10)'],
   ] as const)(
     'with cancel methods "%s", crossfadeTo ends a ramp of the outgoing track first',
-    (cancel, method) => {
+    (cancel, call) => {
       const { rig, music } = createMusic({ cancel });
       music.play('a');
       music.setVolume(0.4, 5);
@@ -1151,7 +1151,7 @@ describe('Music setRate and setVolume', () => {
       music.crossfadeTo('b', 2);
 
       expect(rig.log.slice(0, 3)).toEqual([
-        `gain1.gain.${method}(10)`,
+        `gain1.gain.${call}`,
         'gain1.gain.setValueAtTime(1,10)',
         'gain1.gain.linearRampToValueAtTime(0,12)',
       ]);

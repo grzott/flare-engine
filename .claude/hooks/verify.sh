@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate script. Runs the full gate sequence below (bun-pin, lint, typecheck, test, build,
+# Gate script. Runs the full gate sequence below (bun-pin, lint, typecheck, build, test,
 # typecheck:tests, check:exported-types, test:scripts, check:deps, check:changeset, check:peers,
 # check:bump, hook-guard, runner-loop, check:perf, check:perf-bytes — the run_gate calls are the authoritative,
 # order-accurate list). It only gates: since the 2026-11 PR workflow the agent
@@ -14,7 +14,8 @@
 #
 # Exit codes:
 #   0  -> all gates green
-#   1  -> a gate failed (output trimmed and printed)
+#   1  -> a gate failed (its name first, then its failing lines, the end of its output and the
+#         path of the full log)
 #   2  -> argument error or git not initialised
 
 set -u
@@ -29,15 +30,36 @@ esac
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "not a git repo" >&2; exit 2; }
 cd "$ROOT"
 
+# Gitignored, and inside the repo so that an agent may read it. Holds the last run only.
+LOG_DIR=".superpowers/verify"
+mkdir -p "$LOG_DIR"
+rm -f "$LOG_DIR"/*.log
+
+# An agent's tool result is cut at 30,000 characters, and turbo alone prints more than that. So a
+# gate's output goes to its log, and a failure prints at most 100 lines of it, the name first.
 run_gate() {
-  local name="$1"
+  local name="$1" log="$LOG_DIR/${1//:/-}.log" start=$SECONDS
   shift
-  echo "==> $name"
-  if ! "$@"; then
-    echo ""
-    echo "GATE FAILED: $name"
-    exit 1
+  printf '==> %s' "$name"
+  if "$@" >"$log" 2>&1; then
+    echo " ok ($((SECONDS - start))s)"
+    return
   fi
+  echo ""
+  echo "GATE FAILED: $name"
+  echo ""
+  echo "--- failing lines"
+  failing_lines "$log" | head -n 40 | cut -c1-200
+  echo "--- end of the output"
+  tail -n 60 "$log" | cut -c1-200
+  echo ""
+  echo "full log: $log"
+  exit 1
+}
+
+# A passing test may print an error, so any other error counts only when no line names a failure.
+failing_lines() {
+  grep -nE '\(fail\)|error TS[0-9]+|FAIL' "$1" || grep -niE 'error' "$1"
 }
 
 # A gate on a Bun other than the pin fails on tests that pass in CI (run 41632397559 ran 1.4.4),
@@ -54,12 +76,17 @@ check_bun_pin() {
 run_gate "bun-pin"   check_bun_pin
 run_gate "lint"      bun run lint
 run_gate "typecheck" bun run typecheck
-run_gate "test"      bun run test
 
-# Build only for engine + mixed (game apps don't always have a build script).
+# Build only for engine + mixed (game apps don't always have a build script). It runs before test,
+# as in ci.yml: turbo's `test` depends on `build`, so on a fresh checkout the tests would
+# otherwise run while the packages still build.
 if [ "$SCOPE" != "game" ]; then
   run_gate "build" bun run build
+fi
 
+run_gate "test" bun run test
+
+if [ "$SCOPE" != "game" ]; then
   # `turbo typecheck` is per-package and src-only, so nothing type-checks the
   # files under packages/*/tests. The root tsconfig is the only config that
   # includes them.

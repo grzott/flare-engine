@@ -550,7 +550,9 @@ function unmount(m: Machine): void {
   // The unmount is the commit a swap was waiting for.
   flushCommitted(m);
   const op = m.op;
-  if (op === null || op.stage === 'handed') return;
+  if (op === null) return;
+  // A handed-off overlay outlives the element, except an enter's: it has nothing left to assemble.
+  if (op.stage === 'handed' && op.cause !== 'enter') return;
   if (op.cause !== 'exit') {
     supersede(m);
     return;

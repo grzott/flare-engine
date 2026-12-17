@@ -21,6 +21,7 @@ import {
   propOf,
   RECT,
   unmountAll,
+  withheldDone,
 } from './support';
 
 installDom();
@@ -30,7 +31,7 @@ const skia = installSkiaMock();
 displayMode.install();
 
 // Loaded after the mocks, so neither module reaches the real Reanimated or Skia.
-let { FlareFxHost } = await import('../../../src/fx/native/host');
+let { FlareFxHost, NativeFxHost } = await import('../../../src/fx/native/host');
 let { compileCustomShader, customShaderEffect } = await import(
   '../../../src/fx/native/layers/custom-shader'
 );
@@ -52,7 +53,10 @@ beforeEach(async () => {
   // The layer keeps every SkSL text it compiled, and the module under it every text it warned
   // of, for the life of the process, so each test takes new ones: they have compiled and warned
   // of nothing, whatever ran before.
-  ({ FlareFxHost } = await freshHost('fx/custom-shader', 'fx/native/layers/custom-shader'));
+  ({ FlareFxHost, NativeFxHost } = await freshHost(
+    'fx/custom-shader',
+    'fx/native/layers/custom-shader',
+  ));
   ({ compileCustomShader, customShaderEffect } = await import(
     '../../../src/fx/native/layers/custom-shader'
   ));
@@ -239,6 +243,20 @@ describe('the shader effect layer', () => {
     expect(events).toEqual(['handoff', 'end:true']);
     expect(target.hidden.value).toBe(1);
     expect(skia.rect.unmounts).toBe(1);
+  });
+
+  test('a frame after the last one does not call onDone a second time', async () => {
+    const preset = shaderEffect({ sksl: PLAIN_SKSL, duration: 1 });
+    const { effects, reported } = withheldDone(customShaderEffect(preset));
+    await playOn(mountHost(<NativeFxHost effects={effects} />).fx, preset);
+    frame(0);
+    frame(0.99);
+    expect(reported).toEqual([]);
+    frame(1);
+    expect(reported).toEqual([true]);
+
+    frame(2);
+    expect(reported).toEqual([true]);
   });
 
   test('follows an external progress, and has no end of its own', async () => {

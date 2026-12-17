@@ -892,6 +892,52 @@ test.each([
   },
 );
 
+test('an unmount during a drawing snapshot enter, with no exit, cancels the run once', async () => {
+  const h = harness();
+  const events: string[] = [];
+  const options: FlareElementOptions = {
+    enter: shatter(),
+    onFx: (e) => events.push(`${e.cause}:${e.phase}:${e.finished}`),
+  };
+  const r = h.mount(options);
+  await settleAll();
+  act(() => h.fx.handoff());
+  const enter = h.fx.runs[0]!;
+  expect(enter.mounted).toBe(true);
+
+  // An ancestor takes the element away: there is nothing left for the overlay to assemble.
+  r.rerender(null);
+  expect(enter.cancelResults).toEqual([true]);
+  expect(enter.mounted).toBe(false);
+  expect(events).toEqual(['enter:start:false', 'enter:end:false']);
+
+  await settleAll();
+  expect(h.fx.runs).toHaveLength(1);
+  expect(enter.cancelResults).toEqual([true]);
+  expect(events).toEqual(['enter:start:false', 'enter:end:false']);
+  expect(h.onEntered).not.toHaveBeenCalled();
+  expect(h.onExited).not.toHaveBeenCalled();
+});
+
+test('an unmount after the handoff of a snapshot play() leaves the overlay running', async () => {
+  const h = harness();
+  const r = h.mount();
+  const played = mock((_finished: boolean) => {});
+  act(() => {
+    h.handle().play(shatter()).then(played);
+  });
+  await settleAll();
+  act(() => h.fx.handoff());
+
+  r.rerender(null);
+  expect(h.fx.runs[0]!.cancelResults).toEqual([]);
+  expect(h.fx.runs[0]!.mounted).toBe(true);
+
+  act(() => h.fx.end(true));
+  await settleAll();
+  expect(played.mock.calls).toEqual([[true]]);
+});
+
 test('a removed element without an exit preset is released at once', () => {
   const h = harness();
   const r = h.mount();

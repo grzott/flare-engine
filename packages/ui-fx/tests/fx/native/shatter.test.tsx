@@ -28,6 +28,7 @@ import {
   propOf,
   RECT,
   unmountAll,
+  withheldDone,
 } from './support';
 
 installDom();
@@ -339,6 +340,21 @@ describe('the shard layer', () => {
 
     frame(10);
     expect(events).toEqual(['handoff', 'end:true']);
+  });
+
+  test('a frame after the last one does not call onDone a second time', async () => {
+    const preset = shatter();
+    const { effects, reported } = withheldDone(fragmentEffect);
+    await play(preset, { fx: mountHost(<NativeFxHost effects={effects} />).fx });
+    expect(skia.vertices.mounts).toBe(1);
+    frame(0);
+    frame(presetDuration(preset) - 0.01);
+    expect(reported).toEqual([]);
+    frame(presetDuration(preset));
+    expect(reported).toEqual([true]);
+
+    frame(presetDuration(preset) + 1);
+    expect(reported).toEqual([true]);
   });
 
   test("waits out the preset's delay at home", async () => {

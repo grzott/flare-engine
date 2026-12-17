@@ -60,9 +60,14 @@ What each part does:
 
 Under a `FlareFxHost` on native, every Flare component is rendered inside two more views. The inner one is the one that is captured: it is `collapsable={false}`, lets touches through, and is larger than the component by 24 px on every side with a negative margin of the same size. The outer one lets touches through too, and hides the component until its enter plays and while an effect draws in its place.
 
-When the parent sizes or places the `FlareView`, the outer view takes the styles that do it and the other two fill it, so the component stands where a plain `View` with that style would. That is when its style has a `flex` or `flexGrow` above 0, `position: 'absolute'`, or a percent `width` or `height`. A `FlareView` with any other style keeps it, and the outer view is as large as the component.
+When the parent sizes or places the `FlareView`, the outer view takes the styles that do it and the other two fill it. That is when its style has a `flex` or `flexGrow` above 0, `position: 'absolute'`, or a percent `width` or `height`. With a percent `width` and no `height`, the outer and the inner view are also rows, so the outer view is as high as its content.
 
-One case is not laid out as on a plain `View`: a `FlareView` with no height of its own in a row is as high as its content, where a `View` is stretched to the height of the row. Give it a `height`.
+A `FlareView` that is not sized or placed that way, but has a `flexShrink` above 0, an `alignSelf` other than `'auto'`, or a margin of `'auto'`, gives the outer view those keys with `flexBasis`, the margins, `width`, `minWidth` and `maxWidth`. It keeps its height and the rest of its style, and the inner view and the component shrink with the outer one without growing. A `FlareView` with any other style keeps it, and the outer view is as large as the component.
+
+Two cases in a row are not laid out as on a plain `View`:
+
+- A `FlareView` with no height of its own that its parent does not size or place is as high as its content, where a `View` is stretched to the height of the row. `alignSelf: 'stretch'` does not stretch it either. Give it a `height`.
+- A `FlareView` with a `flex` or `flexGrow` above 0 and no height of its own is stretched to the height of the row, also when the row centres its children and has a set height, where a `View` is as high as its content and centred.
 
 Without a host, and on react-native-web, nothing is rendered around the component.
 

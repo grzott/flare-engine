@@ -19,7 +19,9 @@ const reanimated = installReanimatedMock();
 const skia = installSkiaMock();
 
 // Loaded after the mocks, so neither entry reaches the real `react-native`, Reanimated or Skia.
-const { FlarePressable, FlareProvider, FlareView, useFlareFx } = await import('../../src/index');
+const { FlarePressable, FlareProvider, FlareText, FlareView, useFlareFx } = await import(
+  '../../src/index'
+);
 const { CAPTURE_PADDING, FlareFxHost } = await import('../../src/fx.native');
 const { View } = await import('react-native');
 
@@ -44,8 +46,11 @@ type Wrap = (children: ReactNode) => ReactNode;
 
 const PLAIN_ROOT = { padding: 24, margin: -24 };
 const GROWING_ROOT = { padding: 24, margin: -24, flexGrow: 1, flexShrink: 1 };
+const SHRINKING_ROOT = { padding: 24, margin: -24, flexShrink: 1 };
+const ROW_ROOT = { ...GROWING_ROOT, flexDirection: 'row' };
 
 const FILLS = { flexGrow: 1, flexShrink: 1 };
+const SHRINKS = { flexShrink: 1 };
 
 /** Every part of a `style` prop, an animated style included, in order. */
 const partsOf = (style: unknown): unknown[] =>
@@ -198,13 +203,238 @@ test.each<{ name: string; style: ViewStyle | undefined }>([
   { name: 'a fixed size', style: { width: 100, height: 50 } },
   { name: 'flex: 0', style: { flex: 0 } },
   { name: 'flexGrow: 0', style: { flexGrow: 0 } },
-  { name: 'a margin and an alignSelf', style: { margin: 8, alignSelf: 'center' } },
+  { name: 'a margin and an alignSelf of auto', style: { margin: 8, alignSelf: 'auto' } },
+  { name: 'flexShrink: 0', style: { width: 80, flexShrink: 0 } },
   { name: 'relative insets', style: { position: 'relative', top: 4, left: 4 } },
 ])('under a host an element with $name is not placed, and keeps its style', ({ style }) => {
   const r = mount(underHost(<FlareView testID="box" style={style} />));
 
   // The outer view has no layout style, the root does not grow and the element has what it gave.
   expect(viewsOf(r, 'box')).toEqual({ outer: {}, root: PLAIN_ROOT, element: { ...style } });
+});
+
+const ROW_CENTRED = { ...ROW, alignItems: 'center' } as const;
+const COLUMN_CENTRED = { ...COLUMN, alignItems: 'center' } as const;
+const BOX = { width: 80, height: 40 } as const;
+
+// The first nine rows of the table in #953. `moved` is what the outer view takes of `style`.
+test.each<{
+  name: string;
+  parent: ViewStyle;
+  text?: boolean;
+  style: ViewStyle;
+  moved: ViewStyle;
+  kept: ViewStyle;
+}>([
+  {
+    name: 'a text with flexShrink: 1 in a row that centres',
+    parent: ROW_CENTRED,
+    text: true,
+    style: { flexShrink: 1 },
+    moved: { flexShrink: 1 },
+    kept: {},
+  },
+  {
+    name: 'a text with flexShrink: 1 in a row 56 high that centres',
+    parent: { ...ROW_CENTRED, height: 56 },
+    text: true,
+    style: { flexShrink: 1 },
+    moved: { flexShrink: 1 },
+    kept: {},
+  },
+  {
+    name: 'width: 150, flexShrink: 1 in a row that centres',
+    parent: ROW_CENTRED,
+    style: { width: 150, height: 40, flexShrink: 1 },
+    moved: { width: 150, flexShrink: 1 },
+    kept: { height: 40 },
+  },
+  {
+    name: 'height: 200, flexShrink: 1 in a column',
+    parent: COLUMN,
+    style: { height: 200, flexShrink: 1 },
+    moved: { flexShrink: 1 },
+    kept: { height: 200 },
+  },
+  {
+    name: "alignSelf: 'center' in a row",
+    parent: ROW,
+    style: { ...BOX, alignSelf: 'center' },
+    moved: { width: 80, alignSelf: 'center' },
+    kept: { height: 40 },
+  },
+  {
+    name: "alignSelf: 'flex-end' in a row that centres",
+    parent: ROW_CENTRED,
+    style: { ...BOX, alignSelf: 'flex-end' },
+    moved: { width: 80, alignSelf: 'flex-end' },
+    kept: { height: 40 },
+  },
+  {
+    name: "alignSelf: 'stretch' in a column that centres",
+    parent: COLUMN_CENTRED,
+    style: { height: 40, alignSelf: 'stretch' },
+    moved: { alignSelf: 'stretch' },
+    kept: { height: 40 },
+  },
+  {
+    name: "marginLeft: 'auto' in a row that centres",
+    parent: ROW_CENTRED,
+    style: { ...BOX, marginLeft: 'auto' },
+    moved: { width: 80, marginLeft: 'auto' },
+    kept: { height: 40 },
+  },
+  {
+    name: "marginLeft: 'auto' in a column that centres",
+    parent: COLUMN_CENTRED,
+    style: { ...BOX, marginLeft: 'auto' },
+    moved: { width: 80, marginLeft: 'auto' },
+    kept: { height: 40 },
+  },
+])('under a host the outer view takes the width of $name, and nothing grows', (c) => {
+  const look = { backgroundColor: 'red' };
+  const Element = c.text ? FlareText : FlareView;
+  const r = mount(
+    underHost(
+      <View style={c.parent}>
+        <View style={{ width: 20, height: 20 }} />
+        <Element testID="box" style={[look, c.style]} />
+      </View>,
+    ),
+  );
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: c.moved,
+    root: SHRINKING_ROOT,
+    element: { ...look, ...c.kept, ...SHRINKS },
+  });
+});
+
+// The tenth row of the table in #953.
+test("under a host an element with width: '50%' and no height is laid out through two rows", () => {
+  const r = mount(
+    underHost(
+      <View style={ROW_CENTRED}>
+        <FlareView testID="box" style={{ width: '50%', backgroundColor: 'red' }} />
+      </View>,
+    ),
+  );
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: { width: '50%', flexDirection: 'row' },
+    root: ROW_ROOT,
+    element: { backgroundColor: 'red', ...FILLS },
+  });
+});
+
+test.each<{ name: string; style: ViewStyle; row: boolean }>([
+  { name: "height: 'auto'", style: { width: '50%', height: 'auto' }, row: true },
+  { name: 'flex: 1', style: { width: '50%', flex: 1 }, row: true },
+  { name: 'a set height', style: { width: '50%', height: 40 }, row: false },
+  { name: 'a percent height', style: { width: '50%', height: '50%' }, row: false },
+  { name: 'no width but a percent height', style: { height: '50%' }, row: false },
+])('under a host the views of an element with a percent width and $name are rows: $row', (c) => {
+  const r = mount(underHost(<FlareView testID="box" style={c.style} />));
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: c.row ? { ...c.style, flexDirection: 'row' } : c.style,
+    root: c.row ? ROW_ROOT : GROWING_ROOT,
+    element: FILLS,
+  });
+});
+
+test('under a host the flexDirection of an element laid out through two rows stays its own', () => {
+  const style = { width: '50%', flexDirection: 'column-reverse' } as const;
+  const r = mount(underHost(<FlareView testID="box" style={style} />));
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: { width: '50%', flexDirection: 'row' },
+    root: ROW_ROOT,
+    element: { flexDirection: 'column-reverse', ...FILLS },
+  });
+});
+
+// An element that grows is placed, whatever else its style has: it is laid out as in #949.
+test.each<{ name: string; style: ViewStyle }>([
+  { name: 'flex: 1 and flexShrink: 1', style: { flex: 1, flexShrink: 1 } },
+  { name: 'flexGrow: 1 and flexShrink: 1', style: { flexGrow: 1, flexShrink: 1, height: 40 } },
+  { name: "flex: 1 and alignSelf: 'center'", style: { flex: 1, alignSelf: 'center' } },
+  { name: "flex: 1 and marginLeft: 'auto'", style: { flex: 1, marginLeft: 'auto' } },
+  {
+    name: "position: 'absolute' and flexShrink: 1",
+    style: { position: 'absolute', flexShrink: 1, width: 80, height: 40 },
+  },
+])('under a host an element with $name is placed, and the root and the element grow', (c) => {
+  const r = mount(
+    underHost(
+      <View style={ROW_CENTRED}>
+        <FlareView testID="box" style={[{ backgroundColor: 'red' }, c.style]} />
+      </View>,
+    ),
+  );
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: c.style,
+    root: GROWING_ROOT,
+    element: { backgroundColor: 'red', ...FILLS },
+  });
+});
+
+const EVERY_WIDTH_KIND: ViewStyle = {
+  alignSelf: 'flex-start',
+  flexShrink: 2,
+  flexBasis: 10,
+  width: 80,
+  minWidth: 6,
+  maxWidth: 90,
+  margin: 8,
+  marginTop: 9,
+  marginHorizontal: 10,
+  marginInlineEnd: 11,
+};
+
+const EVERY_KEPT_KIND: ViewStyle = {
+  flex: 0,
+  flexGrow: 0,
+  position: 'relative',
+  top: 1,
+  inset: 3,
+  height: 40,
+  minHeight: 5,
+  maxHeight: 70,
+  aspectRatio: 2,
+  zIndex: 3,
+  display: 'flex',
+  overflow: 'hidden',
+};
+
+test('under a host an element that shrinks keeps its height and whatever sets no width', () => {
+  const r = mount(
+    underHost(<FlareView testID="box" style={[EVERY_WIDTH_KIND, EVERY_KEPT_KIND]} />),
+  );
+
+  expect(viewsOf(r, 'box')).toEqual({
+    outer: EVERY_WIDTH_KIND,
+    root: SHRINKING_ROOT,
+    element: { ...EVERY_KEPT_KIND, ...SHRINKS },
+  });
+});
+
+test.each<{ name: string; style: ViewStyle }>([
+  { name: 'marginHorizontal', style: { marginHorizontal: 'auto' } },
+  { name: 'marginInlineStart', style: { marginInlineStart: 'auto' } },
+  { name: 'margin', style: { margin: 'auto' } },
+])("under a host a $name of 'auto' goes to the outer view", ({ style }) => {
+  const r = mount(underHost(<FlareView testID="box" style={style} />));
+
+  expect(viewsOf(r, 'box')).toEqual({ outer: style, root: SHRINKING_ROOT, element: SHRINKS });
+});
+
+test('a part of the style that sets no width reaches an element that shrinks as it was given', () => {
+  const look = { backgroundColor: 'red', height: 40 };
+  const r = mount(underHost(<FlareView testID="box" style={[look, { flexShrink: 1 }]} />));
+
+  expect(partsOf(rn.props(find(r, 'box')).style)[0]).toBe(look);
 });
 
 const EVERY_MOVED_KIND: ViewStyle = {
@@ -278,6 +508,40 @@ test('the three views follow an element that starts and stops being placed', () 
   expectSameNode(find(r, 'box'), element);
 });
 
+test('the three views follow an element through each of the layouts', () => {
+  const look = { backgroundColor: 'red' };
+  const layouts = [
+    { style: { height: 50 }, outer: {}, root: PLAIN_ROOT, element: { height: 50 } },
+    {
+      style: { height: 50, flexShrink: 1 },
+      outer: { flexShrink: 1 },
+      root: SHRINKING_ROOT,
+      element: { height: 50, ...SHRINKS },
+    },
+    {
+      style: { width: '50%' },
+      outer: { width: '50%', flexDirection: 'row' },
+      root: ROW_ROOT,
+      element: FILLS,
+    },
+    { style: { flex: 1 }, outer: { flex: 1 }, root: GROWING_ROOT, element: FILLS },
+    { style: { height: 50 }, outer: {}, root: PLAIN_ROOT, element: { height: 50 } },
+  ] as const;
+  const r = mount(underHost(<FlareView testID="box" style={look} />));
+  const element = find(r, 'box');
+
+  for (const layout of layouts) {
+    r.rerender(underHost(<FlareView testID="box" style={[look, layout.style]} />));
+    expect(viewsOf(r, 'box')).toEqual({
+      outer: layout.outer,
+      root: layout.root,
+      element: { ...look, ...layout.element },
+    });
+    // The same views: nothing was mounted anew.
+    expectSameNode(find(r, 'box'), element);
+  }
+});
+
 test('the animated style comes last on a placed element, and the hide last on the outer view', () => {
   const r = mount(underHost(<FlareView testID="box" style={{ flex: 1, opacity: 0.5 }} />));
   const element = find(r, 'box');
@@ -304,6 +568,19 @@ test('without a host nothing is moved off an element that its parent places', ()
   expectSameNode(find(r, 'box')?.parentElement, r.container);
   expect(partsOf(rn.props(find(r, 'box')).style)[0]).toBe(style);
   expect(plainOf(rn.props(find(r, 'box')).style)).toEqual(style);
+});
+
+test.each<{ name: string; style: ViewStyle }>([
+  { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80, backgroundColor: 'red' } },
+  { name: "alignSelf: 'center'", style: { alignSelf: 'center', backgroundColor: 'red' } },
+  { name: "marginLeft: 'auto'", style: { marginLeft: 'auto', backgroundColor: 'red' } },
+  { name: "width: '50%'", style: { width: '50%', backgroundColor: 'red' } },
+])('without a host nothing is moved off an element with $name', ({ style }) => {
+  const r = mount(underProvider(<FlareView testID="box" style={style} />));
+
+  expectSameNode(find(r, 'box')?.parentElement, r.container);
+  expect(partsOf(rn.props(find(r, 'box')).style)[0]).toBe(style);
+  expect(plainOf(rn.props(find(r, 'box')).style)).toEqual({ ...style });
 });
 
 test('the style function of a pressable is read as it is when not pressed', () => {
@@ -565,6 +842,44 @@ test('a press changes the style of a pressable under a host, and not whether it 
   });
 });
 
+test('a press does not change whether the outer view takes the width of a pressable', () => {
+  const shrinking = ({ pressed }: { pressed: boolean }) => ({
+    width: 80,
+    height: 40,
+    flexShrink: pressed ? 0 : 1,
+  });
+  const fixed = ({ pressed }: { pressed: boolean }) => ({
+    width: 80,
+    alignSelf: pressed ? ('center' as const) : ('auto' as const),
+  });
+  const r = mount(
+    underHost(
+      <>
+        <FlarePressable testID="shrinking" style={shrinking} />
+        <FlarePressable testID="fixed" style={fixed} />
+      </>,
+    ),
+  );
+  expect(viewsOf(r, 'shrinking')).toEqual({
+    outer: { width: 80, flexShrink: 1 },
+    root: SHRINKING_ROOT,
+    element: { height: 40, ...SHRINKS },
+  });
+
+  pressInOn(r, 'shrinking');
+  pressInOn(r, 'fixed');
+  expect(viewsOf(r, 'shrinking')).toEqual({
+    outer: { width: 80, flexShrink: 0 },
+    root: SHRINKING_ROOT,
+    element: { height: 40, ...SHRINKS },
+  });
+  expect(viewsOf(r, 'fixed')).toEqual({
+    outer: {},
+    root: PLAIN_ROOT,
+    element: { width: 80, alignSelf: 'center' },
+  });
+});
+
 test('a press on a pressable that only the pressed style places moves nothing', () => {
   const style = ({ pressed }: { pressed: boolean }) => ({ flexGrow: pressed ? 1 : 0 });
   const r = mount(underHost(<FlarePressable testID="pressable" style={style} />));
@@ -582,6 +897,10 @@ test('a press on a pressable that only the pressed style places moves nothing', 
 test.each<{ name: string; style: ViewStyle }>([
   { name: 'a fixed height', style: { height: 50, backgroundColor: 'red' } },
   { name: 'flex: 1', style: { flex: 1, backgroundColor: 'red' } },
+  { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80 } },
+  { name: "alignSelf: 'center'", style: { alignSelf: 'center', width: 80 } },
+  { name: "marginLeft: 'auto'", style: { marginLeft: 'auto', width: 80 } },
+  { name: "width: '50%' and no height", style: { width: '50%' } },
 ])('under a host the row of a recycling list with $name keeps its style', ({ style }) => {
   const r = mount(
     underHost(

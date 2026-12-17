@@ -102,6 +102,23 @@ test('on the web a host moves nothing off an element that its parent places', ()
   expect(rn.props(find(r, 'box')).style).toBe(style);
 });
 
+test.each([
+  { name: 'flexShrink: 1', style: { flexShrink: 1, width: 80 } },
+  { name: "alignSelf: 'center'", style: { alignSelf: 'center' } },
+  { name: "marginLeft: 'auto'", style: { marginLeft: 'auto' } },
+  { name: "width: '50%'", style: { width: '50%' } },
+] as const)('on the web a host moves nothing off an element with $name', ({ style }) => {
+  const r = mount(
+    <FlareProvider>
+      <FlareFxHost canvasKit={kit.kit}>
+        <FlareView testID="box" style={style} />
+      </FlareFxHost>
+    </FlareProvider>,
+  );
+
+  expect(rn.props(find(r, 'box')).style).toBe(style);
+});
+
 test('on the web an element sent through the overlay is captured and drawn by the host', async () => {
   const sent = (show: boolean): ReactNode => (
     <FlareProvider>

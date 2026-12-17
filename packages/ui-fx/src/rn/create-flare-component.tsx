@@ -30,7 +30,12 @@ import type { Vec2Out } from '../core/conventions';
 import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
 import { exitA11yProps, moveAccessibilityFocus } from '../native/a11y';
-import { FILLS_PARENT, FxHiddenCaptureRoot } from '../native/capture-root';
+import {
+  FILLS_PARENT,
+  FxHiddenCaptureRoot,
+  type RootFlow,
+  SHRINKS_IN_PARENT,
+} from '../native/capture-root';
 import { useNativeLiveDriver } from '../native/live-driver';
 import type { LiveDriver } from '../runtime/contracts';
 import {
@@ -262,6 +267,24 @@ const isStyleFn = (style: unknown): style is StyleFn => typeof style === 'functi
 const NOT_PRESSED: PressState = { pressed: false };
 const PRESSED: PressState = { pressed: true };
 
+const MARGIN_KEYS = [
+  'margin',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'marginStart',
+  'marginEnd',
+  'marginHorizontal',
+  'marginVertical',
+  'marginBlock',
+  'marginBlockStart',
+  'marginBlockEnd',
+  'marginInline',
+  'marginInlineStart',
+  'marginInlineEnd',
+] as const;
+
 // The style keys through which a parent sizes or places a view, and `display`, which takes a
 // view out of its parent's layout.
 const PLACING_KEYS: ReadonlySet<string> = new Set([
@@ -290,24 +313,23 @@ const PLACING_KEYS: ReadonlySet<string> = new Set([
   'minHeight',
   'maxWidth',
   'maxHeight',
-  'margin',
-  'marginTop',
-  'marginRight',
-  'marginBottom',
-  'marginLeft',
-  'marginStart',
-  'marginEnd',
-  'marginHorizontal',
-  'marginVertical',
-  'marginBlock',
-  'marginBlockStart',
-  'marginBlockEnd',
-  'marginInline',
-  'marginInlineStart',
-  'marginInlineEnd',
+  ...MARGIN_KEYS,
   'aspectRatio',
   'zIndex',
   'display',
+]);
+
+// The placing keys a view that shrinks, aligns itself or has an auto margin gives the view around
+// the capture root. Its height is not among them: the root in that view does not grow, so the
+// height has to stay on the element.
+const WIDTH_KEYS: ReadonlySet<string> = new Set([
+  'alignSelf',
+  'flexShrink',
+  'flexBasis',
+  ...MARGIN_KEYS,
+  'width',
+  'minWidth',
+  'maxWidth',
 ]);
 
 const isPercent = (length: unknown): boolean => typeof length === 'string' && length.endsWith('%');
@@ -327,36 +349,70 @@ function isPlaced(flat: ViewStyle): boolean {
 }
 
 /**
- * `style` without the placing keys. A part that has none of them is passed on as it is, so an
- * animated style among the parts stays one.
+ * Whether a view with the flattened style `flat` gets no larger than its parent has room for, or
+ * is put somewhere in it by its own style: it has a `flexShrink` above 0, an `alignSelf` other
+ * than `'auto'`, or a margin of `'auto'`.
  */
-function withoutPlacing(style: unknown): unknown {
-  if (Array.isArray(style)) return style.map(withoutPlacing);
-  if (typeof style !== 'object' || style === null) return style;
-  const entries = Object.entries(style);
-  if (!entries.some(([key]) => PLACING_KEYS.has(key))) return style;
-  return Object.fromEntries(entries.filter(([key]) => !PLACING_KEYS.has(key)));
-}
-
-/** A style split in two: the placing keys, for the view around the capture root, and the rest. */
-interface MovedStyle {
-  outer: ViewStyle;
-  inner: unknown;
+function isShrunkOrAligned(flat: ViewStyle): boolean {
+  if (Number(flat.flexShrink) > 0) return true;
+  if (flat.alignSelf !== undefined && flat.alignSelf !== 'auto') return true;
+  return MARGIN_KEYS.some((key) => flat[key] === 'auto');
 }
 
 /**
- * `style` split for an element its parent sizes or places, or `null` for one it does not.
- * `resting` decides which: the style the element has when it is not pressed.
+ * How the capture root of a view with the flattened style `flat` lies in the view around it, or
+ * `null` for a view that keeps its whole style. A placed view with a percent `width` and no
+ * `height` is laid out through rows, any other placed view through a root that fills, and a view
+ * that is not placed but shrinks or aligns itself through a root that only shrinks.
+ */
+function flowOf(flat: ViewStyle): RootFlow | null {
+  if (isPlaced(flat)) {
+    const sized = flat.height !== undefined && flat.height !== 'auto';
+    return isPercent(flat.width) && !sized ? 'row' : 'fills';
+  }
+  return isShrunkOrAligned(flat) ? 'shrinks' : null;
+}
+
+/**
+ * `style` without the keys in `moved`. A part that has none of them is passed on as it is, so an
+ * animated style among the parts stays one.
+ */
+function withoutKeys(style: unknown, moved: ReadonlySet<string>): unknown {
+  if (Array.isArray(style)) return style.map((part) => withoutKeys(part, moved));
+  if (typeof style !== 'object' || style === null) return style;
+  const entries = Object.entries(style);
+  if (!entries.some(([key]) => moved.has(key))) return style;
+  return Object.fromEntries(entries.filter(([key]) => !moved.has(key)));
+}
+
+/**
+ * A style split in two: the keys the view around the capture root takes, and the rest. `flow` is
+ * how the root lies in that view.
+ */
+interface MovedStyle {
+  outer: ViewStyle;
+  inner: unknown;
+  flow: RootFlow;
+}
+
+/**
+ * `style` split for an element whose layout goes through the view around the capture root, or
+ * `null` for one that keeps its whole style. `resting` decides which, and which keys are moved:
+ * the style the element has when it is not pressed.
  */
 function movedStyleOf(style: unknown, resting: unknown): MovedStyle | null {
   const atRest = StyleSheet.flatten(resting as StyleProp<ViewStyle>);
-  if (atRest == null || !isPlaced(atRest)) return null;
+  const flow = atRest == null ? null : flowOf(atRest);
+  if (flow === null) return null;
+  const moved = flow === 'shrinks' ? WIDTH_KEYS : PLACING_KEYS;
   const flat = style === resting ? atRest : StyleSheet.flatten(style as StyleProp<ViewStyle>);
   const outer: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(flat ?? {})) {
-    if (PLACING_KEYS.has(key)) outer[key] = value;
+    if (moved.has(key)) outer[key] = value;
   }
-  return { outer, inner: withoutPlacing(style) };
+  // `flexDirection` is not a moved key, so the element's own stays on the element.
+  if (flow === 'row') outer.flexDirection = 'row';
+  return { outer, inner: withoutKeys(style, moved), flow };
 }
 
 type ShadowView = ComponentType<{ ref?: Ref<unknown>; style?: unknown }>;
@@ -602,8 +658,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
 
     // Under an FX host the styles through which the parent sizes or places the element go to the
     // view around the capture root, which then stands where the element would, and the root and
-    // the element fill it. A list's cell sets the size of a row, so nothing of a row is moved. A
-    // style function is read as not pressed, so a press cannot change which view holds the keys.
+    // the element fill it. Of an element that is not placed but shrinks or aligns itself, that
+    // view takes the keys that set its width and where it stands, and the root and the element
+    // only shrink. A list's cell sets the size of a row, so nothing of a row is moved. A style
+    // function is read as not pressed, so a press cannot change which view holds the keys.
     const moves = driver !== null && capture !== null && recycleKey === null;
     const moved = useMemo(() => (moves ? movedStyleOf(own, resting) : null), [moves, own, resting]);
 
@@ -649,7 +707,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     }
 
     // The origin follows the caller's style and so overrides its `transformOrigin`.
-    let placed: unknown = moved === null ? own : [moved.inner, FILLS_PARENT];
+    let placed: unknown = own;
+    if (moved !== null) {
+      placed = [moved.inner, moved.flow === 'shrinks' ? SHRINKS_IN_PARENT : FILLS_PARENT];
+    }
     if (origin !== null) {
       const turned = { transformOrigin: origin };
       placed =
@@ -715,6 +776,7 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
           hidden={driver.hidden}
           placement={moved?.outer}
           fills={recycles}
+          flow={moved?.flow}
         >
           {element}
         </FxHiddenCaptureRoot>
@@ -806,18 +868,30 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * (`top`, `right`, `bottom`, `left`, `start`, `end` and the `inset*` keys), `width`, `height`,
  * the minimum and maximum sizes, the margins, `aspectRatio`, `zIndex` and `display`. `C` gets the
  * rest of `style`, then `flexGrow: 1, flexShrink: 1`, and the inner view grows and shrinks too.
- * This was measured on Android with plain views in place of the three, not through the wrapper,
- * and not for the logical insets and margins, `inset*`, the minimum and maximum sizes,
- * `aspectRatio`, `zIndex` or `display`.
+ * Where that `style` has a percent `width` and no `height`, or a `height` of `'auto'`, the outer
+ * and the inner view also get `flexDirection: 'row'`, so the inner view and `C` grow along the
+ * width and the outer view is as high as its content. This was measured on Android with plain
+ * views in place of the three, not through the wrapper, and not for the logical insets and
+ * margins, `inset*`, the minimum and maximum sizes, `aspectRatio`, `zIndex` or `display`.
+ *
+ * A `C` the parent does not size or place that way, but which shrinks or sets where it stands,
+ * gives the outer view only its width and that. That is when `style`, flattened and read the same
+ * way, has a `flexShrink` above 0, an `alignSelf` other than `'auto'`, or a margin of `'auto'`.
+ * The outer view is then given `alignSelf`, `flexShrink`, `flexBasis`, the margins, `width`,
+ * `minWidth` and `maxWidth`. `C` gets the rest of `style`, its height among it, then
+ * `flexShrink: 1`; the inner view shrinks too, and neither grows.
  *
  * Any other `C` keeps its whole `style`, and the outer view has no layout style: it is as large as
  * `C`, and a parent that centres its children centres `C`. React Native keeps Yoga's legacy
  * `StretchFlexBasis` behaviour, under which an inner view that grows makes an outer one of no set
  * height as high as its parent allows, so `C` would stand at the start of a column that centres
- * it. One case is therefore not laid out as on a plain `View`: a `C` with no height of its own in
- * a row is as high as its content, where a `View` is stretched to the height of the row. In the
- * row of a recycling list nothing is moved: the outer and the inner view fill the view the list
- * renders the row in.
+ * it. Two cases in a row are therefore not laid out as on a plain `View`. A `C` with no height of
+ * its own that the parent does not size or place is as high as its content, where a `View` is
+ * stretched to the height of the row, with `alignSelf: 'stretch'` too. And a `C` with a `flex` or
+ * `flexGrow` above 0 and no height of its own is stretched to the height of the row also when the
+ * row centres its children and has a set height, where a `View` is as high as its content and
+ * centred. In the row of a recycling list nothing is moved: the outer and the inner view fill the
+ * view the list renders the row in.
  *
  * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
  * While the element exits it takes no touches and is hidden from the accessibility tree; once a

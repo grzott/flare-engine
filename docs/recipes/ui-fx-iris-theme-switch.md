@@ -2,7 +2,7 @@
 
 How to switch a screen between two themes behind a circle that opens from the point the user tapped, with `iris` and `useFlareFx().swap()`.
 
-`iris` is a snapshot preset: the screen has to be under a `FlareFxHost`, and on the web a rasterizer has to be set. Both are in the [ui-fx quickstarts](../../packages/ui-fx/README.md#quickstarts).
+`iris` is a snapshot preset: the screen has to be under a `FlareFxHost`, and on the web a rasterizer has to be set. Both are in the [ui-fx quickstarts](https://github.com/grzott/flare-engine/blob/main/packages/ui-fx/README.md#quickstarts).
 
 ---
 

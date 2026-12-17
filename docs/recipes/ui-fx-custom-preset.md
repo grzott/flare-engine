@@ -55,7 +55,7 @@ Under reduced motion a custom live preset gives way to its `fallback`, or to the
 
 ## A snapshot preset: `shaderEffect`
 
-`shaderEffect` captures the element, hides it, and draws your shader in its place, on React Native through RN-Skia and on the web through CanvasKit. It needs a `FlareFxHost` above the element (see the [ui-fx quickstarts](../../packages/ui-fx/README.md#quickstarts)).
+`shaderEffect` captures the element, hides it, and draws your shader in its place, on React Native through RN-Skia and on the web through CanvasKit. It needs a `FlareFxHost` above the element (see the [ui-fx quickstarts](https://github.com/grzott/flare-engine/blob/main/packages/ui-fx/README.md#quickstarts)).
 
 ```ts
 import { shaderEffect } from '@flare-engine/ui-fx/core';

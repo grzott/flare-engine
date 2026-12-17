@@ -1,6 +1,6 @@
 # Tilemap collision
 
-How to load a Tiled map, draw it under the sprites, and move a body against its solid tiles with `@flare-engine/tilemap` and `@flare-engine/physics` — the path the `topdown` template from `@flare-engine/create` takes.
+How to load a Tiled map, draw it under the sprites, and move a body against its solid tiles with `@flare-engine/tilemap` and `@flare-engine/physics` - the path the `topdown` template from `@flare-engine/create` takes.
 
 ---
 
@@ -60,7 +60,7 @@ With an editor-made map, export from Tiled as JSON, save it with a `.json` exten
 
 ## Draw it under the sprites
 
-`TilemapRenderer` draws the tile layers with viewport culling. It needs one image per tileset, keyed by the tileset's `name`, and queues tiles into the batch you hand it without flushing. Queue from `GameConfig.onRenderBackground`: `GameView` calls that hook after the camera transform and before the sprite render system, then flushes the batch once — so the tiles land under the sprites in the same draw.
+`TilemapRenderer` draws the tile layers with viewport culling. It needs one image per tileset, keyed by the tileset's `name`, and queues tiles into the batch you hand it without flushing. Queue from `GameConfig.onRenderBackground`: `GameView` calls that hook after the camera transform and before the sprite render system, then flushes the batch once - so the tiles land under the sprites in the same draw.
 
 ```tsx
 import { createProceduralAtlas } from '@flare-engine/assets';
@@ -103,13 +103,13 @@ export function App() {
 }
 ```
 
-The renderer reads a tile's source rect from the tileset's `columns` and tile size: local id `n` is column `n % columns`, row `floor(n / columns)`. `createProceduralAtlas` row-packs its frames left to right in the order given, so listing the frames in local-id order makes the atlas line up with the tileset. With real art, pass the tileset PNG's `SkImageLike` instead — for example the `image` of a `Texture` loaded through `ctx.assets`.
+The renderer reads a tile's source rect from the tileset's `columns` and tile size: local id `n` is column `n % columns`, row `floor(n / columns)`. `createProceduralAtlas` row-packs its frames left to right in the order given, so listing the frames in local-id order makes the atlas line up with the tileset. With real art, pass the tileset PNG's `SkImageLike` instead - for example the `image` of a `Texture` loaded through `ctx.assets`.
 
 ---
 
 ## Collide against it
 
-`extractColliders(map)` lists every solid tile as a `TileCollider` with its `row` and `col`; `buildSolidGrid` turns that list into a `SolidGrid` — a `Uint8Array` with one cell per tile. Build it once per map load. Each frame, `moveAndSlideInto` applies the x and y moves separately against the grid, drops the blocked axis so diagonal input slides along walls, and writes the result into the `out` object. Pass the entity's own `Position` object as `out` and it moves in place with no allocation.
+`extractColliders(map)` lists every solid tile as a `TileCollider` with its `row` and `col`; `buildSolidGrid` turns that list into a `SolidGrid` - a `Uint8Array` with one cell per tile. Build it once per map load. Each frame, `moveAndSlideInto` applies the x and y moves separately against the grid, drops the blocked axis so diagonal input slides along walls, and writes the result into the `out` object. Pass the entity's own `Position` object as `out` and it moves in place with no allocation.
 
 ```ts
 import { Position } from '@flare-engine/ecs';
@@ -150,7 +150,7 @@ ctx.loop.onUpdate.add((dt) => {
 
 ## Flip a cell at runtime
 
-A door, a crumbling wall, a bridge: both the collision cell and the drawn tile are plain cells in arrays the engine already owns. `SolidGrid.solid` and `TileLayer.tiles` hold a fixed reference, but their cells are writable, so a flip is two cell writes through `setSolidAt` and `setTileAt` — no grid rebuild, no allocation, idempotent. Both check bounds and return `false` instead of writing when the position is outside the map; `isSolidAt` reads a cell back.
+A door, a crumbling wall, a bridge: both the collision cell and the drawn tile are plain cells in arrays the engine already owns. `SolidGrid.solid` and `TileLayer.tiles` hold a fixed reference, but their cells are writable, so a flip is two cell writes through `setSolidAt` and `setTileAt` - no grid rebuild, no allocation, idempotent. Both check bounds and return `false` instead of writing when the position is outside the map; `isSolidAt` reads a cell back.
 
 ```ts
 import { setSolidAt } from '@flare-engine/physics';
@@ -209,3 +209,11 @@ test('walls block, the floor does not', () => {
 ```
 
 Real-world reference: the `topdown` template (`npm create @flare-engine my-game -- --template topdown`) ships this path in `src/map.ts`, `src/App.tsx` and `tests/tilemap.test.ts`.
+
+---
+
+## Where to go next
+
+- [Bullet pool](https://github.com/grzott/flare-engine/blob/main/docs/recipes/bullet-pool.md): spawn and recycle entities in the same scene without allocating during the frame.
+- [The `@flare-engine/tilemap` README](https://github.com/grzott/flare-engine/blob/main/packages/tilemap/README.md): the parser, the renderer and animated tiles.
+- [The `@flare-engine/physics` README](https://github.com/grzott/flare-engine/blob/main/packages/physics/README.md): the solid grid and the other collision helpers.

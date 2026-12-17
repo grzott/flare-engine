@@ -2,7 +2,7 @@
 
 How to make a `@flare-engine/ui-fx` toast crumble into grains when it is dismissed.
 
-`disintegrate` is a snapshot preset: the toaster has to be mounted under a `FlareFxHost` (see the [ui-fx quickstarts](../../packages/ui-fx/README.md#quickstarts)). Without one a toast plays the preset's live fallback, a 0.15 s fade.
+`disintegrate` is a snapshot preset: the toaster has to be mounted under a `FlareFxHost` (see the [ui-fx quickstarts](https://github.com/grzott/flare-engine/blob/main/packages/ui-fx/README.md#quickstarts)). Without one a toast plays the preset's live fallback, a 0.15 s fade.
 
 ---
 
@@ -26,7 +26,7 @@ export function Toasts(): ReactNode {
 }
 ```
 
-`enter` and `exit` here are the defaults for every toast that names none of its own. The toaster's other props (`visibleToasts`, `gap`, `offset`, `duration`, `store`) and their defaults are in the [API spec](../design/api-specs.md#flare-engineui-fx-private-unpublished).
+`enter` and `exit` here are the defaults for every toast that names none of its own. The toaster's other props (`visibleToasts`, `gap`, `offset`, `duration`, `store`) and their defaults are in the [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx-private-unpublished).
 
 Where it is mounted matters twice:
 

@@ -88,9 +88,9 @@ export const EXPECTED_SUITE_TITLES = [
  * `promote.ts` still demands every suite.
  *
  * Emptied by the 0.4.12 recapture (#159, #96), by the 2026-11-17 recapture
- * after #430 (`ParticlesDraw`, #347; `ShapesDraw`, #348), and by the
- * 2026-11-26 recapture (`PhysicsCurtain`, #579). `UiFx` (#414) and `EcsWide`
- * (#173) wait for the next one.
+ * after #430 (`ParticlesDraw`, #347; `ShapesDraw`, #348), by the 2026-11-26
+ * recapture (`PhysicsCurtain`, #579), and by the 2026-12-18 recapture (`UiFx`,
+ * #414; `EcsWide`, #173).
  *
  * Emptying it takes two recaptures. This file is under `benchmarks/src`, which
  * `check:perf-freshness` treats as the instrument for every node suite, and a
@@ -100,7 +100,7 @@ export const EXPECTED_SUITE_TITLES = [
  * the list in the same PR as that data. After it merges, capture one more node
  * window at the new `main` and open a data-only PR.
  */
-export const PENDING_FIRST_CAPTURE: readonly string[] = ['UiFx', 'EcsWide'];
+export const PENDING_FIRST_CAPTURE: readonly string[] = [];
 
 export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
   ECS: [

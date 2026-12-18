@@ -294,12 +294,16 @@ export function renderWebSections(lines: string[]): void {
     const sort = rows.filter((r) => r.name.startsWith('render.sort'));
     if (gpuByName.size > 0) {
       lines.push(
-        `The phone costs **${ratioRange(flush, gpuByName)}** of the desktop's submission time on the flush scenarios and **${ratioRange(sort, gpuByName)}** on \`render.sort\`. That split is the informative part: \`render.sort\` is pure JS with no surface involved, so it isolates raw single-thread JS throughput, where this SoC lands close to a desktop i9. The flush rows add real driver and GPU-submission work, and that is where the gap widens. Neither figure is a frame-rate prediction — it is main-thread cost per operation, which is what a frame budget on this device actually contends with.`,
+        `The phone costs **${ratioRange(flush, gpuByName)}** of the desktop's submission time on the flush scenarios and **${ratioRange(sort, gpuByName)}** on \`render.sort\`. That split is the informative part: \`render.sort\` is pure JS with no surface involved, so it isolates raw single-thread JS throughput. The flush rows add real driver and GPU-submission work on top. Neither figure is a frame-rate prediction — it is main-thread cost per operation, which is what a frame budget on this device actually contends with.`,
       );
       lines.push('');
     }
     lines.push(
-      "Caveat on repeatability: the phone is thermally and governor-managed in ways the desktop is not. The fold reads Android's own throttling state (`dumpsys thermalservice`) either side of every capture and **refuses any window in which the device reported throttling**, or in which the status was not reported at all — unrecorded is not the same claim as not-throttling. Battery temperature is recorded beside it (23.4 -> 25.7 C across the five folded runs) but deliberately **not** gated: no throttled capture has ever been measured with this instrument, so any drift threshold would be invented rather than calibrated. Nothing here pins the CPU/GPU governor.",
+      "Caveat on repeatability: the phone is thermally and governor-managed in ways the desktop is not. The fold reads Android's own throttling state (`dumpsys thermalservice`) either side of every capture and **refuses any window in which the device reported throttling**, or in which the status was not reported at all — unrecorded is not the same claim as not-throttling. Battery temperature is recorded beside it but deliberately **not** gated: no throttled capture has ever been measured with this instrument, so any drift threshold would be invented rather than calibrated. Nothing here pins the CPU/GPU governor.",
+    );
+    lines.push('');
+    lines.push(
+      "> **Core placement, 2026-12-18.** 16 of the 18 rows in this day's capture read 29-67% above the 2026-11-26 one, while both desktop lanes read 1-2% below theirs. The phone explains it, not the engine: `render.sort` touches no surface and slowed as well, and in two extra runs that recorded it, Chrome's page thread (`CrRendererMain`) was limited to cores 0-5 a few seconds in, which leaves out the two fastest cores (6-7). The device reported no throttling and battery saver was off. What sets the limit is not known: both Chrome (158 to 159) and Android had updated since the earlier capture, and turning off Chrome's `RestrictBigCoreThreadAffinity` feature did not change it. Do not read the step between those two captures as an engine regression.",
     );
     lines.push('');
   }

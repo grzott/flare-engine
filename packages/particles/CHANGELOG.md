@@ -1,5 +1,52 @@
 # @flare-engine/particles
 
+## 0.5.0
+
+### Minor Changes
+
+- 169304d: **Breaking:** `drawParticles`' `color` option now defaults to `true` (#426, ADR-0012 row 9). This
+  was announced in 0.4.19. A call that does not pass `color` now hands each particle's interpolated
+  `startR/G/B → endR/G/B` to `drawRaw` as its trailing `color` argument, as `{ color: true }` already
+  did. Nothing fails to compile. Three things change for such a call:
+
+  - An emitter with a non-white `startColor` or `endColor` draws tinted. Before, its colour was not
+    applied. A particle left at the default white draws the same pixels.
+  - With a `@flare-engine/render` `SpriteBatch`, the particles are coloured sprites. They flush as one
+    run per image whatever their colours and alphas, where each distinct alpha was its own run. They
+    no longer share a run with uncoloured sprites queued next to them.
+  - A coloured run carries each particle's alpha in its colour. A custom `flush` callback that
+    ignores its `colors` argument and reads one alpha for the run draws every particle in it at that
+    alpha. A `DrawSurfaceLike` whose `drawAtlas` ignores `blendMode` and `colors` draws them fully
+    opaque and untinted.
+
+  **Migration:** pass `drawParticles(pool, batch, image, frame, { color: false })` to keep the old
+  draw: the same 14-argument `drawRaw` call, with no colour. Keep the default if your emitters are
+  white or you want the tint, and make a custom `flush` callback or `DrawSurfaceLike` read each
+  sprite's colour and opacity from `colors`.
+
+### Patch Changes
+
+- 0f940e0: **Fixed:** `ParticleEmitter` treats an explicit `0` in `speedMax`, `lifetimeMax` or
+  `angularVelocityMax` as the other end of the range. `{ angularVelocity: -2, angularVelocityMax: 0 }`
+  now gives each particle a random spin in [-2, 0]; previously a `0` bound was read as unset and
+  every particle got the base value. **An emitter whose config sets one of these to `0` changes:**
+  its particles draw from the range (a `lifetimeMax: 0` gives lifetimes between `0` and `lifetime`),
+  and each such field takes one more random draw per particle, so that emitter's seeded sequence
+  differs from before. Leave the field out to keep the fixed value. Configs that omit the field or
+  set it non-zero are unaffected.
+
+  The `lifetimeMax` doc comment said "Min lifetime"; it now says max.
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+- Updated dependencies [333fdb0]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/core@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

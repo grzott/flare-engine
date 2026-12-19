@@ -1,5 +1,29 @@
 # @flare-engine/physics
 
+## 0.5.0
+
+### Patch Changes
+
+- 6d8a77b: **Docs:** the `Overlap` JSDoc said shapes with identical centres get the axis `(1, 0)`. That is true
+  of two circles only. The JSDoc now gives the axis `overlapInto` returns for each pairing: `(1, 0)`
+  for two circles; `(0, 1)` for two boxes, or `(1, 0)` when their combined width is less than their
+  combined height; `(-1, 0)` for a box then a circle, or `(0, -1)` when the box is wider than tall,
+  with the axis negated when the circle comes first. `overlapInto` and `overlap` are unchanged.
+- 7f65211: **Fixed:** a collider or rect with no extent on an axis — `AABB(0, 0)`, `AABB(0, h)`,
+  `CircleShape(0)`, a zero-width or zero-height `Rect` — whose coordinate on that axis is a multiple
+  of the 64-unit broadphase cell (0 included) is now placed in a cell. Previously it was placed in
+  none, so `CollisionWorld.step()` never paired it with a shape strictly around it, although
+  `shapeOverlap` reports that overlap, and `SpatialIndex.query` never returned it. A
+  `SpatialIndex.query` with such a rect likewise walked no cell and returned nothing; it now returns
+  the rects strictly around it. Bounds with extent on both axes occupy the same cells as before, and
+  exactly-touching shapes still do not collide.
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/events@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @flare-engine/deep-links
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+  - @flare-engine/events@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

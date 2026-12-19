@@ -1,5 +1,146 @@
 # @flare-engine/audio
 
+## 0.5.0
+
+### Minor Changes
+
+- 50e3e36: **Breaking:** `AudioContextLike.createBufferSource()` now returns
+  `AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>` (#178, ADR-0012 row 10), so
+  a context whose `createBufferSource()` resolves asynchronously satisfies that member, and `SFXPool`
+  and `Music` play through it. The `react-native-audio-api` web context is the case ADR-0012 names.
+
+  **Migration:** `await` the result, or narrow it, wherever your code calls `createBufferSource()`
+  itself through `AudioContextLike`. A context that returns a node at once still satisfies the type.
+  One such context needs an edit: a `createBufferSource()` that returns an object literal whose
+  methods read `this`. With no annotation, `this` there now has the union type, so annotate it, as in
+  `start(this: AudioBufferSourceNodeLike) { … }`.
+
+  What `SFXPool` and `Music` do with each kind of result:
+
+  - **A node.** It is used at once, inside `play()` or `crossfadeTo()`, as before.
+  - **A thenable.** The voice is claimed at once: `SFXPool.play` returns its handle and the voice
+    counts in `activeCount` and toward polyphony, and `Music.playing` reports the track. The source is
+    connected and started when the thenable resolves. Until then the sound is silent.
+  - **A source that resolves too late.** If its voice was stopped in the meantime, the source is never
+    connected or started. That covers the handle's `stop()`, `SFXPool.stopAll()`, a polyphony
+    eviction, `Music.stop()`, and a `Music.play()` or `Music.crossfadeTo()` of another track.
+  - **A thenable that rejects.** The voice is freed: `activeCount` drops, or `Music.playing` becomes
+    `null`. The rejection reason is not reported.
+  - **Timing.** `PlaySFXOptions` are read during `play()`, and `delay` counts from that call, so a
+    source that resolves after the scheduled time starts at once. `Music.crossfadeTo` schedules both
+    ramps at the call. A source that resolves during the fade joins it part-way up, and both ramps
+    still end together.
+  - **`crossfadeTo` over a track whose source has not resolved.** That track is dropped, since there
+    is nothing to fade out. A track already fading out from an earlier crossfade keeps its fade.
+
+  <!-- symbols-ok: activeCount, playing, delay, stopAll -->
+  <!-- `activeCount` and `stopAll` are members of `SFXPool`, `playing` is a member of `Music`, and
+  `delay` is a field of `PlaySFXOptions`. -->
+
+### Patch Changes
+
+- b1cde9a: **Fixed:** `setRate`, `setVolume` and `Music.crossfadeTo` now end a ramp that is still running
+  0.1 ms before the context's `currentTime`, and no longer exactly at it (#980). The value they
+  schedule next is still placed at `currentTime`, and the values a param ends at are the same.
+
+  - **Why.** A reading of the `react-native-audio-api` 0.11.7 source says that a ramp held at
+    `currentTime` is computed once more at its old target before the newly scheduled value is taken
+    up: one sample for a gain, one render of 128 frames for `playbackRate`. A fade from 1 to 0 that
+    is cut at 0.75 would give that one sample at 0. This comes from the source and from a model of
+    it in this package's tests. It has not been heard or measured on a device.
+  - **What changes in the calls.** A param with `cancelAndHoldAtTime` now gets
+    `cancelAndHoldAtTime(currentTime - 0.0001)`, or `cancelAndHoldAtTime(0)` when `currentTime` is
+    below 0.0001. Web Audio clamps a time in the past to `currentTime`, so nothing changes there.
+    The fallback call `cancelScheduledValues(currentTime)` is unchanged.
+
+  <!-- symbols-ok: setRate, setVolume, crossfadeTo, currentTime, playbackRate, cancelAndHoldAtTime, cancelScheduledValues -->
+  <!-- `setRate` and `setVolume` are members of `SFXHandle` and `Music`, `crossfadeTo` is a member of
+  `Music`, `currentTime` is a member of `AudioContextLike`, `playbackRate` is a member of
+  `AudioBufferSourceNodeLike`, and `cancelAndHoldAtTime` and `cancelScheduledValues` are members of
+  `AudioParamLike`. -->
+
+- 529f0e1: **Added:** `setRate(value, rampSeconds?)` and `setVolume(value, rampSeconds?)` on `SFXHandle` (the
+  handle `SFXPool.play` returns) and on `Music`, for its current track (#511). One looping source can
+  now follow a value, such as an engine note that rises with speed.
+
+  - **Ramp.** With `rampSeconds` omitted the value is assigned at once. A finite, positive
+    `rampSeconds` ramps linearly from the present value over that many seconds on the context clock.
+    Any other `rampSeconds` assigns at once.
+  - **`setVolume`** sets the per-voice gain that the `volume` option of `SFXPool.play` sets, and on
+    `Music` the track's own gain, which starts at 1. The gain of the output node the pool or player is
+    connected to still multiplies it.
+  - **`setRate`** is a no-op when the audio node has no `playbackRate` param, as the `rate` option is.
+    When that param has only a `value`, every change is assigned at once.
+  - **No-ops.** Both do nothing once an `SFXPool` voice has stopped, been evicted or ended, and on
+    `Music` when no track is current. The next `Music.play` or `crossfadeTo` starts its track at
+    volume 1 and the node's own rate.
+  - **Running ramps end.** A call made while an earlier ramp runs ends that ramp and starts from the
+    value it has reached. That includes the fade-in of `Music.crossfadeTo`, and `crossfadeTo` does the
+    same to a ramp on the outgoing track.
+  - **Asynchronous sources.** A `setRate` made before the source resolves is kept and assigned,
+    without a ramp, when the source starts.
+
+  **Types:**
+
+  - `AudioParamLike` gains the optional methods `cancelAndHoldAtTime` and `cancelScheduledValues`. Web
+    Audio and `react-native-audio-api` params have at least one. On a hand-written param with neither,
+    a ramp that is still running can override a later call.
+  - `AudioBufferSourceNodeLike.playbackRate` also accepts the methods of `AudioParamLike`, all optional,
+    so it can ramp. A hand-written node with a bare `{ value }` object still type-checks.
+  - `SFXHandle` has two more required methods. Code that writes its own `SFXHandle`, such as a test
+    fake, has to add them.
+
+  Widens: audio: AudioBufferSourceNodeLike.playbackRate
+
+  <!-- symbols-ok: setRate, setVolume, playbackRate, rampSeconds, crossfadeTo, cancelAndHoldAtTime, cancelScheduledValues -->
+  <!-- `setRate` and `setVolume` are members of `SFXHandle` and `Music`, `playbackRate` is a member of
+  `AudioBufferSourceNodeLike`, `rampSeconds` is a parameter name, `crossfadeTo` is a member of `Music`,
+  and `cancelAndHoldAtTime` and `cancelScheduledValues` are members of `AudioParamLike`. -->
+
+- c30751a: **Added:** a sound or a music track can start part-way into its buffer, and `Music` reports how far
+  its current track has played, so a stopped track can resume where it was (#512).
+
+  - **`PlaySFXOptions.offset`** is the number of seconds into the buffer at which `SFXPool.play`
+    starts the sound. It combines with `delay`.
+  - **`Music.play(name, loop, offset)`** takes the same offset as an optional third argument.
+    `Music.crossfadeTo` still starts its track at the beginning.
+  - **`Music.position`** is a getter: the seconds into its buffer that the current track has reached.
+    It is 0 when no track is current, which includes after `stop` and after a track that does not
+    loop has ended. To resume a track, read `playing` and `position` before `stop`, then pass them to
+    `play`.
+  - **How `position` is computed.** From the context clock, the start offset and the rates set
+    through `Music.setRate`, ramps included. It is not read from the audio node. It stands still
+    while the context is suspended. A looping track wraps at the buffer's `duration`; a track that
+    does not loop stays at `duration` until it ends. Before an asynchronously created source
+    resolves it is the start offset.
+  - **Clamping.** An offset that is `NaN`, zero or negative starts at the beginning. An offset past
+    the buffer's end is clamped to `AudioBufferLike.duration`, looping or not: a sound or track that
+    does not loop then ends at once, and a looping one starts from the beginning. A `duration` that
+    is not a finite number sets no upper bound.
+  - **Calls on the node.** With an offset above 0 the source is started as `start(when, offset)`,
+    where `when` is 0 unless `delay` schedules it. Without one, `start` is called exactly as before.
+
+  **Types:** `AudioBufferSourceNodeLike.start` gains an optional second parameter, `offset`. A
+  hand-written node whose `start` takes only `when` still type-checks, and ignores the offset.
+
+  Widens: audio: AudioBufferSourceNodeLike.start
+  Widens: audio: Music.play
+
+  <!-- symbols-ok: offset, delay, position, playing, duration, crossfadeTo -->
+  <!-- `offset` and `delay` are fields of `PlaySFXOptions`, `position` and `playing` are getters of
+  `Music`, `crossfadeTo` is a member of `Music`, and `duration` is a member of `AudioBufferLike`. -->
+
+- 4bc54a5: **Docs:** the JSDoc now states four existing behaviours that the tests already pin. No runtime code
+  changes.
+
+  - `SynthSound.seed` (`@flare-engine/audio`): a seed that coerces to int32 `0` (`0` itself, `NaN`,
+    `0.5`) renders as seed 1.
+  - `SwipeEvent.direction` (`@flare-engine/input`): a swipe with equal horizontal and vertical travel
+    (`|dx| === |dy|`) resolves to `up` or `down`.
+  - `VirtualJoystickState.direction`: `{0, 0}` inside the dead-zone radius; a touch exactly on a
+    non-zero dead-zone radius reads `magnitude` 0 but a unit direction toward the touch.
+  - `pointerUp`: sets `justReleased` even when no `pointerDown` preceded it.
+
 ## 0.4.19
 
 ### Patch Changes

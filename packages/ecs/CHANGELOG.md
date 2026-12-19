@@ -1,5 +1,103 @@
 # @flare-engine/ecs
 
+## 0.5.0
+
+### Minor Changes
+
+- a676668: **Breaking:** `ComponentDef.id` and `ComponentDef.bit` are removed (#173, ADR-0012 row 2), both
+  `@deprecated` since 0.4.14. A `ComponentDef` is now `{ name, create() }`, and the definition object
+  itself is the key. Reading either member fails to compile, and so does a hand-built definition
+  literal that still lists them.
+
+  **Breaking:** `Query.requiredMask`, `Query.excludedMask`, the `Query` constructor and
+  `Query.matches()` leave the public API (#173, ADR-0012 row 3), all `@deprecated` since 0.4.14.
+  `Query` is now an abstract class: `new Query(…)` does not compile, and the published types carry no
+  mask member. A query a `World` returns is still an `instanceof Query`.
+
+  The 32-type cap is lifted. Masks are sized per `World`: a `World` registers a definition the first
+  time it is used there and holds as many 32-bit mask words per entity as its registered types need,
+  so a 33rd type neither throws from `defineComponent` nor from `World`. How many words a `World`
+  holds is internal and not part of the contract. A `World` can grow past 32 types while entities and
+  queries exist; both stay correct.
+
+  **Migration:**
+
+  - Key by the `ComponentDef` object, for example in a `Map<ComponentDef<unknown>, …>`, wherever you
+    keyed by `id` or `bit`. Drop `id` and `bit` from any definition you build by hand.
+  - Build queries with `world.query()` or `world.queryBuilder()`, and test membership with
+    `query.has(entity)`.
+
+  Three more things change with the representation:
+
+  - A `World` gives a definition its mask bit in the order it first meets it. It no longer starts
+    from the definition's own `bit`.
+  - `QueryBuilder.build()` throws on a builder made with `new QueryBuilder(register)`. Such a builder
+    used to OR each definition's `bit`; only a `World` can turn definitions into a `Query` now, so
+    get the builder from `world.queryBuilder()`.
+  - The `@internal` methods `Query._check` and `Query._remove`, which a `World` called, are no longer
+    in the published types.
+
+  <!-- symbols-ok: ComponentDef.id, ComponentDef.bit, Query.requiredMask, Query.excludedMask, Query.matches, Query._check, Query._remove -->
+  <!-- Each is a member this changeset removes from the published surface of `@flare-engine/ecs`. -->
+
+- 43f951f: **Breaking:** `_resetComponentIds` is removed (#172, ADR-0012 row 1). It was marked `@internal`,
+  documented as for testing only, and `@deprecated` since 0.4.14. `@flare-engine/ecs` no longer
+  exports it, so an import of it fails to compile.
+
+  **Migration:** delete the call and its import. A `World` keys component storage by the
+  `ComponentDef` object, so a new `World` per test starts with no component data.
+
+  There is no id counter left to rewind: the same release removes `ComponentDef.id` and the cap on
+  component definitions (#173, ADR-0012 rows 2 and 3), so a test can call `defineComponent` in its
+  body as often as it likes.
+
+  <!-- symbols-ok: ComponentDef.id -->
+  <!-- `ComponentDef.id` is the member the #173 changeset removes in this same release. -->
+
+- 737bb89: **Breaking:** `SystemDef._worldFn` is removed (#175, ADR-0012 row 4). It was `@deprecated` since
+  0.4.10. `defineSystem` no longer returns it and the `SystemDef` type no longer has it, so reading
+  it fails to compile, and untyped code reads `undefined`.
+
+  **Migration:** replace `._worldFn` with `.worldFn` — the same function reference, so `addSystem`
+  and `removeSystem` behave the same.
+
+### Patch Changes
+
+- 6dd0c9d: **Fixed:** a query stays correct when an `onEntityAdded` / `onEntityRemoved` handler changes the
+  entity it is being told about (#762). The `World` notifies its queries in creation order; when a
+  handler called `world.add` or `world.remove` on that same entity, the queries created after the
+  handler's query were then settled against the components the entity held before the handler ran.
+  A query could end up without an entity that matches it, or holding one that no longer does, and
+  fire `onEntityAdded` / `onEntityRemoved` for that wrong result. In a `World` with more than 32
+  component types this happened only when the handler's change was to one of the first 32 types
+  registered.
+
+  A handler that called `world.destroy` on that entity had the same cause: the queries created after
+  the handler's query took the destroyed entity back and kept its id in `entities`.
+
+  Handlers that leave the notified entity alone, including ones that change other entities, behave
+  as before.
+
+- 8c4ae4f: **Fixed:** a query created inside an `onEntityAdded` / `onEntityRemoved` handler is now right about
+  the entity the handler was being told about when creating the query registers the `World`'s 33rd,
+  65th, … component type, the first of a new block of 32 (#770). The `World` was still notifying its
+  queries about that entity's change, went on to the new query, and checked it without the mask word
+  the new type had just added. With the 33rd type, the query's requirement on that type was ignored,
+  so a query on it took in an entity that lacks it and fired `onEntityAdded`. With the 65th and
+  later, the check could read another entity's components in place of that word, so the query could
+  take in an entity that lacks the type, or drop one that a `without()` on the type should keep.
+  `world.has` was right throughout, and so was the new query for every other entity.
+
+  Queries created outside a handler, and queries created in a handler on types the `World` already
+  knows, behave as before.
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/events@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

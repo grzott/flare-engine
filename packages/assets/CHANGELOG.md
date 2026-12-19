@@ -1,5 +1,20 @@
 # @flare-engine/assets
 
+## 0.5.0
+
+### Patch Changes
+
+- 0f940e0: **Fixed:** `decodeImage` returns `null` when `Skia.Data.fromBytes` or
+  `Skia.Image.MakeImageFromEncoded` throws, as its documentation already said. Previously the throw
+  escaped to the caller. A caller that caught it must check for `null` instead; the thrown value is
+  not reported.
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/events@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

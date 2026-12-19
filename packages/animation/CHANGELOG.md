@@ -1,5 +1,15 @@
 # @flare-engine/animation
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [0f940e0]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

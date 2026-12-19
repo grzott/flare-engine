@@ -1,5 +1,12 @@
 # @flare-engine/iap-revenuecat
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [1879b05]
+  - @flare-engine/iap@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

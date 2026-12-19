@@ -1,5 +1,21 @@
 # @flare-engine/tilemap
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [0f940e0]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+- Updated dependencies [6d8a77b]
+- Updated dependencies [7f65211]
+- Updated dependencies [1d64629]
+- Updated dependencies [cd21f4b]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/math@0.5.0
+  - @flare-engine/physics@0.5.0
+  - @flare-engine/render@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

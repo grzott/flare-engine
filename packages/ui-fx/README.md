@@ -467,9 +467,9 @@ A run passes when it ends:
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.
 
-Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit` at `45626c4e`, on Windows 11,
-headless, with Playwright 1.65.2's own builds: Chromium 159.0.8154.6, Firefox 159.0 and WebKit
-27.2. All 12 pages passed in 488 s, exit 0.
+Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit`, with every package's source as on
+`main` at `2e721873`, on Windows 11, headless, with Playwright 1.65.2's own builds: Chromium
+159.0.8154.6, Firefox 159.0 and WebKit 27.2. All 12 pages passed in 488 s, exit 0.
 
 | Fixture | Rasterizer | Runs that ended | Console errors | WebGL contexts | Snapshot runs drawn on the overlay |
 |---|---|---|---|---|---|

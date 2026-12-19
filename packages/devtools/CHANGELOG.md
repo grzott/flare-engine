@@ -1,5 +1,21 @@
 # @flare-engine/devtools
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+  - @flare-engine/core@0.5.0
+  - @flare-engine/ecs@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

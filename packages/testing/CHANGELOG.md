@@ -1,5 +1,54 @@
 # @flare-engine/testing
 
+## 0.5.0
+
+### Patch Changes
+
+- a0c8c0f: **Fixed:** calling `end()` again on a `BenchSession` that has already restored `Math.random` is now
+  a silent no-op. Previously the repeat call logged the "end() called out of order" `console.warn`,
+  although nothing was out of order. An `end()` that really is out of order — another session's patch
+  is installed on top — still warns and leaves `Math.random` untouched, and can still be called again
+  later to restore.
+- 52cbaf5: **Fixed:** `FakeClock.advance()` no longer runs a frame callback that an earlier callback in the
+  same `advance()` cancelled with `cancelFrame()`, as a browser skips a frame callback cancelled
+  before its turn. A callback requested during an `advance()` still waits for the next one. A
+  `reset()` called from inside a callback now also stops the rest of that `advance()`; before, the
+  callbacks already queued for it still ran.
+
+  **Fixed:** `snapshotsEqual` no longer reports an index-keyed object as equal to an array when the
+  object is the first argument: `{ 0: 1, 1: 2 }` against `[1, 2]` returned `true`, and `false` with
+  the arguments swapped. It is `false` both ways now.
+
+  **Docs:** the `FakeClock` usage comment said the first `advance()` after `loop.start()` runs one
+  frame. It does not: that call only gives `GameLoop` its first timestamp, and the second `advance()`
+  runs the first frame. The `snapshotsEqual` JSDoc now says primitives are compared with `Object.is`,
+  so `NaN` equals `NaN` and `0` does not equal `-0`.
+
+- Updated dependencies [0f940e0]
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+- Updated dependencies [4bc54a5]
+- Updated dependencies [e4c2c22]
+- Updated dependencies [92789c3]
+- Updated dependencies [bb37cad]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+- Updated dependencies [1d64629]
+- Updated dependencies [cd21f4b]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/core@0.5.0
+  - @flare-engine/ecs@0.5.0
+  - @flare-engine/input@0.5.0
+  - @flare-engine/math@0.5.0
+  - @flare-engine/render@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

@@ -1,5 +1,84 @@
 # @flare-engine/react
 
+## 0.5.0
+
+### Minor Changes
+
+- c140b37: **Breaking:** the `react-native-reanimated` peer floor rises from `>=4.0.0` to `>=4.1.0` (#375,
+  ADR-0012 row 11). Both packages also peer `react-native-worklets >=0.7.0`, and Reanimated's
+  compatibility table pairs Reanimated 4.0.x with worklets 0.4.x only, so the old range admitted a
+  pairing that upstream does not support. A project with Reanimated 4.0.x installed now gets a
+  peer-range warning on install, or an install error under strict peer resolution. No source code
+  changes.
+
+  **Migration:** install `react-native-reanimated` 4.1 or newer. Expo SDK 58 pins 4.7.1.
+
+### Patch Changes
+
+- 346de30: **Fixed:** `useOverlayFade` and `useCountUp` with a `durationMs` that is not greater than 0 reach
+  their target on the first animation frame and schedule no further frame. Before, a duration of `0`
+  or `NaN` left the hook returning `NaN`, and a negative duration never ended: it requested a frame
+  forever and the value moved away from the target. A positive duration behaves as before, and so
+  does an environment without `requestAnimationFrame`, where both hooks already snapped to the target.
+
+  **Docs:** the `api-specs.md` rows for `<LoadingScreen>` and `useCountUp` now match the source.
+  `<LoadingScreen>` has no `message` or `textColor` prop and renders no text; it has a
+  `backgroundColor` prop (default `'#000000'`). `useCountUp` animates from the value currently
+  displayed, not from the previous `target`. No behaviour change.
+
+- 7dcc51b: **Fixed:** the `ref` props of `Button`, `Panel` and `Label` typecheck under React Native's
+  generated types, which React Native 0.88 exports by default and earlier versions ship under the
+  `react-native-strict-api` condition (#880). There `View` and `Text` are function components, so
+  `Ref<View>` and `Ref<Text>` described the component and not the mounted view, and a
+  `useRef<ComponentRef<typeof View>>(null)` given to `Button` or `Panel` failed with TS2322.
+
+  - **ui.** `ButtonProps['ref']` and `PanelProps['ref']` are now `Ref<ComponentRef<typeof View>>`,
+    and `LabelProps['ref']` is `Ref<ComponentRef<typeof Text>>`. Under the default types, where
+    `View` and `Text` are classes, these are the same types as before, so a `RefObject<View | null>`
+    or a `(view: View | null) => void` still passes. Only the types changed; the same ref reaches the
+    same root element.
+  - **react.** No published type changed. `GameView`'s internal container ref is typed the same way,
+    so the package's own source typechecks under the generated types.
+
+  Checked against the generated types of React Native 0.83.6, the version the repo installs, where
+  both packages' `typecheck` now also runs under that condition. React Native 0.88 itself was not
+  installed for this change.
+
+- Updated dependencies [0f940e0]
+- Updated dependencies [50e3e36]
+- Updated dependencies [b1cde9a]
+- Updated dependencies [529f0e1]
+- Updated dependencies [c30751a]
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [4bc54a5]
+- Updated dependencies [e4c2c22]
+- Updated dependencies [92789c3]
+- Updated dependencies [bb37cad]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+- Updated dependencies [1d64629]
+- Updated dependencies [cd21f4b]
+- Updated dependencies [bc4e664]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/audio@0.5.0
+  - @flare-engine/core@0.5.0
+  - @flare-engine/ecs@0.5.0
+  - @flare-engine/events@0.5.0
+  - @flare-engine/input@0.5.0
+  - @flare-engine/math@0.5.0
+  - @flare-engine/render@0.5.0
+  - @flare-engine/scene@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

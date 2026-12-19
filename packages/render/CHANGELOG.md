@@ -1,5 +1,44 @@
 # @flare-engine/render
 
+## 0.5.0
+
+### Minor Changes
+
+- cd21f4b: **Breaking:** `BitmapFont.kernings` is now keyed `first * 0x200000 + second` instead of
+  `first << 16 | second` (#100, ADR-0012 row 12). The old key aliased glyph ids above 0xFFFF:
+  `getKerning(font, 0x1F600, 65)` returned the amount of the pair `(0xF600, 65)`, and
+  `parseBMFontJSON` stored both pairs in one entry.
+
+  **Migration:** build and read `kernings` through `parseBMFontJSON` and `getKerning`; a map used only
+  through them needs no edit, and every pair kerns as before. A map you fill or read by hand has to
+  use `first * 0x200000 + second`. With the old formula it finds no pairs: text still draws, without
+  kerning, and `Map<number, number>` gives no compile error.
+
+  **Fixed:** `measureText` and `drawText` read the string by code point instead of by UTF-16 unit. A
+  glyph whose id is above 0xFFFF (an emoji, supplementary-plane CJK) was never matched before. It now
+  counts its advance, draws once, and kerns against its neighbours. An unpaired surrogate is a missing
+  glyph, and is skipped like any other. A string whose glyphs are all at or below 0xFFFF measures and
+  draws as before.
+
+### Patch Changes
+
+- 1d64629: **Fixed:** `Renderer.begin()` called before `setCanvas()` still throws `Renderer: no canvas set`,
+  but no longer leaves the renderer in-frame or resets `stats`. Previously the failed call set
+  `inFrame` to `true`, so once a canvas was set the next `begin()` threw
+  `begin() called while already in frame` until `end()` was called. Only code that drives `Renderer`
+  directly could reach this; `<GameView>` was not affected.
+- Updated dependencies [0f940e0]
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/ecs@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

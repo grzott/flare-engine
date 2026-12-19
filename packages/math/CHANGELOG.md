@@ -1,5 +1,29 @@
 # @flare-engine/math
 
+## 0.5.0
+
+### Minor Changes
+
+- 05daddc: **Breaking:** `springIn`, `springOut` and `springInOut` are removed (#176, ADR-0012 row 5). They
+  were `@deprecated` since 0.4.19. `@flare-engine/math` no longer exports them, so importing one fails
+  to compile, and untyped code reads `undefined`. They were Back curves under a second name, not
+  damped springs.
+
+  **Migration:** replace `springIn` with `easeInBack`, `springOut` with `easeOutBack` and
+  `springInOut` with `easeInOutBack`. The first two return the same values, because the removed
+  functions called them. `easeInOutBack` is the same curve as `springInOut` and returns the same
+  values across `[0, 1]`, except that the two round differently where the result is subnormal (`t`
+  below about `6e-155`). Far outside that range, around `t = -2e102`, `easeInOutBack` overflows to
+  `-Infinity` a little sooner than `springInOut` did.
+
+### Patch Changes
+
+- b84db77: **Docs:** the `hashU32` JSDoc and the `api-specs.md` Random row named the wrong algorithm and cited
+  a source for constants the function does not use. Both now describe what it does: two rounds of
+  xor-shift right by 16 and multiply by `0x45d9f3b`, then a final xor-shift right by 16, returning an
+  unsigned 32-bit integer. No origin is named. `hashU32` and `seededIndex` are unchanged and return
+  the same values.
+
 ## 0.4.19
 
 ### Patch Changes

@@ -1,5 +1,65 @@
 # @flare-engine/share
 
+## 0.5.0
+
+### Patch Changes
+
+- 4e98da0: **Fixed:** `base64ToBytes` no longer takes quadratic time on a long row of `=` that is not at the
+  end of the input. It found the trailing padding with the regex `/=+$/`, which retries from every
+  `=` in such a row; it now steps back over the trailing `=` in a loop. Only malformed input was slow:
+  base64 from an image encoder has at most two `=`, at the end. The bytes returned are the same as
+  before for every input.
+- a232f1a: **Added:** `captureScreenshotAsync(source, options?)`, which returns
+  `Promise<Screenshot | null>` (#834). It does what `captureScreenshot` does, but awaits each
+  encoder's result, so an image whose `encodeToBytes` or `encodeToBase64` returns a promise can be
+  captured.
+
+  - **Encoders.** Each may return its value at once or a promise of it. The new types
+    `AsyncSkiaImageLike` and `AsyncCaptureSource` describe that image and its source. Every
+    `SkiaImageLike` is an `AsyncSkiaImageLike` and every `CaptureSource` is an `AsyncCaptureSource`,
+    so a source that works with `captureScreenshot` can be passed unchanged.
+  - **Order.** `encodeToBytes` is called first and settles before `encodeToBase64` is called.
+  - **Result.** As in `captureScreenshot`: both encodings are filled in, one derived from the other
+    when the image gives only one, and the result is `null` when the source gives no image or no
+    encoder gives a result.
+  - **Failure.** The promise rejects when an encoder throws or rejects. A throw from
+    `makeImageSnapshot`, `width` or `height` also arrives as a rejection.
+
+  **Deprecated:** `captureScreenshot`. It reads each encoder's result at once, so it cannot use an
+  encoder that returns a promise. Its behaviour is unchanged. Removal is planned for the minor that
+  moves Flare to react-native-skia 3.
+
+  <!-- symbols-ok: encodeToBytes, encodeToBase64, makeImageSnapshot, width, height -->
+  <!-- `encodeToBytes`, `encodeToBase64`, `width` and `height` are members of `SkiaImageLike` and
+  `AsyncSkiaImageLike`, and `makeImageSnapshot` is a member of `CaptureSource` and
+  `AsyncCaptureSource`. -->
+
+- 3b08983: **Changed:** `createScreenshotScene` captures through `captureScreenshotAsync` instead of the
+  deprecated `captureScreenshot` (#973), and `ScreenshotSceneOptions.source` is an
+  `AsyncCaptureSource` instead of a `CaptureSource`. The scene can now capture an image whose
+  `encodeToBytes` or `encodeToBase64` returns a promise. Every `CaptureSource` is an
+  `AsyncCaptureSource`, so a source passed today still type-checks.
+
+  - **Order.** Unchanged for `setup` and the snapshot: `makeImageSnapshot` is called once `setup`
+    settles, with nothing awaited in between. `captureAll` waits for one target's encoders before it
+    runs the next target's `setup`.
+  - **Failure.** `capture` and `captureAll` reject when an encoder returns a promise that rejects. An
+    encoder that throws rejects them as before.
+  - Nothing in the package calls `captureScreenshot` now. It is still exported, deprecated and
+    unchanged.
+
+  **Docs:** the JSDoc of `AsyncSkiaImageLike`, `captureScreenshot` and `captureScreenshotAsync` and
+  the package README said that the encoders of react-native-skia 3.x return a promise. They now say
+  that the encoders return their value up to 3.8.1 and a promise from 3.9.0.
+  `captureScreenshotAsync` takes both.
+
+  Widens: share: ScreenshotSceneOptions.source
+
+  <!-- symbols-ok: encodeToBytes, encodeToBase64, makeImageSnapshot, setup, capture, captureAll -->
+  <!-- `encodeToBytes` and `encodeToBase64` are members of `AsyncSkiaImageLike`, `makeImageSnapshot`
+  is a member of `AsyncCaptureSource`, `setup` is a member of `ScreenshotSceneOptions`, and `capture`
+  and `captureAll` are members of `ScreenshotScene`. -->
+
 ## 0.4.19
 
 ## 0.4.18

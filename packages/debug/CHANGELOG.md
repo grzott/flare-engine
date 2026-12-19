@@ -1,5 +1,31 @@
 # @flare-engine/debug
 
+## 0.5.0
+
+### Minor Changes
+
+- 2524d90: **Breaking:** the `StatsTracker` class is removed (#177, ADR-0012 row 6). It was `@deprecated` since
+  0.4.19. `@flare-engine/debug` no longer exports it, so importing it or writing `new StatsTracker()`
+  fails to compile, and untyped code reads `undefined`.
+
+  **Migration:** replace `new StatsTracker()` with `createStatsTracker()`, and a `StatsTracker` type
+  annotation with `StatsTrackerHandle`. The handle has the same five members — `stats`,
+  `updateFromClock`, `setEntityCount`, `setDrawCalls` and `reset` — with the same signatures. It is a
+  plain object, not a class instance, so an `instanceof StatsTracker` check or a subclass has no
+  replacement.
+
+### Patch Changes
+
+- db11a06: **Fixed:** `createFpsWidget({ showEntities: false })` separates the draw-call segment from the frame
+  time. `line` read `60 FPS | 16.7ms d:8`; it now reads `60 FPS | 16.7ms | d:8`. The other three
+  combinations of `showEntities` and `showDrawCalls` are unchanged, so the default line is still
+  `60 FPS | 16.7ms | e:42 d:8`.
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+  - @flare-engine/core@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

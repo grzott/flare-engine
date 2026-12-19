@@ -1,5 +1,73 @@
 # @flare-engine/engine
 
+## 0.5.0
+
+### Minor Changes
+
+- c140b37: **Breaking:** the `react-native-reanimated` peer floor rises from `>=4.0.0` to `>=4.1.0` (#375,
+  ADR-0012 row 11). Both packages also peer `react-native-worklets >=0.7.0`, and Reanimated's
+  compatibility table pairs Reanimated 4.0.x with worklets 0.4.x only, so the old range admitted a
+  pairing that upstream does not support. A project with Reanimated 4.0.x installed now gets a
+  peer-range warning on install, or an install error under strict peer resolution. No source code
+  changes.
+
+  **Migration:** install `react-native-reanimated` 4.1 or newer. Expo SDK 58 pins 4.7.1.
+
+### Patch Changes
+
+- Updated dependencies [0f940e0]
+- Updated dependencies [50e3e36]
+- Updated dependencies [b1cde9a]
+- Updated dependencies [529f0e1]
+- Updated dependencies [c30751a]
+- Updated dependencies [52cbaf5]
+- Updated dependencies [35ef71d]
+- Updated dependencies [119138a]
+- Updated dependencies [03ea65d]
+- Updated dependencies [db11a06]
+- Updated dependencies [2524d90]
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [4bc54a5]
+- Updated dependencies [e4c2c22]
+- Updated dependencies [92789c3]
+- Updated dependencies [bb37cad]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+- Updated dependencies [169304d]
+- Updated dependencies [0f940e0]
+- Updated dependencies [6d8a77b]
+- Updated dependencies [7f65211]
+- Updated dependencies [bde62b5]
+- Updated dependencies [c140b37]
+- Updated dependencies [346de30]
+- Updated dependencies [1d64629]
+- Updated dependencies [cd21f4b]
+- Updated dependencies [bc4e664]
+- Updated dependencies [7dcc51b]
+  - @flare-engine/assets@0.5.0
+  - @flare-engine/audio@0.5.0
+  - @flare-engine/core@0.5.0
+  - @flare-engine/debug@0.5.0
+  - @flare-engine/ecs@0.5.0
+  - @flare-engine/events@0.5.0
+  - @flare-engine/input@0.5.0
+  - @flare-engine/math@0.5.0
+  - @flare-engine/particles@0.5.0
+  - @flare-engine/physics@0.5.0
+  - @flare-engine/postfx@0.5.0
+  - @flare-engine/react@0.5.0
+  - @flare-engine/render@0.5.0
+  - @flare-engine/scene@0.5.0
+  - @flare-engine/animation@0.5.0
+  - @flare-engine/dynamics@0.5.0
+  - @flare-engine/tilemap@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

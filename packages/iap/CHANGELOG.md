@@ -1,5 +1,18 @@
 # @flare-engine/iap
 
+## 0.5.0
+
+### Patch Changes
+
+- 1879b05: **Fixed:** `canAccessContent` treats only an `undefined` `requiresEntitlement` as not gated. An
+  empty string was read as "no entitlement required" and returned `true` without asking the store; it
+  is now checked like any other key, so `canAccessContent({ requiresEntitlement: '' }, store)` returns
+  `store.isEntitled('')`, which is `false` unless `''` itself was granted. A spec with no
+  `requiresEntitlement`, or with it set to `undefined`, still returns `true`.
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+  - @flare-engine/events@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

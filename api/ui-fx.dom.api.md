@@ -4,7 +4,6 @@
 
 ```ts
 
-import { CanvasKit } from 'canvaskit-wasm';
 import { FunctionComponent } from 'react';
 import { JSX } from 'react';
 import { JSXElementConstructor } from 'react';
@@ -47,16 +46,6 @@ export interface FlareFx<E extends Element = HTMLElement> {
     prepare(): Promise<boolean>;
     ref: RefObject<E | null>;
     swap(update: () => void, preset: PresetRef): Promise<boolean>;
-}
-
-// @public
-export function FlareFxHost(input: FlareFxHostProps): ReactNode;
-
-// @public
-export interface FlareFxHostProps {
-    canvasKit?: CanvasKit;
-    children?: ReactNode;
-    wasmUrl?: string;
 }
 
 // @public

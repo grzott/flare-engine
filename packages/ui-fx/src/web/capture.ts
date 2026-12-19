@@ -48,7 +48,16 @@ export function setWebRasterizer(r: WebRasterizer | null): void {
  * `box-shadow` is part of the image.
  */
 export async function modernScreenshotRasterizer(): Promise<WebRasterizer> {
-  const { domToCanvas } = await import('modern-screenshot');
+  let domToCanvas: typeof import('modern-screenshot').domToCanvas;
+  // Inside a `try`, a bundler that cannot find the optional package warns. Outside it, Next.js
+  // fails the build of an app that sets a rasterizer of its own.
+  try {
+    ({ domToCanvas } = await import('modern-screenshot'));
+  } catch (cause) {
+    throw new Error('ui-fx: modernScreenshotRasterizer() needs `modern-screenshot` installed.', {
+      cause,
+    });
+  }
   const rasterize: WebRasterizer = (el, pixelRatio) => {
     const rect = el.getBoundingClientRect();
     return domToCanvas(el, {

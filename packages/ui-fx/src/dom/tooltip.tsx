@@ -8,7 +8,6 @@ import {
   useId,
   useRef,
 } from 'react';
-import { createPortal } from 'react-dom';
 import type { RectLike } from '../core/placement';
 import type { PresetRef } from '../core/registry';
 import { ListRow } from '../runtime/list-rows';
@@ -19,17 +18,13 @@ import {
   useTooltip,
   useTooltipPlace,
 } from '../runtime/tooltip';
+import { BodyPortal } from './body-portal';
 import { FlareDiv } from './wrappers';
 
 // Above whatever the page stacks: the largest z-index a browser takes.
 const Z_INDEX = 2147483647;
 
 const ANCHOR_STYLE: CSSProperties = { display: 'inline-block' };
-
-// It renders nothing on the server, where there is no document to portal into.
-function BodyPortal({ children }: { children: ReactNode }): ReactNode {
-  return typeof document === 'undefined' ? null : createPortal(children, document.body);
-}
 
 function windowInto(out: RectLike): boolean {
   out.x = 0;

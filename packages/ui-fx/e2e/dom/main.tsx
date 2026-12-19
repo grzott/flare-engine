@@ -4,7 +4,6 @@ import {
   createToastStore,
   FlareButton,
   FlareDiv,
-  FlareFxHost,
   FlareImg,
   FlareLi,
   FlareList,
@@ -15,6 +14,7 @@ import {
   FlareTooltip,
   useFlareFx,
 } from '@flare-engine/ui-fx/dom';
+import { FlareFxHost } from '@flare-engine/ui-fx/fx';
 import wasmUrl from 'canvaskit-wasm/bin/full/canvaskit.wasm?url';
 import {
   type ComponentProps,

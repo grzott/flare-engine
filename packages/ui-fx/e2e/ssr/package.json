@@ -1,0 +1,19 @@
+{
+  "name": "ui-fx-e2e-ssr",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@astrojs/react": "7.1.10",
+    "@flare-engine/ui-fx": "*",
+    "astro": "7.5.2",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}

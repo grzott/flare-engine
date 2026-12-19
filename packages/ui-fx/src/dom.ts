@@ -1,3 +1,5 @@
+'use client';
+
 export const UI_FX_ENTRY = 'dom';
 
 export {
@@ -13,7 +15,6 @@ export { FlareToaster } from './dom/toaster';
 export { FlareTooltip } from './dom/tooltip';
 export { type FlareFx, useFlareFx } from './dom/use-flare-fx';
 export { FlareButton, FlareDiv, FlareImg, FlareLi, FlareSpan } from './dom/wrappers';
-export { FlareFxHost, type FlareFxHostProps } from './fx/web/host';
 export type { FxEvent, ProgressSource, ReducedMotionSource } from './runtime/contracts';
 export type { FlareElementOptions } from './runtime/element';
 export type { FlareModalProps } from './runtime/modal';

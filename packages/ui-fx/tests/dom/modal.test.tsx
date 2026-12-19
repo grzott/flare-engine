@@ -50,9 +50,8 @@ const closeTasks = async (): Promise<void> => {
   });
 };
 
-const { FlareFxHost, FlareModal, FlareProvider, FlareToaster, createToastStore } = await import(
-  '../../src/dom'
-);
+const { FlareModal, FlareProvider, FlareToaster, createToastStore } = await import('../../src/dom');
+const { FlareFxHost } = await import('../../src/fx.web');
 const { setWebRasterizer } = await import('../../src/web/capture');
 
 /** A raster result: only its size is read before it reaches CanvasKit. */

@@ -1,0 +1,18 @@
+---
+// biome-ignore lint/correctness/noUnusedImports: the template uses them, which Biome does not read
+import { ClientOnly, Content, Toasts } from '../../../shared/cases';
+---
+
+<html lang="en">
+  <head>
+    <title>ui-fx in Astro islands</title>
+  </head>
+  <body>
+    <Content name="Load" client:load />
+    <Content name="Idle" client:idle />
+    <ClientOnly name="Only" client:only="react" />
+    <div style="height: 1500px"></div>
+    <Content name="Visible" client:visible />
+    <Toasts name="Toasts" client:visible />
+  </body>
+</html>

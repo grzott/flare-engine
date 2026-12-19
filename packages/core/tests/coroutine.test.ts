@@ -79,6 +79,105 @@ describe('yield number (wait seconds)', () => {
   });
 });
 
+/** Frames each numeric wait in `waits` takes when `update` gets the `dts` in turn, the last one repeating. */
+function framesPerWait(waits: readonly number[], dts: readonly number[]): number[] {
+  const mgr = new CoroutineManager();
+  const taken: number[] = [];
+  let frame = 0;
+  let resumedAt = 0;
+  const handle = mgr.start(
+    (function* () {
+      for (const wait of waits) {
+        yield wait;
+        taken.push(frame - resumedAt);
+        resumedAt = frame;
+      }
+    })(),
+  );
+  while (!handle.done && frame < 10_000) {
+    mgr.update(dts[Math.min(frame++, dts.length - 1)] ?? 0);
+  }
+  return taken;
+}
+
+describe('consecutive numeric waits', () => {
+  for (const hz of [60, 90, 120, 144, 165, 240]) {
+    it(`three hundred waits of 1/30 s take 10 s to within one frame at ${hz} Hz`, () => {
+      const frames = framesPerWait(new Array(300).fill(1 / 30), [1 / hz]);
+      expect(frames.length).toBe(300);
+      const total = frames.reduce((sum, n) => sum + n, 0) / hz;
+      expect(Math.abs(total - 10)).toBeLessThanOrEqual(1 / hz + 1e-9);
+    });
+  }
+
+  it('equal waits never differ by more than one frame', () => {
+    for (const hz of [60, 90, 120, 144, 165, 240]) {
+      const frames = framesPerWait(new Array(300).fill(1 / 30), [1 / hz]);
+      expect(Math.max(...frames) - Math.min(...frames)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('takes the time the last frame ran over off the next wait', () => {
+    // 0.5 s ends 0.1 s late on the third 0.2 s frame, so 0.5 s more needs two frames, not three.
+    expect(framesPerWait([0.5, 0.5], [0.2])).toEqual([3, 2]);
+  });
+
+  it('one long frame ends one wait: the waits after it last their full time', () => {
+    expect(framesPerWait([1, 2, 2], [30, 0.5])).toEqual([1, 4, 4]);
+  });
+
+  it('an endless or NaN frame does not shorten the waits after it', () => {
+    expect(framesPerWait([1, 2, 2], [Number.POSITIVE_INFINITY, 0.5])).toEqual([1, 4, 4]);
+    expect(framesPerWait([1, 2, 2], [Number.NaN, 0.5])).toEqual([1, 4, 4]);
+  });
+
+  it('a zero, negative or NaN wait takes one frame, and the wait after it starts there', () => {
+    for (const wait of [0, -1, Number.NaN]) {
+      expect(framesPerWait([0.5, wait, 2], [0.375])).toEqual([2, 1, 6]);
+    }
+  });
+
+  it('a wait after yield undefined starts on the frame it resumed on', () => {
+    const mgr = new CoroutineManager();
+    let reached = false;
+    mgr.start(
+      (function* () {
+        yield 0.5;
+        yield undefined;
+        yield 1;
+        reached = true;
+      })(),
+    );
+    // 0.3 s over on the second frame; the third is the one-frame wait.
+    for (let i = 0; i < 3; i++) mgr.update(0.4);
+    mgr.update(0.75);
+    expect(reached).toBe(false);
+    mgr.update(0.25);
+    expect(reached).toBe(true);
+  });
+
+  it('a wait after a promise starts on the frame it resumed on', async () => {
+    const mgr = new CoroutineManager();
+    const p = Promise.resolve();
+    let reached = false;
+    mgr.start(
+      (function* () {
+        yield 0.5;
+        yield p;
+        yield 1;
+        reached = true;
+      })(),
+    );
+    for (let i = 0; i < 2; i++) mgr.update(0.4);
+    await p;
+    mgr.update(0.4);
+    mgr.update(0.75);
+    expect(reached).toBe(false);
+    mgr.update(0.25);
+    expect(reached).toBe(true);
+  });
+});
+
 describe('yield Promise (wait async)', () => {
   it('waits for promise resolution', async () => {
     const mgr = new CoroutineManager();

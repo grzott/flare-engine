@@ -1,7 +1,10 @@
 /**
  * Generator-based coroutines for game logic.
  *
- * - yield number → wait N seconds (scaled time)
+ * - yield number → wait N seconds (scaled time). It resumes on the first frame at or past the
+ *   deadline, and a numeric wait yielded next is shortened by how late that frame was, so
+ *   consecutive waits add up to what they asked for. A frame later than the whole next wait
+ *   shortens nothing: one long frame never ends two waits. Zero or less waits 1 frame
  * - yield undefined → wait 1 frame
  * - yield Promise → wait until resolved; a rejection is thrown into the generator
  */
@@ -196,8 +199,14 @@ export class CoroutineManager {
     }
 
     const value = result.value;
+    // Zero or below after a numeric wait: how far its last frame ran past the deadline
+    const overshoot = state.waitTime;
+    state.waitTime = 0;
     if (typeof value === 'number') {
-      state.waitTime = value;
+      if (value > 0) {
+        const remaining = value + overshoot;
+        state.waitTime = remaining > 0 ? remaining : value;
+      }
     } else if (value instanceof Promise) {
       state.waitingForPromise = true;
       value.then(

@@ -438,6 +438,25 @@ describe('typesEntriesOf', () => {
     expect(typesEntriesOf({})).toEqual([]);
   });
 
+  it('takes one entry per platform file of a subpath with nested conditions', () => {
+    const file = (stem: string) => ({
+      import: { types: `./dist/${stem}.d.mts`, default: `./dist/${stem}.mjs` },
+      require: { types: `./dist/${stem}.d.ts`, default: `./dist/${stem}.js` },
+    });
+    expect(
+      typesEntriesOf({
+        exports: {
+          '.': file('index'),
+          './fx': {
+            'react-native': file('fx.native'),
+            browser: file('fx.web'),
+            default: file('fx.web'),
+          },
+        },
+      }),
+    ).toEqual(['./dist/fx.native.d.mts', './dist/fx.web.d.mts', './dist/index.d.mts']);
+  });
+
   it('skips a wildcard subpath, which names no single file', () => {
     expect(
       typesEntriesOf({

@@ -13,7 +13,7 @@
  * binary (`process.execPath <bin>`) so there is no Windows PATH / `.cmd`
  * resolution trap and no per-call `bun x` overhead. Packages run through a
  * CPU-scaled worker pool (attw packs + analyses each tarball; serial is too
- * slow for 41 packages). Exit 1 if any package fails either check.
+ * slow for 43 packages). Exit 1 if any package fails either check.
  */
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

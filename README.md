@@ -86,7 +86,7 @@ Each tile opens the live demo. Most have a guide that rebuilds them from first p
 ## Why Flare
 
 - **One codebase, two renderers.** React Native Skia on device, CanvasKit in the browser.
-- **Take only what you need.** 42 tree-shakeable packages on a strict downward-only dependency graph,
+- **Take only what you need.** 43 tree-shakeable packages on a strict downward-only dependency graph,
   all on one lockstep version.
 - **Built for the frame budget.** Zero-allocation hot paths, and sprites batched through Skia's Atlas
   API.
@@ -113,7 +113,7 @@ published type declarations with TypeScript 5.5.
 **Open source since October 2026.** Every `@flare-engine/*` package is public on npm, and releases
 from `0.4.5` on are published from CI with npm provenance.
 
-- 42 scoped `@flare-engine/*` packages, scaffolder included, versioned in **lockstep**: one shared
+- 43 scoped `@flare-engine/*` packages, scaffolder included, versioned in **lockstep**: one shared
   version across the whole scope, cut together with Changesets.
 - Real consumers, not just a workspace: the demos on [flareengine.dev](https://flareengine.dev) run on
   the published packages in the browser, and Pan Tvardowski, a private, unreleased game in alpha,
@@ -138,7 +138,7 @@ for a contributor.
 ## Packages
 
 <details>
-<summary><b>All 42 packages, by area</b></summary>
+<summary><b>All 43 packages, by area</b></summary>
 
 ### Start here
 
@@ -173,6 +173,7 @@ for a contributor.
 | `@flare-engine/shapes` | shipping | Procedural 2D shape primitives + SVG path escape hatch — prototype without art |
 | `@flare-engine/animation` | shipping | Sprite animator, tweens (Penner easings), springs, timelines |
 | `@flare-engine/ui` | shipping | Skia-free UI kit: Panel / Button / Label / List / Modal / HUDBar + focus nav |
+| `@flare-engine/ui-fx` | beta — no production consumer | Enter, exit and press animations for an app's own React Native, react-native-web and React DOM components: lists, modals, toasts, tooltips, and snapshot effects such as shatter and disintegrate |
 
 ### Worlds and simulation
 
@@ -223,7 +224,7 @@ Full API contracts live in [docs/design/api-specs.md](docs/design/api-specs.md).
 
 ## Architecture
 
-42 scoped `@flare-engine/*` packages with strict downward-only dependencies: a package may depend only
+43 scoped `@flare-engine/*` packages with strict downward-only dependencies: a package may depend only
 on an equal-or-lower tier, never a higher one (see [AGENTS.md](AGENTS.md)). Every package shares one
 lockstep version, is tree-shakeable, and builds to dual CJS+ESM with `.d.ts`. The layer diagram and
 the tier of every package live in

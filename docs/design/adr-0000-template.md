@@ -14,7 +14,7 @@
 **Always, before a `minor` or `major` changeset lands.** `check:bump` enforces exactly this: it
 refuses any pending changeset above `patch` unless the changeset body cites an `ADR-NNNN` that
 exists here with `Status: Accepted`. Versioning is lockstep (`.changeset/config.json` → `fixed`), so
-one word in one changeset moves all 42 scoped packages — a `minor` opens the next `0.x` line, a
+one word in one changeset moves all 43 scoped packages — a `minor` opens the next `0.x` line, a
 `major` publishes `1.0.0`, and npm does not take a publish back.
 
 **ADRs are for breaking changes:** an exported symbol removed or changed, a peer floor raised, a

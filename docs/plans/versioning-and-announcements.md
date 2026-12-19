@@ -7,12 +7,13 @@ engine does**. Referenced from `AGENTS.md`; the enforcement half is `scripts/che
 
 ## The posture (post-flip, 2026-10-30)
 
-The repo and all 42 `@flare-engine/*` packages have been public since 2026-10-26. Anyone can install
-any version, so a breaking change now costs a stranger their build, not a migration we control.
+The repo and its `@flare-engine/*` packages have been public since 2026-10-26: 42 packages then, 43
+with `ui-fx`, first published in `0.5.0`. Anyone can install any version, so a breaking change now
+costs a stranger their build, not a migration we control.
 
 - **`patch` is the default** and covers bug fixes, including ones that change observable behaviour.
 - **Breaking changes batch into the next planned minor** (`0.5.0`), each behind an accepted ADR and
-  the deprecation window below. Under lockstep that minor moves all 42 packages at once.
+  the deprecation window below. Under lockstep that minor moves all 43 packages at once.
 - **ADRs are for breaking changes only** — an exported symbol removed or changed, a peer floor raised,
   a documented contract changed. `check:bump` still refuses any above-`patch` changeset without one.
 
@@ -42,7 +43,7 @@ Consumers were read from each consumer's `package.json` and source imports on 20
 | Tier | Packages |
 |---|---|
 | **Stable** (38) | a11y, animation, assets, audio, cli, core, create, debug, deep-links, devtools, dialogue, dynamics, ecs, engine, errors, events, iap, iap-revenuecat, input, localization, math, particles, pathfinding, physics, postfx, progression, react, render, render-web, scene, shapes, share, simulation, storage, testing, tilemap, ui, ui-shop |
-| **Beta** (1) | haptics |
+| **Beta** (2) | haptics, ui-fx |
 | **Experimental** (3) | achievements, analytics, leaderboards |
 
 `create` has no importing consumer by nature; it is stable because the owner's manual test window

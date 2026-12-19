@@ -1,7 +1,6 @@
 {
   "name": "@flare-engine/ui-fx",
   "version": "0.4.19",
-  "private": true,
   "description": "Animated wrappers for React Native, react-native-web and React DOM components",
   "keywords": [
     "flare-engine",
@@ -110,7 +109,15 @@
       }
     }
   },
-  "files": ["dist", "android", "expo-module.config.json", "README.md", "LICENSE", "NOTICE"],
+  "files": [
+    "dist",
+    "android/build.gradle",
+    "android/src",
+    "expo-module.config.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "build": "tsdown",
     "test": "bun ../../scripts/test-isolated.mjs && bun run typecheck:rn-strict-dist",
@@ -189,6 +196,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "sideEffects": false
 }

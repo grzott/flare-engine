@@ -9,7 +9,7 @@ Roadmap: [docs/plans/roadmap.md](docs/plans/roadmap.md). Architecture: [docs/des
 - **Biome** lint + format — never Prettier or ESLint
 - **Changesets** lockstep (`fixed`) versioning across `@flare-engine/*` — never bump a single package
 - **`patch` is the default and needs no permission.** A `minor` or `major` changeset is an owner
-  decision, not an implementation detail: lockstep means one word moves all **42 scoped
+  decision, not an implementation detail: lockstep means one word moves all **43 scoped
   `@flare-engine/*` packages** at once (the scaffolder is `@flare-engine/create` since ADR-0007) — a
   `minor` opens the next `0.x` line, a `major` publishes `1.0.0`, and npm does not take a publish
   back. `check:bump` refuses any pending changeset above `patch` unless it cites an `ADR-NNNN` in
@@ -63,9 +63,11 @@ Roadmap: [docs/plans/roadmap.md](docs/plans/roadmap.md). Architecture: [docs/des
   `CHANGELOG.md` entry is added by hand in its own PR; the owner approves the version PR, and
   merging it publishes with npm provenance. Steps: [`.changeset/README.md`](.changeset/README.md).
 - **Publishing uses npm Trusted Publishing.** `release.yml` authenticates by OIDC (`id-token: write`);
-  there is no publish token. Each of the 42 packages lists `grzott/flare-engine` + `release.yml` as
-  its trusted publisher with direct `npm publish` allowed — a package missing that entry fails with
-  `ENEEDAUTH`. First published this way: `0.4.6`. A local `bun run release` cannot publish.
+  there is no publish token. Every package needs `grzott/flare-engine` + `release.yml` as its trusted
+  publisher with direct `npm publish` allowed, or its publish fails with `ENEEDAUTH`. The owner adds
+  a new package's entry [at most 2 days before its first
+  release](.changeset/README.md#first-publish-of-a-new-package). First published this way: `0.4.6`.
+  A local `bun run release` cannot publish.
 - **A release commit bumps every `package.json` but does not publish.** Git and npm can diverge at
   any moment, in either direction. Never infer one from the other; `CHANGELOG.md` is the index and
   each package's own `CHANGELOG.md` is the source of truth for what changed.

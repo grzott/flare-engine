@@ -98,7 +98,7 @@
  * Why the last release tag and not a merge-base commit: every pending
  * changeset in `.changeset/` describes a change made since the last publish
  * (this is exactly `check-changeset.mjs`'s own baseline), and this repo
- * versions all 42 packages in lockstep, so one tag is the correct baseline
+ * versions all 43 packages in lockstep, so one tag is the correct baseline
  * for every package uniformly. `dist/` is gitignored (never committed), so
  * the baseline's BUILT output cannot be read back — only its source can.
  *

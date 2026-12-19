@@ -492,9 +492,9 @@ const pic = renderer.endFrame();
 // replay `pic` onto a CanvasKit surface via drawPicture
 ```
 
-### `@flare-engine/ui-fx` (private, unpublished)
+### `@flare-engine/ui-fx`
 
-Animated wrappers for React Native, react-native-web and React DOM components: enter, exit and press presets on an app's own components, keyed lists, a modal, a toaster and a tooltip, and snapshot effects drawn on a Skia (native) or CanvasKit (web) overlay. **The package is `"private": true` and is not on npm**; this section describes what the source exports at HEAD, and it can change before the first release. Design and rationale: [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Quickstarts and the support matrix: [packages/ui-fx/README.md](../../packages/ui-fx/README.md). Task guides: the `ui-fx-*` files in [docs/recipes/](../recipes/).
+Animated wrappers for React Native, react-native-web and React DOM components: enter, exit and press presets on an app's own components, keyed lists, a modal, a toaster and a tooltip, and snapshot effects drawn on a Skia (native) or CanvasKit (web) overlay. First published in `0.5.0`, as **Beta**: it may change in any minor ([stability tiers](../plans/versioning-and-announcements.md#stability-tiers)). Design and rationale: [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Quickstarts and the support matrix: [packages/ui-fx/README.md](../../packages/ui-fx/README.md). Task guides: the `ui-fx-*` files in [docs/recipes/](../recipes/).
 
 Six entries. Every one also exports `UI_FX_ENTRY`, a string constant naming the entry that was resolved.
 

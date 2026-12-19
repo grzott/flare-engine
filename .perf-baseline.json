@@ -350,6 +350,11 @@
       "ceiling": 64293,
       "measured": 58448,
       "measuredAt": "2026-11-07"
+    },
+    "@flare-engine/ui-fx": {
+      "ceiling": 802491,
+      "measured": 729537,
+      "measuredAt": "2026-12-19"
     }
   },
   "freshness": {

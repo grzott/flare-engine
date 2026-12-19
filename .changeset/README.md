@@ -77,7 +77,7 @@ Releases run in CI (`.github/workflows/release.yml`), never from a laptop:
 2. Add the root `CHANGELOG.md` row and section by hand in a separate PR; the version PR does not write it.
 3. The version PR is held: the owner approves it once `ci` is green, and merging it is the release. `release.yml` then runs `bun run release` (build, publish-safety and perf gates) and publishes with npm provenance.
 
-All `@flare-engine/*` packages are versioned in lockstep via the `fixed` group in `config.json` — one word in one changeset moves all 42. `@flare-engine/benchmarks` and `@flare-engine-apps/bench-web` are ignored (never published).
+All `@flare-engine/*` packages are versioned in lockstep via the `fixed` group in `config.json` — one word in one changeset moves all 43. `@flare-engine/benchmarks` and `@flare-engine-apps/bench-web` are ignored (never published).
 
 ## Publishing prerequisites (one-time)
 

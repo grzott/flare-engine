@@ -65,12 +65,18 @@ const declarationFileFor = (specifier) => {
 const resolveSpecifier = (fromPath, specifier) =>
   posix.join(posix.dirname(fromPath), declarationFileFor(specifier));
 
+/**
+ * The declaration files one `exports` target names: one, or one per platform file when the
+ * target nests conditions (`react-native` / `browser` / `default`). A `require` branch only
+ * repeats its `import` twin, so it is skipped.
+ */
 const typesOfTarget = (target) => {
-  if (!target || typeof target !== 'object') return undefined;
-  if (target.import && typeof target.import === 'object' && typeof target.import.types === 'string')
-    return target.import.types;
-  if (typeof target.types === 'string') return target.types;
-  return undefined;
+  if (!target || typeof target !== 'object') return [];
+  if (typeof target.import?.types === 'string') return [target.import.types];
+  if (typeof target.types === 'string') return [target.types];
+  return Object.entries(target).flatMap(([condition, nested]) =>
+    condition === 'require' ? [] : typesOfTarget(nested),
+  );
 };
 
 /** Relative type-declaration entry paths a package manifest exposes, sorted and deduped. */
@@ -80,13 +86,11 @@ export const typesEntriesOf = (manifest) => {
   if (exportsField && typeof exportsField === 'object') {
     const subpaths = Object.keys(exportsField).filter((k) => k.startsWith('.'));
     if (subpaths.length === 0) {
-      const t = typesOfTarget(exportsField);
-      if (t) out.add(t);
+      for (const t of typesOfTarget(exportsField)) out.add(t);
     }
     for (const key of subpaths) {
       if (key === './package.json' || key.includes('*')) continue;
-      const t = typesOfTarget(exportsField[key]);
-      if (t) out.add(t);
+      for (const t of typesOfTarget(exportsField[key])) out.add(t);
     }
   }
   if (out.size === 0 && typeof manifest.types === 'string') out.add(manifest.types);

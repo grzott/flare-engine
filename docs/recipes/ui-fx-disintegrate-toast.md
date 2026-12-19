@@ -26,7 +26,7 @@ export function Toasts(): ReactNode {
 }
 ```
 
-`enter` and `exit` here are the defaults for every toast that names none of its own. The toaster's other props (`visibleToasts`, `gap`, `offset`, `duration`, `store`) and their defaults are in the [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx-private-unpublished).
+`enter` and `exit` here are the defaults for every toast that names none of its own. The toaster's other props (`visibleToasts`, `gap`, `offset`, `duration`, `store`) and their defaults are in the [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx).
 
 Where it is mounted matters twice:
 

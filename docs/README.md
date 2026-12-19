@@ -45,7 +45,7 @@ Entry point for everything under `docs/`. Each subdirectory has a distinct purpo
 - [recipes/tilemap-collision.md](recipes/tilemap-collision.md) — load a Tiled map, draw it under the sprites, slide a body against its solid tiles.
 - [recipes/bullet-pool.md](recipes/bullet-pool.md) — fire and recycle bullets with a pre-allocated `Position` pool and a permanent ECS query.
 - [recipes/postfx-pass.md](recipes/postfx-pass.md) — bind a `@flare-engine/postfx` chain to `<GameView>` and drive it at runtime.
-- `@flare-engine/ui-fx` (private, unpublished) — one recipe per task:
+- `@flare-engine/ui-fx` (Beta) — one recipe per task:
   - [recipes/ui-fx-shatter-delete-row.md](recipes/ui-fx-shatter-delete-row.md) — shatter a list row when its item is deleted.
   - [recipes/ui-fx-disintegrate-toast.md](recipes/ui-fx-disintegrate-toast.md) — crumble a toast into grains on dismiss.
   - [recipes/ui-fx-tooltip-emerge.md](recipes/ui-fx-tooltip-emerge.md) — a tooltip that emerges from shadow, live or shader.

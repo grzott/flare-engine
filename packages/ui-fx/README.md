@@ -4,12 +4,13 @@ Animated wrappers for React Native, react-native-web and React DOM components: e
 presets on your own components, lists, modals, toasts and tooltips, plus snapshot effects (shatter,
 disintegrate, dust, iris, shader emerge, your own SkSL) drawn on a Skia or CanvasKit overlay.
 
-**Status: private, not published.** `package.json` is `"private": true` and the package is not on
-npm; it is being built towards 0.5.0. The API below is what the source exports today and can still
-change before the first release. Design: [docs/plans/ui-fx-2026-11.md](https://github.com/grzott/flare-engine/blob/main/docs/plans/ui-fx-2026-11.md).
+**Status: Beta.** The first published version is 0.5.0. The package is tested, has no production
+consumer yet, and may change in any minor release
+([stability tiers](https://github.com/grzott/flare-engine/blob/main/docs/plans/versioning-and-announcements.md#stability-tiers)).
+Design: [docs/plans/ui-fx-2026-11.md](https://github.com/grzott/flare-engine/blob/main/docs/plans/ui-fx-2026-11.md).
 
 The full API, with every export of every entry, is the
-[`@flare-engine/ui-fx` section of the API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx-private-unpublished).
+[`@flare-engine/ui-fx` section of the API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx).
 This README is the way in: entry points, three quickstarts, and what was observed where.
 
 ## Entry points
@@ -466,9 +467,9 @@ A run passes when it ends:
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.
 
-Last run: 2026-12-01, `node e2e/run.mjs chromium firefox webkit` at `31bc389a`, on Windows 11,
-headless, with Playwright 1.65.1's own builds: Chromium 159.0.8154.6, Firefox 159.0 and WebKit
-27.2. All 12 pages passed in 488 s, exit 0, with no console warnings.
+Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit`, with every package's source as on
+`main` at `2e721873`, on Windows 11, headless, with Playwright 1.65.2's own builds: Chromium
+159.0.8154.6, Firefox 159.0 and WebKit 27.2. All 12 pages passed in 488 s, exit 0.
 
 | Fixture | Rasterizer | Runs that ended | Console errors | WebGL contexts | Snapshot runs drawn on the overlay |
 |---|---|---|---|---|---|
@@ -478,6 +479,14 @@ headless, with Playwright 1.65.1's own builds: Chromium 159.0.8154.6, Firefox 15
 | react-native-web | none | 273 of 273 | 0 | 0 | 0 of 126 |
 
 Every row is the same in all three engines.
+
+The run also logged console warnings, which do not fail a page:
+
+- **This package's own, in all three engines:** `ui-fx: no web rasterizer is set, so snapshot effects
+  play their live fallback.` It is expected on the pages loaded without a rasterizer.
+- **The browsers':** in Chromium, `GPU stall due to ReadPixels`; in Firefox, that
+  `WEBGL_debug_renderer_info` is deprecated; in WebKit, that the non-portable extension
+  `WEBGL_polygon_mode` is enabled.
 
 Not covered by that run:
 
@@ -522,6 +531,23 @@ elsewhere. So the order the two stack in depends on the platform:
   view inside the app's root, and the canvas is appended to `document.body` after it. A
   react-native-web view has a `z-index` of 0, so the shards should draw above the toasts and
   tooltips, unlike on native.
+
+### A rewound enter with `collide` starts with one long frame
+
+This concerns `shatter` and `disintegrate` as an `enter`, with both `reverse: 'rewind'` and a
+`physics.collide` other than `'none'`. Neither is the default. Such an enter steps its whole run once
+before it can play it backwards, so it has one long frame, and the frame grows with `life.lifetime`.
+
+Measured on 2026-12-17 on a Pixel 7, in a release build with React Native 0.88.1 and this package from
+`main` at `f33d415f`, with `disintegrate()` at 1,000 grains:
+
+| `physics.collide` | `life.lifetime` | Long frame |
+|---|---|---|
+| `'floor'` | 1.8 s | about 0.1 s |
+| `'floor'` | 12 s | about 0.5 s |
+| `'none'` | 12 s | none |
+
+Keep the `life.lifetime` of such an enter short, or leave `collide` out.
 
 ## Peer dependencies
 

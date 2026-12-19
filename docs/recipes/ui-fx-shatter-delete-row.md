@@ -66,7 +66,7 @@ What to know:
 - **A snapshot exit releases the row at handoff**, once the overlay has drawn its first frame, so the rows below close the gap while the shards are still flying. On native the list is Reanimated's `Animated.FlatList` with `LinearTransition`, which animates that move in a single column; a `CellRendererComponent` is not passed on. On react-native-web the gap closes at once.
 - `enter` plays only for keys that arrive after the first render. Pass `animateInitial` to play it for the first rows too, and `stagger` (seconds) to space rows mounted in the same commit.
 
-`FlareFlashList` (`@flare-engine/ui-fx/flash-list`) and `FlareLegendList` (`@flare-engine/ui-fx/legend-list`) take the same four props; their differences are in the [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx-private-unpublished).
+`FlareFlashList` (`@flare-engine/ui-fx/flash-list`) and `FlareLegendList` (`@flare-engine/ui-fx/legend-list`) take the same four props; their differences are in the [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx).
 
 ---
 

@@ -6,10 +6,10 @@ work itself lives in [GitHub issues](https://github.com/grzott/flare-engine/issu
 
 ## Where things stand
 
-- **Public since 2026-10-26.** The repo and all 42 scoped `@flare-engine/*` packages are public;
+- **Public since 2026-10-26.** The repo and all 43 scoped `@flare-engine/*` packages are public;
   every release since `0.4.5` is published from CI with npm provenance, and since `0.4.6` through npm
   Trusted Publishing. Read [CHANGELOG.md](../../CHANGELOG.md) for the current version.
-- **One version line.** The 42 packages move in lockstep (Changesets `fixed`). The `0.4.x` line takes
+- **One version line.** The 43 packages move in lockstep (Changesets `fixed`). The `0.4.x` line takes
   patches; breaking changes wait for `0.5.0`, each behind an accepted ADR
   ([versioning-and-announcements.md](versioning-and-announcements.md)).
 - **Architecture.** Layered packages with downward-only dependencies. The tier map lives once, in

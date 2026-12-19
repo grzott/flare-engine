@@ -8,9 +8,9 @@
 `parseBMFontJSON` stored both pairs in one entry.
 
 **Migration:** build and read `kernings` through `parseBMFontJSON` and `getKerning`; a map used only
-through them needs no edit, and every pair kerns as before. A map you fill or read by hand has to
-use `first * 0x200000 + second`. With the old formula it finds no pairs: text still draws, without
-kerning, and `Map<number, number>` gives no compile error.
+through them needs no edit, and every pair of glyphs at or below 0xFFFF kerns as before. A map you
+fill or read by hand has to use `first * 0x200000 + second`. With the old formula it finds no pairs:
+text still draws, without kerning, and `Map<number, number>` gives no compile error.
 
 **Fixed:** `measureText` and `drawText` read the string by code point instead of by UTF-16 unit. A
 glyph whose id is above 0xFFFF (an emoji, supplementary-plane CJK) was never matched before. It now

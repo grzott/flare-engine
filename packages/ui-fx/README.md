@@ -467,7 +467,7 @@ A run passes when it ends:
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.
 
-Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit` at `3a484db7`, on Windows 11,
+Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit` at `45626c4e`, on Windows 11,
 headless, with Playwright 1.65.2's own builds: Chromium 159.0.8154.6, Firefox 159.0 and WebKit
 27.2. All 12 pages passed in 488 s, exit 0.
 
@@ -538,7 +538,8 @@ This concerns `shatter` and `disintegrate` as an `enter`, with both `reverse: 'r
 `physics.collide` other than `'none'`. Neither is the default. Such an enter steps its whole run once
 before it can play it backwards, so it has one long frame, and the frame grows with `life.lifetime`.
 
-Measured on a Pixel 7 on 2026-12-17, with `disintegrate()` at 1,000 grains:
+Measured on 2026-12-17 on a Pixel 7, in a release build with React Native 0.88.1 and this package from
+`main` at `f33d415f`, with `disintegrate()` at 1,000 grains:
 
 | `physics.collide` | `life.lifetime` | Long frame |
 |---|---|---|

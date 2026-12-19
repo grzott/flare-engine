@@ -496,12 +496,12 @@ const pic = renderer.endFrame();
 
 Animated wrappers for React Native, react-native-web and React DOM components: enter, exit and press presets on an app's own components, keyed lists, a modal, a toaster and a tooltip, and snapshot effects drawn on a Skia (native) or CanvasKit (web) overlay. First published in `0.5.0`, as **Beta**: it may change in any minor ([stability tiers](../plans/versioning-and-announcements.md#stability-tiers)). Design and rationale: [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md). Quickstarts and the support matrix: [packages/ui-fx/README.md](../../packages/ui-fx/README.md). Task guides: the `ui-fx-*` files in [docs/recipes/](../recipes/).
 
-Six entries. Every one also exports `UI_FX_ENTRY`, a string constant naming the entry that was resolved.
+Six entries. Every one also exports `UI_FX_ENTRY`, a string constant naming the entry that was resolved. Every one but `./core` is a client module (`'use client'`), so a Server Component can render its components and call the preset factories of `./core`.
 
 | Entry | `UI_FX_ENTRY` | For | Imports |
 | --- | --- | --- | --- |
 | `.` | `'rn'` | React Native and react-native-web components | `react-native`, `react-native-reanimated`, `react-native-worklets`. Never Skia. |
-| `./dom` | `'dom'` | React DOM components | `react-dom`. Never `react-native`, Reanimated or Skia. |
+| `./dom` | `'dom'` | React DOM components | `react-dom`. Never `react-native`, Reanimated, Skia or CanvasKit. |
 | `./core` | `'core'` | Presets, timelines, registry and the maths under them | `@flare-engine/math` only. No React. |
 | `./fx` | `'fx-native'` / `'fx-web'` | The snapshot-effect host. Conditional exports: `react-native` resolves the RN-Skia file, `browser` and `default` the CanvasKit file. | Native: `@shopify/react-native-skia`, Reanimated, worklets. Web: `canvaskit-wasm` types, `@flare-engine/render-web`. |
 | `./flash-list` | `'flash-list'` | `FlareFlashList` | The only entry that imports `@shopify/flash-list`. |
@@ -517,7 +517,7 @@ Every Flare component takes its host's props plus `FlareElementOptions`:
 
 | Option | Type | Description |
 | --- | --- | --- |
-| `enter` | `PresetRef` | Played when the element mounts. |
+| `enter` | `PresetRef` | Played when the element mounts. An element that hydrates server-rendered markup is on screen already: it starts out entered and plays none, unless it has a `progress`. |
 | `exit` | `PresetRef` | Played when the element is removed by what owns its presence (a `FlarePresence`, a Flare list, `FlareModal`, `FlareToaster`, `FlareTooltip`), or pressed with `exitOn: 'press'`. A conditional render outside a `FlarePresence` unmounts the element without playing it. See "Presence" below. |
 | `press` | `PresetRef` | The pose blended in while the element is pressed, and out on release. |
 | `exitOn` | `'press' \| 'never'` | `'press'` starts the exit when a press completes; the element then renders nothing once the exit has ended. Needs a host that reports presses (`onPress` on native, a click on DOM). |
@@ -558,8 +558,7 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 
 | API | Description |
 | --- | --- |
-| `FlareProvider(props: FlareProviderProps)` | As on `.`, but it renders no element of its own, and its overlay portals into `document.body`. `reducedMotion` defaults to the `prefers-reduced-motion` media query and `rtl` to `false`. |
-| `FlareFxHost(props: FlareFxHostProps)` | The web snapshot-effect host, the same component `./fx` resolves to in a browser. |
+| `FlareProvider(props: FlareProviderProps)` | As on `.`, but it renders no element of its own, and its overlay portals into `document.body`, once the page has hydrated. `reducedMotion` defaults to the `prefers-reduced-motion` media query and `rtl` to `false`. |
 | `createFlareComponent<T extends FlareHost>(host: T): FlareComponent<T>` | `FlareHost = keyof JSX.IntrinsicElements \| JSXElementConstructor<never>`: a tag name or a component. A component must pass its `ref` and the host props it is given (`style`, `aria-hidden`, the pointer handlers, `onClick`) on to one DOM element. The press point is where `onPointerDown` landed; a click completes a press. |
 | `FlareComponent<T>` / `FlareHostProps<T>` | As on `.`; `FlareHostProps<T>` of a tag is `JSX.IntrinsicElements[T]`. |
 | `FlareDiv` / `FlareSpan` / `FlareButton` / `FlareImg` / `FlareLi` | `createFlareComponent` of `'div'`, `'span'`, `'button'`, `'img'` and `'li'`. |
@@ -568,7 +567,7 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 | `FlarePresence` / `usePresence` | As on `.`. |
 | `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. |
 | `FlareToaster` / `toast` / `createToastStore` / `FlareTooltip` | As on `.`. The toaster's stack and the tooltip's bubble are fixed elements portalled into `document.body`, or into a modal's dialog when inside one. The bubble has `role="tooltip"` and is named by `aria-describedby`. |
-| Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareFxHostProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
+| Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
 
 #### Presence: `FlarePresence` and `usePresence`
 
@@ -596,7 +595,7 @@ A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a prese
 
 `FlareFlatList`, `FlareFlashList`, `FlareLegendList` and DOM `FlareList` share one contract:
 
-- `enter` is played by a row whose key arrives after the first render; `animateInitial` (default `false`) plays it for the first rows too. `stagger` (default 0) is the seconds between the enters of rows mounted in the same commit.
+- `enter` is played by a row whose key arrives after the first render; `animateInitial` (default `false`) plays it for the first rows too, unless a server rendered them. `stagger` (default 0) is the seconds between the enters of rows mounted in the same commit.
 - A row whose key left the data stays in the list while it plays `exit`, and the row renderer is still called for it with the item it last had. Until it is released it counts as a row, so the `index` given to the renderer includes it.
 - A live exit releases the row when it ends; a snapshot exit at handoff, while its overlay still plays. A key that comes back before the release keeps its row; one that comes back after is a new row, which enters.
 - The rows are rebuilt whenever the data or `keyExtractor` changes identity, so `keyExtractor` should be stable across renders.

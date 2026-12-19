@@ -1,3 +1,5 @@
+'use client';
+
 export const UI_FX_ENTRY = 'rn';
 
 export {

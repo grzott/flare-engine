@@ -14,11 +14,16 @@ import {
 import type { PresetRef } from '../core/registry';
 import { liveEntries, snapshotEntry } from '../core/timeline';
 import type { FxEvent, FxImage, FxRun, FxTarget, LiveDriver, ProgressSource } from './contracts';
+import { useHydrating } from './hydrating';
 import { usePresence } from './presence';
 import { type FlareContextValue, useFlareContext } from './provider-context';
 import { effectiveReduced } from './reduced-motion';
 
 export interface FlareElementOptions {
+  /**
+   * Played when the element mounts. An element that hydrates server-rendered markup is on screen
+   * already: it starts out entered and plays none, unless it follows a `progress`.
+   */
   enter?: PresetRef;
   exit?: PresetRef;
   press?: PresetRef;
@@ -128,6 +133,8 @@ interface Machine {
   rerender: () => void;
   alive: boolean;
   entered: boolean;
+  /** A server rendered the element, so it is on screen already and its `enter` does not play. */
+  served: boolean;
   pressExit: boolean;
   released: boolean;
   held: boolean;
@@ -642,9 +649,10 @@ function createApi(m: Machine): Api {
 
 /**
  * The lifecycle of one animated element: `entering → present → exiting → released`. It plays
- * `enter` on mount and `exit` when the nearest `FlarePresence` loses the element or, with
- * `exitOn: 'press'`, when it is pressed. Live presets go to `p.driver`, snapshot presets to the
- * context's FX runtime. Every transition comes from a driver or run callback, never from a timer.
+ * `enter` on mount, unless it hydrates an element a server rendered, and `exit` when the nearest
+ * `FlarePresence` loses the element or, with `exitOn: 'press'`, when it is pressed. Live presets go
+ * to `p.driver`, snapshot presets to the context's FX runtime. Every transition comes from a driver
+ * or run callback, never from a timer.
  *
  * `onExited` fires once per exit: `true` when the exit completed, including when an ancestor
  * unmounted the element mid-exit, and `false` when the element came back before handoff.
@@ -655,8 +663,11 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   const recycleKey = useContext(RecycleKeyContext);
+  const hydrating = useHydrating();
 
   const create = (): { m: Machine; api: Api; key: string | null } => {
+    // An enter that follows a progress is the pose for it, not an entrance seen a second time.
+    const served = hydrating && o.progress === undefined;
     const created: Machine = {
       o,
       p,
@@ -665,7 +676,8 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
       isPresent,
       rerender,
       alive: false,
-      entered: o.enter === undefined,
+      entered: served || o.enter === undefined,
+      served,
       pressExit: false,
       released: false,
       held: false,
@@ -708,7 +720,9 @@ export function useFlareElement(o: FlareElementOptions, p: ElementPlatform): Fla
 
   useLayoutEffect(() => {
     m.alive = true;
-    if (m.o.enter !== undefined && m.isPresent) start(m, 'enter', 1, m.o.enter, false, null);
+    if (m.o.enter !== undefined && m.isPresent && !m.served) {
+      start(m, 'enter', 1, m.o.enter, false, null);
+    }
     return () => unmount(m);
   }, [m]);
 

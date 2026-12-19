@@ -20,7 +20,8 @@ const forbiddenLoads = forbidNativeModules();
 // happy-dom lays nothing out: every element is 100 by 40 at (10, 20).
 Element.prototype.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
 
-const { FlareDiv, FlareFxHost, FlareProvider, useFlareFx } = await import('../../src/dom');
+const { FlareDiv, FlareProvider, useFlareFx } = await import('../../src/dom');
+const { FlareFxHost } = await import('../../src/fx.web');
 const { setWebRasterizer } = await import('../../src/web/capture');
 
 const warn = spyOn(console, 'warn').mockImplementation(() => {});

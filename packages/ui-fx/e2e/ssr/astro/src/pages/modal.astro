@@ -1,0 +1,13 @@
+---
+// biome-ignore lint/correctness/noUnusedImports: the template uses them, which Biome does not read
+import { OpenModal } from '../../../shared/cases';
+---
+
+<html lang="en">
+  <head>
+    <title>A ui-fx modal in an Astro island</title>
+  </head>
+  <body>
+    <OpenModal name="Modal" client:load />
+  </body>
+</html>

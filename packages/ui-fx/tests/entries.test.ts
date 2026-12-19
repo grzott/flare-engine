@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { installFlashListMock } from './support/mock-flash-list';
 import { installLegendListMock } from './support/mock-legend-list';
 import { installReanimatedMock } from './support/mock-reanimated';
@@ -116,11 +116,10 @@ describe('entries report which one they are', () => {
     expect((await import('../src/dom')).UI_FX_ENTRY).toBe('dom');
   });
 
-  test('./dom exports the provider, the factory, the wrappers, the list, the hook and the FX host', async () => {
+  test('./dom exports the provider, the factory, the wrappers, the list and the hook', async () => {
     expect(Object.keys(await import('../src/dom')).sort()).toEqual([
       'FlareButton',
       'FlareDiv',
-      'FlareFxHost',
       'FlareImg',
       'FlareLi',
       'FlareList',
@@ -204,10 +203,14 @@ describe('entries report which one they are', () => {
     ]);
   });
 
-  test('./dom and ./fx on the web give the same FX host', async () => {
-    expect((await import('../src/dom')).FlareFxHost).toBe(
-      (await import('../src/fx.web')).FlareFxHost,
-    );
+  test('every entry but ./core is a client module, for frameworks with Server Components', () => {
+    const directive = /^'use client';\n/;
+    const entries = sourceFiles(SRC).filter((file) => dirname(file) === SRC);
+    expect(entries).toHaveLength(7);
+    const client = entries.filter((file) => directive.test(readFileSync(file, 'utf8')));
+    expect(entries.filter((file) => !client.includes(file)).map((file) => basename(file))).toEqual([
+      'core.ts',
+    ]);
   });
 });
 
@@ -228,6 +231,19 @@ describe('module-graph boundaries', () => {
         isPackage(specifier, SKIA),
     );
     expect(forbidden).toEqual([]);
+  });
+
+  // A bundler resolves an optional package it can reach, used or not: Next.js fails the build when
+  // it is not installed, and on the `require('fs')` in CanvasKit when it is.
+  test('. and ./dom never reach CanvasKit or modern-screenshot: only ./fx does', () => {
+    const optional = (entry: string): string[] =>
+      bareImportsOf([join(SRC, entry)]).filter(
+        (specifier) =>
+          isPackage(specifier, 'canvaskit-wasm') || isPackage(specifier, 'modern-screenshot'),
+      );
+    expect(optional('dom.ts')).toEqual([]);
+    expect(optional('index.ts')).toEqual([]);
+    expect(optional('fx.web.ts')).toContain('modern-screenshot');
   });
 
   test('. never reaches Skia', () => {
@@ -269,9 +285,9 @@ describe('module-graph boundaries', () => {
 
 describe('the walker itself', () => {
   test('walks on into the workspace packages an entry imports', () => {
-    // No file of ui-fx imports `@flare-engine/render`: `./dom` reaches it through
+    // No file of ui-fx imports `@flare-engine/render`: `./fx` reaches it through
     // `@flare-engine/render-web`, and `@flare-engine/ecs` through that.
-    const reached = bareImportsOf([join(SRC, 'dom.ts')]);
+    const reached = bareImportsOf([join(SRC, 'fx.web.ts')]);
     expect(reached).toContain('@flare-engine/render-web');
     expect(reached).toContain('@flare-engine/render');
     expect(reached).toContain('@flare-engine/ecs');

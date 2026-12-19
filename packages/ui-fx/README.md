@@ -19,10 +19,10 @@ This README is the way in: entry points, three quickstarts, and what was observe
   `FlareText`, `FlareImage`, `FlarePressable`, `FlareButton`), `createFlareComponent`, `useFlareFx`,
   `FlareFlatList`, `FlareItem`, `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and
   `toast`, `FlareTooltip`. Never imports Skia.
-- **`./dom`** — plain React DOM. `FlareProvider`, `FlareFxHost`, the wrappers (`FlareDiv`,
-  `FlareSpan`, `FlareButton`, `FlareImg`, `FlareLi`), `createFlareComponent`, `useFlareFx`,
-  `FlareList`, `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and `toast`,
-  `FlareTooltip`. Never imports `react-native`, Reanimated or Skia.
+- **`./dom`** — plain React DOM. `FlareProvider`, the wrappers (`FlareDiv`, `FlareSpan`,
+  `FlareButton`, `FlareImg`, `FlareLi`), `createFlareComponent`, `useFlareFx`, `FlareList`,
+  `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`.
+  Never imports `react-native`, Reanimated, Skia or CanvasKit.
 - **`./core`** — the headless part: the preset factories (`fade`, `slide`, `press`, `emerge`,
   `flip`, `shatter`, `disintegrate`, `dust`, `iris`), `defineLivePreset`, `shaderEffect`, the
   timeline combinators (`sequence`, `parallel`, `stagger`, `delay`), `createPresetRegistry`, and
@@ -34,6 +34,9 @@ This README is the way in: entry points, three quickstarts, and what was observe
   `@shopify/flash-list`, an optional peer.
 - **`./legend-list`** — `FlareLegendList`, for Legend List v3. The only entry that imports
   `@legendapp/list`, an optional peer.
+
+Every entry but `./core` is a client module (`'use client'`): a Server Component can render its
+components, and can call the preset factories of `./core`.
 
 Every entry also exports `UI_FX_ENTRY`, a string naming the entry that was resolved (`'rn'`,
 `'dom'`, `'core'`, `'fx-native'` or `'fx-web'`, `'flash-list'`, `'legend-list'`).
@@ -188,12 +191,14 @@ export function App(): ReactNode {
 
 ### React DOM
 
-The components, the provider and the host all come from `./dom`, which imports neither
-`react-native` nor Reanimated.
+The components and the provider come from `./dom`, which imports neither `react-native` nor
+Reanimated. The host comes from `./fx`, the only entry that needs `canvaskit-wasm`: an app that plays
+only live presets leaves both out.
 
 ```tsx
 import { dust, press, slide } from '@flare-engine/ui-fx/core';
-import { FlareButton, FlareDiv, FlareFxHost, FlareProvider } from '@flare-engine/ui-fx/dom';
+import { FlareButton, FlareDiv, FlareProvider } from '@flare-engine/ui-fx/dom';
+import { FlareFxHost } from '@flare-engine/ui-fx/fx';
 import type { ReactNode } from 'react';
 
 const cardEnter = slide({ from: 'bottom' });
@@ -225,8 +230,45 @@ setWebRasterizer(await modernScreenshotRasterizer());
 ```
 
 The DOM `FlareProvider` renders no element of its own, and the host's canvas is appended to
-`document.body`, fixed over the viewport, taking no pointer events. Where there is no `document`,
-as on a server, the provider's overlay renders nothing and the host makes no canvas.
+`document.body`, fixed over the viewport, taking no pointer events. On a server the provider's
+overlay renders nothing and the host makes no canvas.
+
+### Server rendering
+
+`./dom` renders on a server and hydrates: in the Next.js app router, in Astro islands, or with
+React's own `renderToString` and `hydrateRoot`.
+
+- **Content the server rendered plays no `enter`.** It is on screen before React starts, so playing
+  one would move it away and bring it back. The element starts out entered: `onEntered` and `onFx` are
+  not called for that enter, and the rows of a `FlareList` with `animateInitial` stay put too. `exit`,
+  `press` and everything else work from the first render.
+- **Content that mounts in the browser plays its `enter`:** what appears after hydration, a page
+  reached by a client-side navigation, and an Astro island with `client:only`.
+- **An `enter` with a `progress` is applied.** It is the pose for that progress, such as a scroll
+  position, and not an entrance.
+- **Toasts, tooltips and the content of a modal are not in the server's HTML.** They mount once the
+  page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown.
+
+**`./fx` in a Next.js app** needs two lines of configuration. CanvasKit's loader holds a
+`require('fs')` and a `require('path')` for Node, which Turbopack refuses to bundle for a browser.
+Point both at an empty module, `empty.mjs`, that holds `export {};`:
+
+```ts no-check
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  turbopack: {
+    resolveAlias: { fs: { browser: './empty.mjs' }, path: { browser: './empty.mjs' } },
+  },
+};
+
+export default config;
+```
+
+Tried on 2026-12-19 with Next.js 16.5.3 and React 19.3.1 in Chromium 159: a `dust` exit drew on the
+overlay and ran to its end, with `canvaskit.wasm` served from `public/`. `next build --webpack` does
+not build `./fx`: it stops on a `node:fs/promises` import in `@flare-engine/render-web`. An app that
+uses `./dom` alone builds with both bundlers, with no configuration.
 
 ## Exit on a conditional render
 
@@ -444,8 +486,8 @@ A box with a border and `overflow: 'hidden'` starts black the same way.
 
 ### Observed on the web
 
-`e2e/run.mjs` (`bun --cwd packages/ui-fx e2e`; the script runs under Node) serves two Vite
-fixtures, React DOM on the `./dom` entry and react-native-web on the `.` entry with `react-native`
+`e2e/run.mjs` (`bun --cwd packages/ui-fx e2e`; the script runs under Node) serves four fixtures. Two
+are rendered on a server, and are under "Server-rendered pages" below. The other two are Vite pages, React DOM on the `./dom` entry and react-native-web on the `.` entry with `react-native`
 aliased to `react-native-web`, and plays 13 presets on every component: `fade`, `slide`, `slide`
 along a path, `press`, live `emerge`, `flip`, a `defineLivePreset` preset, `shatter`,
 `disintegrate`, `dust`, `iris`, shader `emerge` and a `shaderEffect`. Each page is loaded twice:
@@ -467,9 +509,8 @@ A run passes when it ends:
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect.
 
-Last run: 2026-12-18, `node e2e/run.mjs chromium firefox webkit`, with every package's source as on
-`main` at `2e721873`, on Windows 11, headless, with Playwright 1.65.2's own builds: Chromium
-159.0.8154.6, Firefox 159.0 and WebKit 27.2. All 12 pages passed in 488 s, exit 0.
+Last run: 2026-12-19, `node e2e/run.mjs dom rnw`, on the source as #686 left it, on Windows 11, headless, with Playwright 1.65.2's own builds: Chromium
+159.0.8154.6, Firefox 159.0 and WebKit 27.2. All 12 pages passed in 487 s, exit 0.
 
 | Fixture | Rasterizer | Runs that ended | Console errors | WebGL contexts | Snapshot runs drawn on the overlay |
 |---|---|---|---|---|---|
@@ -512,6 +553,24 @@ What the rows do and do not show:
 - `press` was played as an enter and through `play()`. The `press` prop, driven by a pointer, is
   not part of the run.
 - `FlareFlashList` and `FlareLegendList` are not in the fixtures.
+
+### Server-rendered pages
+
+`node e2e/run.mjs next astro` builds and packs this package, installs it with the frameworks in a
+temporary directory, and serves each app twice: as a production build and in development. The
+install holds none of the optional peers but `react-dom`. Last run: 2026-12-19, with Next.js 16.5.3,
+Astro 7.5.2 and React 19.3.1, on the machine and browser builds above. All 12 pages passed, each with
+12 checks of 12.
+
+| Checked on the page | Next.js app router | Astro islands |
+|---|---|---|
+| No console error and no hydration warning | yes | yes |
+| Served content plays no `enter`, and is never hidden or moved | yes, streamed content too | yes, with `client:load`, `client:idle` and `client:visible` |
+| Content mounted in the browser plays its `enter` | after hydration and after a navigation | after hydration and with `client:only` |
+| Served content plays its `exit` on a press | yes | yes |
+| A toast sent before hydration, and a modal open from the first render, show | yes | yes |
+
+Not covered: snapshot effects, the tooltip, the `.` entry on a server, and any other framework.
 
 ### Where a snapshot effect draws
 

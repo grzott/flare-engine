@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import type { PresetRef } from '../core/registry';
 import type { PresenceEntry } from '../runtime/list-presence';
 import { ListRow, rowId } from '../runtime/list-rows';
@@ -11,17 +10,13 @@ import {
   useToastCountdown,
   useVisibleToasts,
 } from '../runtime/toaster';
+import { BodyPortal } from './body-portal';
 import { FlareDiv } from './wrappers';
 
 // Above whatever the page stacks: the largest z-index a browser takes.
 const Z_INDEX = 2147483647;
 
 const TOAST_STYLE: CSSProperties = { pointerEvents: 'auto' };
-
-// It renders nothing on the server, where there is no document to portal into.
-function BodyPortal({ children }: { children: ReactNode }): ReactNode {
-  return typeof document === 'undefined' ? null : createPortal(children, document.body);
-}
 
 /** `px` pixels in from `edge`, inside the safe area of a display with a notch or rounded corners. */
 const inset = (px: number, edge: 'top' | 'right' | 'bottom' | 'left'): string =>

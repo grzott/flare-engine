@@ -8,15 +8,21 @@
  * the header of `apps/bench-web/scripts/browser-driver.mjs`). The package script does:
  * `bun --cwd packages/ui-fx e2e`.
  *
- * Usage: node e2e/run.mjs [chromium] [firefox] [webkit]
- *   With no engine named, all three run. It installs no browser: an engine whose binary is
- *   missing is reported as not launched, and nothing is claimed for it.
+ * Two more fixtures are rendered on a server and then hydrated: a Next.js app router app (`next`)
+ * and an Astro site with React islands (`astro`), each as a production build and in development,
+ * where React names what did not match. `ssr/apps.mjs` describes how they are set up, and
+ * `ssr/page.mjs` what is checked.
  *
- * Each fixture is served by a Vite dev server this script starts on an ephemeral port and stops
- * again. The fixtures import the package's `src` through aliases, and its `@flare-engine/*`
- * dependencies likewise, so nothing has to be built first.
+ * Usage: node e2e/run.mjs [chromium] [firefox] [webkit] [dom] [rnw] [next] [astro]
+ *   With no engine named, all three run, and with no fixture named, all four do. It installs no
+ *   browser: an engine whose binary is missing is reported as not launched, and nothing is claimed
+ *   for it. `next` and `astro` need `bun` on the PATH and a package registry.
  *
- * A page plays its presets by itself and leaves a report on `window.__FLARE_E2E__` (see
+ * The `dom` and `rnw` fixtures are each served by a Vite dev server this script starts on an
+ * ephemeral port and stops again. They import the package's `src` through aliases, and its
+ * `@flare-engine/*` dependencies likewise, so nothing has to be built first.
+ *
+ * A `dom` or `rnw` page plays its presets by itself and leaves a report on `window.__FLARE_E2E__` (see
  * `shared/harness.ts`). This script fails a page when
  *   - a run did not end: an `onFx` component has to report `{ phase: 'end', finished: true }` for
  *     its enter and for its `play()`; a component without `onFx` has to show its content after
@@ -34,6 +40,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { createServer } from 'vite';
+import { prepareServerApps, serveApp } from './ssr/apps.mjs';
+import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ component: string, preset: string, run: string, evidence: string, ok: boolean, detail: string, overlay: boolean }} RunRecord */
 /** @typedef {{ fixture: string, rasterizer: boolean, runs: RunRecord[], hostCanvases: number, webgl: { host: boolean, contexts: number }[], hostsThatDrew: number, problems: string[] }} Report */
@@ -45,6 +53,10 @@ const REPO = resolve(PACKAGE, '../..');
 
 const ENGINES = { chromium, firefox, webkit };
 const FIXTURES = ['dom', 'rnw'];
+/** @type {import('./ssr/apps.mjs').ServerApp[]} */
+const SERVER_APPS = ['next', 'astro'];
+/** @type {import('./ssr/apps.mjs').ServerMode[]} */
+const SERVER_MODES = ['production', 'development'];
 const RASTERIZER = ['on', 'off'];
 const SNAPSHOT_PRESETS = new Set([
   'shatter',
@@ -220,12 +232,29 @@ function line(r) {
   );
 }
 
+/** @param {import('./ssr/page.mjs').ServerPageResult} r */
+function serverLine(r) {
+  const failed = r.checks.filter((check) => !check.ok).length;
+  return (
+    `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} ${r.app.padEnd(5)} ${r.mode.padEnd(11)} ` +
+    `checks ${r.checks.length - failed}/${r.checks.length}`
+  );
+}
+
 async function main() {
   const asked = process.argv.slice(2);
+  const named = (known) => {
+    const chosen = known.filter((name) => asked.includes(name));
+    return chosen.length > 0 ? chosen : null;
+  };
+  const known = [...Object.keys(ENGINES), ...FIXTURES, ...SERVER_APPS];
   for (const name of asked) {
-    if (!(name in ENGINES)) throw new Error(`unknown engine "${name}"`);
+    if (!known.includes(name)) throw new Error(`unknown engine or fixture "${name}"`);
   }
-  const engines = asked.length > 0 ? asked : Object.keys(ENGINES);
+  const engines = named(Object.keys(ENGINES)) ?? Object.keys(ENGINES);
+  const allFixtures = named([...FIXTURES, ...SERVER_APPS]) === null;
+  const fixtures = allFixtures ? FIXTURES : (named(FIXTURES) ?? []);
+  const serverApps = allFixtures ? SERVER_APPS : (named(SERVER_APPS) ?? []);
 
   /** @type {Record<string, import('vite').ViteDevServer>} */
   const servers = {};
@@ -233,9 +262,22 @@ async function main() {
   const results = [];
   /** @type {{ engine: string, version: string | null, error: string | null }[]} */
   const launches = [];
+  /** @type {import('./ssr/page.mjs').ServerPageResult[]} */
+  const serverResults = [];
+  /** @type {import('./ssr/apps.mjs').RunningApp[]} */
+  const running = [];
+  /** @type {Awaited<ReturnType<typeof prepareServerApps>> | null} */
+  let install = null;
 
   try {
-    for (const fixture of FIXTURES) {
+    if (serverApps.length > 0) {
+      console.log(`installing and building the server-rendered fixtures: ${serverApps.join(', ')}`);
+      install = await prepareServerApps(serverApps);
+      for (const app of serverApps) {
+        for (const mode of SERVER_MODES) running.push(await serveApp(install.dir, app, mode));
+      }
+    }
+    for (const fixture of fixtures) {
       const server = await createServer(serverConfig(fixture));
       await server.listen();
       servers[fixture] = server;
@@ -266,7 +308,12 @@ async function main() {
       launches.push({ engine, version: `${browser.version()} (${build})`, error: null });
       console.log(`\n${engine} ${browser.version()} (${build}): launched`);
       try {
-        for (const fixture of FIXTURES) {
+        for (const app of running) {
+          const result = await runServerPage(browser, engine, app);
+          serverResults.push(result);
+          console.log(serverLine(result));
+        }
+        for (const fixture of fixtures) {
           const url = servers[fixture]?.resolvedUrls?.local[0];
           if (url === undefined) throw new Error(`the ${fixture} server has no URL`);
           for (const rasterizer of RASTERIZER) {
@@ -281,6 +328,8 @@ async function main() {
     }
   } finally {
     await Promise.all(Object.values(servers).map((server) => server.close()));
+    for (const app of running) app.stop();
+    install?.remove();
   }
 
   console.log('\n== summary ==');
@@ -291,6 +340,7 @@ async function main() {
         : `${launch.engine}: NOT LAUNCHED, nothing observed (${launch.error.split('\n')[0]})`,
     );
   }
+  for (const result of serverResults) console.log(serverLine(result));
   for (const result of results) console.log(line(result));
 
   const withFallbacks = results.filter((r) => r.rasterizer === 'on' && r.fellBack.length > 0);
@@ -314,9 +364,15 @@ async function main() {
     for (const warning of warnings) console.log(warning);
   }
 
+  const pages = results.length + serverResults.length;
   const failed = results.filter((r) => r.failures.length > 0);
-  if (failed.length > 0) {
-    console.log(`\n${failed.length} of ${results.length} page(s) FAILED`);
+  const serverFailed = serverResults.filter((r) => r.checks.some((check) => !check.ok));
+  if (failed.length + serverFailed.length > 0) {
+    console.log(`\n${failed.length + serverFailed.length} of ${pages} page(s) FAILED`);
+    for (const r of serverFailed) {
+      console.log(`\n${r.engine} ${r.app} ${r.mode}`);
+      for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);
+    }
     for (const r of failed) {
       console.log(`\n${r.engine} ${r.fixture} rasterizer=${r.rasterizer}`);
       for (const failure of r.failures) console.log(`  ${failure}`);
@@ -326,11 +382,11 @@ async function main() {
   const missing = launches.filter((launch) => launch.error !== null);
   if (missing.length > 0) {
     console.log(
-      `\n${results.length} page(s) passed, but ${missing.map((l) => l.engine).join(', ')} did not launch: no result for them.`,
+      `\n${pages} page(s) passed, but ${missing.map((l) => l.engine).join(', ')} did not launch: no result for them.`,
     );
     return 2;
   }
-  console.log(`\nall ${results.length} page(s) passed in ${launches.length} engine(s)`);
+  console.log(`\nall ${pages} page(s) passed in ${launches.length} engine(s)`);
   return 0;
 }
 

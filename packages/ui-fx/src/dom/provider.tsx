@@ -1,9 +1,9 @@
 import { type ReactNode, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { createPresetRegistry, type PresetRegistry } from '../core/registry';
 import type { ReducedMotionSource } from '../runtime/contracts';
 import { FlareContext, type FlareContextValue } from '../runtime/provider-context';
 import { webReducedMotionSource } from '../web/reduced-motion';
+import { BodyPortal } from './body-portal';
 
 export interface FlareProviderProps {
   children?: ReactNode;
@@ -18,18 +18,13 @@ export interface FlareProviderProps {
 // The source's media-query listener is never removed, so every provider shares the one made here.
 let defaultReducedMotion: ReducedMotionSource | null = null;
 
-// It renders nothing on the server, where there is no document to portal into.
-function OverlayPortal({ children }: { children: ReactNode }): ReactNode {
-  return typeof document === 'undefined' ? null : createPortal(children, document.body);
-}
-
 /**
  * The root of ui-fx in a React DOM app: it gives the elements below it their preset registry,
  * reduced-motion source and writing direction, and an overlay that portals into `document.body`.
  * It renders no element of its own.
  *
- * It imports no CanvasKit: snapshot presets play their live fallback until an FX host is mounted
- * inside it.
+ * It imports no CanvasKit: snapshot presets play their live fallback until a `FlareFxHost`, which
+ * comes from `./fx`, is mounted inside it.
  */
 export function FlareProvider({
   children,
@@ -56,7 +51,7 @@ export function FlareProvider({
       reducedMotion: source,
       fx: null,
       capture: null,
-      overlay: OverlayPortal,
+      overlay: BodyPortal,
       hostFactory: null,
       rtl,
     }),

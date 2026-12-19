@@ -29,7 +29,9 @@ bullets.release(b);
 ## Coroutines
 
 `yield` a number to wait that many scaled seconds, `undefined` to wait one frame, or a Promise to
-wait for it. A coroutine ends exactly one of three ways — completed, `cancelled`, or `failed` — and
+wait for it. A numeric wait resumes on the first frame at or past its deadline, and the numeric wait
+yielded right after it is shortened by how late that frame was, so a loop of waits keeps time at any
+refresh rate. A coroutine ends exactly one of three ways — completed, `cancelled`, or `failed` — and
 `handle.done` is true for all three. `cancel()` and `clear()` both close the generator (a scene
 teardown is a cancel from the coroutine's point of view), so a `finally` block is the place for
 cleanup — it runs on completion, on cancel, on teardown and on failure alike. A throw in the body

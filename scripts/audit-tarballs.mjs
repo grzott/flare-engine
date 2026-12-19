@@ -19,7 +19,8 @@
  * 0.1.0-0.2.1 tarballs stay MIT by design (immutable) — recorded, never flagged.
  *
  * Targets: every non-private scoped `@flare-engine/*` package (42 since the
- * scaffolder became `@flare-engine/create`, first published at 0.4.0).
+ * scaffolder became `@flare-engine/create`, first published at 0.4.0; 43 with
+ * `ui-fx`, first published at 0.5.0).
  * Absent-at-version is expected (only 36 packages existed at 0.1.0) — recorded
  * n/a, never a failure.
  *

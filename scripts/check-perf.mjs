@@ -25,7 +25,7 @@
  *
  * Usage:
  *   bun scripts/check-perf.mjs                  # counters + review guard (~2 s)
- *   bun scripts/check-perf.mjs --bytes          # + pack all 41 packages (~60 s)
+ *   bun scripts/check-perf.mjs --bytes          # + pack all 43 packages (~60 s)
  *   bun scripts/check-perf.mjs --write          # record measured counters
  *   bun scripts/check-perf.mjs --write --bytes  # + create/tighten ceilings
  *

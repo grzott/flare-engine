@@ -8,7 +8,7 @@
 
 Flare is a modular, TypeScript-first 2D engine for React Native + Web — animation, gamification, interactive UI, and games — built on `@shopify/react-native-skia` (native) and CanvasKit WASM (web). The architecture is organized into layered packages; the dependency rule is stated once in [AGENTS.md](../../AGENTS.md) and enforced by `scripts/check-deps-tiers.mjs`.
 
-The engine grew in phases — a foundational core (Layers 0–4), then the OSS-launch horizontals (Layers 2.5 and 3.5, tooling, Tier-2 stubs), then extraction work that lifted proven, genre-agnostic game logic back into the engine (`iap-revenuecat`, `ui-shop`, `haptics`, `devtools`, `render-web`, `simulation`, `progression`, `shapes`, `dynamics`). The repository now holds **42 scoped `@flare-engine/*` packages**, the `@flare-engine/create` scaffolder included.
+The engine grew in phases — a foundational core (Layers 0–4), then the OSS-launch horizontals (Layers 2.5 and 3.5, tooling, Tier-2 stubs), then extraction work that lifted proven, genre-agnostic game logic back into the engine (`iap-revenuecat`, `ui-shop`, `haptics`, `devtools`, `render-web`, `simulation`, `progression`, `shapes`, `dynamics`). The repository now holds **43 scoped `@flare-engine/*` packages**, the `@flare-engine/create` scaffolder included.
 
 ---
 
@@ -167,7 +167,7 @@ Note: the diagram groups packages by their `LAYER_MAP` tier (`scripts/check-deps
 | -------------------------- | -------------------------------------------------------------------------------- | ----------- |
 | `@flare-engine/react`      | `<GameView>`, `useGame()`, `useEntity()`, `<VirtualJoystick>`, `<VirtualButton>` | < 10KB      |
 | `@flare-engine/render-web` | Web analog of `react`; composes `render` + `postfx` via CanvasKit (`loadCanvasKit`, `createWebSurface`, `createWebSkiaModule`, `createPostFxSurface`) | < 12KB |
-| `@flare-engine/ui-fx`      | Animated RN/RNW/DOM component wrappers (private, unpublished; see [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md)) | —           |
+| `@flare-engine/ui-fx`      | Animated RN/RNW/DOM component wrappers (Beta; see [ui-fx-2026-11.md](../plans/ui-fx-2026-11.md)) | —           |
 | `@flare-engine/engine`     | `createGame()` convenience, curated re-exports (see api-specs § engine)          | < 2KB       |
 
 ---
@@ -230,10 +230,11 @@ changes, both guarded against redundant sets.
 
 > **The engine does not use `useRSXformBuffer`, and never has.** Earlier revisions
 > of this document said the retained path computed "transforms via `useRSXformBuffer`
-> worklet on UI thread". That call does not appear in any of the 42 scoped packages,
-> and transforms are computed on the JS thread in `ctx.batch.flush(bridge.drawAtlas, …)`.
-> `useRSXformBuffer` is a real *Skia* API — see `ecosystem.md` — but it is a
-> capability Flare has not adopted, not a description of this render path.
+> worklet on UI thread". No package on this render path makes that call, and
+> transforms are computed on the JS thread in `ctx.batch.flush(bridge.drawAtlas, …)`.
+> `useRSXformBuffer` is a real *Skia* API — see `ecosystem.md`. The one package that
+> calls it is `@flare-engine/ui-fx`, for the sprite pool of its own native overlay,
+> which is not this render path.
 >
 > Corrected 2026-09-08 at HEAD `7f32ad4`. **Worklets themselves are no longer absent:**
 > the native capture above is a genuine UI-thread worklet, landed in Arc XR. If this
@@ -360,7 +361,7 @@ Capabilities that appear in older design sketches but are **not shipping** in th
 | Aspect        | Choice                                | Alternative considered  | Why chosen                                                   |
 | ------------- | ------------------------------------- | ----------------------- | ------------------------------------------------------------ |
 | Runtime + PM  | **Bun**                               | Node + pnpm             | Faster install/test, built-in test runner, TypeScript-native |
-| Monorepo      | **Turborepo**                         | Nx, Bun workspaces only | Simple, fast, works with Bun; 42 packages need orchestration |
+| Monorepo      | **Turborepo**                         | Nx, Bun workspaces only | Simple, fast, works with Bun; 43 packages need orchestration |
 | Lint + Format | **Biome**                             | ESLint + Prettier       | Single Rust binary, ~100× faster, lint + format in one tool  |
 | Commits       | **Conventional Commits** (commitlint) | No enforcement          | Clean changelogs, semantic-versioning automation             |
 | Versioning    | **Changesets** (SemVer)               | semantic-release        | Manual control over coordinated multi-package releases       |

@@ -6,9 +6,9 @@
  * covered by a changeset?" — coverage, never level. Nothing else in the repo
  * reads `major`/`minor`/`patch` at all. Combined with `fixed:
  * [["@flare-engine/*"]]` in `.changeset/config.json`, that
- * means **one word in one markdown frontmatter moves all 42 packages**:
+ * means **one word in one markdown frontmatter moves all 43 packages**:
  *
- *   - a stray `minor` opens the next `0.x` line across all 42 packages;
+ *   - a stray `minor` opens the next `0.x` line across all 43 packages;
  *   - a stray `major` publishes `1.0.0` across the whole scope, and npm does not
  *     take publishes back.
  *

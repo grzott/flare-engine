@@ -1,6 +1,6 @@
 # Flare Engine — Technology Dependencies
 
-> Last updated: 2026-11-26
+> Last updated: 2026-12-19
 
 ---
 
@@ -9,28 +9,40 @@
 ### Declared peers
 
 Every peer a published `@flare-engine/*` manifest declares, read from `peerDependencies` and
-`peerDependenciesMeta` on 2026-11-26. The manifests are the source of truth, and
+`peerDependenciesMeta` on 2026-12-19. The manifests are the source of truth, and
 `bun run check:peers` fails when a package omits a peer that one of its dependencies requires. A
-peer that is required by one package and optional in another has one row for each. Package names
+peer that is required by one package and optional in another, or that packages declare with
+different ranges, has one row for each. Package names
 in the last column drop the `@flare-engine/` scope.
 
 | Peer                             | Range      | Optional | Role in Flare                                 | Declared by                                                                                                          |
 | -------------------------------- | ---------- | -------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `react`                          | `>=19.0.0` | no       | Components, hooks and provider contexts       | `achievements`, `analytics`, `devtools`, `engine`, `errors`, `haptics`, `iap`, `leaderboards`, `react`, `ui`, `ui-shop` |
+| `react`                          | `>=19.0.0` | no       | Components, hooks and provider contexts       | `achievements`, `analytics`, `devtools`, `engine`, `errors`, `haptics`, `iap`, `leaderboards`, `react`, `ui`, `ui-fx`, `ui-shop` |
 | `react-native`                   | `>=0.79.0` | no       | Native host                                   | `devtools`, `engine`, `iap-revenuecat`, `react`, `ui`, `ui-shop`                                                     |
+| `react-native`                   | `>=0.86.0` | yes      | Same; the `.` entry of `ui-fx`                | `ui-fx`                                                                                                              |
+| `react-dom`                      | `>=19.0.0` | yes      | React DOM host                                | `ui-fx`                                                                                                              |
 | `@shopify/react-native-skia`     | `>=2.0.0`  | no       | GPU rendering, Atlas API, Canvas              | `engine`, `react`                                                                                                    |
 | `@shopify/react-native-skia`     | `>=2.0.0`  | yes      | Same; optional for these packages             | `postfx`, `shapes`                                                                                                   |
+| `@shopify/react-native-skia`     | `>=2.14.0` | yes      | Same; native snapshot effects                 | `ui-fx`                                                                                                              |
 | `react-native-reanimated`        | `>=4.1.0`  | no       | UI-thread animation runtime (ADR-0012 row 11) | `engine`, `react`                                                                                                    |
+| `react-native-reanimated`        | `>=4.7.0`  | yes      | Same                                          | `ui-fx`                                                                                                              |
 | `react-native-worklets`          | `>=0.7.0`  | no       | Native scene-capture dispatch (ADR-0002)      | `engine`, `react`                                                                                                    |
+| `react-native-worklets`          | `>=0.13.0` | yes      | Animation worklets                            | `ui-fx`                                                                                                              |
 | `react-native-safe-area-context` | `>=4.0.0`  | no       | Safe-area insets                              | `engine`, `react`                                                                                                    |
+| `react-native-safe-area-context` | `>=4.0.0`  | yes      | Same; toasts on native                        | `ui-fx`                                                                                                              |
 | `react-native-web`               | `>=0.20.0` | yes      | React Native on the web                       | `react`                                                                                                              |
-| `canvaskit-wasm`                 | `>=0.40.0` | yes      | Skia CanvasKit-WASM backend for the web       | `react`, `render-web`                                                                                                |
+| `canvaskit-wasm`                 | `>=0.40.0` | yes      | Skia CanvasKit-WASM backend for the web       | `react`, `render-web`, `ui-fx`                                                                                       |
 | `react-native-audio-api`         | `>=0.3.0`  | yes      | Native C++ audio engine (Software Mansion)    | `audio`, `engine`                                                                                                    |
 | `@sentry/react-native`           | `>=5.0.0`  | yes      | Sentry error reporter                         | `errors`                                                                                                             |
 | `react-native-purchases`         | `>=8.0.0`  | no       | RevenueCat SDK                                | `iap-revenuecat`                                                                                                     |
+| `modern-screenshot`              | `*`        | yes      | Element capture for web snapshot effects      | `ui-fx`                                                                                                              |
+| `expo-modules-core`              | `>=58.0.0` | yes      | Links the Android display-mode module         | `ui-fx`                                                                                                              |
+| `@shopify/flash-list`            | `>=2.0.1`  | yes      | Animated rows in FlashList                    | `ui-fx`                                                                                                              |
+| `@legendapp/list`                | `>=3.7.2`  | yes      | Animated rows in Legend List                  | `ui-fx`                                                                                                              |
 
-`@flare-engine/ui-fx` is not published yet (`"private": true`), so its peers are not in this table.
-It declares higher floors of its own; read `packages/ui-fx/package.json`.
+`@flare-engine/ui-fx` has higher floors than the rest of the engine, so an app that uses both needs
+the higher ones. Which of its entries needs which peer is in
+[its README](../../packages/ui-fx/README.md#peer-dependencies).
 
 ### Phase 11 additions
 

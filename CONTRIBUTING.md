@@ -84,7 +84,7 @@ agents; the architecture, the decisions, the verification and the review are the
    bun changeset
    ```
    Pick `patch` unless you have an accepted ADR. Versioning is lockstep, so a `minor` or `major`
-   moves all 42 packages at once — `bun run check:bump` refuses an above-patch changeset that does
+   moves all 43 packages at once — `bun run check:bump` refuses an above-patch changeset that does
    not cite an `ADR-NNNN` from `docs/design/` with `Status: Accepted`. If you believe your change
    warrants one, propose the ADR in the PR rather than raising the level and waiting for the gate
    to stop you. See [`docs/design/adr-0000-template.md`](docs/design/adr-0000-template.md).
@@ -106,7 +106,7 @@ ranges is part of every minor release.
 
 ## Project Layout
 
-- [packages/](packages/) — the 42 `@flare-engine/*` packages, the `@flare-engine/create` scaffolder included. See [README.md](README.md#packages) for the layer map.
+- [packages/](packages/) — the 43 `@flare-engine/*` packages, the `@flare-engine/create` scaffolder included. See [README.md](README.md#packages) for the layer map.
 - Pan Tvardowski — private, unreleased Expo game (alpha) in its own repo; device-verified end-to-end consumer of `@flare-engine/*` from npm.
 - [apps/bench-dashboard/](apps/bench-dashboard/) — Next.js visualizer for benchmark results.
 - [benchmarks/](benchmarks/) — perf harness.

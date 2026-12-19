@@ -15,6 +15,7 @@ changed in a given package, and it is not duplicated here.
 
 | Version | Date | Scoped packages | Summary |
 | --- | --- | --- | --- |
+| [0.5.0](#050) | 2026-12-20 | 43 | Twelve breaking changes, `ui-fx` as Beta, no cap on ECS component types, audio control while a sound plays |
 | [0.4.19](#0419) | 2026-11-26 | 42 | Sprite shader effects show, a faster crowded broadphase, pixel-mask collision, the 0.5.0 announcements |
 | [0.4.18](#0418) | 2026-11-25 | 42 | `findPathJPS` follows `findPath`'s corner rule; corrected `GameView` `opaque` and `./headless` install advice |
 | [0.4.17](#0417) | 2026-11-23 | 42 | Frame-rate-independent camera shake, a live `GameView` pixel ratio, CanvasKit-assignable types |
@@ -41,6 +42,137 @@ changed in a given package, and it is not duplicated here.
 | [0.1.0](#010) | 2026-06-09 | 36 | First lockstep publish |
 
 ---
+
+## 0.5.0
+
+Twelve breaking changes, one new package, and fixes in most of the others. 28 packages change; the
+other 15 change only their version. Read **Breaking** before you update, then **Fixes that change
+behaviour**. This is the first release with 43 packages.
+
+**Breaking**
+
+Twelve changes, all decided in [ADR-0012](docs/design/adr-0012-0-5-0-breaking-set.md) and announced
+in a 0.4.x patch first. Start with the first table: nothing warns you about those.
+
+*Nothing fails to compile. Check these by hand.*
+
+| Package | What changed | To keep the old behaviour |
+| --- | --- | --- |
+| `ui` | When the focused node unregisters, focus becomes `null`. It used to move to the first node. This includes a focused `Button` that unmounts under a `FocusProvider` with no `manager` (#236). | Pass `createFocusManager({ refocusOnUnregister: true })` to `FocusProvider`'s `manager` prop. |
+| `particles` | `drawParticles` draws each particle in its own colour by default, so an emitter with a non-white `startColor` or `endColor` is now tinted (#426). A custom `flush` or `DrawSurfaceLike` has to read each sprite's colour and opacity from `colors`. | `drawParticles(pool, batch, image, frame, { color: false })` |
+| `render` | `BitmapFont.kernings` has a new key, so that emoji and other glyph ids above 0xFFFF kern correctly (#100). Every pair of glyphs at or below 0xFFFF kerns as before. A map read with the old key finds no pairs, and text draws without kerning. | Use `parseBMFontJSON` and `getKerning`, which need no edit. By hand, replace `first << 16 \| second` with `first * 0x200000 + second`. |
+
+*The compiler points to these.*
+
+| Package | Before | After |
+| --- | --- | --- |
+| `ecs` | `_resetComponentIds()` | Delete the call. A new `World` starts with no component data (#172). |
+| `ecs` | `def.id`, `def.bit` | Use the `ComponentDef` object itself as the key, for example in a `Map` (#173). |
+| `ecs` | `new Query(…)`, `query.matches(…)`, `query.requiredMask`, `query.excludedMask` | `world.query(…)` or `world.queryBuilder()`, and `query.has(entity)` (#173) |
+| `ecs` | `system._worldFn` | `system.worldFn` (#175) |
+| `math` | `springIn`, `springOut`, `springInOut` | `easeInBack`, `easeOutBack`, `easeInOutBack`: the same curves (#176) |
+| `debug` | `new StatsTracker()`, the type `StatsTracker` | `createStatsTracker()`, the type `StatsTrackerHandle` (#177) |
+| `shapes` | `glow: 'friendly'` | `glow: { color: friendlyGlowArgb(), width: 3 }`: the same pixels (#236) |
+| `shapes` | `glow: 'hazard'` | `glow: { color: hazardGlowArgb(), width: 1 }`: one ring instead of two, slightly further out. For the old look, call `applyHazardGlow` before drawing the body (#236). |
+| `audio` | `const node = ctx.createBufferSource()`, where `ctx` is an `AudioContextLike` | `const node = await ctx.createBufferSource()` (#178) |
+
+*The package manager points to this.*
+
+- **`react`, `engine`**: the `react-native-reanimated` peer is now `>=4.1.0`, because 4.0.x does not
+  support the `react-native-worklets` version that Flare asks for (#375). Install 4.1 or newer. The
+  `@flare-engine/create` templates already use 4.7.1.
+
+**Also check your tests**
+
+- An `SFXHandle` that you write yourself needs two new methods, `setRate` and `setVolume` (`audio`,
+  #511).
+- `capture` and `captureAll` of a `createScreenshotScene` settle a few microtasks later (`share`,
+  #973). Await the promise they return instead of counting microtasks.
+
+**What the breaks buy**
+
+- **`ecs`**: the cap of 32 component types is gone.
+- **`render`**: `measureText` and `drawText` read text by code point, so emoji measure, draw and kern.
+- **`audio`**: `SFXPool` and `Music` accept a context whose `createBufferSource()` is asynchronous,
+  as `react-native-audio-api`'s is on the web.
+
+**New**
+
+- **`ui-fx`**: a new package, in **Beta** (#417). It animates an app's own React Native,
+  react-native-web and React DOM components.
+  - **What it has:** enter, exit and press presets, keyed lists, a modal, a toaster and a tooltip.
+    Snapshot effects, such as `shatter` and `dust`, draw on a React Native Skia or CanvasKit overlay.
+  - **Peers:** only `react` is required. Its native floors are higher than the rest of the engine's:
+    `react-native` 0.86, `react-native-reanimated` 4.7, `react-native-worklets` 0.13 and
+    `@shopify/react-native-skia` 2.14.
+  - **On the web:** `./dom` works on server-rendered pages, in the Next.js app router and in Astro
+    islands (#686).
+  - **Not verified yet:** iOS and Safari. Its
+    [README](packages/ui-fx/README.md) says what was run, and where.
+- **`audio`**: a sound can follow a value while it plays, and a stopped track can resume.
+  - `setRate(value, rampSeconds?)` and `setVolume(value, rampSeconds?)` on `SFXHandle` and `Music`
+    (#511).
+  - `PlaySFXOptions.offset`, an `offset` argument of `Music.play`, and `Music.position` (#512).
+- **`share`**: `captureScreenshotAsync` also takes an image whose encoders return a promise, as
+  react-native-skia's do from 3.9.0 (#834). `captureScreenshot` still works and is `@deprecated`.
+
+**Fixes that change behaviour**
+
+- **`core`**
+  - A coroutine whose body throws ends `failed`, with the thrown value in `error`. The throw no
+    longer escapes `CoroutineManager.update()` or `start()`, so check `handle.failed` instead of
+    catching it.
+  - Numeric waits no longer add up to too long: the time a frame runs past one wait comes off the
+    next (#598). A loop of `yield 1 / 30` that should take 10 s took 12.5 s at 120 Hz.
+- **`events`**: `Signal.clear()` and `EventEmitter.removeAll()` called during an emit take effect
+  when the outermost emit ends, as `remove` and `off` do.
+- **`input`**: gamepad axes are clamped to `[-1, 1]`, also after a remap `scale` above 1. A new press
+  no longer adds the jump from the last position to `Pointer.delta`.
+- **`particles`**: an explicit `0` in `speedMax`, `lifetimeMax` or `angularVelocityMax` is the other
+  end of the range. It was read as unset. An emitter that sets one draws differently.
+- **`postfx`**: `globalIntensity` also scales the scanlines of a `composite` effect.
+- **`simulation`**: `ScalarField.localMean` averages a disc of cells, as documented, and no longer the
+  square around it.
+- **`storage`**: `s.number()` rejects `Infinity`, which JSON cannot hold. `DocumentStore.load()`
+  returns its first-run document when writing it fails, where it used to reject.
+- **`errors`**: `installGlobalErrorCapture` keeps the first errors when its buffer is full, not the
+  last, so the error that started a boot loop is reported.
+- **`iap`**: `canAccessContent` treats an empty `requiresEntitlement` as locked.
+- **`localization`**: `pluralCategory` returns `many` for whole millions in `fr`, `es`, `it`, `pt` and
+  `pt-PT`.
+- **`assets`**: `decodeImage` returns `null` when Skia throws, as documented.
+- **`render-web`**: `loadCanvasKit` rejects when the server answers with a status that is not 2xx, and
+  names the URL and the status.
+- **`ui`**: a focused node that unregisters gets its `onBlur`. `next()` and `prev()` step from a
+  focused node that was disabled, where they used to go to the first node.
+- **`shapes`**: `hazardGlowArgb()` returns an unsigned number. The painted colour is the same.
+- **`cli`**: `flare pack-atlas` rejects a `--padding` or `--max-size` that is not a whole number.
+
+**Other fixes**
+
+- **`core`**: `AppLifecycle.foreground()` no longer resumes a loop that the game paused itself. A
+  `Clock` timer is ticked at most once per `update`.
+- **`ecs`**: queries stay correct when an `onEntityAdded` or `onEntityRemoved` handler changes the
+  same entity (#762), or creates a query that adds a component type (#770).
+- **`events`**: a handler removed and added again during an emit stays subscribed.
+- **`physics`**: a collider with no width or height that sits on a cell edge is found.
+- **`react`**: `useOverlayFade` and `useCountUp` finish at once when the duration is zero, negative or
+  `NaN`.
+- **`render`**: `Renderer.begin()` before `setCanvas()` no longer leaves the renderer in a frame.
+- **`scene`**: after a rejected `onPreload`, the same scene can be opened again.
+- **`audio`**: a ramp that is cut short ends just before the new value is set (#980).
+- **`ui`**: the `ref` props of `Button`, `Panel` and `Label` typecheck under React Native's generated
+  types, the default from React Native 0.88 (#880).
+- **`share`**: `base64ToBytes` is no longer slow on malformed input.
+- **`debug`**: the FPS line has its separator before the draw calls when entities are hidden.
+- **`errors`**: the `message` of a crash payload is always a string.
+- **`testing`**: `FakeClock` skips a callback that was cancelled in the same `advance()`.
+  `snapshotsEqual` tells an array from an object with the same keys. A second `end()` on a
+  `BenchSession` does nothing.
+- **`create`**: the templates are formatted and linted like the engine. They behave as before.
+
+Corrections to the documentation alone are in the changelogs of `audio`, `events`, `input`, `math`,
+`physics`, `react`, `storage`, `testing` and `ui`.
 
 ## 0.4.19
 

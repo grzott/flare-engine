@@ -206,9 +206,9 @@ export function GameView({
   // Web only: a lost WebGL context leaves the on-screen canvas black for good,
   // so a loss rebuilds both surfaces. Bumping the epoch changes <Canvas>'s key,
   // which remounts it onto a new <canvas> element and context; the capture is
-  // dropped with it because a GPU reset or a sleep loses every context, and the
-  // capture's own canvas is out of reach to listen on. The shared value is
-  // cleared because dispose() releases the image it holds.
+  // dropped with it because a GPU reset or a sleep loses every context. A loss of
+  // the capture's context alone is the surface cache's to repair, with no remount.
+  // The shared value is cleared because dispose() releases the image it holds.
   const containerRef = useRef<ComponentRef<typeof View>>(null);
   const [canvasEpoch, setCanvasEpoch] = useState(0);
   const lossWatch = useMemo(

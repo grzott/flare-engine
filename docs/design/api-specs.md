@@ -430,9 +430,9 @@ there, so the tree stays the plain `<Image>`. Native postfx is unchanged.
 `preventDefault()`) and `webglcontextrestored` on the on-screen `<canvas>`, which it finds with
 `querySelector('canvas')` under its container `View`. At the restore, or on the first frame after a
 loss when no restore has arrived by then, it disposes the scene capture (the next frame builds a new
-offscreen surface) and remounts `<Canvas>` under a new `key`. Only a loss of the on-screen canvas's
-context is detected: the capture surface's canvas is internal to RN-Skia's `MakeOffscreen`, so a
-loss of that context alone is not seen (#605). Native is unchanged.
+offscreen surface) and remounts `<Canvas>` under a new `key`. A loss of only the capture surface's
+context, such as a browser dropping it because the page holds too many, is repaired without a remount:
+the next frame draws into a new offscreen surface. Native is unchanged.
 
 | API                     | Description                                                                                                       |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |

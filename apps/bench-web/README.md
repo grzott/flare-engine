@@ -18,7 +18,8 @@ window with a single run.
   other than `device` (`unauthorized`, `offline`, `no permissions`) are ignored, so an unaccepted RSA
   prompt reads as "no device" up front rather than failing mid-capture.
 - USB debugging enabled and the RSA prompt accepted.
-- Screen unlocked for the whole run (roughly a minute).
+- Screen unlocked and Chrome in front for the whole run: about a minute on a cool phone, longer on
+  a warm one.
 
 **How it connects.** The bench server runs on the host; `adb reverse tcp:<port> tcp:<port>` makes
 `localhost:<port>` on the phone resolve back to it. The driver then attaches to the phone's Chrome
@@ -29,6 +30,20 @@ and hangs indefinitely against retail Chrome here. Because the browser belongs t
 the phone, the driver closes only the page it opened; the CDP session close leaves Chrome running
 with its pid intact (verified on-device). Both adb tunnels are removed on the way out, including
 after a failure.
+
+**The page is touched, and its cores are recorded.** Chrome keeps a page's main thread off the
+phone's fastest cores unless the page is loading or was touched in the last 2 s, and Android lowers
+those cores' clock as the phone warms, long before it reports throttling. Either one moves a row
+without the engine changing. So the driver:
+
+- taps the page once a second, the state a player's touches put it in,
+- holds each scenario back until the page may use the fastest cores and their clock is not capped,
+- stores with each row the cores the page was allowed and the row's median clock cap (`cores`).
+
+`bench:web:promote --lane android` refuses a window in which a row's cores changed, or its clock cap
+fell more than 10% below the cores' top clock. If it refuses for the clock, the phone was too warm:
+let it cool and capture a new window. Do not switch Chrome's feature off to get the fast cores:
+players have it on.
 
 **Provenance comes from the hardware.** `ro.product.model` / `ro.product.device` / `ro.soc.model` /
 `ro.build.version.release` are read via `getprop` at capture time and recorded on every row, so a

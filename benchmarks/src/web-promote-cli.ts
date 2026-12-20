@@ -154,6 +154,7 @@ const rendered = outcome.rows.map((row, i) => ({
   batchMs: (newest[i] as WebPromoteRow).batchMs,
   frameDeltaMs: (newest[i] as WebPromoteRow).frameDeltaMs,
   unit: 'ms' as const,
+  ...(row.cores === undefined ? {} : { cores: row.cores }),
 }));
 
 const out = {

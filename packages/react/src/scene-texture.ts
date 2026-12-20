@@ -1,5 +1,6 @@
 import type { SkImageLike } from '@flare-engine/assets';
 import type { FrameRendererCompiledPass } from '@flare-engine/render';
+import { type ContextLossTarget, createContextLossWatch } from './context-loss.js';
 import type { WebPostFxCompositor } from './web-postfx.js';
 
 /**
@@ -29,8 +30,8 @@ export interface SceneSurfaceModuleLike<TImage = SkImageLike> {
 export interface SceneSurfaceCache<TImage = SkImageLike> {
   /**
    * The surface for this viewport size, allocating only when the size actually
-   * changed. Returns null for a zero-sized viewport, or when Skia refuses the
-   * allocation.
+   * changed or the surface's WebGL context was lost. Returns null for a
+   * zero-sized viewport, or when Skia refuses the allocation.
    */
   acquire(width: number, height: number): SceneSurfaceLike<TImage> | null;
   /** Release the live surface. Safe to call repeatedly. */
@@ -52,6 +53,37 @@ export function releaseSkiaObject(target: unknown): void {
   }
 }
 
+/** The CanvasKit call through which RN-Skia's web `MakeOffscreen` turns its canvas into a context. */
+interface WebGLContextMaker {
+  GetWebGLContext(canvas: ContextLossTarget, ...rest: unknown[]): unknown;
+}
+
+/**
+ * A copy of RN-Skia's web surface factory that reports each canvas its `MakeOffscreen` builds.
+ *
+ * `MakeOffscreen` keeps that canvas in a local and returns only the surface, but passes it to
+ * `this.CanvasKit.GetWebGLContext`. The copy inherits everything and overrides only that field, so
+ * RN-Skia's own factory and the app's CanvasKit stay as they are. A factory without the field comes
+ * back unchanged: its surfaces work, and a loss of their context goes unseen.
+ */
+function reportCanvases<TFactory extends object>(
+  factory: TFactory,
+  onCanvas: (canvas: ContextLossTarget) => void,
+): TFactory {
+  const canvasKit = (factory as { CanvasKit?: Partial<WebGLContextMaker> }).CanvasKit;
+  if (typeof canvasKit?.GetWebGLContext !== 'function') return factory;
+  const maker = canvasKit as WebGLContextMaker;
+  const reporting: WebGLContextMaker = Object.create(maker, {
+    GetWebGLContext: {
+      value: (canvas: ContextLossTarget, ...rest: unknown[]): unknown => {
+        onCanvas(canvas);
+        return maker.GetWebGLContext(canvas, ...rest);
+      },
+    },
+  });
+  return Object.create(factory, { CanvasKit: { value: reporting } });
+}
+
 /**
  * Reuse one offscreen surface across frames instead of allocating per frame.
  *
@@ -62,6 +94,9 @@ export function releaseSkiaObject(target: unknown): void {
  * A per-frame allocation therefore kills the visible canvas within ~16 frames
  * while the game loop keeps running — the app looks alive and paints nothing.
  * Measured and written up in docs/plans/web-target-2026-08.md §12.
+ *
+ * That cap can also take this surface's own context, as can a GPU reset. Everything drawn into it
+ * then reads back blank, so the first `acquire` after a loss builds a new surface (#605).
  */
 export function createSceneSurfaceCache<TImage>(
   Skia: SceneSurfaceModuleLike<TImage>,
@@ -71,21 +106,25 @@ export function createSceneSurfaceCache<TImage>(
   let currentHeight = 0;
 
   const dispose = (): void => {
+    lossWatch.detach();
     if (surface === null) return;
     releaseSkiaObject(surface);
     surface = null;
     currentWidth = 0;
     currentHeight = 0;
   };
+  const lossWatch = createContextLossWatch(dispose);
+  const factory = reportCanvases(Skia.Surface, lossWatch.attach);
 
   return {
     acquire(width: number, height: number): SceneSurfaceLike<TImage> | null {
       if (width <= 0 || height <= 0) return null;
+      lossWatch.flush();
       if (surface !== null && currentWidth === width && currentHeight === height) {
         return surface;
       }
       dispose();
-      const next = Skia.Surface.MakeOffscreen(width, height);
+      const next = factory.MakeOffscreen(width, height);
       if (next === null) return null;
       surface = next;
       currentWidth = width;

@@ -5,7 +5,7 @@ name: fresh-install
 # workspace with bun; this covers what is published. Owner decision 2026-11-12:
 # - fail only on peer problems that name the engine or its critical native peers;
 #   other peer noise is reported as annotations, not failures;
-# - run weekly, on demand, after every publish, and on PRs that change this file.
+# - run weekly, on demand, after every publish, and on PRs that change this file or its wait.
 on:
   schedule:
     - cron: '17 5 * * 1'
@@ -21,6 +21,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/fresh-install.yml
+      - scripts/wait-for-registry.mjs
 
 permissions:
   contents: read
@@ -54,9 +55,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Wait for the registry after a publish
-        if: github.event_name == 'workflow_run'
-        run: sleep 180
+      # After a publish, and on a PR so that a change here is proven before the next release.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_run' || github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      # Pins the scaffolder too: `latest` can still name the release before this one.
+      - name: Wait until npm serves this checkout's versions
+        if: github.event_name == 'workflow_run' || github.event_name == 'pull_request'
+        run: |
+          node scripts/wait-for-registry.mjs
+          echo "CREATE_VERSION=$(node -p 'require("./packages/create/package.json").version')" >> "$GITHUB_ENV"
 
       - name: Scaffold from the registry
         working-directory: ${{ runner.temp }}

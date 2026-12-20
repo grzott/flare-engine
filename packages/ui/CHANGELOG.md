@@ -1,5 +1,70 @@
 # @flare-engine/ui
 
+## 0.5.0
+
+### Minor Changes
+
+- de48b09: **Breaking:** `createFocusManager`'s `refocusOnUnregister` option now defaults to `false`, and
+  `ShapeSpec`'s `glow` no longer takes the `'friendly'` and `'hazard'` strings (#236, ADR-0012 rows
+  7-8). Both were announced in 0.4.19.
+
+  - **ui.** When the focused node unregisters, a manager created without the option clears focus to
+    `null` and notifies subscribers once. Before, it moved focus to the first node in tab order. The
+    next `next()` or `prev()` starts from the first or last node. Nothing fails to compile. A
+    `FocusProvider` given no `manager` creates one with the default, so a focused `Button` that
+    unmounts under it now leaves no control focused.
+  - **shapes.** `glow` is a `GlowSpec` (`{ color, width }`) only, so a spec that passes either string
+    fails to compile. Untyped code that still passes one gets no glow ring from `drawShape` and no glow
+    reach from `shapeBoundsRadius`, `shapeBoundsBox` or `bakeShapeAtlas`; nothing throws.
+    `friendlyGlowArgb`, `hazardGlowArgb`, `applyFriendlyGlow` and `applyHazardGlow` are still
+    exported and draw what they drew.
+
+  **Migration:** pass `createFocusManager({ refocusOnUnregister: true })`, and hand that manager to
+  `FocusProvider`'s `manager` prop, to keep the old focus behaviour. Replace `glow: 'friendly'` with
+  `glow: { color: friendlyGlowArgb(), width: 3 }`: it issues the same draw call with the same paint,
+  and the bounds are the same. Replace `glow: 'hazard'` with
+  `glow: { color: hazardGlowArgb(), width: 1 }`. That one is not identical: it keeps the colour and
+  the 1 px of stroke, but paints one 1 px ring centred 3 px outside the shape's radius where the
+  string painted two 0.5 px rings at 1 px and 2 px. The inner edge moves from 0.75 px to 2.5 px
+  outside the radius, and the bounds helpers widen by 3.5 instead of 2.25, so a baked atlas cell
+  grows. To keep the two rings, call `applyHazardGlow` yourself before drawing the body.
+
+### Patch Changes
+
+- 2610a31: **Fixed:** two `createFocusManager` behaviours.
+
+  - A focused node that unregisters now gets its `onBlur`. `unregister(id)` and the disposer
+    `register` returns used to remove the node without calling it. `onBlur` runs once, before
+    subscribers are notified; with `refocusOnUnregister: true` it runs before the newly focused node's
+    `onFocus`. Unregistering a node that is not focused calls nothing, as before.
+  - `next()` and `prev()` keep their place when the focused node is disabled. A focused node
+    re-registered with `disabled: true` stays focused but leaves the navigation order, and both calls
+    used to move focus to the first enabled node. They now step from the node's place in tab order
+    (`tabIndex`, then registration order): `next()` to the first enabled node after it, `prev()` to
+    the last enabled node before it, wrapping as they do from an enabled node. With no enabled node
+    they clear focus, as before.
+
+- 3ecc6b8: **Docs:** the `LayoutChild.basis` JSDoc said `basis` is ignored when `grow > 0`. It is not:
+  `resolveLayout` sizes a child at `basis` plus its `grow` share of the leftover main-axis space, as
+  CSS flex-grow does. The JSDoc now says so. `resolveLayout` itself is unchanged.
+- 7dcc51b: **Fixed:** the `ref` props of `Button`, `Panel` and `Label` typecheck under React Native's
+  generated types, which React Native 0.88 exports by default and earlier versions ship under the
+  `react-native-strict-api` condition (#880). There `View` and `Text` are function components, so
+  `Ref<View>` and `Ref<Text>` described the component and not the mounted view, and a
+  `useRef<ComponentRef<typeof View>>(null)` given to `Button` or `Panel` failed with TS2322.
+
+  - **ui.** `ButtonProps['ref']` and `PanelProps['ref']` are now `Ref<ComponentRef<typeof View>>`,
+    and `LabelProps['ref']` is `Ref<ComponentRef<typeof Text>>`. Under the default types, where
+    `View` and `Text` are classes, these are the same types as before, so a `RefObject<View | null>`
+    or a `(view: View | null) => void` still passes. Only the types changed; the same ref reaches the
+    same root element.
+  - **react.** No published type changed. `GameView`'s internal container ref is typed the same way,
+    so the package's own source typechecks under the generated types.
+
+  Checked against the generated types of React Native 0.83.6, the version the repo installs, where
+  both packages' `typecheck` now also runs under that condition. React Native 0.88 itself was not
+  installed for this change.
+
 ## 0.4.19
 
 ### Patch Changes

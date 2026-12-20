@@ -1,5 +1,54 @@
 # @flare-engine/core
 
+## 0.5.0
+
+### Patch Changes
+
+- 52cbaf5: **Fixed:** `AppLifecycle.foreground()` resumes the loop once per `background()` that paused it.
+  Previously a second `foreground()` with no `background()` in between resumed the loop again, so a
+  loop the game had paused with `loop.pause()` after returning to the foreground started running
+  again. A `foreground()` that follows a `background()` behaves as before, and `onForeground` still
+  fires on every call.
+- 35ef71d: **Fixed:** a `Clock` timer is ticked at most once per `update`. When a `schedule()` or `repeat()`
+  callback cancelled a timer scheduled earlier than itself, a timer the update had already ticked
+  could be ticked a second time in the same update. A `repeat()` whose own callback did the
+  cancelling lost an extra `dt` and could fire twice; a later-scheduled timer that had not fired yet lost
+  an extra `dt` and could fire early. Timers that cancel nothing, or cancel only later-scheduled
+  timers, behave as before.
+- 119138a: **Fixed:** a coroutine that catches a rejected `yield Promise`, calls its own `handle.cancel()`
+  inside that `catch`, and then throws ends `cancelled` only: `failed` stays `false` and `error` stays
+  `undefined`; the thrown value is dropped. Previously its handle reported `cancelled` and `failed`
+  both `true`, with `error` set to the thrown value. A body that cancels itself and then throws
+  without a rejected Promise involved already ended `cancelled` only.
+
+  **Docs:** the README's Coroutines section now says that a throw in the body ends the coroutine
+  `failed` and does not escape `update()` or `start()`.
+
+- 03ea65d: **Fixed:** a coroutine whose body throws ends `failed`, like one that lets a rejected
+  `yield Promise` propagate: its handle reports `done` and `failed`, and `error` is the thrown value.
+  **The throw no longer escapes `CoroutineManager.update()` or `start()`** — a game that relied on
+  catching it around `update()` must check `handle.failed` instead. Previously the throw escaped
+  `update()`, the coroutines not yet advanced in that update were skipped for that frame, and the
+  next `update()` ended the handle as a clean finish (`failed: false`, `error: undefined`). A body
+  that threw before its first `yield` made `start()` throw and return no handle; `start()` now
+  returns a handle that is already `done` and `failed`.
+- 333fdb0: **Fixed:** consecutive numeric waits in a `CoroutineManager` coroutine add up to the time they asked
+  for. A wait ends on the first frame at or past its deadline, and the time that frame ran over used to
+  be lost, so a loop of `yield 1 / 30` that should take 10 s took 12.5 s at 120 Hz and 10.4 s at
+  144 Hz. The overshoot now comes off a numeric wait yielded right after it. An overshoot at least as
+  long as that next wait is dropped, so one long frame never ends two waits.
+
+  **A loop of numeric waits runs faster on screens where it lagged.** A spawner tuned by feel at 120 Hz
+  spawns at the rate it was written for. A single wait, `yield undefined` and `yield Promise` behave
+  as before.
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/events@0.5.0
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

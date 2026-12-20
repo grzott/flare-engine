@@ -1,5 +1,29 @@
 # @flare-engine/scene
 
+## 0.5.0
+
+### Patch Changes
+
+- bc4e664: **Fixed:** an instant `SceneManager.go()` or a `push()` whose target's `onPreload` rejects still
+  rejects with that error, and now leaves the manager retryable. The target gets `onDestroy` and is
+  dropped, so the next `go()` / `push()` of its name builds a fresh instance and runs `onPreload` →
+  `onInit` → `onEnter`; previously the retry skipped `onPreload` and `onInit`. After a rejected
+  non-overlay `push()` the scene below gets `onEnter()` with no data, balancing the `onExit` the push
+  gave it; previously it stayed exited and the retry exited it a second time. A rejected overlay
+  `push()` gives the scene below no call. An animated `go()` is unchanged.
+- Updated dependencies [a676668]
+- Updated dependencies [6dd0c9d]
+- Updated dependencies [8c4ae4f]
+- Updated dependencies [43f951f]
+- Updated dependencies [737bb89]
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+- Updated dependencies [1d64629]
+- Updated dependencies [cd21f4b]
+  - @flare-engine/ecs@0.5.0
+  - @flare-engine/math@0.5.0
+  - @flare-engine/render@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

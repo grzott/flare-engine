@@ -1,5 +1,22 @@
 # @flare-engine/localization
 
+## 0.5.0
+
+### Patch Changes
+
+- a0a6d82: **Fixed:** `pluralCategory` returns `many` for a whole million in `fr`, `es`, `it`, `pt` and `pt-PT`,
+  as CLDR does ("1 million de joueurs"). It applies when the count is a non-zero integer multiple of
+  1,000,000, of either sign; these locales never returned `many` before, so such a count was `other`.
+  Every other count keeps its category, and `en`, `de`, `nl` and unknown locales are unchanged.
+
+  A message with a `many` branch now renders it for those counts in those locales, through
+  `formatMessage` and `LocalizationManager.t`. A message with no `many` branch still renders `other`.
+  An exact `=1000000` branch still wins over both.
+
+- Updated dependencies [52cbaf5]
+- Updated dependencies [3f40973]
+  - @flare-engine/events@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

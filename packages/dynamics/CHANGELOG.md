@@ -1,5 +1,13 @@
 # @flare-engine/dynamics
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [b84db77]
+- Updated dependencies [05daddc]
+  - @flare-engine/math@0.5.0
+
 ## 0.4.19
 
 ### Patch Changes

@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 type GlueOpts = { locateFile: (file: string) => string; wasmBinary?: Uint8Array };
 type Glue = (opts: GlueOpts) => Promise<unknown>;
@@ -538,24 +535,20 @@ describe('loadCanvasKit stall timer', () => {
 });
 
 describe('loadCanvasKit without a blob: route', () => {
-  it('reads the wasm from the filesystem when fetch is unavailable, and gives the glue the path', async () => {
+  it('leaves a filesystem path to the glue when fetch is unavailable', async () => {
     const { loadCanvasKit } = await freshLoader();
-    const bytes = wasmPattern(2048);
-    const dir = await mkdtemp(join(tmpdir(), 'loader-test-'));
-    const path = join(dir, 'canvaskit.wasm');
-    await writeFile(path, bytes);
+    const path = '/app/node_modules/canvaskit-wasm/bin/full/canvaskit.wasm';
     const { located, binaries } = recordGlue();
+    const fractions: number[] = [];
     globalThis.fetch = undefined as unknown as typeof fetch;
 
-    try {
-      await loadCanvasKit(path);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const kit = await loadCanvasKit(path, (f) => fractions.push(f));
 
-    // The Node-mode glue reads locateFile() with fs.readFileSync, so it must stay a path.
+    // The Node-mode glue reads locateFile() itself, so it gets the path and no bytes.
+    expect(kit as unknown).toBe(FAKE_KIT);
     expect(located).toEqual([path]);
-    expect(binaries).toEqual([bytes]);
+    expect(binaries).toEqual([undefined]);
+    expect(fractions).toEqual([1]);
   });
 
   it('gives the glue the network URL and the downloaded bytes when URL.createObjectURL is missing', async () => {

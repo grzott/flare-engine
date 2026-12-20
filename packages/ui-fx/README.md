@@ -249,9 +249,10 @@ React's own `renderToString` and `hydrateRoot`.
 - **Toasts, tooltips and the content of a modal are not in the server's HTML.** They mount once the
   page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown.
 
-**`./fx` in a Next.js app** needs two lines of configuration. CanvasKit's loader holds a
-`require('fs')` and a `require('path')` for Node, which Turbopack refuses to bundle for a browser.
-Point both at an empty module, `empty.mjs`, that holds `export {};`:
+**`./fx` in a Next.js app** needs a few lines of configuration. CanvasKit's loader holds a
+`require('fs')` and a `require('path')` for Node, which neither Turbopack nor webpack bundles for a
+browser. For Turbopack, the default, point both at an empty module, `empty.mjs`, that holds
+`export {};`:
 
 ```ts no-check
 import type { NextConfig } from 'next';
@@ -265,10 +266,26 @@ const config: NextConfig = {
 export default config;
 ```
 
-Tried on 2026-12-19 with Next.js 16.5.3 and React 19.3.1 in Chromium 159: a `dust` exit drew on the
-overlay and ran to its end, with `canvaskit.wasm` served from `public/`. `next build --webpack` does
-not build `./fx`: it stops on a `node:fs/promises` import in `@flare-engine/render-web`. An app that
-uses `./dom` alone builds with both bundlers, with no configuration.
+For `next build --webpack`, leave both out of the browser's bundle:
+
+```ts no-check
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve.fallback = { ...config.resolve.fallback, fs: false, path: false };
+    }
+    return config;
+  },
+};
+
+export default config;
+```
+
+Tried on 2026-12-20 with Next.js 16.5.3 and React 19.3.1 in Chromium 159, built with each bundler: a
+`dust` exit drew on the overlay and ran to its end, with `canvaskit.wasm` served from `public/`. An
+app that uses `./dom` alone needs no configuration with either.
 
 ## Exit on a conditional render
 

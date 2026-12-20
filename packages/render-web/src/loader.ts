@@ -112,6 +112,8 @@ async function init(
   } catch {
     // CanvasKit's own loader would request the same URL and get the same status.
     if (badStatus !== undefined) throw badStatus;
+    // It also reads a filesystem path under Node, which `fetch` cannot. This module must not do that
+    // itself: webpack stops a browser build on any `node:` import, even one that never runs.
     onProgress?.(1);
     return mod.default({ locateFile: () => wasmUrl });
   }
@@ -119,17 +121,13 @@ async function init(
 
 // canvaskit-wasm ≤0.40 reads `wasmBinary`; 0.41+ ignores it and fetches `locateFile()` itself, so
 // the same bytes are also offered as a Blob URL — either glue then takes the wasm from memory
-// instead of downloading it again. Without `fetch` the bytes came from `node:fs`, and the Node-mode
-// glue reads `locateFile()` with `fs.readFileSync`, which cannot open a `blob:` URL.
+// instead of downloading it again.
 async function initFromBytes(
   initFn: CanvasKitInitFn,
   wasmUrl: string,
   wasmBinary: Uint8Array<ArrayBuffer>,
 ): Promise<CanvasKit> {
-  const canBlob =
-    typeof fetch !== 'undefined' &&
-    typeof Blob !== 'undefined' &&
-    typeof URL.createObjectURL === 'function';
+  const canBlob = typeof Blob !== 'undefined' && typeof URL.createObjectURL === 'function';
   if (!canBlob) return initFn({ locateFile: () => wasmUrl, wasmBinary });
 
   const blobUrl = URL.createObjectURL(new Blob([wasmBinary], { type: 'application/wasm' }));
@@ -146,11 +144,6 @@ async function fetchWithProgress(
   onProgress: ((fraction: number) => void) | undefined,
   options: LoadCanvasKitOptions,
 ): Promise<Uint8Array<ArrayBuffer> | number> {
-  if (typeof fetch === 'undefined') {
-    const fs = await import('node:fs/promises');
-    return new Uint8Array(await fs.readFile(url));
-  }
-
   const stallMs = options.stallMs ?? DEFAULT_STALL_MS;
   const controller = new AbortController();
   let stall: ReturnType<typeof setTimeout> | undefined;

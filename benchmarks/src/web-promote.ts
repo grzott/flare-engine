@@ -323,10 +323,11 @@ function judgeCores(capture: readonly WebPromoteRow[]): string[] {
   const problems: string[] = [];
   for (const { name, cores } of capture) {
     if (cores === undefined) {
-      return [
+      problems.push(
         `capture ${head.capturedAt} does not say which cores it ran on — it was taken before the ` +
           'lane read them, or they could not be read',
-      ];
+      );
+      break;
     }
     if (cores.allowed.length !== 1) {
       problems.push(

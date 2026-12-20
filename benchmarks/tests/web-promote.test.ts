@@ -535,6 +535,23 @@ describe('aggregateWebRuns — the cores an android row ran on', () => {
     expect(out.ok && out.rows[0]?.cores).toEqual({ ...held, fastCapMhz: 2704 });
   });
 
+  it('names a moved row as well as a later row that does not say its cores', () => {
+    const capture = (minute: number, perRow: readonly WebPromoteRow['cores'][]) =>
+      perRow.map((cores, i) =>
+        row({
+          name: `row ${i}`,
+          p50Ms: 1,
+          capturedAt: `2026-12-20T10:0${minute}:00.000Z`,
+          cores,
+        }),
+      );
+    const moved = { ...held, allowed: ['0-7', '0-5'] };
+    const out = aggregateWebRuns([capture(0, [held, held]), capture(1, [moved, undefined])]);
+    const problems = out.ok ? [] : out.problems;
+    expect(problems.some((p) => p.includes('moved between cores'))).toBe(true);
+    expect(problems.some((p) => p.includes('does not say which cores'))).toBe(true);
+  });
+
   it('refuses a row during which the page was moved between cores', () => {
     const problems = problemsOf([held, { ...held, allowed: ['0-7', '0-5'] }, held]);
     expect(problems).toHaveLength(1);

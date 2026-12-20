@@ -22,6 +22,7 @@ on:
     paths:
       - .github/workflows/fresh-install.yml
       - scripts/wait-for-registry.mjs
+      - scripts/lib/pack.mjs
 
 permissions:
   contents: read
@@ -55,11 +56,11 @@ jobs:
         with:
           node-version: 22
 
-      # After a publish, and on a PR so that a change here is proven before the next release.
+      # After a publish this is the newest commit on main, whose versions are the ones just released.
+      # It runs on a PR too, so that a change to the wiring is proven before the next release.
       - uses: actions/checkout@v7
         if: github.event_name == 'workflow_run' || github.event_name == 'pull_request'
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       # Pins the scaffolder too: `latest` can still name the release before this one.

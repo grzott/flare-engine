@@ -24,7 +24,7 @@ const NPM_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json
 /** Why an install of `pkg` would fail right now, or undefined when it would not. */
 export async function missingReason({ name, version }, fetchFn) {
   try {
-    const page = await fetchFn(`${NPMJS_REGISTRY}${name.replace('/', '%2f')}`, {
+    const page = await fetchFn(`${NPMJS_REGISTRY}${name.replaceAll('/', '%2f')}`, {
       headers: { accept: NPM_ACCEPT },
     });
     if (!page.ok) return `${name} has no page: the registry answers ${page.status}`;

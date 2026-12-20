@@ -413,11 +413,15 @@ export type RenderSuiteProgress = (done: number, total: number, result: Scenario
  * `target` is caller-owned: build it with `createCpuRasterTarget` or `createGpuTarget` and
  * dispose it yourself once this resolves — ownership stays with whoever constructed it, matching
  * how `kit` and `onProgress` are already caller-supplied.
+ *
+ * Each scenario waits for `beforeScenario`, so a caller can hold it back until the machine is in
+ * the state it wants to measure.
  */
 export async function runRenderSuite(
   kit: CanvasKit,
   target: RenderTarget,
   onProgress?: RenderSuiteProgress,
+  beforeScenario?: () => Promise<void>,
 ): Promise<ScenarioResult[]> {
   // One long-lived FrameRenderer shared by every flush scenario, matching how a real game uses
   // it. createFrameRenderer has no dispose/teardown API (packages/render), so instantiating one
@@ -428,11 +432,13 @@ export async function runRenderSuite(
   const total = FLUSH_SCENARIOS.length + SORT_SCENARIOS.length;
 
   for (const scenario of FLUSH_SCENARIOS) {
+    await beforeScenario?.();
     const result = await runFlushScenario(kit, renderer, target, scenario);
     results.push(result);
     onProgress?.(results.length, total, result);
   }
   for (const scenario of SORT_SCENARIOS) {
+    await beforeScenario?.();
     const result = await runSortScenario(scenario);
     results.push(result);
     onProgress?.(results.length, total, result);

@@ -22,17 +22,35 @@
  * `adb reverse tcp:<port> tcp:<port>` so that `http://localhost:<port>` on the phone resolves to the
  * bench server on this machine. This driver only opens the CDP tunnel it needs and removes it again.
  *
+ * It also holds the page in one state for the whole run, and records what the phone did with it: see
+ * `android-cores.mjs`.
+ *
  * Usage: node android-driver.mjs <pageUrl> <configJson> <outFile>
  *   pageUrl:    the bench-web dev server URL as the DEVICE must address it (i.e. via the reverse
  *               tunnel), WITHOUT a `?mode=` query — this script appends `?mode=gpu`, since the
  *               on-device lane is by definition the on-screen WebGL path.
  *   configJson: JSON-encoded { cdpPort, waitTimeoutMs, serial }.
  *   outFile:    path this script writes
- *               `{ results, browserName, browserVersion, rendererString, device }` to on success.
+ *               `{ results, cores, browserName, browserVersion, rendererString, device, thermal }`
+ *               to on success. `cores` has one entry per result.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import {
+  busiestThread,
+  coresPerRow,
+  isReady,
+  parseClusters,
+  parseCoreReadings,
+} from './android-cores.mjs';
+
+/** Chrome allows the fastest cores for 2 s after a tap. */
+const TAP_EVERY_MS = 1_000;
+/** A page this busy for this long is the busiest one open. */
+const IDENTIFY_MS = 500;
+/** How long one scenario may wait for its cores before the phone counts as too warm. */
+const READY_TIMEOUT_MS = 90_000;
 
 /** @typedef {{ name: string, samples: number, p50Ms: number, p95Ms: number, p99Ms: number, opsPerBatch: number, batchMs: number, frameDeltaMs: number }} ScenarioResult */
 /** @typedef {{ cdpPort: number, waitTimeoutMs: number, serial: string }} DriverConfig */
@@ -61,6 +79,86 @@ function readThermal(serial) {
     thermalStatus: statusMatch?.[1] === undefined ? null : Number(statusMatch[1]),
     batteryTempC: tempMatch?.[1] === undefined ? null : Number(tempMatch[1]) / 10,
   };
+}
+
+const CPUFREQ = '/sys/devices/system/cpu/cpufreq';
+
+/**
+ * Reads, ten times a second until `stop`, every core cluster's clock cap and what each page
+ * thread in Chrome is allowed to run on. One shell on the phone does all of it and stamps each
+ * line with the phone's own clock, so neither USB delay nor the two clocks' difference matters.
+ */
+function watchCores(serial) {
+  const clusters = parseClusters(
+    adb(serial, [
+      'shell',
+      `for p in ${CPUFREQ}/policy*; do echo "$(cat $p/related_cpus) max $(cat $p/cpuinfo_max_freq)"; done`,
+    ]),
+  );
+  // `grep` fails when one of Chrome's processes has no page thread, which is normal.
+  const threads = adb(serial, [
+    'shell',
+    'for p in $(pgrep -f com.android.chrome:sandboxed); do grep -l "^CrRendererMain" /proc/$p/task/*/comm 2>/dev/null; done; true',
+  ])
+    .split('\n')
+    .map((path) => path.trim().replace(/\/comm$/, ''))
+    .filter((path) => path !== '');
+  if (threads.length === 0) throw new Error('android-driver: Chrome has no page thread to watch');
+
+  const loop =
+    'while :; do c=; ' +
+    `for p in ${CPUFREQ}/policy*; do read -r m < $p/scaling_max_freq; c="$c,$m"; done; ` +
+    `for t in ${threads.join(' ')}; do a=; ` +
+    'while read -r k v; do case $k in Cpus_allowed_list:) a=$v;; esac; done < $t/status; ' +
+    `read -r s < $t/stat; set -- $s; echo "$EPOCHREALTIME \${c#,} $t $a \${14} \${15}"; done; ` +
+    'sleep 0.1; done 2>/dev/null';
+  const child = spawn('adb', ['-s', serial, 'shell', loop], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const readings = [];
+  let rest = '';
+  child.stdout.on('data', (chunk) => {
+    const text = rest + chunk;
+    const end = text.lastIndexOf('\n') + 1;
+    readings.push(...parseCoreReadings(text.slice(0, end)));
+    rest = text.slice(end);
+  });
+  return { clusters, readings, stop: () => child.kill() };
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** The thread of `page`: the one that works while `page` is kept busy. */
+async function findPageThread(page, watch) {
+  const before = watch.readings.length;
+  await page.evaluate((ms) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+  }, IDENTIFY_MS);
+  await sleep(IDENTIFY_MS);
+  const thread = busiestThread(watch.readings.slice(before));
+  if (thread === null) throw new Error("android-driver: could not tell which thread is the page's");
+  return thread;
+}
+
+/** Resolves once the page's thread may use the fastest cores and they may run at full speed. */
+async function waitUntilReady(thread, watch) {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  const from = watch.readings.length;
+  while (true) {
+    const last = watch.readings.slice(from).findLast((r) => r.thread === thread);
+    if (last !== undefined && isReady(last, watch.clusters)) return;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `android-driver: the phone was not ready within ${READY_TIMEOUT_MS / 1000} s — ` +
+          (last === undefined
+            ? 'nothing was read of the page'
+            : `cores ${last.allowed}, clock caps ${last.capsKhz.join(', ')} kHz`) +
+          '.\n  Let it cool down with its screen on and Chrome in front, then run again.',
+      );
+    }
+    await sleep(100);
+  }
 }
 
 function getprop(serial, key) {
@@ -99,6 +197,8 @@ async function main() {
 
   let browser;
   let page;
+  let watch;
+  let tapping;
   try {
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`, { timeout: 30_000 });
@@ -126,13 +226,43 @@ async function main() {
     page.on('console', (msg) => console.error(`[page] ${msg.text()}`));
     page.on('pageerror', (err) => console.error(`[page error] ${err.message}`));
 
+    let thread = null;
+    let startMeasuring;
+    const mayMeasure = new Promise((resolve) => {
+      startMeasuring = resolve;
+    });
+    await page.exposeFunction('__benchReady', async () => {
+      // The page asks as soon as CanvasKit is up, which can be before it is watched and tapped.
+      await mayMeasure;
+      thread ??= await findPageThread(page, watch);
+      await waitUntilReady(thread, watch);
+    });
+
     await page.goto(`${url}?mode=gpu`, { waitUntil: 'load', timeout: 60_000 });
+    watch = watchCores(serial);
+    const cdp = await context.newCDPSession(page);
+    const tap = async () => {
+      // Nothing on the page reacts to a touch, wherever this lands.
+      const touchPoints = [{ x: 120, y: 500 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    // A tap that fails costs the page its cores, and the readings then show it.
+    tapping = setInterval(() => tap().catch(() => {}), TAP_EVERY_MS);
+    startMeasuring();
     await page.waitForFunction(() => window.__BENCH_DONE__ === true, undefined, {
       timeout: waitTimeoutMs,
     });
 
     const error = await page.evaluate(() => window.__BENCH_ERROR__ ?? null);
     if (error !== null) throw new Error(`android-driver: bench failed in-page: ${error}`);
+
+    const spans = await page.evaluate(() => window.__BENCH_SPANS__);
+    const cores = coresPerRow({
+      readings: watch.readings.filter((r) => r.thread === thread),
+      clusters: watch.clusters,
+      spans,
+    });
 
     /** @type {ScenarioResult[]} */
     const results = await page.evaluate(() => window.__BENCH_RESULTS__);
@@ -160,6 +290,7 @@ async function main() {
       outFile,
       JSON.stringify({
         results,
+        cores,
         browserName: 'chrome-android',
         browserVersion: version,
         rendererString,
@@ -175,6 +306,8 @@ async function main() {
     );
     console.error(`[android] renderer: ${rendererString}`);
   } finally {
+    clearInterval(tapping);
+    watch?.stop();
     // Close only what this script opened, then drop the CDP session. Verified on-device that this
     // leaves the owner's Chrome running with its pid intact and their tabs untouched.
     if (page !== undefined) await page.close().catch(() => {});

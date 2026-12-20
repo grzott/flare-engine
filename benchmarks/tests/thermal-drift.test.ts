@@ -41,6 +41,7 @@ const row = (
       batteryTempCBefore: overrides.before === undefined ? 25 : overrides.before,
       batteryTempCAfter: overrides.after === undefined ? 25 : overrides.after,
     },
+    cores: { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 },
     ...overrides,
   }) as unknown as WebPromoteRow;
 

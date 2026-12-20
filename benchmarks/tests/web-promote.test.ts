@@ -27,6 +27,7 @@ function row(over: Partial<WebPromoteRow> & { name: string; p50Ms: number }): We
     rendererString: 'ANGLE (ARM, Mali-G710, OpenGL ES 3.2)',
     device: { model: 'Pixel 7' },
     thermal: { statusBefore: 0, statusAfter: 0 },
+    cores: { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 },
     ...over,
   };
 }
@@ -510,5 +511,94 @@ describe('aggregateWebRuns — recency against the published baseline', () => {
     expect(aggregateWebRuns(windowOf([1.0, 1.0, 1.0]), { baselineGeneratedAt: null }).ok).toBe(
       true,
     );
+  });
+});
+
+describe('aggregateWebRuns — the cores an android row ran on', () => {
+  const held = { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 };
+  const window = (cores: readonly WebPromoteRow['cores'][]) =>
+    cores.map((c, i) => [
+      row({
+        name: 'render.flush 1000',
+        p50Ms: 1,
+        capturedAt: `2026-12-20T10:0${i}:00.000Z`,
+        cores: c,
+      }),
+    ]);
+  const problemsOf = (cores: readonly WebPromoteRow['cores'][]) => {
+    const out = aggregateWebRuns(window(cores));
+    return out.ok ? [] : out.problems;
+  };
+
+  it('publishes the cores with the row, at the lowest clock cap of the window', () => {
+    const out = aggregateWebRuns(window([held, { ...held, fastCapMhz: 2704 }, held]));
+    expect(out.ok && out.rows[0]?.cores).toEqual({ ...held, fastCapMhz: 2704 });
+  });
+
+  it('refuses a window kept off the fastest cores in every capture, though nothing changed', () => {
+    const slow = { ...held, allowed: ['0-5'], keptFastest: false };
+    const problems = problemsOf([slow, slow]);
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('was kept off the fastest cores (0-5)');
+  });
+
+  it('names a moved row even when a row before it does not say its cores', () => {
+    const capture = (minute: number, perRow: readonly WebPromoteRow['cores'][]) =>
+      perRow.map((cores, i) =>
+        row({
+          name: `row ${i}`,
+          p50Ms: 1,
+          capturedAt: `2026-12-20T10:0${minute}:00.000Z`,
+          cores,
+        }),
+      );
+    const moved = { ...held, allowed: ['0-7', '0-5'] };
+    const out = aggregateWebRuns([
+      capture(0, [held, held, held]),
+      capture(1, [undefined, moved, undefined]),
+    ]);
+    const problems = out.ok ? [] : out.problems;
+    expect(problems.some((p) => p.includes('moved between cores'))).toBe(true);
+    expect(problems.filter((p) => p.includes('does not say which cores'))).toHaveLength(1);
+  });
+
+  it('refuses a row during which the page was moved between cores', () => {
+    const problems = problemsOf([held, { ...held, allowed: ['0-7', '0-5'] }, held]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('2026-12-20T10:01:00.000Z');
+    expect(problems[0]).toContain('(0-7, then 0-5)');
+  });
+
+  it('refuses a row whose fastest cores were held more than 10% below their top clock', () => {
+    expect(problemsOf([held, { ...held, fastCapMhz: 2565 }])).toEqual([]);
+    const problems = problemsOf([held, { ...held, fastCapMhz: 2507 }]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('2507 of 2850 MHz');
+  });
+
+  it('refuses a window whose captures each held, but on different cores', () => {
+    const problems = problemsOf([held, { ...held, allowed: ['4-7'] }]);
+    expect(problems).toEqual(['"render.flush 1000": captures ran on different cores (0-7 | 4-7)']);
+  });
+
+  it('refuses a capture that does not say, as every one before 2026-12-20', () => {
+    const problems = problemsOf([held, undefined]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('does not say which cores it ran on');
+  });
+
+  it('asks nothing of the desktop lanes, which have no thermal record either', () => {
+    const desktop = [1, 1.01].map((p50Ms, i) => [
+      row({
+        name: 'render.flush 1000',
+        p50Ms,
+        capturedAt: `2026-12-20T10:0${i}:00.000Z`,
+        thermal: undefined,
+        cores: undefined,
+      }),
+    ]);
+    const out = aggregateWebRuns(desktop);
+    expect(out.ok).toBe(true);
+    expect(out.ok && 'cores' in (out.rows[0] ?? {})).toBe(false);
   });
 });

@@ -23,6 +23,11 @@ declare global {
      *  by `scripts/browser-driver.mjs` as the GPU record's provenance. A GPU number without the
      *  GPU named is not reproducible. */
     __BENCH_RENDERER__?: string;
+    /** When each scenario ran, by this device's clock, in `RENDER_SCENARIO_NAMES` order. Read by
+     *  `scripts/android-driver.mjs`, which knows what the phone's cores did at those times. */
+    __BENCH_SPANS__?: readonly { readonly startedAt: number; readonly endedAt: number }[];
+    /** Installed by `scripts/android-driver.mjs` alone: resolves once the phone may measure. */
+    __benchReady?: () => Promise<void>;
   }
 }
 
@@ -91,17 +96,31 @@ async function main(): Promise<void> {
   tableEl.hidden = false;
   setStatus(`running ${RENDER_SCENARIO_NAMES.length} render scenarios (${mode})…`);
   window.__BENCH_PARTIAL__ = [];
+  window.__BENCH_SPANS__ = [];
+  let startedAt = 0;
 
   try {
-    const results = await runRenderSuite(kit, target, (done, total, result) => {
-      renderRow(result);
-      window.__BENCH_PARTIAL__ = [...(window.__BENCH_PARTIAL__ ?? []), result];
-      setStatus(`running render scenarios… ${done}/${total}`);
-      // One line per scenario, forwarded to the driver's stderr via the `console` listener in
-      // browser-driver.mjs — lets an external run distinguish "still working" from "hung" without
-      // waiting for the full multi-minute suite to finish.
-      console.log(`[bench] ${done}/${total} ${result.name} p50=${result.p50Ms.toFixed(3)}ms`);
-    });
+    const results = await runRenderSuite(
+      kit,
+      target,
+      (done, total, result) => {
+        window.__BENCH_SPANS__ = [
+          ...(window.__BENCH_SPANS__ ?? []),
+          { startedAt, endedAt: Date.now() },
+        ];
+        renderRow(result);
+        window.__BENCH_PARTIAL__ = [...(window.__BENCH_PARTIAL__ ?? []), result];
+        setStatus(`running render scenarios… ${done}/${total}`);
+        // One line per scenario, forwarded to the driver's stderr via the `console` listener in
+        // browser-driver.mjs — lets an external run distinguish "still working" from "hung" without
+        // waiting for the full multi-minute suite to finish.
+        console.log(`[bench] ${done}/${total} ${result.name} p50=${result.p50Ms.toFixed(3)}ms`);
+      },
+      async () => {
+        await window.__benchReady?.();
+        startedAt = Date.now();
+      },
+    );
 
     window.__BENCH_RESULTS__ = results;
     window.__BENCH_DONE__ = true;

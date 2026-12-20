@@ -35,6 +35,7 @@ import { dirname, resolve } from 'node:path';
 import { readAffinity } from '@flare-engine/benchmarks/affinity';
 import { readPowerScheme } from '@flare-engine/benchmarks/power';
 import type { ScenarioResult } from '../src/runner.js';
+import type { RowCores } from './android-cores.mjs';
 import type { NetworkProfile, PayloadByte } from './payload.js';
 
 /** `web-cpu-raster` = the offscreen `CanvasKit.MakeSurface` lane (no `<canvas>`/WebGL, CPU-backed
@@ -108,6 +109,8 @@ export type RenderHistoryRecord = Provenance & {
   /** Median rAF delta across a batch: the frame-budget diagnostic, never the timing source. */
   readonly frameDeltaMs: number;
   readonly unit: 'ms';
+  /** Present only on `web-android-gpu` records, and on those since the lane taps the page. */
+  readonly cores?: RowCores;
 };
 
 export type PayloadHistoryRecord = Provenance & {
@@ -216,11 +219,16 @@ export function buildProvenance(input: {
   return { ...input };
 }
 
+/** `cores`, on the android lane, has one entry per result. */
 export function toRenderRecords(
   results: readonly ScenarioResult[],
   p: Provenance,
+  cores?: readonly RowCores[],
 ): RenderHistoryRecord[] {
-  return results.map((r) => ({
+  if (cores !== undefined && cores.length !== results.length) {
+    throw new Error(`bench-web: ${cores.length} core records for ${results.length} results`);
+  }
+  return results.map((r, i) => ({
     ...p,
     kind: 'render',
     name: r.name,
@@ -232,6 +240,7 @@ export function toRenderRecords(
     batchMs: r.batchMs,
     frameDeltaMs: r.frameDeltaMs,
     unit: 'ms',
+    ...(cores === undefined ? {} : { cores: cores[i] }),
   }));
 }
 

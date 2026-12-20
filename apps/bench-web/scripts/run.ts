@@ -11,7 +11,7 @@
  *    duplicate the CPU-raster numbers, not add new ones. Results land in their own files
  *    (`web-gpu.json` / `web-gpu-history.ndjson`), never merged into the CPU-raster series.
  *  - `android`: the render suite in a USB-attached phone's Chrome (`runAndroidMode`; setup in the
- *    README). Two rules hold its window to the PERF-17 protocol, both enforced, neither a hand step:
+ *    README). Three rules hold its window, all enforced, none a hand step:
  *     - **100 s gap.** `capture.ts` refuses to start within `ANDROID_MIN_GAP_S` (100 s) of the
  *       newest `capturedAt` in `web-android-history.ndjson`, printing the seconds left, before the
  *       server or the adb tunnel starts. No override flag on that path; `bench:web:unguarded` runs
@@ -21,6 +21,9 @@
  *       >= 0.6 against run order and the last run >= 5% above the first. It names each with its
  *       values, tau and rise. Calibration: `TREND_SCENARIO_DIVISOR` in
  *       `benchmarks/src/web-promote.ts`.
+ *     - **One set of cores at full speed.** `android-driver.mjs` taps the page once a second and
+ *       holds each scenario back until the page may use the fastest cores and their clock is not
+ *       capped. The promote refuses a row in which either of them moved. Why: `android-cores.mjs`.
  *
  * `chromium.launch()` itself does not happen in this (Bun) process — see
  * `scripts/browser-driver.mjs`'s header for the full why. In short: Playwright's Chromium pipe
@@ -50,6 +53,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import config, { type BenchMode, launchArgsForMode } from '../playwright.config.js';
 import { RENDER_SCENARIO_NAMES, type ScenarioResult } from '../src/runner.js';
+import type { RowCores } from './android-cores.mjs';
 import {
   type AndroidDeviceInfo,
   type AndroidThermal,
@@ -187,6 +191,7 @@ function validateScenarioNames(gotNames: readonly string[]): void {
 }
 
 type AndroidDriverPayload = RenderDriverPayload & {
+  readonly cores: readonly RowCores[];
   readonly device: AndroidDeviceInfo;
   readonly thermal: AndroidThermal;
 };
@@ -286,7 +291,7 @@ async function runAndroidMode(
 
   const capture = buildWebAndroidCapture({
     generated: capturedAt,
-    render: toRenderRecords(render.results, provenance),
+    render: toRenderRecords(render.results, provenance, render.cores),
   });
 
   const outPath = `${import.meta.dir}/../results/web-android-bench.json`;

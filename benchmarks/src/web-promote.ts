@@ -48,6 +48,18 @@ export const MAX_RUN_DEVIATION_PERCENT = 10;
 /** One outlier in a window is absorbed by a median; two are a signal. */
 export const MIN_DEVIANT_RUNS = 2;
 
+/** What `apps/bench-web/scripts/android-cores.mjs` recorded about a row of the android lane. */
+export type WebRowCores = {
+  /** Every list of cores the page's main thread was allowed during the row. One means it held. */
+  readonly allowed: readonly string[];
+  /** Whether every fastest core was allowed all through the row. */
+  readonly keptFastest: boolean;
+  /** The clock cap of the fastest cores: the row's median, and in a folded row the lowest of these. */
+  readonly fastCapMhz: number;
+  /** The top clock of those cores. */
+  readonly fastMaxMhz: number;
+};
+
 export type WebPromoteRow = {
   readonly kind: string;
   readonly name: string;
@@ -76,6 +88,7 @@ export type WebPromoteRow = {
     readonly batteryTempCBefore?: number | null;
     readonly batteryTempCAfter?: number | null;
   };
+  readonly cores?: WebRowCores;
 };
 
 export type WebFoldedRow = {
@@ -88,6 +101,7 @@ export type WebFoldedRow = {
   readonly samples: number;
   readonly opsPerBatch: number;
   readonly runs: number;
+  readonly cores?: WebRowCores;
 };
 
 export type WebAggregateOutcome =
@@ -297,6 +311,59 @@ export function groupCaptures(rows: readonly WebPromoteRow[]): WebPromoteRow[][]
   return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, v]) => v);
 }
 
+/**
+ * Refuses a capture of the android lane in which the phone moved the page between cores, or
+ * slowed the fastest ones, while a row was measured. Neither shows in the throttling status: the
+ * 2026-12-18 window read 29-67% slow with status 0 throughout, because Chrome had taken the page
+ * off the fastest cores.
+ *
+ * The clock may fall by as much as a run may differ from its window, since that is how much it can
+ * then move a row.
+ */
+function judgeCores(capture: readonly WebPromoteRow[]): string[] {
+  const head = capture[0] as WebPromoteRow;
+  const problems: string[] = [];
+  if (capture.some((r) => r.cores === undefined)) {
+    problems.push(
+      `capture ${head.capturedAt} does not say which cores it ran on — it was taken before the ` +
+        'lane read them, or they could not be read',
+    );
+  }
+  for (const { name, cores } of capture) {
+    if (cores === undefined) continue;
+    if (cores.allowed.length !== 1) {
+      problems.push(
+        `capture ${head.capturedAt}, "${name}": the page was moved between cores while it was ` +
+          `measured (${cores.allowed.join(', then ')})`,
+      );
+    } else if (!cores.keptFastest) {
+      problems.push(
+        `capture ${head.capturedAt}, "${name}": the page was kept off the fastest cores ` +
+          `(${cores.allowed[0]})`,
+      );
+    }
+    if (cores.fastCapMhz < cores.fastMaxMhz * (1 - MAX_RUN_DEVIATION_PERCENT / 100)) {
+      problems.push(
+        `capture ${head.capturedAt}, "${name}": the phone held its fastest cores at ` +
+          `${cores.fastCapMhz} of ${cores.fastMaxMhz} MHz`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** The cores of a row across a window whose captures `judgeCores` accepted. */
+function foldCores(name: string, picked: readonly WebPromoteRow[], problems: string[]) {
+  const all = picked.flatMap((r) => r.cores ?? []);
+  const first = all[0];
+  if (first === undefined) return {};
+  const allowed = [...new Set(all.flatMap((c) => c.allowed))];
+  if (allowed.length > 1) {
+    problems.push(`"${name}": captures ran on different cores (${allowed.join(' | ')})`);
+  }
+  return { cores: { ...first, fastCapMhz: Math.min(...all.map((c) => c.fastCapMhz)) } };
+}
+
 function sharedField(
   captures: readonly WebPromoteRow[][],
   field: 'commit' | 'runtime' | 'browserVersion',
@@ -366,6 +433,7 @@ export function aggregateWebRuns(
     const head = c[0] as WebPromoteRow;
     const t = head.thermal;
     if (t === undefined) continue;
+    problems.push(...judgeCores(c));
     if (t.statusBefore === null || t.statusAfter === null) {
       problems.push(
         `capture ${head.capturedAt} has an unreported thermal status — "unrecorded" is not "not throttling"`,
@@ -425,6 +493,7 @@ export function aggregateWebRuns(
       samples: Math.round(median(picked.map((r) => r.samples))),
       opsPerBatch: Math.round(median(picked.map((r) => r.opsPerBatch))),
       runs: picked.length,
+      ...foldCores(name, picked, problems),
     });
   }
 

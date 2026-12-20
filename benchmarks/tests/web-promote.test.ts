@@ -27,7 +27,7 @@ function row(over: Partial<WebPromoteRow> & { name: string; p50Ms: number }): We
     rendererString: 'ANGLE (ARM, Mali-G710, OpenGL ES 3.2)',
     device: { model: 'Pixel 7' },
     thermal: { statusBefore: 0, statusAfter: 0 },
-    cores: { allowed: ['0-7'], fastCapMhz: 2850, fastMaxMhz: 2850 },
+    cores: { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 },
     ...over,
   };
 }
@@ -515,7 +515,7 @@ describe('aggregateWebRuns — recency against the published baseline', () => {
 });
 
 describe('aggregateWebRuns — the cores an android row ran on', () => {
-  const held = { allowed: ['0-7'], fastCapMhz: 2850, fastMaxMhz: 2850 };
+  const held = { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 };
   const window = (cores: readonly WebPromoteRow['cores'][]) =>
     cores.map((c, i) => [
       row({
@@ -535,7 +535,14 @@ describe('aggregateWebRuns — the cores an android row ran on', () => {
     expect(out.ok && out.rows[0]?.cores).toEqual({ ...held, fastCapMhz: 2704 });
   });
 
-  it('names a moved row as well as a later row that does not say its cores', () => {
+  it('refuses a window kept off the fastest cores in every capture, though nothing changed', () => {
+    const slow = { ...held, allowed: ['0-5'], keptFastest: false };
+    const problems = problemsOf([slow, slow]);
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('was kept off the fastest cores (0-5)');
+  });
+
+  it('names a moved row even when a row before it does not say its cores', () => {
     const capture = (minute: number, perRow: readonly WebPromoteRow['cores'][]) =>
       perRow.map((cores, i) =>
         row({
@@ -546,10 +553,13 @@ describe('aggregateWebRuns — the cores an android row ran on', () => {
         }),
       );
     const moved = { ...held, allowed: ['0-7', '0-5'] };
-    const out = aggregateWebRuns([capture(0, [held, held]), capture(1, [moved, undefined])]);
+    const out = aggregateWebRuns([
+      capture(0, [held, held, held]),
+      capture(1, [undefined, moved, undefined]),
+    ]);
     const problems = out.ok ? [] : out.problems;
     expect(problems.some((p) => p.includes('moved between cores'))).toBe(true);
-    expect(problems.some((p) => p.includes('does not say which cores'))).toBe(true);
+    expect(problems.filter((p) => p.includes('does not say which cores'))).toHaveLength(1);
   });
 
   it('refuses a row during which the page was moved between cores', () => {
@@ -567,8 +577,8 @@ describe('aggregateWebRuns — the cores an android row ran on', () => {
   });
 
   it('refuses a window whose captures each held, but on different cores', () => {
-    const problems = problemsOf([held, { ...held, allowed: ['0-5'] }]);
-    expect(problems).toEqual(['"render.flush 1000": captures ran on different cores (0-7 | 0-5)']);
+    const problems = problemsOf([held, { ...held, allowed: ['4-7'] }]);
+    expect(problems).toEqual(['"render.flush 1000": captures ran on different cores (0-7 | 4-7)']);
   });
 
   it('refuses a capture that does not say, as every one before 2026-12-20', () => {

@@ -7,7 +7,7 @@
  *
  *  - On a chip with three kinds of core, Chrome keeps a page's main thread off the fastest ones
  *    unless the page is loading or was touched in the last 2 s (`UsePerformanceHelper`, a remote
- *    trial in Chrome 158 and 159, on by default from 160). On a Pixel 7 that costs a row 30-65%.
+ *    trial in Chrome 158 and 159, on by default from 160). It slowed the 2026-12-18 rows by 29-67%.
  *  - Android lowers the fastest cores' clock cap while a suite runs, from 2.85 to as little as
  *    2.05 GHz on a Pixel 7, while `Thermal Status` still reads 0.
  *
@@ -96,12 +96,16 @@ function fastestIndex(clusters) {
   return clusters.reduce((best, c, i) => (c.maxKhz > clusters[best].maxKhz ? i : best), 0);
 }
 
+function allowsAll(reading, cluster) {
+  const allowed = parseCpuList(reading.allowed);
+  return cluster.cpus.every((cpu) => allowed.includes(cpu));
+}
+
 /** Whether a row may start: the page may use every fastest core, and they may run at full speed. */
 export function isReady(reading, clusters) {
   const fast = fastestIndex(clusters);
-  const allowed = parseCpuList(reading.allowed);
   return (
-    clusters[fast].cpus.every((cpu) => allowed.includes(cpu)) &&
+    allowsAll(reading, clusters[fast]) &&
     reading.capsKhz[fast] >= clusters[fast].maxKhz * READY_CLOCK_SHARE
   );
 }
@@ -124,6 +128,7 @@ export function coresPerRow({ readings, clusters, spans }) {
     }
     return {
       allowed: [...new Set(during.map((r) => r.allowed))],
+      keptFastest: during.every((r) => allowsAll(r, clusters[fast])),
       fastCapMhz: Math.round(caps[caps.length >> 1] / 1000),
       fastMaxMhz: Math.round(clusters[fast].maxKhz / 1000),
     };

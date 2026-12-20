@@ -19,6 +19,8 @@ export type RowSpan = { readonly startedAt: number; readonly endedAt: number };
 export type RowCores = {
   /** Every list of cores the page's main thread was allowed during the row, in order. */
   readonly allowed: readonly string[];
+  /** Whether every fastest core was allowed all through the row. */
+  readonly keptFastest: boolean;
   /** The median clock cap of the fastest cores during the row. */
   readonly fastCapMhz: number;
   /** The top clock of those cores. */

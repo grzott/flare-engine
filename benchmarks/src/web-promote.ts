@@ -52,6 +52,8 @@ export const MIN_DEVIANT_RUNS = 2;
 export type WebRowCores = {
   /** Every list of cores the page's main thread was allowed during the row. One means it held. */
   readonly allowed: readonly string[];
+  /** Whether every fastest core was allowed all through the row. */
+  readonly keptFastest: boolean;
   /** The clock cap of the fastest cores: the row's median, and in a folded row the lowest of these. */
   readonly fastCapMhz: number;
   /** The top clock of those cores. */
@@ -321,18 +323,23 @@ export function groupCaptures(rows: readonly WebPromoteRow[]): WebPromoteRow[][]
 function judgeCores(capture: readonly WebPromoteRow[]): string[] {
   const head = capture[0] as WebPromoteRow;
   const problems: string[] = [];
+  if (capture.some((r) => r.cores === undefined)) {
+    problems.push(
+      `capture ${head.capturedAt} does not say which cores it ran on — it was taken before the ` +
+        'lane read them, or they could not be read',
+    );
+  }
   for (const { name, cores } of capture) {
-    if (cores === undefined) {
-      problems.push(
-        `capture ${head.capturedAt} does not say which cores it ran on — it was taken before the ` +
-          'lane read them, or they could not be read',
-      );
-      break;
-    }
+    if (cores === undefined) continue;
     if (cores.allowed.length !== 1) {
       problems.push(
         `capture ${head.capturedAt}, "${name}": the page was moved between cores while it was ` +
           `measured (${cores.allowed.join(', then ')})`,
+      );
+    } else if (!cores.keptFastest) {
+      problems.push(
+        `capture ${head.capturedAt}, "${name}": the page was kept off the fastest cores ` +
+          `(${cores.allowed[0]})`,
       );
     }
     if (cores.fastCapMhz < cores.fastMaxMhz * (1 - MAX_RUN_DEVIATION_PERCENT / 100)) {

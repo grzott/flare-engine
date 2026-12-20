@@ -116,6 +116,14 @@ describe('coresPerRow', () => {
     readings.push(reading(400, { allowed: '0-5' }));
     const rows = coresPerRow({ readings, clusters: CLUSTERS, spans });
     expect(rows.map((r) => r.allowed)).toEqual([['0-7'], ['0-7', '0-5']]);
+    expect(rows.map((r) => r.keptFastest)).toEqual([true, false]);
+  });
+
+  it('says so when a row held the same cores throughout, but without the fastest', () => {
+    const readings = [0, 100, 300].map((at) => reading(at, { allowed: at < 250 ? '0-5' : '4-7' }));
+    const rows = coresPerRow({ readings, clusters: CLUSTERS, spans });
+    expect(rows.map((r) => r.allowed)).toEqual([['0-5'], ['4-7']]);
+    expect(rows.map((r) => r.keptFastest)).toEqual([false, true]);
   });
 
   it('keeps the cap of most of the row, so a dip counts only when it lasted', () => {
@@ -139,8 +147,8 @@ describe('coresPerRow', () => {
       reading(300),
     ];
     expect(coresPerRow({ readings, clusters: CLUSTERS, spans })).toEqual([
-      { allowed: ['0-7'], fastCapMhz: 2850, fastMaxMhz: 2850 },
-      { allowed: ['0-7'], fastCapMhz: 2850, fastMaxMhz: 2850 },
+      { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 },
+      { allowed: ['0-7'], keptFastest: true, fastCapMhz: 2850, fastMaxMhz: 2850 },
     ]);
   });
 

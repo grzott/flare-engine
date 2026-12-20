@@ -40,10 +40,10 @@ without the engine changing. So the driver:
 - holds each scenario back until the page may use the fastest cores and their clock is not capped,
 - stores with each row the cores the page was allowed and the row's median clock cap (`cores`).
 
-`bench:web:promote --lane android` refuses a window in which a row's cores changed, or its clock cap
-fell more than 10% below the cores' top clock. If it refuses for the clock, the phone was too warm:
-let it cool and capture a new window. Do not switch Chrome's feature off to get the fast cores:
-players have it on.
+`bench:web:promote --lane android` refuses a window in which a row's cores changed or left out the
+fastest ones, or its clock cap fell more than 10% below their top clock. If it refuses for the
+clock, the phone was too warm: let it cool and capture a new window. Do not switch Chrome's feature
+off to get the fast cores: players have it on.
 
 **Provenance comes from the hardware.** `ro.product.model` / `ro.product.device` / `ro.soc.model` /
 `ro.build.version.release` are read via `getprop` at capture time and recorded on every row, so a

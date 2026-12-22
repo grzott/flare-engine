@@ -297,9 +297,9 @@
       "measuredAt": "2026-11-20"
     },
     "@flare-engine/render-web": {
-      "ceiling": 60186,
-      "measured": 54714,
-      "measuredAt": "2026-11-16"
+      "ceiling": 66559,
+      "measured": 60508,
+      "measuredAt": "2026-12-22"
     },
     "@flare-engine/scene": {
       "ceiling": 20074,
@@ -598,6 +598,10 @@
     {
       "date": "2026-12-17",
       "reason": "Issue #834: share ceiling raised 17973 -> 19795 B (measured 17995 x1.1), pending the owner's approval of the PR. capture.ts gains captureScreenshotAsync and the AsyncSkiaImageLike and AsyncCaptureSource types: the same capture as captureScreenshot with each encoder's result awaited, so an encoder may return its value or a promise of it. Both forms end in one shared private helper, captureScreenshot is marked @deprecated, and the README's intro and usage snippet name the async form. Main was not packed in this tree: this change is 22 B over the old ceiling, and how much of the 1656 B above the 16339 B recorded on 2026-11-12 it accounts for is not measured here. packages/share is in no counter scenario and no counter changed. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-22",
+      "reason": "Issue #1025: render-web ceiling raised 60186 -> 66559 B (measured 60508 x1.1), pending the owner's approval of the PR. createWebSurface makes its WebGL context handle, GPU context and on-screen surface in three calls instead of one MakeWebGLCanvasSurface call, releases what it made when a later step fails, and dispose() releases all three. web-surface.ts goes 2661 -> 3501 B raw, comments included, and dist/index.mjs 25560 -> 25952 B raw. The tarball is 322 B over the old ceiling. Main was not packed in this tree, so how much of the 5794 B above the 54714 B recorded on 2026-11-16 is this change and how much the render-web changes merged since is not measured here; the growth of index.mjs puts this change's share at a few hundred bytes. No counter changed. A fix that adds teardown, not a regression."
     }
   ]
 }

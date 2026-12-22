@@ -311,6 +311,9 @@ describe('a run', () => {
     expect(canvas.width).toBe(1000);
     expect(mk.surfaces).toHaveLength(2);
     expect(mk.deletedSurfaces).toBe(1);
+    // The old surface took its context with it: the canvas holds the new one only.
+    expect(mk.liveContexts).toBe(1);
+    expect(mk.liveGrContexts).toBe(1);
     expect(mk.callsOf('drawAtlas')).toHaveLength(2);
   });
 });
@@ -857,6 +860,8 @@ describe('a lost WebGL context', () => {
 
     expect(mk.surfaces).toHaveLength(2);
     expect(mk.deletedSurfaces).toBe(1);
+    expect(mk.liveContexts).toBe(1);
+    expect(mk.liveGrContexts).toBe(1);
     expect(methods(mk).slice(drawn)).toEqual(['clear', 'flush']);
     expect(pendingFrameCount()).toBe(0);
 
@@ -930,6 +935,8 @@ describe('dispose', () => {
     expect(mk.calls).toHaveLength(drawn);
     expect(pendingFrameCount()).toBe(0);
     expect(mk.deletedSurfaces).toBe(1);
+    expect(mk.liveContexts).toBe(0);
+    expect(mk.liveGrContexts).toBe(0);
     expect(mk.deletedPaints).toBe(1);
     expect(mk.images[0]?.deleted).toBe(true);
   });

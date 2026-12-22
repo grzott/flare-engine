@@ -43,9 +43,13 @@ export interface MockKit {
   calls: CallRecord[];
   /** The calls named `method`, in call order. */
   callsOf(method: string): CallRecord[];
-  /** The canvases `MakeWebGLCanvasSurface` was given, one per surface made. */
+  /** The canvas of each on-screen surface made, in the order they were made. */
   surfaces: unknown[];
   deletedSurfaces: number;
+  /** The WebGL context handles made and not deleted yet. */
+  liveContexts: number;
+  /** The GPU contexts made and not deleted yet. */
+  liveGrContexts: number;
   images: MockKitImage[];
   /** The raster surfaces `MakeSurface` made. Their calls are not in `calls`. */
   offscreen: MockOffscreen[];
@@ -54,7 +58,7 @@ export interface MockKit {
   failOffscreen: boolean;
   paints: number;
   deletedPaints: number;
-  /** `MakeWebGLCanvasSurface` returns `null`, as it does without WebGL. */
+  /** `GetWebGLContext` returns no handle, as it does without WebGL. */
   failSurface: boolean;
   /** `MakeImageFromCanvasImageSource` throws this, as it does for a tainted canvas. */
   uploadError: unknown;
@@ -190,6 +194,9 @@ export function makeMockKit(): MockKit {
     } as unknown as Surface;
   };
 
+  /** The canvas each context handle was made for: handle `n` is at index `n - 1`. */
+  const contextCanvases: unknown[] = [];
+
   const kit = {
     MakeSurface: makeOffscreen,
     Path: {
@@ -211,10 +218,33 @@ export function makeMockKit(): MockKit {
     ClipOp: { Difference: { name: 'Difference' }, Intersect: { name: 'Intersect' } },
     FilterMode: { Nearest: { name: 'Nearest' }, Linear: { name: 'Linear' } },
     MipmapMode: { None: { name: 'None' } },
-    MakeWebGLCanvasSurface: (canvas: unknown) => {
-      if (mock.failSurface) return null;
-      mock.surfaces.push(canvas);
+    // What `resolveCanvasKit` knows a loaded CanvasKit by. `createWebSurface` makes its surface
+    // in the three steps below, so nothing may call this.
+    MakeWebGLCanvasSurface: () => {
+      throw new Error('mock-kit: MakeWebGLCanvasSurface was called');
+    },
+    ColorSpace: { SRGB: { name: 'SRGB' } },
+    GetWebGLContext: (canvas: unknown) => {
+      if (mock.failSurface) return 0;
+      const handle = contextCanvases.push(canvas);
+      mock.liveContexts++;
+      return handle;
+    },
+    MakeWebGLContext: (handle: number) => {
+      mock.liveGrContexts++;
+      return {
+        handle,
+        delete: () => {
+          mock.liveGrContexts--;
+        },
+      };
+    },
+    MakeOnScreenGLSurface: (context: { handle: number }) => {
+      mock.surfaces.push(contextCanvases[context.handle - 1]);
       return makeSurface();
+    },
+    deleteContext: () => {
+      mock.liveContexts--;
     },
     MakeImageFromCanvasImageSource: (source: unknown) => {
       if (mock.uploadError !== null) throw mock.uploadError;
@@ -279,6 +309,8 @@ export function makeMockKit(): MockKit {
     callsOf: (method) => calls.filter((call) => call.method === method),
     surfaces: [],
     deletedSurfaces: 0,
+    liveContexts: 0,
+    liveGrContexts: 0,
     images: [],
     offscreen: [],
     paths: [],

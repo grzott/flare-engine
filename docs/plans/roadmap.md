@@ -10,7 +10,7 @@ work itself lives in [GitHub issues](https://github.com/grzott/flare-engine/issu
   every release since `0.4.5` is published from CI with npm provenance, and since `0.4.6` through npm
   Trusted Publishing. Read [CHANGELOG.md](../../CHANGELOG.md) for the current version.
 - **One version line.** The 43 packages move in lockstep (Changesets `fixed`). The `0.5.x` line takes
-  patches; breaking changes wait for the next planned minor, each behind an accepted ADR
+  patches; breaking changes wait for `0.6.0`, the next planned minor, each behind an accepted ADR
   ([versioning-and-announcements.md](versioning-and-announcements.md)).
 - **Architecture.** Layered packages with downward-only dependencies. The tier map lives once, in
   [architecture.md](../design/architecture.md#layer-diagram); the rule is stated in
@@ -37,11 +37,14 @@ work itself lives in [GitHub issues](https://github.com/grzott/flare-engine/issu
 
 | Milestone | What it holds |
 | --- | --- |
-| [0.5.0](https://github.com/grzott/flare-engine/milestone/9) | Published: the breaking changes held back during `0.4.x`, each behind an ADR, and the first release of `@flare-engine/ui-fx` (animated RN, react-native-web and React DOM component wrappers, [plan](ui-fx-2026-11-tasks.md)) as Beta |
+| [0.5.2](https://github.com/grzott/flare-engine/milestone/17) | Defects found in 0.5.0 and 0.5.1, and the two ui-fx issues that block the company page launch |
+| [0.5.3](https://github.com/grzott/flare-engine/milestone/18) | Effects that play as a page scrolls, after the first part of the web effects design |
 | [TypeScript 7](https://github.com/grzott/flare-engine/milestone/14) | The typecheck gates and tooling on the Go-native TypeScript 7 compiler; shipped JS and `.d.ts` stay byte-identical |
-| [0.5.1](https://github.com/grzott/flare-engine/milestone/16) | The first patch after 0.5.0, published |
+| [0.5.4](https://github.com/grzott/flare-engine/milestone/19) | Sand presets, the endless strip and optional light-page colours |
 | [Company page](https://github.com/grzott/flare-engine/milestone/12) | The web effects the owner's company page needs from ui-fx; the page is ui-fx's dogfood |
+| [February patch](https://github.com/grzott/flare-engine/milestone/20) | A `0.5.x` patch with the groundwork for `0.6.0` and the announcements of its breaking changes |
 | [Consumer asks](https://github.com/grzott/flare-engine/milestone/6) | Additive features a named consumer asked for |
+| [0.6.0](https://github.com/grzott/flare-engine/milestone/21) | The breaking changes that settle the `ui-fx` API while it is Beta, under one ADR |
 | [Adoption basics](https://github.com/grzott/flare-engine/milestone/8) | Quickstart, the documentation standard, TSDoc coverage, first issues |
 | [Skia 3 and Graphite](https://github.com/grzott/flare-engine/milestone/15) | Getting ready for react-native-skia 3.x: Graphite measured on the Pixel 7, additive API changes, the ADR; the move itself waits for an Expo SDK that bundles 3.x |
 | [Perf](https://github.com/grzott/flare-engine/milestone/7) | Benchmark suites, device lanes, perf-protocol automation |

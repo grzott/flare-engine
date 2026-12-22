@@ -172,6 +172,24 @@ export async function runServerPage(browser, engine, running) {
     await passes('a modal open from the first render shows', dialog.waitFor({ state: 'visible' }));
     await modal.page.waitForTimeout(SETTLE_MS);
     check('no console error on the modal page', modal.problems.size === 0, list(modal.problems));
+
+    // Without scripts the page stays as the server sent it, as it is until it hydrates. A real
+    // click: Playwright refuses it while another element would receive it.
+    const unhydrated = await browser.newContext({
+      viewport: { width: 900, height: 800 },
+      javaScriptEnabled: false,
+    });
+    opened.push({ context: unhydrated });
+    const plain = await unhydrated.newPage();
+    plain.setDefaultTimeout(ACTION_TIMEOUT_MS);
+    await plain.goto(`${url}/modal`, { timeout: READY_TIMEOUT_MS });
+    const behind = plain.getByTestId('Modal-behind');
+    await passes(
+      'the served modal does not cover the page before it hydrates',
+      behind.click().then(async () => {
+        if (!(await behind.isChecked())) throw new Error('the click did not tick the checkbox');
+      }),
+    );
   } catch (error) {
     check('the run finished', false, String(error));
   } finally {

@@ -292,7 +292,9 @@ React's own `renderToString` and `hydrateRoot`.
 - **An `enter` with a `progress` is applied.** It is the pose for that progress, such as a scroll
   position, and not an entrance.
 - **Toasts, tooltips and the content of a modal are not in the server's HTML.** They mount once the
-  page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown.
+  page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown. A
+  modal that is visible on the server is served as a closed, empty `<dialog>` that does not cover the
+  page, and it opens on hydration.
 
 **`./fx` in a Next.js app** needs a few lines of configuration. CanvasKit's loader holds a
 `require('fs')` and a `require('path')` for Node, which neither Turbopack nor webpack bundles for a

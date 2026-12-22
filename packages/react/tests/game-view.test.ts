@@ -53,6 +53,41 @@ describe('GameView', () => {
     expect(rig.run.loop!._started).toBe(true);
     rig.unmount();
   });
+
+  it('a StrictMode effect re-run keeps one onReady call and one sprite query, and the loop runs', () => {
+    const received: unknown[] = [];
+    rig.mount({
+      onReady: (ctx) => {
+        received.push(ctx);
+      },
+    });
+    expect(rig.run.registeredQueries).toHaveLength(1);
+
+    rig.remountEffects();
+
+    expect(rig.run.constructed.world).toHaveLength(1);
+    expect(received).toHaveLength(1);
+    expect(rig.run.registeredQueries).toHaveLength(1);
+    expect(rig.run.loop!._started).toBe(true);
+    rig.tick();
+    expect(rig.run.renderer!.calls.some((c) => c.op === 'begin')).toBe(true);
+    rig.unmount();
+    expect(rig.run.registeredQueries).toHaveLength(0);
+  });
+
+  it('a new mount after an unmount gets its own onReady call', () => {
+    const received: unknown[] = [];
+    const onReady = (ctx: unknown): void => {
+      received.push(ctx);
+    };
+    rig.mount({ onReady });
+    rig.unmount();
+    rig.mount({ onReady });
+
+    expect(received).toHaveLength(2);
+    expect(received[1]).not.toBe(received[0]);
+    rig.unmount();
+  });
 });
 
 describe('GameView — GameConfig', () => {

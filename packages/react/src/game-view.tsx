@@ -239,6 +239,10 @@ export function GameView({
     const batch = new SpriteBatch();
     return { world, camera, input, audio, assets, scenes, loop, renderer, batch };
   }, []);
+  // React StrictMode runs the mount effect twice on this one context in
+  // development. What onReady adds to the context outlives the effect's cleanup,
+  // so a second call would double it.
+  const readyRef = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentional mount-only
   useEffect(() => {
@@ -350,13 +354,17 @@ export function GameView({
       canvasRef.current?.redraw();
     });
 
-    onReady?.(ctx);
+    if (!readyRef.current) {
+      readyRef.current = true;
+      onReady?.(ctx);
+    }
     ctx.loop.start();
     return () => {
       unsubscribeLate();
       unsubscribePre();
       pdSubscription.remove();
       renderSystem.dispose();
+      ctx.world.removeQuery(spriteQuery);
       captureRef.current?.dispose();
       captureRef.current = null;
       ctx.loop.stop();

@@ -4,6 +4,7 @@ import {
   type AnimatedStyle,
   cancelAnimation,
   Easing,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -209,9 +210,11 @@ export function useNativeLiveDriver(
           return;
         }
         t.value = 0;
+        // What plays under reduced motion was chosen before this call. Left to its default,
+        // Reanimated would follow the system setting and jump the timing to its end.
         t.value = withTiming(
           c.duration,
-          { duration: c.duration * 1000, easing: Easing.linear },
+          { duration: c.duration * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
           (finished) => {
             'worklet';
             scheduleOnRN(settle, id, finished === true);
@@ -221,7 +224,11 @@ export function useNativeLiveDriver(
       reverse() {
         if (state.scrubbed) return;
         // Running `t` back to 0 retraces the poses already shown, whatever the easing.
-        t.value = withTiming(0, { duration: t.value * 1000, easing: Easing.linear });
+        t.value = withTiming(0, {
+          duration: t.value * 1000,
+          easing: Easing.linear,
+          reduceMotion: ReduceMotion.Never,
+        });
         endPlaying(false);
       },
       setPressed(pressed, c) {
@@ -232,6 +239,7 @@ export function useNativeLiveDriver(
         pressT.value = withTiming(pressed ? 1 : 0, {
           duration: state.pressSeconds * 1000,
           easing: Easing.linear,
+          reduceMotion: ReduceMotion.Never,
         });
       },
       hideSync() {},

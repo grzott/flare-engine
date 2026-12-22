@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/scene",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Scene manager, transitions, lifecycle",
   "keywords": ["flare-engine", "scene", "transitions", "react-native", "typescript"],
   "license": "Apache-2.0",
@@ -37,9 +37,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flare-engine/ecs": "^0.5.0",
-    "@flare-engine/math": "^0.5.0",
-    "@flare-engine/render": "^0.5.0"
+    "@flare-engine/ecs": "^0.5.1",
+    "@flare-engine/math": "^0.5.1",
+    "@flare-engine/render": "^0.5.1"
   },
   "engines": {
     "node": ">=20"

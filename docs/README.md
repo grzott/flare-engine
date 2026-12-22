@@ -15,6 +15,11 @@ Entry point for everything under `docs/`. Each subdirectory has a distinct purpo
 
 ## Files
 
+### Top level
+
+- [work-tracking.md](work-tracking.md) — how work is tracked on GitHub issues: labels, status, milestones, issue shape.
+- [documentation-standard.md](documentation-standard.md) — how the documentation is written; a copy of the docs site's master.
+
 ### design/
 
 - [api-specs.md](design/api-specs.md) — **Canonical.** Per-package public API tables. Divergence from code is treated as a spec bug.
@@ -23,6 +28,8 @@ Entry point for everything under `docs/`. Each subdirectory has a distinct purpo
 - [ecosystem.md](design/ecosystem.md) — Competitive landscape: RN gaming, web TS engines, shipped RN games.
 - [native-acceleration.md](design/native-acceleration.md) — Phase-10 strategy for Nitro C++ modules (data-gated, post-Phase-8 benchmarks).
 - [lighting-2-5d.md](design/lighting-2-5d.md) — 2.5D lighting strategy: SkSL RuntimeEffect on the existing Skia stack, not WebGPU.
+- [shape-atlas-and-sprite-colour.md](design/shape-atlas-and-sprite-colour.md) — the shape atlas and how a sprite takes its colour.
+- Architecture decision records: `adr-0001` to `adr-0013`, one file each (`design/adr-NNNN-*.md`), written from [adr-0000-template.md](design/adr-0000-template.md). A breaking change needs an accepted one.
 
 ### plans/
 

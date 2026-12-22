@@ -167,7 +167,7 @@ read the vsync-quantization correction recorded there before citing any earlier 
 | CanvasKit npm             | https://www.npmjs.com/package/canvaskit-wasm                          | 2026-04-07 (v0.41.1) |
 | CanvasKit TypeScript defs | `canvaskit-wasm@0.41.1/types/index.d.ts`                              | 2026-04-07           |
 | Skia CanvasKit overview   | https://skia.org/docs/user/modules/canvaskit/                         | 2026                 |
-| RN Skia Web Support       | https://shopify.github.io/react-native-skia/docs/getting-started/web/ | 2026                 |
+| RN Skia Web Support       | https://wcandillon.github.io/react-native-skia/docs/getting-started/web/ | 2026                 |
 | RN Skia npm               | https://www.npmjs.com/package/@shopify/react-native-skia              | v2.6.2, 2026         |
 | Flare render package      | `packages/render/src/`, `packages/react/src/skia-bridge.ts`           | Workspace            |
 | Flare postfx package      | `packages/postfx/src/`                                                | Workspace            |

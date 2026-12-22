@@ -28,6 +28,7 @@ const ADD = 'Add a card';
 const LATE = 'A card the browser added';
 const ONLY = 'A card only the browser renders';
 const MODAL = 'A modal open from the first render';
+const BEHIND = 'A checkbox on the page behind the modal';
 const TOAST = 'A toast sent before the toaster hydrated';
 
 /** Marks the document once the React root it is in has hydrated or mounted. */
@@ -106,6 +107,8 @@ export function OpenModal({ name }: { name: string }): ReactNode {
   const [visible, setVisible] = useState(true);
   return (
     <FlareProvider>
+      {/* Behind the modal, not in it: what the served dialog must not cover before it hydrates. */}
+      <input type="checkbox" data-testid={`${name}-behind`} aria-label={BEHIND} />
       <FlareModal visible={visible} onClose={() => setVisible(false)}>
         <div data-testid={`${name}-dialog`}>{MODAL}</div>
       </FlareModal>

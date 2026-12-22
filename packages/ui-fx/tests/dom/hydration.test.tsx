@@ -215,3 +215,24 @@ test('a modal open from the first render shows its content once the page has hyd
   // The content and the backdrop: the server rendered neither, so both enter.
   expect(new Set(waapi.animations.map((a) => a.target)).size).toBe(2);
 });
+
+test('a visible modal is served as a closed dialog with no style, and laid out once hydrated', () => {
+  const r = hydrate(
+    <FlareProvider reducedMotion={motion}>
+      <FlareModal visible onClose={() => {}}>
+        {HELLO}
+      </FlareModal>
+    </FlareProvider>,
+  );
+  // An inline `display` would override the `display: none` of a dialog that is not open, and the
+  // box would cover the page until it hydrates.
+  const served = /<dialog\b[^>]*>/.exec(r.html)?.[0] ?? '';
+  expect(served).toContain('data-flare-modal');
+  expect(served).not.toContain('style');
+  expect(served).not.toMatch(/\sopen\b/);
+  expect(r.errors).toEqual([]);
+  const dialog = r.container.querySelector('dialog')!;
+  expect(dialog.open).toBe(true);
+  expect(dialog.style.display).toBe('flex');
+  expect(dialog.style.position).toBe('fixed');
+});

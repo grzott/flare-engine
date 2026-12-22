@@ -33,8 +33,17 @@
  * Whether a snapshot preset drew on the overlay or played its live fallback is reported, not
  * asserted: a capture the browser cannot take falls back by design.
  *
- * Exit code: 0 when every page of every requested engine passed, 1 when a page failed, 2 when
- * nothing failed but an engine did not launch.
+ * The `dom` fixture has one more page, `?case=modal`, which plays nothing by itself: this script
+ * opens its `FlareModal` from the keyboard and drives it with a real mouse (see `runModalPage`). It
+ * fails the page when
+ *   - the dialog is not found by its role and its accessible name,
+ *   - a click in the content, or a drag from the content to the backdrop, closes the modal,
+ *   - a click on the backdrop does not close it, closes it without the exit having played, or
+ *     leaves focus anywhere but on the button that opened it,
+ *   - the page logged a console error or threw.
+ *
+ * Exit code: 0 when every page of every requested engine passed, the modal page among them, 1 when
+ * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +55,9 @@ import { runServerPage } from './ssr/page.mjs';
 /** @typedef {{ component: string, preset: string, run: string, evidence: string, ok: boolean, detail: string, overlay: boolean }} RunRecord */
 /** @typedef {{ fixture: string, rasterizer: boolean, runs: RunRecord[], hostCanvases: number, webgl: { host: boolean, contexts: number }[], hostsThatDrew: number, problems: string[] }} Report */
 /** @typedef {{ engine: string, fixture: string, rasterizer: string, passed: number, total: number, drawn: number, snapshots: number, fellBack: RunRecord[], webgl: number, hosts: number, warnings: string[], failures: string[] }} PageResult */
+
+/** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
+/** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -212,6 +224,171 @@ async function runPage(browser, engine, fixture, url, rasterizer) {
   return result;
 }
 
+// The `aria-label` the modal of `dom/main.tsx` is given.
+const MODAL_NAME = 'Delete the file?';
+const MODAL_TIMEOUT_MS = 10_000;
+// Past the modal's exit, 0.25 s: a modal still open after this was not asked to close.
+const MODAL_SETTLE_MS = 800;
+
+/**
+ * The modal page of the `dom` fixture, driven with a real mouse: the dialog has to be found by its
+ * accessible name, stay open through a click in its content and through a drag from the content to
+ * the backdrop, and close on a click on the backdrop, after its exit, with focus back on the
+ * opener.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ModalPageResult>}
+ */
+async function runModalPage(browser, engine, url) {
+  /** @type {ModalPageResult} */
+  const result = { engine, checks: [], dragClick: 'none' };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+
+    await page.goto(`${url}?case=modal`);
+    // Every click of the page, by what it landed on.
+    await page.evaluate(() => {
+      const clicks = [];
+      Reflect.set(window, '__FLARE_MODAL_CLICKS__', clicks);
+      const nameOf = (el) =>
+        el.hasAttribute('data-flare-modal')
+          ? 'dialog'
+          : (el.getAttribute('data-testid') ?? el.tagName.toLowerCase());
+      document.addEventListener(
+        'click',
+        (event) => clicks.push(event.target instanceof Element ? nameOf(event.target) : 'other'),
+        true,
+      );
+    });
+    const lastClick = () =>
+      page.evaluate(() => Reflect.get(window, '__FLARE_MODAL_CLICKS__').at(-1) ?? 'none');
+    /** Whether the modal is open and was not asked to close. */
+    const open = () =>
+      page.evaluate(() => {
+        const dialog = document.querySelector('dialog[data-flare-modal]');
+        const card = dialog?.querySelector('.modal-card');
+        return dialog?.open === true && card != null && card.getAttribute('aria-hidden') !== 'true';
+      });
+
+    // Opened from the keyboard: a mouse click does not focus a button in WebKit, and the modal
+    // gives focus back to what had it.
+    await page.getByTestId('opener').focus();
+    await page.keyboard.press('Enter');
+    // By the id, not the name: only the first check is about the name.
+    await page.locator('dialog[data-flare-modal]').waitFor({ state: 'attached' });
+    const named = await page
+      .getByRole('dialog', { name: MODAL_NAME, exact: true })
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(
+        () => '',
+        (error) => String(error).split('\n')[0],
+      );
+    check('the dialog is found by its role and name', named === '', named);
+
+    // The enter of both parts is over before anything is clicked.
+    await page.waitForFunction(() => {
+      const dialog = document.querySelector('dialog[data-flare-modal]');
+      const parts = [dialog?.firstElementChild, dialog?.querySelector('.modal-card')];
+      return parts.every((part) => part?.getAnimations().every((a) => a.playState !== 'running'));
+    });
+
+    const box = await page.getByTestId('modal-content').boundingBox();
+    if (box === null) throw new Error('the content of the modal has no box');
+    // In the padding of the content, beside its button.
+    const inside = { x: box.x + 10, y: box.y + 10 };
+    const outside = { x: 20, y: 20 };
+
+    await page.mouse.click(inside.x, inside.y);
+    await page.waitForTimeout(MODAL_SETTLE_MS);
+    const onContent = await lastClick();
+    check(
+      'a click in the content leaves the modal open',
+      onContent === 'modal-content' && (await open()),
+      `the click landed on "${onContent}", and the modal is ${(await open()) ? 'open' : 'closing or closed'}`,
+    );
+
+    await page.mouse.move(inside.x, inside.y);
+    await page.mouse.down();
+    await page.mouse.move(outside.x, outside.y, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(MODAL_SETTLE_MS);
+    result.dragClick = (await lastClick()) === onContent ? 'none' : await lastClick();
+    check(
+      'a drag from the content to the backdrop leaves the modal open',
+      await open(),
+      `the modal is closing or closed (the click of the drag landed on "${result.dragClick}")`,
+    );
+
+    // What the content looks like on every frame the dialog is still open.
+    await page.evaluate(() => {
+      const seen = { exiting: 0, opacity: 1 };
+      Reflect.set(window, '__FLARE_MODAL_EXIT__', seen);
+      const sample = () => {
+        const dialog = document.querySelector('dialog[data-flare-modal]');
+        if (dialog === null) return;
+        const card = dialog.querySelector('.modal-card');
+        if (dialog.open && card?.getAttribute('aria-hidden') === 'true') {
+          seen.exiting++;
+          seen.opacity = Math.min(seen.opacity, Number(getComputedStyle(card).opacity));
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await page.mouse.click(outside.x, outside.y);
+    const onBackdrop = await lastClick();
+    const closed = await page
+      .waitForFunction(() => document.querySelector('dialog[data-flare-modal]') === null)
+      .then(
+        () => true,
+        () => false,
+      );
+    check(
+      'a click on the backdrop closes the modal',
+      closed,
+      `the dialog is still in the document ${MODAL_TIMEOUT_MS} ms after a click that landed on "${onBackdrop}"`,
+    );
+    const seen = await page.evaluate(() => Reflect.get(window, '__FLARE_MODAL_EXIT__'));
+    check(
+      'the exit played before the dialog was removed',
+      seen.exiting > 0 && seen.opacity < 1,
+      `the content was exiting on ${seen.exiting} frame(s) of the open dialog, down to opacity ${seen.opacity}`,
+    );
+    const returned = await page
+      .waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'opener')
+      .then(
+        () => true,
+        () => false,
+      );
+    check(
+      'focus is back on the opener',
+      returned,
+      'the opener had focus when the modal opened, and does not have it now',
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
 /**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
@@ -241,6 +418,16 @@ function serverLine(r) {
   );
 }
 
+/** @param {ModalPageResult} r */
+function modalLine(r) {
+  const failed = r.checks.filter((check) => !check.ok).length;
+  return (
+    `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} dom modal  ` +
+    `checks ${r.checks.length - failed}/${r.checks.length}  ` +
+    `the click of the drag landed on: ${r.dragClick}`
+  );
+}
+
 async function main() {
   const asked = process.argv.slice(2);
   const named = (known) => {
@@ -264,6 +451,8 @@ async function main() {
   const launches = [];
   /** @type {import('./ssr/page.mjs').ServerPageResult[]} */
   const serverResults = [];
+  /** @type {ModalPageResult[]} */
+  const modalResults = [];
   /** @type {import('./ssr/apps.mjs').RunningApp[]} */
   const running = [];
   /** @type {Awaited<ReturnType<typeof prepareServerApps>> | null} */
@@ -316,6 +505,11 @@ async function main() {
         for (const fixture of fixtures) {
           const url = servers[fixture]?.resolvedUrls?.local[0];
           if (url === undefined) throw new Error(`the ${fixture} server has no URL`);
+          if (fixture === 'dom') {
+            const result = await runModalPage(browser, engine, url);
+            modalResults.push(result);
+            console.log(modalLine(result));
+          }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);
             results.push(result);
@@ -341,6 +535,7 @@ async function main() {
     );
   }
   for (const result of serverResults) console.log(serverLine(result));
+  for (const result of modalResults) console.log(modalLine(result));
   for (const result of results) console.log(line(result));
 
   const withFallbacks = results.filter((r) => r.rasterizer === 'on' && r.fellBack.length > 0);
@@ -364,11 +559,17 @@ async function main() {
     for (const warning of warnings) console.log(warning);
   }
 
-  const pages = results.length + serverResults.length;
+  const pages = results.length + serverResults.length + modalResults.length;
   const failed = results.filter((r) => r.failures.length > 0);
   const serverFailed = serverResults.filter((r) => r.checks.some((check) => !check.ok));
-  if (failed.length + serverFailed.length > 0) {
-    console.log(`\n${failed.length + serverFailed.length} of ${pages} page(s) FAILED`);
+  const modalFailed = modalResults.filter((r) => r.checks.some((check) => !check.ok));
+  const failures = failed.length + serverFailed.length + modalFailed.length;
+  if (failures > 0) {
+    console.log(`\n${failures} of ${pages} page(s) FAILED`);
+    for (const r of modalFailed) {
+      console.log(`\n${r.engine} dom modal`);
+      for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);
+    }
     for (const r of serverFailed) {
       console.log(`\n${r.engine} ${r.app} ${r.mode}`);
       for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);

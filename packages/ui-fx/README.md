@@ -233,6 +233,51 @@ The DOM `FlareProvider` renders no element of its own, and the host's canvas is 
 `document.body`, fixed over the viewport, taking no pointer events. On a server the provider's
 overlay renders nothing and the host makes no canvas.
 
+#### A modal with a name
+
+`FlareModal` from `./dom` shows its children in a native `<dialog>`, which has no name of its own.
+Give it one with `aria-label`, or with `aria-labelledby` and the `id` of the title inside it. To let
+a click on the backdrop close the modal, set `dismissOnBackdrop`:
+
+```tsx
+import { FlareModal } from '@flare-engine/ui-fx/dom';
+import { type ReactNode, useState } from 'react';
+
+export function DeleteFile(): ReactNode {
+  const [visible, setVisible] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setVisible(true)}>
+        Delete
+      </button>
+      <FlareModal
+        visible={visible}
+        onClose={() => setVisible(false)}
+        aria-labelledby="delete-title"
+        aria-describedby="delete-body"
+        className="card"
+        dismissOnBackdrop
+      >
+        <h2 id="delete-title">Delete the file?</h2>
+        <p id="delete-body">You cannot undo this.</p>
+        <button type="button" onClick={() => setVisible(false)}>
+          Cancel
+        </button>
+      </FlareModal>
+    </>
+  );
+}
+```
+
+- `aria-label`, `aria-labelledby` and `aria-describedby` go to the `<dialog>`. `className` goes to
+  the element around the children, the one that plays `enter` and `exit`.
+- A click on the backdrop closes the modal the way Escape does: the exit plays, then `onClose` is
+  called. A click inside the content does not close it, and neither does a drag that starts in the
+  content and ends over the backdrop.
+- Escape closes the modal with or without `dismissOnBackdrop`, which adds nothing for a keyboard.
+
+These five props are on `./dom` only. The `FlareModal` of the `.` entry does not take them.
+
 ### Server rendering
 
 `./dom` renders on a server and hydrates: in the Next.js app router, in Astro islands, or with

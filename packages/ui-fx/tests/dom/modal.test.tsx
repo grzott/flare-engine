@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { act, type ReactNode, StrictMode, useState } from 'react';
 import { fade, flip, presetDuration, shatter } from '../../src/core/presets';
-import type { FlareModalProps } from '../../src/runtime/modal';
+import type { FlareModalProps } from '../../src/dom/modal';
 import type { ToastStore } from '../../src/runtime/toast-store';
 import type { WebRasterizer } from '../../src/web/capture';
 import {
@@ -88,6 +88,13 @@ const exiting = (el: Element): boolean => el.getAttribute('aria-hidden') === 'tr
 /** Runs every animation that is still playing to its end. */
 const finishAll = (): Promise<void> =>
   finishAnimations(waapi.animations.filter((a) => !a.calls.includes('cancel')));
+
+/** A click that lands on `el` itself. */
+const click = (el: Element): void => {
+  act(() => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+};
 
 /** What Escape does to an open dialog. */
 const cancel = (): Event => {
@@ -244,6 +251,157 @@ test('a close that bubbles from inside the modal is not the dialog’s own', asy
   });
   expect(onClose).not.toHaveBeenCalled();
   expect(dialog()).not.toBeNull();
+});
+
+test('aria-label, aria-labelledby and aria-describedby name the dialog, and className styles the content', () => {
+  mount(
+    tree({
+      'aria-label': 'Delete the file',
+      'aria-labelledby': 'title',
+      'aria-describedby': 'body',
+      className: 'card wide',
+    }),
+  );
+  const el = dialog()!;
+  expect(el.getAttribute('aria-label')).toBe('Delete the file');
+  expect(el.getAttribute('aria-labelledby')).toBe('title');
+  expect(el.getAttribute('aria-describedby')).toBe('body');
+  expect(content().className).toBe('card wide');
+  expect(el.hasAttribute('class')).toBe(false);
+  expect(backdrop().hasAttribute('class')).toBe(false);
+  for (const part of [backdrop(), content()]) {
+    expect(part.hasAttribute('aria-label')).toBe(false);
+    expect(part.hasAttribute('aria-labelledby')).toBe(false);
+    expect(part.hasAttribute('aria-describedby')).toBe(false);
+  }
+});
+
+test('a modal given no name and no className has none of the attributes', () => {
+  mount(tree());
+  const el = dialog()!;
+  expect(el.hasAttribute('aria-label')).toBe(false);
+  expect(el.hasAttribute('aria-labelledby')).toBe(false);
+  expect(el.hasAttribute('aria-describedby')).toBe(false);
+  expect(content().hasAttribute('class')).toBe(false);
+});
+
+test('a click on the backdrop does nothing by default', async () => {
+  const onClose = mock(() => {});
+  mount(tree({ onClose }));
+  await finishAll();
+  const before = waapi.animations.length;
+
+  click(backdrop());
+  expect(exiting(content())).toBe(false);
+  expect(exiting(backdrop())).toBe(false);
+  expect(waapi.animations).toHaveLength(before);
+  await finishAll();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()!.open).toBe(true);
+});
+
+test('with dismissOnBackdrop a click on the backdrop plays the exit, then closes and returns focus', async () => {
+  const opener = document.createElement('button');
+  document.body.appendChild(opener);
+  opener.focus();
+  let closed = 0;
+  function App(): ReactNode {
+    const [visible, setVisible] = useState(true);
+    return tree({
+      visible,
+      dismissOnBackdrop: true,
+      onClose() {
+        closed++;
+        setVisible(false);
+      },
+    });
+  }
+  mount(<App />);
+  await finishAll();
+  const el = dialog()!;
+  inside()!.focus();
+  const before = waapi.animations.length;
+
+  click(backdrop());
+  expect(el.open).toBe(true);
+  expect(el.isConnected).toBe(true);
+  expect(exiting(content())).toBe(true);
+  expect(exiting(backdrop())).toBe(true);
+  expect(waapi.animations.length).toBeGreaterThan(before);
+  expect(closed).toBe(0);
+
+  // The backdrop alone does not end it.
+  await finishAnimations(waapi.liveOn(backdrop()));
+  expect(closed).toBe(0);
+  expect(el.isConnected).toBe(true);
+
+  await finishAll();
+  expect(closed).toBe(1);
+  expect(el.open).toBe(false);
+  expect(el.isConnected).toBe(false);
+  expectSameNode(dialog(), null);
+  expectSameNode(document.activeElement, opener);
+  opener.remove();
+});
+
+test('a second backdrop click while the modal exits does not call onClose again', async () => {
+  let closed = 0;
+  function App(): ReactNode {
+    const [visible, setVisible] = useState(true);
+    return tree({
+      visible,
+      dismissOnBackdrop: true,
+      onClose() {
+        closed++;
+        setVisible(false);
+      },
+    });
+  }
+  mount(<App />);
+  await finishAll();
+
+  click(backdrop());
+  expect(exiting(backdrop())).toBe(true);
+  const during = waapi.animations.length;
+  click(backdrop());
+  expect(waapi.animations).toHaveLength(during);
+  expect(closed).toBe(0);
+
+  await finishAll();
+  expect(closed).toBe(1);
+  expectSameNode(dialog(), null);
+});
+
+test('with dismissOnBackdrop a click in the content does not close the modal', async () => {
+  const onClose = mock(() => {});
+  mount(tree({ onClose, dismissOnBackdrop: true }));
+  await finishAll();
+  const before = waapi.animations.length;
+
+  click(inside()!);
+  click(content());
+  expect(exiting(content())).toBe(false);
+  expect(waapi.animations).toHaveLength(before);
+  await finishAll();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()!.open).toBe(true);
+});
+
+test('with dismissOnBackdrop a click whose target is the dialog itself does not close the modal', async () => {
+  const onClose = mock(() => {});
+  mount(tree({ onClose, dismissOnBackdrop: true }));
+  await finishAll();
+  const before = waapi.animations.length;
+
+  // As the click of a drag that starts in the content and ends over the backdrop: its target is
+  // the ancestor both have in common.
+  click(dialog()!);
+  expect(exiting(content())).toBe(false);
+  expect(exiting(backdrop())).toBe(false);
+  expect(waapi.animations).toHaveLength(before);
+  await finishAll();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog()!.open).toBe(true);
 });
 
 const FLIP_POSE =

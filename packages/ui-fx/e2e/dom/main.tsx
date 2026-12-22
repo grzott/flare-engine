@@ -80,6 +80,10 @@ const TEXT = {
   tip: 'tip',
   anchor: 'anchor',
   modal: 'modal',
+  open: 'Open the modal',
+  // The name `run.mjs` looks the dialog up by.
+  modalName: 'Delete the file?',
+  confirm: 'Delete',
 } as const;
 
 const ROWS: readonly string[] = ['row'];
@@ -298,7 +302,37 @@ function App(): ReactNode {
   );
 }
 
+const CARD: CSSProperties = { ...BOX, display: 'block', width: 240, padding: 32, margin: 0 };
+
+/**
+ * The page of `?case=modal`: a button that opens a named modal a click on the backdrop closes.
+ * `run.mjs` drives it with a real mouse, so it plays no preset by itself and leaves no report.
+ */
+function ModalCase(): ReactNode {
+  const [visible, setVisible] = useState(false);
+  return (
+    <FlareProvider>
+      <button type="button" data-testid="opener" onClick={() => setVisible(true)}>
+        {TEXT.open}
+      </button>
+      <FlareModal
+        visible={visible}
+        onClose={() => setVisible(false)}
+        aria-label={TEXT.modalName}
+        className="modal-card"
+        dismissOnBackdrop
+      >
+        <div data-testid="modal-content" style={CARD}>
+          <button type="button">{TEXT.confirm}</button>
+        </div>
+      </FlareModal>
+    </FlareProvider>
+  );
+}
+
+const modalCase = new URLSearchParams(location.search).get('case') === 'modal';
+
 const root = document.getElementById('root');
 if (root === null) throw new Error('ui-fx e2e: the page has no #root');
-createRoot(root).render(<App />);
-harness.run(GROUPS);
+createRoot(root).render(modalCase ? <ModalCase /> : <App />);
+if (!modalCase) harness.run(GROUPS);

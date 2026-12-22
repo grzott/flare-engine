@@ -565,7 +565,7 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 | `useFlareFx<E extends Element = HTMLElement>(): FlareFx<E>` | As on `.`, with `ref: RefObject<E \| null>`. |
 | `FlareList<T>(props: FlareListProps<T>)` | A keyed list whose rows enter and exit. `FlareListProps<T> = { items: readonly T[]; keyOf: (item: T) => string; render: (item: T, key: string) => ReactNode; as?: keyof JSX.IntrinsicElements; enter?: PresetRef; exit?: PresetRef; stagger?: number; animateInitial?: boolean }`. The container is `as` (default `'ul'`); a row is an `<li>` in a `ul`, `ol` or `menu` and a `<div>` in anything else. Rows that move into the gap a released row leaves are animated there. |
 | `FlarePresence` / `usePresence` | As on `.`. |
-| `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. |
+| `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. `FlareModalProps` is this entry's own type: the props of `.` and the five marked `./dom` only in "Modal, toaster, tooltip" below. |
 | `FlareToaster` / `toast` / `createToastStore` / `FlareTooltip` | As on `.`. The toaster's stack and the tooltip's bubble are fixed elements portalled into `document.body`, or into a modal's dialog when inside one. The bubble has `role="tooltip"` and is named by `aria-describedby`. |
 | Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
 
@@ -613,11 +613,16 @@ A Flare list row, a `FlareModal`, a toast and a tooltip bubble are given a prese
 | Prop | Default | Description |
 | --- | --- | --- |
 | `visible: boolean` | — | Whether the modal is asked for. Once it is not, the modal stays until it has exited. |
-| `onClose(): void` | — | The user asked to close the modal (Android back, Escape) and it has exited. Set `visible` to `false` here: a modal left visible shows again. |
+| `onClose(): void` | — | The user asked to close the modal (Android back, Escape, or on `./dom` a click on the backdrop with `dismissOnBackdrop`) and it has exited. Set `visible` to `false` here: a modal left visible shows again. |
 | `enter` | `slide({ from: 'bottom', distance: 24 })` | Played by the content when the modal shows. |
 | `exit` | `fade()` | Played by the content before the modal is removed. |
 | `backdrop` | `fade({ opacity: 0 })` | Played by the backdrop, forwards when the modal shows and back before it is removed. |
 | `backdropOpacity` | `0.6` | How opaque the black backdrop is, 0..1. |
+| `'aria-label'?: string` | — | `./dom` only. The name of the `<dialog>`. A modal needs a name: this or `aria-labelledby`. |
+| `'aria-labelledby'?: string` | — | `./dom` only. The `id` of the element inside the modal that is its title; set on the `<dialog>`. |
+| `'aria-describedby'?: string` | — | `./dom` only. The `id` of the element inside the modal that describes it; set on the `<dialog>`. |
+| `className?: string` | — | `./dom` only. The class of the element around `children`, the one that plays `enter` and `exit`. |
+| `dismissOnBackdrop?: boolean` | `false` | `./dom` only. Whether a click on the backdrop closes the modal as Escape does: it exits, then `onClose` is called. A click in the content does not close it, nor does one whose press began there. Escape remains the way out by keyboard. |
 
 A modal covers everything outside it. On native it therefore has a `FlareProvider` of its own, with the registry, reduced motion and direction of the one above; on both platforms, under a `FlareFxHost`, it mounts a host of its own for the snapshot presets played inside it and by it. A `FlareToaster` or `FlareTooltip` that should show over a modal is rendered inside it.
 

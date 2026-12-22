@@ -15,6 +15,7 @@ changed in a given package, and it is not duplicated here.
 
 | Version | Date | Scoped packages | Summary |
 | --- | --- | --- | --- |
+| [0.5.1](#051) | 2026-12-22 | 43 | `GameView` on the web redraws after Chrome takes its capture context; webpack bundles `render-web` |
 | [0.5.0](#050) | 2026-12-20 | 43 | Twelve breaking changes, `ui-fx` as Beta, no cap on ECS component types, audio control while a sound plays |
 | [0.4.19](#0419) | 2026-11-26 | 42 | Sprite shader effects show, a faster crowded broadphase, pixel-mask collision, the 0.5.0 announcements |
 | [0.4.18](#0418) | 2026-11-25 | 42 | `findPathJPS` follows `findPath`'s corner rule; corrected `GameView` `opaque` and `./headless` install advice |
@@ -42,6 +43,17 @@ changed in a given package, and it is not duplicated here.
 | [0.1.0](#010) | 2026-06-09 | 36 | First lockstep publish |
 
 ---
+
+## 0.5.1
+
+Two fixes, in `react` and `render-web`. The other 41 packages change only their version.
+
+- **`react`** — `GameView` on the web draws again after the browser takes only its scene capture's
+  WebGL context, as Chrome does on a page with more than 16 of them. The field used to stay blank
+  while the game ran on (#605).
+- **`render-web`** — webpack can bundle `render-web` for a browser. `loadCanvasKit` held a
+  `node:fs/promises` import for a runtime without `fetch`, and webpack stops a browser build on any
+  `node:` import. Without `fetch`, CanvasKit's own loader now reads the file (#992).
 
 ## 0.5.0
 

@@ -29,6 +29,10 @@ const emitter = new ParticleEmitter({
 emitter.update(1 / 60);
 ```
 
+`startColor` and `endColor` each default to white, independently of the other. An emitter with a
+`startColor` and no `endColor` fades from that colour to white over each particle's life, and one
+with only an `endColor` starts white. For a constant colour, set both to the same value.
+
 ## Emitter shapes
 
 By default every particle spawns at the emitter's `x`/`y`. A `shape` samples a spawn offset

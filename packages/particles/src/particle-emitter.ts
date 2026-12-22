@@ -29,9 +29,23 @@ export interface EmitterConfig {
   /** Start alpha and end alpha. */
   startAlpha?: number;
   endAlpha?: number;
-  /** Start color. */
+  /**
+   * Colour at the start of a particle's life. Only `r`, `g` and `b` are read;
+   * opacity comes from `startAlpha`.
+   *
+   * Defaults to white, whether or not `endColor` is set: an emitter with an
+   * `endColor` and no `startColor` starts white and fades to `endColor`. Set
+   * both to control the whole fade.
+   */
   startColor?: Color;
-  /** End color. */
+  /**
+   * Colour at the end of a particle's life. Only `r`, `g` and `b` are read;
+   * opacity comes from `endAlpha`.
+   *
+   * Defaults to white, not to `startColor`: an emitter with a `startColor`
+   * and no `endColor` fades from `startColor` to white. For a constant
+   * colour, set `endColor` to the same value as `startColor`.
+   */
   endColor?: Color;
   /** Angular velocity range (radians/second). */
   angularVelocity?: number;

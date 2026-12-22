@@ -1,5 +1,14 @@
 # @flare-engine/tilemap
 
+## 0.5.1
+
+### Patch Changes
+
+- @flare-engine/assets@0.5.1
+- @flare-engine/math@0.5.1
+- @flare-engine/physics@0.5.1
+- @flare-engine/render@0.5.1
+
 ## 0.5.0
 
 ### Patch Changes

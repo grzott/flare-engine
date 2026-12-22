@@ -1,5 +1,14 @@
 # @flare-engine/ui-fx
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [ef37876]
+  - @flare-engine/render-web@0.5.1
+  - @flare-engine/a11y@0.5.1
+  - @flare-engine/math@0.5.1
+
 ## 0.5.0
 
 ### Patch Changes

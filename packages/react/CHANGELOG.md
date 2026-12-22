@@ -1,5 +1,20 @@
 # @flare-engine/react
 
+## 0.5.1
+
+### Patch Changes
+
+- 7f40518: `GameView` on the web draws again after the browser takes only its scene capture's WebGL context, as Chrome does on a page with more than 16 of them. The field used to stay blank while the game ran on (#605).
+  - @flare-engine/assets@0.5.1
+  - @flare-engine/audio@0.5.1
+  - @flare-engine/core@0.5.1
+  - @flare-engine/ecs@0.5.1
+  - @flare-engine/events@0.5.1
+  - @flare-engine/input@0.5.1
+  - @flare-engine/math@0.5.1
+  - @flare-engine/render@0.5.1
+  - @flare-engine/scene@0.5.1
+
 ## 0.5.0
 
 ### Minor Changes

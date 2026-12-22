@@ -201,6 +201,24 @@ test('t runs from 0 to the duration, linearly, over duration × 1000 ms', () => 
   expect(timing.easing).toBe(reanimated.linear);
 });
 
+test('a play, a reverse and a press each run whatever the system reduce-motion setting', () => {
+  const h = mount();
+  act(() => h.driver.play(compiled(fade({ duration: 0.4 })), 1, { onEnd() {} }));
+  expect(reanimated.timings).toHaveLength(1);
+  expect(reanimated.timings[0]!.reduceMotion).toBe(reanimated.ReduceMotion.Never);
+
+  act(() => reanimated.advance(0.5));
+  act(() => h.driver.reverse());
+  expect(reanimated.timings).toHaveLength(2);
+  expect(reanimated.timings[1]!.reduceMotion).toBe(reanimated.ReduceMotion.Never);
+
+  act(() => h.driver.setPressed(true, compiled(press())));
+  act(() => h.driver.setPressed(false, null));
+  expect(reanimated.timings).toHaveLength(4);
+  expect(reanimated.timings[2]!.reduceMotion).toBe(reanimated.ReduceMotion.Never);
+  expect(reanimated.timings[3]!.reduceMotion).toBe(reanimated.ReduceMotion.Never);
+});
+
 test.each([
   { plays: 'a fade, then a slide', enters: fade(), exits: slide({ from: 'right' }) },
   { plays: 'a flip, then a fade', enters: flip(), exits: fade() },

@@ -4,10 +4,13 @@ import { MockFlatList, MockView } from './mock-rn';
 
 type TimingCallback = (finished?: boolean) => void;
 
+/** The values of Reanimated's `ReduceMotion` enum. */
+const ReduceMotion = { System: 'system', Always: 'always', Never: 'never' } as const;
+
 interface TimingRequest {
   isTiming: true;
   toValue: number;
-  config: { duration?: number; easing?: unknown } | undefined;
+  config: { duration?: number; easing?: unknown; reduceMotion?: string } | undefined;
   callback: TimingCallback | undefined;
 }
 
@@ -17,6 +20,8 @@ export interface RecordedTiming {
   toValue: number;
   duration: number | undefined;
   easing: unknown;
+  /** The `reduceMotion` of its config. Without one, Reanimated follows the system setting. */
+  reduceMotion: string | undefined;
   /** `null` while it runs, then what its callback was called with. */
   finished: boolean | null;
 }
@@ -118,6 +123,7 @@ function createShared<T>(initial: T): Shared<T> {
         toValue: next.toValue,
         duration: next.config?.duration,
         easing: next.config?.easing,
+        reduceMotion: next.config?.reduceMotion,
         finished: null,
       };
       reanimated.timings.push(record);
@@ -146,6 +152,7 @@ export const reanimated = {
   /** How many times a `useAnimatedStyle` worklet ran during a render. */
   styleRenders: 0,
   linear,
+  ReduceMotion,
   /** Moves every running timing `fraction` of the way from where it started to its target. */
   advance(fraction: number): void {
     for (const run of running.values()) {
@@ -287,6 +294,7 @@ const reanimatedModule = {
     return component;
   },
   Easing: { linear },
+  ReduceMotion,
 };
 
 const workletsModule = {

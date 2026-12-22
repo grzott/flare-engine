@@ -294,7 +294,9 @@ React's own `renderToString` and `hydrateRoot`.
 - **An `enter` with a `progress` is applied.** It is the pose for that progress, such as a scroll
   position, and not an entrance.
 - **Toasts, tooltips and the content of a modal are not in the server's HTML.** They mount once the
-  page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown.
+  page has hydrated, and enter then. A toast sent before the toaster hydrates is kept and shown. A
+  modal that is visible on the server is served as a closed, empty `<dialog>` that does not cover the
+  page, and it opens on hydration.
 
 **`./fx` in a Next.js app** needs a few lines of configuration. CanvasKit's loader holds a
 `require('fs')` and a `require('path')` for Node, which neither Turbopack nor webpack bundles for a
@@ -392,9 +394,10 @@ serves it from your own origin, so `default-src 'self'` allows it.
 
 ### What was run
 
-`node e2e/run.mjs dom chromium` on 2026-12-22, on Linux, in headless Google Chrome 159.0.8154.58
-driven by Playwright 1.65.2, with `modern-screenshot` 4.7.0 and `canvaskit-wasm` 0.42.0. Each page's
-response carried its policy, and no page reported a violation or logged a console error.
+`node e2e/run.mjs dom` on 2026-12-22, on Windows 11, headless, with Playwright 1.65.2's own builds:
+Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2, with `modern-screenshot` 4.7.0 and
+`canvaskit-wasm` 0.42.0. The results are the same in all three. Each page's response carried its
+policy, and no page reported a violation or logged a console error.
 
 | Page | Policy | Result |
 |---|---|---|
@@ -403,11 +406,10 @@ response carried its policy, and no page reported a violation or logged a consol
 | A closed tooltip and an open modal, parsed from server markup and hydrated | `./dom` | 5 of 5 checks: no `style` attribute served, nothing for hydration to repair, both styled afterwards |
 | Every preset on every component, `modernScreenshotRasterizer()` set | `./fx` | 260 of 260 runs ended, 120 of 120 snapshot runs drawn on the overlay |
 
-Each "without it" cell of the table above was seen in the same browser, by serving the last page
-with that one source left out.
+Each "without it" cell of the table above was seen in headless Google Chrome 159.0.8154.58 on Linux,
+by serving the last page with that one source left out.
 
-Not covered: Firefox and WebKit, which this machine did not have, and the Next.js and Astro
-fixtures, which are served without a policy.
+Not covered: the Next.js and Astro fixtures, which are served without a policy.
 
 ## Exit on a conditional render
 

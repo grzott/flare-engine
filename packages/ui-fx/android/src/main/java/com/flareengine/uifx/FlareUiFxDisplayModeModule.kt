@@ -17,7 +17,8 @@ class FlareUiFxDisplayModeModule : Module() {
     Name("FlareUiFxDisplayMode")
 
     AsyncFunction("setFastest") {
-      appContext.currentActivity?.let { setPreferredMode(it, fastestModeId(it)) }
+      val activity = appContext.currentActivity ?: return@AsyncFunction
+      setPreferredMode(activity, fastestModeId(activity))
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("clear") {

@@ -715,6 +715,49 @@ Astro 7.5.2 and React 19.3.1, on the machine and browser builds above. All 12 pa
 
 Not covered: snapshot effects, the tooltip, the `.` entry on a server, and any other framework.
 
+### What an element is while it animates on the web
+
+This concerns React DOM and react-native-web, where a live preset and the `press` pose are Web
+Animations on the element itself. Every one of them animates `transform`, a `fade` included.
+
+While such an animation is on an element, the element has a transform. In CSS that makes it two
+things it may not be by its own styles:
+
+- **The containing block of its `position: fixed` descendants.** A fixed child is placed in the
+  element's box and scrolls with it, not in the viewport.
+- **A stacking context.** A `z-index` inside the element orders its descendants among themselves
+  only, not against the rest of the page.
+
+A play also replaces the element's own `opacity` for as long.
+
+When that ends depends on where the animation stops:
+
+| What played | Afterwards |
+|---|---|
+| An `enter` that ran to its end, with the element at rest | Released: none of its animations is left on the element |
+| An `exit` that ran back to its start because the element came back | Released |
+| A `press` that was let go, once it has run back | Released |
+| A `press` that is held down | Held for as long as it is down |
+| An `exit` or a `play()` that ran to its end, away from rest | Held on its last pose |
+| An effect that follows `progress` | Held for as long as it follows it, at rest too |
+| An effect that was interrupted part way | Held where it stopped, until the next one plays |
+| A custom live preset whose `enter` ends away from rest | Held on its last pose |
+
+A released element is back on its own styles: its own `transform` and `opacity`, and a containing
+block or a stacking context only where those styles make it one. So a fixed header inside a page
+wrapper with `enter={fade()}` is placed in the wrapper while the fade runs, and in the viewport
+after it. To keep it in the viewport throughout, render it outside the element that animates.
+
+A `flip` also sets the element's `transform-origin`, and a live `emerge` adds a shadow child and may
+set `position: relative`. Those stay after the release; the
+[`@flare-engine/ui-fx` section of the API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui-fx)
+says for how long.
+
+`e2e/run.mjs` has a page for the first and third rows, `?case=rest`: a `FlareDiv` with an `enter`
+and a `press` around a fixed child. It passed on 2026-12-22 in Chrome 159 on Linux, the only
+browser it was run in. The other rows are read from the source and checked against a stand-in for
+the Web Animations API, not in a browser.
+
 ### Where a snapshot effect draws
 
 A snapshot effect draws on the canvas of its `FlareFxHost`, and the toasts and tooltips are drawn

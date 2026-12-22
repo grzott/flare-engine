@@ -1,4 +1,4 @@
-import type { FlarePreset } from '@flare-engine/ui-fx/core';
+import { type FlarePreset, fade, press } from '@flare-engine/ui-fx/core';
 import {
   createFlareComponent,
   createToastStore,
@@ -363,10 +363,50 @@ function hydrateServed(container: HTMLElement): void {
   Reflect.set(window, '__FLARE_SERVED__', { html, repaired });
 }
 
+// Short, and away from every edge of the viewport: a child that takes it for its containing block
+// is nowhere near the bottom of the viewport.
+const WRAPPER: CSSProperties = { ...BOX, display: 'block', height: 120, margin: 40 };
+
+const PINNED: CSSProperties = {
+  position: 'fixed',
+  left: 0,
+  bottom: 0,
+  width: 120,
+  height: 24,
+  background: '#f4a52a',
+};
+
+const REST_ENTER = fade({ duration: 0.2 });
+const REST_PRESS = press({ duration: 0.1 });
+
+/**
+ * The page of `?case=rest`: a `FlareDiv` that enters and takes a press, around a child that is
+ * `position: fixed` to the bottom of the viewport. `run.mjs` reads both once the enter has ended,
+ * and again after a press with a real mouse.
+ */
+function RestCase(): ReactNode {
+  return (
+    <FlareProvider>
+      <FlareDiv
+        data-testid="rest-wrapper"
+        style={WRAPPER}
+        enter={REST_ENTER}
+        press={REST_PRESS}
+        onEntered={() => Reflect.set(window, '__FLARE_REST__', true)}
+      >
+        <div data-testid="rest-pinned" style={PINNED} />
+      </FlareDiv>
+    </FlareProvider>
+  );
+}
+
+const CASES: Record<string, () => ReactNode> = { modal: ModalCase, rest: RestCase };
+
 const pageCase = new URLSearchParams(location.search).get('case');
+const Page = (pageCase !== null && CASES[pageCase]) || App;
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('ui-fx e2e: the page has no #root');
 if (pageCase === 'served') hydrateServed(root);
-else createRoot(root).render(pageCase === 'modal' ? <ModalCase /> : <App />);
+else createRoot(root).render(<Page />);
 if (pageCase === null) harness.run(GROUPS);

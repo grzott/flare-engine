@@ -918,3 +918,251 @@ describe('setPressed', () => {
     expect(waapi.animations).toHaveLength(0);
   });
 });
+
+describe('an element at rest', () => {
+  /** A preset that ends 10px away from rest, entering and exiting alike. */
+  const shifted = defineLivePreset('shifted', {
+    defaults: {},
+    duration: () => 0.25,
+    pack: (_params, out) => out.subarray(0, 0),
+    pose(_t, _direction, _w, _h, _params, out) {
+      'worklet';
+      out.tx = 10;
+    },
+  });
+
+  /** Runs every animation on `el` that was not cancelled to its end. */
+  const finishAll = async (el: HTMLElement): Promise<void> => {
+    for (const animation of waapi.liveOn(el)) animation.finish();
+    await settle();
+  };
+
+  test.each([
+    ['fade', fade()],
+    ['slide', slide()],
+    ['flip', flip()],
+    ['emerge', emerge()],
+  ] as const)(
+    'an enter of %s that ran out leaves no animation on the element',
+    async (_name, preset) => {
+      const { el, driver } = mount();
+      const onEnd = mock((_finished: boolean) => {});
+      driver.play(compiled(preset), 1, { onEnd });
+      expect(waapi.liveOn(el)).toHaveLength(2);
+
+      await finishAll(el);
+      expect(waapi.liveOn(el)).toHaveLength(0);
+      expect(onEnd.mock.calls).toEqual([[true]]);
+    },
+  );
+
+  test('the element is released before onEnd, so a play started there is left alone', async () => {
+    const { el, driver } = mount();
+    let liveAtEnd = -1;
+    driver.play(compiled(fade()), 1, {
+      onEnd() {
+        liveAtEnd = waapi.liveOn(el).length;
+        driver.play(compiled(slide()), -1, { onEnd() {} });
+      },
+    });
+    await finishAll(el);
+
+    expect(liveAtEnd).toBe(0);
+    expect(waapi.liveOn(el)).toHaveLength(2);
+    expect(waapi.liveOn(el)[0]!.calls).toEqual([]);
+  });
+
+  test('one animation running out releases nothing', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), 1, { onEnd() {} });
+    waapi.animations[0]!.finish();
+    await settle();
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('an exit that ran out holds its last pose', async () => {
+    const { el, driver } = mount();
+    const onEnd = mock((_finished: boolean) => {});
+    driver.play(compiled(fade()), -1, { onEnd });
+    await finishAll(el);
+
+    expect(onEnd.mock.calls).toEqual([[true]]);
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('an enter that ends away from rest holds its last pose', async () => {
+    const { el, driver } = mount();
+    const onEnd = mock((_finished: boolean) => {});
+    driver.play(compiled(shifted()), 1, { onEnd });
+    await finishAll(el);
+
+    expect(onEnd.mock.calls).toEqual([[true]]);
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('an enter that follows a progress is held at its end', async () => {
+    const { el, driver } = mount();
+    const progress = { value: 1 };
+    driver.play(compiled(fade()), 1, { progress, onEnd() {} });
+    await flushFrames(2);
+    await finishAll(el);
+
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('an enter that cancel() stopped is held', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), 1, { onEnd() {} });
+    driver.cancel();
+    await finishAll(el);
+
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('a play that starts as an enter runs out is not cancelled with it', async () => {
+    const { el, driver } = mount();
+    const first = mock((_finished: boolean) => {});
+    driver.play(compiled(fade()), 1, { onEnd: first });
+    for (const animation of waapi.animations) animation.finish();
+    // Before the promise chain behind `finished` has run.
+    driver.play(compiled(slide()), -1, { onEnd() {} });
+    await settle();
+
+    expect(first.mock.calls).toEqual([[false]]);
+    expect(waapi.liveOn(el)).toHaveLength(2);
+    expect(waapi.liveOn(el).map((animation) => animation.calls)).toEqual([[], []]);
+  });
+
+  test('releasing an emerge cancels its shadow and clears the overlay', async () => {
+    const { el, overlay, driver } = mountShadowed();
+    driver.play(compiled(emerge()), 1, { onEnd() {} });
+    expect(waapi.liveOn(overlay)).toHaveLength(1);
+    expect(overlay.style.background).toContain('var(--flare-edge)');
+
+    await finishAll(el);
+    expect(waapi.liveOn(el)).toHaveLength(0);
+    expect(waapi.liveOn(overlay)).toHaveLength(0);
+    expect(overlay.style.background).toBe('');
+    expect(overlay.style.opacity).toBe('');
+  });
+
+  test('an overlay that arrives once the element is at rest draws nothing', async () => {
+    const { el, overlay, driver } = mountWithOverlay();
+    driver.play(compiled(emerge()), 1, { onEnd() {} });
+    await finishAll(el);
+    driver.setShadow(overlay);
+
+    expect(waapi.liveOn(overlay)).toHaveLength(0);
+    expect(overlay.style.background).toBe('');
+  });
+
+  test('an exit that reverse() ran back to its start is released, with no second onEnd', async () => {
+    const { el, driver } = mount();
+    const onEnd = mock((_finished: boolean) => {});
+    driver.play(compiled(fade()), -1, { onEnd });
+    driver.reverse();
+    expect(waapi.liveOn(el)).toHaveLength(2);
+
+    await finishAll(el);
+    expect(waapi.liveOn(el)).toHaveLength(0);
+    expect(onEnd.mock.calls).toEqual([[false]]);
+  });
+
+  test('an enter that reverse() ran back to its start, away from rest, is held', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), 1, { onEnd() {} });
+    driver.reverse();
+    await finishAll(el);
+
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('an exit reversed twice runs out away from rest, and is held', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), -1, { onEnd() {} });
+    driver.reverse();
+    driver.reverse();
+    await finishAll(el);
+
+    expect(waapi.liveOn(el)).toHaveLength(2);
+  });
+
+  test('a play after a release, and dispose, cancel nothing twice', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), 1, { onEnd() {} });
+    await finishAll(el);
+    driver.play(compiled(fade()), -1, { onEnd() {} });
+    driver.dispose();
+
+    for (const animation of waapi.animations) expect(animation.calls).toEqual(['cancel']);
+  });
+
+  test('a press that has run is held', async () => {
+    const { el, driver } = mount();
+    driver.setPressed(true, compiled(press()));
+    await finishAll(el);
+
+    expect(waapi.liveOn(el)).toHaveLength(1);
+  });
+
+  test('a release that has run back to rest is cancelled', async () => {
+    const { el, driver } = mount();
+    driver.setPressed(true, compiled(press({ scale: 0.9, opacity: 0.5, brightness: 0.5 })));
+    await finishAll(el);
+    driver.setPressed(false, null);
+    expect(waapi.liveOn(el)).toHaveLength(1);
+
+    await finishAll(el);
+    expect(waapi.liveOn(el)).toHaveLength(0);
+  });
+
+  test('a press after a released release starts from rest', async () => {
+    const { el, driver } = mount();
+    driver.setPressed(true, compiled(press({ scale: 0.5 })));
+    await finishAll(el);
+    driver.setPressed(false, null);
+    await finishAll(el);
+    driver.setPressed(true, null);
+
+    const pressed = waapi.liveOn(el);
+    expect(pressed).toHaveLength(1);
+    expect(pressed[0]!.keyframes).toEqual([{ transform: 'scale(1)' }, { transform: 'scale(0.5)' }]);
+  });
+
+  test('a press that interrupts a release is not cancelled when the release would have ended', async () => {
+    const { el, driver } = mount();
+    driver.setPressed(true, compiled(press()));
+    driver.setPressed(false, null);
+    const released = waapi.animations[1]!;
+    driver.setPressed(true, null);
+    released.finish();
+    await settle();
+
+    expect(waapi.liveOn(el)).toHaveLength(1);
+    expect(waapi.liveOn(el)[0]!.calls).toEqual([]);
+  });
+
+  test('a press that starts as a release runs out is not cancelled with it', async () => {
+    const { el, driver } = mount();
+    driver.setPressed(true, compiled(press()));
+    driver.setPressed(false, null);
+    waapi.animations[1]!.finish();
+    // Before the promise chain behind `finished` has run.
+    driver.setPressed(true, null);
+    await settle();
+
+    expect(waapi.liveOn(el)).toHaveLength(1);
+    expect(waapi.liveOn(el)[0]!.calls).toEqual([]);
+  });
+
+  test('a release coming to rest leaves a held exit alone', async () => {
+    const { el, driver } = mount();
+    driver.play(compiled(fade()), -1, { onEnd() {} });
+    driver.setPressed(true, compiled(press()));
+    driver.setPressed(false, null);
+    await finishAll(el);
+
+    const [transform, paint] = waapi.animations;
+    expect(waapi.liveOn(el)).toEqual([transform!, paint!]);
+  });
+});

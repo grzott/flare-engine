@@ -16,7 +16,11 @@ export interface WebSurface {
   readonly ckCanvas: CKCanvas;
   /** Present everything drawn since the last flush. */
   flush(): void;
-  /** Free the GPU surface. `flush()` becomes a no-op; the canvases must not be used afterwards. */
+  /**
+   * Free the GPU surface, its GPU context and the context handle. `flush()` becomes a no-op; the
+   * canvases must not be used afterwards. The `<canvas>` element can be given to
+   * `createWebSurface` again.
+   */
   dispose(): void;
 }
 
@@ -38,8 +42,26 @@ const clearScratch = new Float32Array(4);
  * again, `dispose()` this surface and create a new one.
  */
 export function createWebSurface(kit: CanvasKit, canvas: HTMLCanvasElement): WebSurface | null {
-  let surface: Surface | null = kit.MakeWebGLCanvasSurface(canvas);
-  if (!surface) return null;
+  // Made step by step rather than with `MakeWebGLCanvasSurface`: that makes the same context
+  // handle and GPU context, and hands back neither, so `dispose()` could not release them.
+  const ctxHandle = kit.GetWebGLContext(canvas);
+  if (!ctxHandle) return null;
+  const grContext = kit.MakeWebGLContext(ctxHandle);
+  if (!grContext) {
+    kit.deleteContext(ctxHandle);
+    return null;
+  }
+  let surface: Surface | null = kit.MakeOnScreenGLSurface(
+    grContext,
+    canvas.width,
+    canvas.height,
+    kit.ColorSpace.SRGB,
+  );
+  if (!surface) {
+    grContext.delete();
+    kit.deleteContext(ctxHandle);
+    return null;
+  }
   const ck = surface.getCanvas();
   return {
     canvas: {
@@ -59,8 +81,12 @@ export function createWebSurface(kit: CanvasKit, canvas: HTMLCanvasElement): Web
       surface?.flush();
     },
     dispose() {
-      surface?.delete();
+      if (!surface) return;
+      surface.delete();
       surface = null;
+      // The GPU context makes its handle current to delete itself, so the handle goes last.
+      grContext.delete();
+      kit.deleteContext(ctxHandle);
     },
   };
 }

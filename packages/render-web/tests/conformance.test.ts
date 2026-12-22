@@ -142,7 +142,13 @@ describe('createWebSkiaModule conformance (CPU surface)', () => {
     const cpuSurface = kit.MakeSurface(W, H);
     expect(cpuSurface).not.toBeNull();
     if (!cpuSurface) return;
-    const surfaceKit = { MakeWebGLCanvasSurface: () => cpuSurface } as unknown as CanvasKit;
+    const surfaceKit = {
+      ColorSpace: kit.ColorSpace,
+      GetWebGLContext: () => 1,
+      MakeWebGLContext: () => ({ delete: () => {} }),
+      MakeOnScreenGLSurface: () => cpuSurface,
+      deleteContext: () => {},
+    } as unknown as CanvasKit;
     const surface = createWebSurface(surfaceKit, {} as HTMLCanvasElement);
     expect(surface).not.toBeNull();
     if (!surface) return;

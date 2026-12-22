@@ -12,7 +12,7 @@ with `ui-fx`, first published in `0.5.0`. Anyone can install any version, so a b
 costs a stranger their build, not a migration we control.
 
 - **`patch` is the default** and covers bug fixes, including ones that change observable behaviour.
-- **Breaking changes batch into the next planned minor** (`0.5.0`), each behind an accepted ADR and
+- **Breaking changes batch into the next planned minor** (`0.6.0`), each behind an accepted ADR and
   the deprecation window below. Under lockstep that minor moves all 43 packages at once.
 - **ADRs are for breaking changes only** — an exported symbol removed or changed, a peer floor raised,
   a documented contract changed. `check:bump` still refuses any above-`patch` changeset without one.
@@ -51,9 +51,9 @@ exercised it end to end. A package moves tiers by editing this table in the same
 
 ## Reserved numbers
 
-- **`0.4.x`** — the current line; patch-only.
-- **`0.5.0`** — the next planned minor. It batches the breaking changes held back during `0.4.x`
-  and is cut under an accepted ADR.
+- **`0.5.x`** — the current line; patch-only.
+- **`0.6.0`** — the next planned minor. It settles the `ui-fx` API while the package is Beta, and is
+  cut under an accepted ADR.
 - **`1.0.0`** — the API-stability milestone. Its criteria come in a future ADR.
 
 ## Obligation when an above-`patch` change lands

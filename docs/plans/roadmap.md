@@ -66,6 +66,9 @@ new module, a named consumer.
   playground.
 - [#182](https://github.com/grzott/flare-engine/issues/182) Engine modules waiting for a named
   consumer ([roadmap-post-flip.md](roadmap-post-flip.md)).
+- [#420](https://github.com/grzott/flare-engine/issues/420) UI FX. The package is published as Beta
+  since 0.5.0; the epic stays open for its three device checks (#379, #380 and #418), which are in
+  the Owned devices milestone.
 
 ## Records
 

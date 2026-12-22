@@ -29,39 +29,6 @@ lockfile format, which older Bun releases cannot read.
 
 ---
 
-## How this is built
-
-Flare is built with an **AI-directed agent workflow**. The implementation is written by coding
-agents; the architecture, the decisions, the verification and the review are the author's.
-
-- **Agents implement, under contract.** Scoped builder agents work from a written queue, each
-  restricted to a directory it may not leave. They cannot run `git add`, `git commit` or `git push` —
-  that is blocked in the harness itself, not by convention.
-- **Gates decide green, not the agent.** A gate that cannot be made to fail is not a gate, so each
-  one is proven able to redden. The gate script is the authoritative list of what must pass.
-- **One source per fact.** No mirror rows, no duplicate changelogs. Where two documents disagree, one
-  of them is wrong — and that has happened, which is why the rule exists.
-- **Decisions include rejections.** `planck.js` was evaluated for physics and never adopted; it
-  appears in no `package.json` in this repo, and collision is `@flare-engine/physics` with rigid
-  bodies in `@flare-engine/dynamics`. `CoroutineManager` in `@flare-engine/core` was built, shipped
-  and then not used by Pan Tvardowski, which runs an FSM instead. Both are the pattern: build,
-  measure, reject, and say so.
-
-### What this means for your PR
-
-- **The conventions are enforced, not aspirational.** `bun run check:deps` enforces the tier rule;
-  Biome enforces named exports and `import type`; the gate script is the authoritative list of what
-  must pass. If a rule is not enforced anywhere, treat it as advice.
-- **Docs can be wrong; the code cannot.** Where a document and the code disagree, the code wins —
-  please file it. That has happened more than once and the corrections are recorded in place rather
-  than quietly overwritten.
-- **An audit finding's prose is an argument, not a measurement.** Findings docs carry a defect claim
-  that was verified and an impact/severity/fix that often was not. See `AGENTS.md`.
-- **Review expectations are the same for everyone.** Agent-written or human-written, the diff has to
-  survive the same gates and the same reading.
-
----
-
 ## Development Workflow
 
 1. Fork the repo and create a branch: `feat/<short-name>` or `fix/<short-name>`.
@@ -91,8 +58,8 @@ agents; the architecture, the decisions, the verification and the review are the
 7. Commit using Conventional Commits (enforced by commitlint): `feat(math): add Vec2.lerp`.
 8. Push and open a Pull Request. CI runs more than step 5 does — on top of lint / typecheck /
    test / build / typecheck:tests it gates `check:deps`, `check:changeset`, `check:exports`,
-   `check:exported-types`, `check:nodenext`, `check:readme`, `check:perf`, `check:perf-bytes` and
-   `check:perf-freshness`. Run
+   `check:exported-types`, `check:nodenext`, `check:readme`, `check:api`, `check:ts-floor`,
+   `check:perf`, `check:perf-bytes` and `check:perf-freshness`. Run
    `bun run check:deps && bun run check:changeset && bun run check:exports && bun run check:exported-types && bun run check:nodenext && bun run check:readme`
    locally if you want the same answer before pushing.
 
@@ -104,11 +71,51 @@ ranges is part of every minor release.
 
 ---
 
+## How this is built
+
+Flare is built with an **AI-directed agent workflow**. The implementation is written by coding
+agents; the architecture, the decisions, the verification and the review are the author's.
+
+- **Agents implement, under contract.** Scoped builder agents work from a written queue, each
+  restricted to a directory it may not leave.
+- **No agent puts a change on `main` by its own say.** An agent commits to its own `claude/*` branch
+  and opens a pull request as a bot account. The `main` ruleset requires two checks, `ci` and
+  `risk-gate`. A written policy ([risk-policy.json](.github/risk-policy.json)) sorts each pull
+  request: one it classes as low risk merges once CI and an automated review of the diff pass; one
+  that moves the public API, a manifest, the harness, a workflow, a licence or the gate itself is
+  held until the owner approves it. That is enforced by the ruleset, not by convention. Until
+  2026-10-31 agents could not commit at all.
+- **Gates decide green, not the agent.** A gate that cannot be made to fail is not a gate, so each
+  one is proven able to redden. The gate script is the authoritative list of what must pass.
+- **One source per fact.** No mirror rows, no duplicate changelogs. Where two documents disagree, one
+  of them is wrong — and that has happened, which is why the rule exists.
+- **Decisions include rejections.** `planck.js` was evaluated for physics and never adopted; it
+  appears in no `package.json` in this repo, and collision is `@flare-engine/physics` with rigid
+  bodies in `@flare-engine/dynamics`. `CoroutineManager` in `@flare-engine/core` was built, shipped
+  and then not used by Pan Tvardowski, which runs an FSM instead. Both are the pattern: build,
+  measure, reject, and say so.
+
+### What this means for your PR
+
+- **The conventions are enforced, not aspirational.** `bun run check:deps` enforces the tier rule;
+  Biome enforces named exports and `import type`; the gate script is the authoritative list of what
+  must pass. If a rule is not enforced anywhere, treat it as advice.
+- **Docs can be wrong; the code cannot.** Where a document and the code disagree, the code wins —
+  please file it. That has happened more than once and the corrections are recorded in place rather
+  than quietly overwritten.
+- **An audit finding's prose is an argument, not a measurement.** Findings docs carry a defect claim
+  that was verified and an impact/severity/fix that often was not. See `AGENTS.md`.
+- **Review expectations are the same for everyone.** Agent-written or human-written, the diff has to
+  survive the same gates and the same reading.
+
+---
+
 ## Project Layout
 
 - [packages/](packages/) — the 43 `@flare-engine/*` packages, the `@flare-engine/create` scaffolder included. See [README.md](README.md#packages) for the layer map.
 - Pan Tvardowski — private, unreleased Expo game (alpha) in its own repo; device-verified end-to-end consumer of `@flare-engine/*` from npm.
 - [apps/bench-dashboard/](apps/bench-dashboard/) — Next.js visualizer for benchmark results.
+- [apps/bench-web/](apps/bench-web/) — the web benchmark app, driven by Playwright; browser tests live here too.
 - [benchmarks/](benchmarks/) — perf harness.
 - [docs/](docs/README.md) — design, plans, references.
 

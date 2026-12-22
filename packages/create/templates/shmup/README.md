@@ -2,10 +2,28 @@
 
 A Flare engine app scaffolded from the `{{TEMPLATE_ID}}` template.
 
-## Develop
+## Run in a browser
 
 ```bash
 bun install
+bun run web
+```
+
+This needs no Android SDK and no Xcode, so start here.
+
+The `web` script copies CanvasKit's wasm binary into `public/` before starting
+Metro, because Skia on web is CanvasKit and it has to be served alongside the
+bundle. Starting the dev server any other way — `bun run start` then pressing
+`w` — skips that copy and the canvas stays blank.
+
+The binary is ~8 MB and is `.gitignore`d: it is a copy of
+`canvaskit-wasm/bin/full/canvaskit.wasm`, reproduced by the script on demand.
+It must be the `full` build; the smaller default build is ABI-incompatible with
+the loader.
+
+## Run on a phone
+
+```bash
 bun run android   # or: bun run ios
 ```
 
@@ -42,22 +60,6 @@ JDK. Three things that will otherwise cost you an afternoon:
   its prebuilt binaries. Without it the install still succeeds and the Android
   build fails minutes later with `Could not find libskia.a`.
 
-## Run in a browser
-
-```bash
-bun run web
-```
-
-The `web` script copies CanvasKit's wasm binary into `public/` before starting
-Metro, because Skia on web is CanvasKit and it has to be served alongside the
-bundle. Starting the dev server any other way — `bun run start` then pressing
-`w` — skips that copy and the canvas stays blank.
-
-The binary is ~8 MB and is `.gitignore`d: it is a copy of
-`canvaskit-wasm/bin/full/canvaskit.wasm`, reproduced by the script on demand.
-It must be the `full` build; the smaller default build is ABI-incompatible with
-the loader.
-
 ## What this template demonstrates
 
 A vertical shooter built around one idea: the game logic lives in a module
@@ -82,7 +84,7 @@ that imports neither React nor Skia, so it runs under `bun test` with no mocks.
 - `scripts/copy-canvaskit.mjs` — copies the CanvasKit wasm into `public/` for the
   web build.
 - `plugins/with-windows-cmake.js` — Expo config plugin; on Windows, points the
-  Android build at the SDK's CMake 3.31.6 or a newer 3.x (see Develop).
+  Android build at the SDK's CMake 3.31.6 or a newer 3.x (see Run on a phone).
 - `tests/` — headless tests; `tests/logic.test.ts` covers `src/logic.ts` (see Tests).
 - `app.json` — Expo configuration.
 

@@ -80,8 +80,10 @@ never "exactly zero".
 ### iOS — never, at all
 
 **No Flare number has ever been measured on any iOS device.** Not once, on any device, at any
-point. The blocker is an Apple Developer Program subscription, and it has never been unblocked. If
-you are shipping to iOS, this repository gives you no performance information whatsoever — budget
+point. The blocker is hardware: the project has no Mac and no iPhone yet, and both are planned for
+Q1 2027 (#452). Safari on the Mac and on the iPhone needs only the devices; the Apple Developer
+Program is needed only for the native app, and joining it is an open decision (#453). If you are
+shipping to iOS, this repository gives you no performance information whatsoever — budget
 accordingly and measure it yourself.
 
 ### GPU execution time — on any lane

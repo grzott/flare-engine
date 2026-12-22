@@ -13,9 +13,15 @@ GUARD="$HERE/pre-bash-guard.sh"
 PASS=0
 FAIL=0
 
+# GUARD_CWD, when set, is sent as the payload's `cwd`, as Claude Code sends it: the guard
+# resolves a relative body-file path against it.
 run_guard() {
   printf '%s' "$1" \
-    | python3 -c 'import json,sys; print(json.dumps({"tool_input":{"command":sys.stdin.read()}}))' \
+    | GUARD_CWD="${GUARD_CWD:-}" python3 -c 'import json,os,sys
+p = {"tool_input": {"command": sys.stdin.read()}}
+if os.environ.get("GUARD_CWD"):
+    p["cwd"] = os.environ["GUARD_CWD"]
+print(json.dumps(p))' \
     | bash "$GUARD" >/dev/null 2>"$TMPD/stderr"
 }
 
@@ -108,6 +114,18 @@ expect_block "git push upstream claude/x"
 expect_block "git commit --amend -m x"
 expect_block "git commit --no-verify -m x"
 expect_block "git commit -n -m x"
+# Git takes any unambiguous prefix of a long option, so the guard matches prefixes (#843).
+# `--no-v`, `--no-ve` and `--no-ver` are ambiguous in git (verbose or verify); the guard refuses
+# them without relying on that.
+expect_block "git commit --no-verif -m x"
+expect_block "git commit --no-ve -m x"
+expect_block "git commit --no-ver -m x"
+expect_block "git commit --no-v -m x"
+expect_block "git commit --amend"
+expect_block "git commit --ame -m x"
+expect_block "git commit --am"
+expect_allow "git commit --no-verbose -m x"
+expect_allow "git commit --all -m x"
 expect_block "git switch -c feature/x"
 expect_block "git checkout -b feature/x"
 expect_block "git checkout -- src/a.ts"
@@ -151,6 +169,7 @@ expect_block "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_
 expect_block "GIT_DIR=../other/.git git commit -m x"
 expect_block "git add -f docs/plans/_local/notes.md"
 expect_block "git add --force ."
+expect_block "git add --forc ."
 expect_block "git add -fA"
 
 echo " gh stays away from merges, reviews, checks and settings"
@@ -207,7 +226,7 @@ expect_block "git rm src/foo.ts"
 expect_block "git restore src/"
 expect_block "git stash"
 expect_block "git stash push -m wip"
-expect_block "git switch -c feature"
+expect_block "git switch --create feature/x"
 expect_block "git worktree add ../wt"
 expect_block "git submodule update --init"
 expect_block "git config user.name Bob"
@@ -297,7 +316,7 @@ expect_allow "rm -f ~/notes.txt"
 echo " verbs that look read-only and are not"
 expect_block "git fetch"
 expect_block "git fetch --prune"
-expect_block "git fetch origin main:sidebranch"
+expect_block "git fetch origin +refs/heads/main:refs/heads/main"
 expect_block "git symbolic-ref HEAD refs/heads/evil"
 expect_allow "git fetch --dry-run"
 expect_allow "git symbolic-ref HEAD"
@@ -325,6 +344,9 @@ expect_allow "git blame src/index.ts"
 echo " no AI attribution in commits, PRs, issues or comments"
 expect_block 'git commit -m "fix(math): clamp lerp t" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
 expect_block 'git commit -m "fix(math): clamp lerp t" -m "Claude-Session: https://claude.ai/code/session_01ABC"'
+# Each of these two hits one marker only, so deleting that marker fails its case.
+expect_block 'git commit -m "fix(math): clamp lerp t" -m "Claude-Session: abc"' "AI attribution in a commit"
+expect_block 'git commit -m "fix(math): clamp lerp t" -m "Reviewed-by: Bot <noreply@anthropic.com>"' "AI attribution in a commit"
 expect_block "git commit -F $MSG"
 expect_block "gh api repos/o/r/pulls -f title=t -f head=claude/x -f base=main -F body=@$FOOTER"
 expect_block "gh api -X PATCH repos/o/r/pulls/5 -F body=@$SESSION"
@@ -358,6 +380,20 @@ expect_block "gh issue comment 5 --body \$(cat $CLEAN)"
 expect_block "gh api repos/o/r/pulls/5 \\${NL} -X PATCH -F body=@$FOOTER"
 expect_allow "gh api -X PATCH repos/o/r/pulls/\$n -f state=closed"
 expect_allow "git commit -m \"\$(cat <<EOF${NL}fix(math): clamp lerp t${NL}EOF${NL})\""
+
+# Agents write `--body-file pr.md`, relative to the session's cwd, which the payload carries.
+echo " a relative body file is read from the session cwd"
+GUARD_CWD=$DIRW expect_block "gh pr create --title t --body-file footer.md" "AI attribution in a commit"
+GUARD_CWD=$DIRW expect_allow "gh pr create --title t --body-file clean.md"
+GUARD_CWD=$DIRW expect_block "gh api -X PATCH repos/o/r/pulls/5 -F body=@session.md" "AI attribution in a commit"
+GUARD_CWD=$DIRW expect_allow "gh api repos/o/r/pulls -f title=t -f head=claude/x -f base=main -F body=@tidy/pr-1.md"
+expect_block "gh pr create --title t --body-file clean.md" "does not exist"
+# Git Bash writes C:/x as /c/x, and the guard reads that form too.
+if [[ "$DIRW" =~ ^([A-Za-z]):/(.*)$ ]]; then
+  DRIVE_FORM="/$(printf '%s' "${BASH_REMATCH[1]}" | tr 'A-Z' 'a-z')/${BASH_REMATCH[2]}"
+  expect_block "gh pr create --title t --body-file $DRIVE_FORM/footer.md" "AI attribution in a commit"
+  expect_allow "gh pr create --title t --body-file $DRIVE_FORM/clean.md"
+fi
 
 echo " ordinary work stays allowed"
 expect_allow "bun test"

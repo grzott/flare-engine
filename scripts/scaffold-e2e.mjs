@@ -146,7 +146,7 @@ export const parseArgs = (argv) => ({
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 /** Every workspace package manifest by name, with the directory it lives in. */
-const readWorkspaceManifests = () => {
+export const readWorkspaceManifests = () => {
   const manifests = new Map();
   for (const dir of readdirSync(PACKAGES_DIR)) {
     const path = join(PACKAGES_DIR, dir, 'package.json');
@@ -169,7 +169,7 @@ const discoverTemplates = () =>
  * filename, found as the one new entry in `dest` rather than parsed from the
  * command's output, whose shape differs between bun versions.
  */
-const packTarball = (dir, dest) => {
+export const packTarball = (dir, dest) => {
   const before = new Set(readdirSync(dest));
   execFileSync(
     process.execPath,

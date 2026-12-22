@@ -80,9 +80,14 @@ export function FlareModal(input: FlareModalProps): ReactNode;
 
 // @public
 export interface FlareModalProps {
+    'aria-describedby'?: string;
+    'aria-label'?: string;
+    'aria-labelledby'?: string;
     backdrop?: PresetRef;
     backdropOpacity?: number;
     children?: ReactNode;
+    className?: string;
+    dismissOnBackdrop?: boolean;
     enter?: PresetRef;
     exit?: PresetRef;
     onClose(): void;

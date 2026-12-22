@@ -2,9 +2,54 @@ import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useSt
 import { createPortal } from 'react-dom';
 import type { PresetRef } from '../core/registry';
 import { ListRow } from '../runtime/list-rows';
-import { type FlareModalProps, MODAL_DEFAULTS, type ModalHandle, useModal } from '../runtime/modal';
+import { MODAL_DEFAULTS, type ModalHandle, useModal } from '../runtime/modal';
 import { FlareContext, type FlareContextValue, useFlareContext } from '../runtime/provider-context';
 import { FlareDiv } from './wrappers';
+
+export interface FlareModalProps {
+  /** Whether the modal is asked for. Once it is not, the modal stays until it has exited. */
+  visible: boolean;
+  /**
+   * The user asked to close the modal, with Escape or, with `dismissOnBackdrop`, a click on the
+   * backdrop, and it has exited. Set `visible` to `false` here: a modal left visible shows again.
+   */
+  onClose(): void;
+  children?: ReactNode;
+  /**
+   * Played by the content when the modal shows. Defaults to
+   * `slide({ from: 'bottom', distance: 24 })`.
+   */
+  enter?: PresetRef;
+  /** Played by the content before the modal is removed. Defaults to `fade()`. */
+  exit?: PresetRef;
+  /**
+   * Played by the backdrop, forwards when the modal shows and back before it is removed. Defaults
+   * to `fade({ opacity: 0 })`.
+   */
+  backdrop?: PresetRef;
+  /** How opaque the black backdrop is, 0..1. Defaults to 0.6. */
+  backdropOpacity?: number;
+  /**
+   * The name of the dialog, for a modal that shows no title. A modal needs a name: give it this or
+   * `aria-labelledby`.
+   */
+  'aria-label'?: string;
+  /**
+   * The `id` of the element inside the modal that is its title. A modal needs a name: give it this
+   * or `aria-label`.
+   */
+  'aria-labelledby'?: string;
+  /** The `id` of the element inside the modal that describes it. */
+  'aria-describedby'?: string;
+  /** The class of the element around `children`, the one that plays `enter` and `exit`. */
+  className?: string;
+  /**
+   * Whether a click on the backdrop closes the modal, as Escape does: it exits, and `onClose` is
+   * then called. A click inside the content does not, nor one that began there. Escape remains the
+   * way out by keyboard. Defaults to `false`.
+   */
+  dismissOnBackdrop?: boolean;
+}
 
 // The dialog is only the box the modal is laid out in: it fills the viewport and draws nothing.
 const DIALOG_STYLE: CSSProperties = {
@@ -34,10 +79,19 @@ interface LayersProps {
   exit: PresetRef;
   backdrop: PresetRef;
   backdropOpacity: number;
+  className: string | undefined;
+  dismissOnBackdrop: boolean;
+}
+
+interface DialogProps extends Omit<LayersProps, 'dialog'> {
+  'aria-label': string | undefined;
+  'aria-labelledby': string | undefined;
+  'aria-describedby': string | undefined;
 }
 
 function Layers(props: LayersProps): ReactNode {
   const { dialog, modal, children, enter, exit, backdrop, backdropOpacity } = props;
+  const { className, dismissOnBackdrop } = props;
   const parent = useFlareContext();
   const value = useMemo<FlareContextValue>(
     () => ({ ...parent, overlay: ({ children: sent }) => createPortal(sent, dialog) }),
@@ -52,10 +106,18 @@ function Layers(props: LayersProps): ReactNode {
   const layers = (
     <>
       <ListRow isPresent={modal.open} release={modal.releaseBackdrop}>
-        <FlareDiv style={backdropStyle} enter={backdrop} exit={backdrop} holdSpace />
+        {/* On the backdrop, not the dialog: a drag that starts in the content and ends outside
+            it clicks the dialog, the ancestor both have in common. */}
+        <FlareDiv
+          style={backdropStyle}
+          enter={backdrop}
+          exit={backdrop}
+          holdSpace
+          onClick={dismissOnBackdrop ? modal.dismiss : undefined}
+        />
       </ListRow>
       <ListRow isPresent={modal.open} release={modal.releaseContent}>
-        <FlareDiv style={CONTENT_STYLE} enter={enter} exit={exit} holdSpace>
+        <FlareDiv className={className} style={CONTENT_STYLE} enter={enter} exit={exit} holdSpace>
           {children}
         </FlareDiv>
       </ListRow>
@@ -68,8 +130,14 @@ function Layers(props: LayersProps): ReactNode {
   );
 }
 
-function Dialog(props: Omit<LayersProps, 'dialog'>): ReactNode {
-  const { modal } = props;
+function Dialog(props: DialogProps): ReactNode {
+  const {
+    'aria-label': label,
+    'aria-labelledby': labelledBy,
+    'aria-describedby': describedBy,
+    ...layers
+  } = props;
+  const { modal } = layers;
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   /** Whether the dialog is being closed here, and not by the browser. */
   const closing = useRef(false);
@@ -96,6 +164,9 @@ function Dialog(props: Omit<LayersProps, 'dialog'>): ReactNode {
     <dialog
       ref={attach}
       data-flare-modal=""
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
       style={DIALOG_STYLE}
       onCancel={(event) => {
         // Only its own: a `cancel` bubbles from a file input inside it.
@@ -111,7 +182,7 @@ function Dialog(props: Omit<LayersProps, 'dialog'>): ReactNode {
       }}
     >
       {/* Its children wait for the dialog itself: they portal into it and append a canvas to it. */}
-      {dialog !== null && <Layers dialog={dialog} {...props} />}
+      {dialog !== null && <Layers dialog={dialog} {...layers} />}
     </dialog>
   );
 }
@@ -128,7 +199,12 @@ function Dialog(props: Omit<LayersProps, 'dialog'>): ReactNode {
  * while the backdrop plays `backdrop` forwards and back. The dialog is closed and removed once
  * both have ended, and focus then returns to the element that had it when the modal showed.
  * Escape is not left to close the dialog at once: the modal exits the same way, and then calls
- * `onClose`. So does a dialog the browser closed itself, without the exit.
+ * `onClose`. So does a dialog the browser closed itself, without the exit. With
+ * `dismissOnBackdrop` a click on the backdrop closes the modal as Escape does.
+ *
+ * The dialog has no name of its own: give it one with `aria-label`, or with `aria-labelledby` and
+ * the `id` of its title. `aria-describedby` goes to the dialog too, and `className` to the
+ * element around `children`.
  *
  * What is in the top layer covers everything outside it. So the modal is the overlay of what is
  * inside it, a `FlareToaster` or a `FlareTooltip`, and under a `FlareFxHost` it mounts a host of
@@ -142,6 +218,11 @@ export function FlareModal({
   exit = MODAL_DEFAULTS.exit,
   backdrop = MODAL_DEFAULTS.backdrop,
   backdropOpacity = MODAL_DEFAULTS.backdropOpacity,
+  'aria-label': label,
+  'aria-labelledby': labelledBy,
+  'aria-describedby': describedBy,
+  className,
+  dismissOnBackdrop = false,
 }: FlareModalProps): ReactNode {
   const modal = useModal(visible, onClose);
   if (!modal.mounted) return null;
@@ -153,6 +234,11 @@ export function FlareModal({
       exit={exit}
       backdrop={backdrop}
       backdropOpacity={backdropOpacity}
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      className={className}
+      dismissOnBackdrop={dismissOnBackdrop}
     >
       {children}
     </Dialog>

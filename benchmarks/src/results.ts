@@ -322,11 +322,6 @@ export function appendHistoryRow(report: MicrobenchReport): string {
   return file;
 }
 
-/**
- * Writes via a temp file + rename so an interrupted or crashing run can never
- * leave a truncated published doc behind (a shell `>` redirection truncates the
- * target at spawn, minutes before the first byte of output exists).
- */
 const JSON_LINE_WIDTH = 100;
 
 /**
@@ -361,6 +356,11 @@ function formatJson(value: unknown, indent: string, used: number): string {
   return `{\n${members.join(',\n')}\n${indent}}`;
 }
 
+/**
+ * Writes via a temp file + rename so an interrupted or crashing run can never
+ * leave a truncated published doc behind (a shell `>` redirection truncates the
+ * target at spawn, minutes before the first byte of output exists).
+ */
 export function writeFileAtomic(file: string, contents: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {

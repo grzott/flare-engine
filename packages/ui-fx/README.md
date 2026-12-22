@@ -648,7 +648,8 @@ A run passes when it ends:
 - **Components without `onFx`** (`FlareList`, `FlareFlatList`, `FlareModal`, `FlareToaster`,
   `FlareTooltip`): the content is shown once the enter is over, and removed once the exit is. The
   fixture's `FlareItem` is outside a list and outside a `FlarePresence`, where nothing makes it
-  exit, so only its enter is checked. Neither of the two pages renders a `FlarePresence`.
+  exit, so only its enter is checked. Neither the React DOM nor the react-native-web page of the
+  presets renders a `FlarePresence`.
 
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect. Since 2026-12-22 the React DOM
@@ -757,8 +758,8 @@ set `position: relative`. Those stay after the release; the
 says for how long.
 
 `e2e/run.mjs` has a page for the first and third rows, `?case=rest`: a `FlareDiv` with an `enter`
-and a `press` around a fixed child. It passed on 2026-12-22 in Chrome 159 on Linux, the only
-browser it was run in. The other rows are read from the source and checked against a stand-in for
+and a `press` around a fixed child. It passed on 2026-12-22 in Playwright's Chromium 159, Firefox
+159 and WebKit 27.2 on Windows, and in Chrome 159 on Linux. The other rows are read from the source and checked against a stand-in for
 the Web Animations API, not in a browser.
 
 ### Where a snapshot effect draws
@@ -793,8 +794,9 @@ make `body` one. The canvas of a `FlareModal` is inside the modal's `<dialog>` i
 header that is `position: relative; z-index: 5` and has a background. The page is loaded twice,
 and a screenshot is taken of where the button stood while its exit is drawn. With the host's own
 `z-index` the button's colour has to be in it, and with `zIndex={1}` it must not be, since the
-header then covers the canvas. Both passed on 2026-12-22 in Chrome 159 on Linux, the only browser
-the page was run in. It has not been run in Firefox or WebKit.
+header then covers the canvas. Both passed on 2026-12-22 in Playwright's Chromium 159, Firefox
+159 and WebKit 27.2 on Windows, and in Chrome 159 on Linux. The page bypasses the
+Content-Security-Policy, which a WebKit screenshot by Playwright breaks.
 
 ### A rewound enter with `collide` starts with one long frame
 

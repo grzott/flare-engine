@@ -178,6 +178,17 @@ describe('entries report which one they are', () => {
     expect(Object.keys(fx as object)).toEqual(['react-native', 'browser', 'default']);
   });
 
+  test('./dom.css is the built copy of the style sheet, and survives a bundler that drops side-effect-free imports', () => {
+    const manifest: { exports: Record<string, unknown>; sideEffects: unknown; files: string[] } =
+      JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8'));
+    expect(manifest.exports['./dom.css']).toBe('./dist/dom.css');
+    // An app imports it for its effect alone, which `false` would let a bundler drop.
+    expect(manifest.sideEffects).toEqual(['./dist/dom.css']);
+    expect(manifest.files).toContain('dist');
+    expect(readFileSync(join(SRC, '..', 'tsdown.config.ts'), 'utf8')).toContain("'src/dom.css'");
+    expect(existsSync(join(SRC, 'dom.css'))).toBe(true);
+  });
+
   test('./fx on native exports the host, the capture seam, the pool and the display mode', async () => {
     expect(Object.keys(await import('../src/fx.native')).sort()).toEqual([
       'CAPTURE_PADDING',

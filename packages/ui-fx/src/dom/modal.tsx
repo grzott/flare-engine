@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PresetRef } from '../core/registry';
+import { useHydrating } from '../runtime/hydrating';
 import { ListRow } from '../runtime/list-rows';
 import { MODAL_DEFAULTS, type ModalHandle, useModal } from '../runtime/modal';
 import { FlareContext, type FlareContextValue, useFlareContext } from '../runtime/provider-context';
@@ -139,6 +140,10 @@ function Dialog(props: DialogProps): ReactNode {
   } = props;
   const { modal } = layers;
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  // A modal visible from the first render is in the page a server sends, as an empty dialog. A
+  // policy without `'unsafe-inline'` blocks a `style` attribute there, and hydration does not set
+  // it again. So the server sends none, and the render after hydration sets it.
+  const hydrating = useHydrating();
   /** Whether the dialog is being closed here, and not by the browser. */
   const closing = useRef(false);
 
@@ -167,7 +172,7 @@ function Dialog(props: DialogProps): ReactNode {
       aria-label={label}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
-      style={DIALOG_STYLE}
+      style={hydrating ? undefined : DIALOG_STYLE}
       onCancel={(event) => {
         // Only its own: a `cancel` bubbles from a file input inside it.
         if (event.target !== event.currentTarget) return;

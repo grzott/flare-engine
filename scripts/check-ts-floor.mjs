@@ -56,12 +56,14 @@ const packedFiles = async (dir) => {
   return meta.files.map((f) => f.path);
 };
 
-// Root plus every literal subpath export — the specifiers a consumer can write.
+// Root plus every literal subpath export — the specifiers a consumer can write. A `.css` style
+// sheet is left out: it is no module, and has no types to check.
 const specifiersFor = (name, exportsField) => {
   if (!exportsField || typeof exportsField !== 'object') return [name];
   const specs = [];
   for (const key of Object.keys(exportsField)) {
     if (!key.startsWith('.') || key === './package.json' || key.includes('*')) continue;
+    if (key.endsWith('.css')) continue;
     specs.push(key === '.' ? name : `${name}/${key.slice(2)}`);
   }
   return specs.length > 0 ? specs : [name];

@@ -25,7 +25,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { createHarness, type GroupSpec, type Stage } from '../shared/harness';
 
 const harness = createHarness('dom');
@@ -64,9 +65,8 @@ const BOX: CSSProperties = {
 
 const IMAGE: CSSProperties = { width: 96, height: 64, margin: 8 };
 
-// Inline, so a capture has nothing to fetch.
-const PICTURE =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='64'%3E%3Crect width='96' height='64' fill='%23f4a52a'/%3E%3Ccircle cx='48' cy='32' r='20' fill='%23ffffff'/%3E%3C/svg%3E";
+// From the page's own origin, in `public/`: the policy of `./dom` takes no `data:` image.
+const PICTURE = '/picture.svg';
 
 // What the cells show. From here, because the repo's lint takes text written inside JSX anywhere
 // under `packages/` for React Native text outside a `Text`.
@@ -330,9 +330,43 @@ function ModalCase(): ReactNode {
   );
 }
 
-const modalCase = new URLSearchParams(location.search).get('case') === 'modal';
+/**
+ * The page of `?case=served`: what a server sends anything of ui-fx's own for. A closed tooltip is
+ * its anchor, and a modal visible from the first render an empty dialog.
+ */
+function ServedCase(): ReactNode {
+  return (
+    <FlareProvider>
+      <FlareTooltip content={TEXT.tip}>
+        <button type="button" data-served-anchor="">
+          {TEXT.anchor}
+        </button>
+      </FlareTooltip>
+      <FlareModal visible onClose={noop} aria-label={TEXT.modalName}>
+        {TEXT.modal}
+      </FlareModal>
+    </FlareProvider>
+  );
+}
+
+/**
+ * Puts the markup a server sends for `ServedCase` in the page, so the browser parses it under the
+ * page's policy, and hydrates it. `run.mjs` reads the markup and what hydration had to repair.
+ */
+function hydrateServed(container: HTMLElement): void {
+  const html = renderToString(<ServedCase />);
+  const repaired: string[] = [];
+  container.innerHTML = html;
+  hydrateRoot(container, <ServedCase />, {
+    onRecoverableError: (error) => repaired.push(String(error)),
+  });
+  Reflect.set(window, '__FLARE_SERVED__', { html, repaired });
+}
+
+const pageCase = new URLSearchParams(location.search).get('case');
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('ui-fx e2e: the page has no #root');
-createRoot(root).render(modalCase ? <ModalCase /> : <App />);
-if (!modalCase) harness.run(GROUPS);
+if (pageCase === 'served') hydrateServed(root);
+else createRoot(root).render(pageCase === 'modal' ? <ModalCase /> : <App />);
+if (pageCase === null) harness.run(GROUPS);

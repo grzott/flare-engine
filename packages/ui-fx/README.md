@@ -23,6 +23,8 @@ This README is the way in: entry points, three quickstarts, and what was observe
   `FlareButton`, `FlareImg`, `FlareLi`), `createFlareComponent`, `useFlareFx`, `FlareList`,
   `FlarePresence` and `usePresence`, `FlareModal`, `FlareToaster` and `toast`, `FlareTooltip`.
   Never imports `react-native`, Reanimated, Skia or CanvasKit.
+- **`./dom.css`** — an optional style sheet for `./dom` on a server-rendered page. See
+  [Content-Security-Policy](#content-security-policy).
 - **`./core`** — the headless part: the preset factories (`fade`, `slide`, `press`, `emerge`,
   `flip`, `shatter`, `disintegrate`, `dust`, `iris`), `defineLivePreset`, `shaderEffect`, the
   timeline combinators (`sequence`, `parallel`, `stagger`, `delay`), `createPresetRegistry`, and
@@ -332,6 +334,81 @@ Tried on 2026-12-20 with Next.js 16.5.3 and React 19.3.1 in Chromium 159, built 
 `dust` exit drew on the overlay and ran to its end, with `canvaskit.wasm` served from `public/`. An
 app that uses `./dom` alone needs no configuration with either.
 
+## Content-Security-Policy
+
+Both web entries run under a strict policy: no `'unsafe-inline'`, no `'unsafe-eval'` and no nonce.
+The end-to-end run serves its React DOM pages under exactly the two policies below, and fails a page
+on any violation the browser reports.
+
+**`./dom` needs nothing beyond your page's own origin.** It animates through the Web Animations API
+and sets styles through `element.style`, which a policy does not block:
+
+```http
+Content-Security-Policy: default-src 'self'
+```
+
+**`./fx` with `modernScreenshotRasterizer()` needs four more sources:**
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data:; connect-src 'self' blob:
+```
+
+| Directive | Source | Why | Without it |
+|---|---|---|---|
+| `script-src` | `'wasm-unsafe-eval'` | The browser compiles CanvasKit's WebAssembly. | CanvasKit does not start, and every snapshot preset plays its live fallback. |
+| `style-src` | `'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='` | The hash of an empty `<style>` element. `modern-screenshot` makes one while it looks for web fonts. The hash allows no style that has content. | `modern-screenshot` throws on every element that holds text, and the preset plays its live fallback. |
+| `img-src` | `data:` | `modern-screenshot` draws the element from an SVG in a `data:` URL. | The capture is blank, and the preset plays its live fallback. |
+| `connect-src` | `blob:` | The host downloads `canvaskit.wasm` once and hands it to CanvasKit's loader as a `blob:` URL, the only form the loader of `canvaskit-wasm` 0.41 and later takes. | CanvasKit starts all the same, from a second request for `wasmUrl`, and the browser reports one violation. |
+
+Each of the four directives is your own origin and that one source.
+
+What the policy does not cover:
+
+- **A `style` prop you write yourself.** On a component a server renders, it becomes a `style`
+  attribute in the markup, which a strict policy blocks, and hydration does not set it again. Use a
+  class there. On a component that mounts in the browser, React sets it through `element.style`, and
+  it works.
+- **A rasterizer of your own.** The `style-src` and `img-src` rows are what `modern-screenshot`
+  needs. One you pass to `setWebRasterizer` needs what it needs.
+- **react-native-web.** The `.` entry was not run under a policy.
+
+### Styles in served markup
+
+No `./dom` component puts a `style` attribute of its own in the markup a server sends. Two would
+need one: the anchor of a `FlareTooltip`, a `<span>` that is `inline-block`, and the `<dialog>` of a
+`FlareModal` that is visible from the first render, which is sent empty and closed. Both get their
+style from script in the render after the page has hydrated.
+
+So without a style sheet, the anchor of a server-rendered tooltip is `inline` until the page has
+hydrated. Around a single button that rarely shows. To have it `inline-block` from the first paint,
+import the style sheet once, anywhere your bundler takes CSS:
+
+```ts no-check
+import '@flare-engine/ui-fx/dom.css';
+```
+
+The sheet holds one rule, `[data-flare-tooltip-anchor] { display: inline-block }`. Your bundler
+serves it from your own origin, so `default-src 'self'` allows it.
+
+### What was run
+
+`node e2e/run.mjs dom chromium` on 2026-12-22, on Linux, in headless Google Chrome 159.0.8154.58
+driven by Playwright 1.65.2, with `modern-screenshot` 4.7.0 and `canvaskit-wasm` 0.42.0. Each page's
+response carried its policy, and no page reported a violation or logged a console error.
+
+| Page | Policy | Result |
+|---|---|---|
+| Every preset on every component, no rasterizer | `./dom` | 260 of 260 runs ended |
+| A modal driven with a mouse | `./dom` | 8 of 8 checks |
+| A closed tooltip and an open modal, parsed from server markup and hydrated | `./dom` | 5 of 5 checks: no `style` attribute served, nothing for hydration to repair, both styled afterwards |
+| Every preset on every component, `modernScreenshotRasterizer()` set | `./fx` | 260 of 260 runs ended, 120 of 120 snapshot runs drawn on the overlay |
+
+Each "without it" cell of the table above was seen in the same browser, by serving the last page
+with that one source left out.
+
+Not covered: Firefox and WebKit, which this machine did not have, and the Next.js and Astro
+fixtures, which are served without a policy.
+
 ## Exit on a conditional render
 
 An element you render conditionally unmounts at once, so its `exit` never plays. Put the condition
@@ -569,7 +646,9 @@ A run passes when it ends:
   exit, so only its enter is checked. No fixture renders a `FlarePresence`.
 
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
-that drew. A host holds no context before its first snapshot effect.
+that drew. A host holds no context before its first snapshot effect. Since 2026-12-22 the React DOM
+pages are served under the policies of [Content-Security-Policy](#content-security-policy), whose
+own run is recorded there.
 
 Last run: 2026-12-19, `node e2e/run.mjs dom rnw`, on the source as #686 left it, on Windows 11, headless, with Playwright 1.65.2's own builds: Chromium
 159.0.8154.6, Firefox 159.0 and WebKit 27.2. All 12 pages passed in 487 s, exit 0.

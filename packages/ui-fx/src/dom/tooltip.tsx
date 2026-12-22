@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type { RectLike } from '../core/placement';
 import type { PresetRef } from '../core/registry';
+import { useHydrating } from '../runtime/hydrating';
 import { ListRow } from '../runtime/list-rows';
 import { useFlareContext } from '../runtime/provider-context';
 import {
@@ -24,6 +25,7 @@ import { FlareDiv } from './wrappers';
 // Above whatever the page stacks: the largest z-index a browser takes.
 const Z_INDEX = 2147483647;
 
+// `dom.css` holds the same rule, under `[data-flare-tooltip-anchor]`.
 const ANCHOR_STYLE: CSSProperties = { display: 'inline-block' };
 
 function windowInto(out: RectLike): boolean {
@@ -96,6 +98,11 @@ function Bubble(props: BubbleProps): ReactNode {
  * slides along that side to stay in the window. It is placed when it opens and whenever the
  * tooltip renders, not when the page scrolls. It takes no pointer events.
  *
+ * On a page a server rendered, the anchor is sent without a `style` attribute, which a strict
+ * Content-Security-Policy would block, and is `inline-block` only once it has hydrated. The style
+ * sheet `@flare-engine/ui-fx/dom.css` makes it so from the first paint, under
+ * `[data-flare-tooltip-anchor]`.
+ *
  * It has `role="tooltip"`, and while it is rendered `aria-describedby` names it: on `children`
  * when they are one element, which must pass the attribute on, and on the anchor otherwise. It
  * plays `enter` when it opens and `exit` before it is removed.
@@ -115,6 +122,9 @@ export function FlareTooltip({
   const { overlay } = useFlareContext();
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
+  // A policy without `'unsafe-inline'` blocks a `style` attribute in served markup, and hydration
+  // does not set it again. So the server sends none, and the render after hydration sets it.
+  const hydrating = useHydrating();
   const { open, mounted, release, on } = useTooltip(trigger, true, openDelay, closeDelay);
   const described = mounted ? describedBy(children, id) : null;
   const Portal = overlay ?? BodyPortal;
@@ -125,7 +135,8 @@ export function FlareTooltip({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click it hears is the one a key press on children makes */}
       <span
         ref={anchor}
-        style={ANCHOR_STYLE}
+        data-flare-tooltip-anchor=""
+        style={hydrating ? undefined : ANCHOR_STYLE}
         aria-describedby={mounted && described === null ? id : undefined}
         onPointerEnter={(event) => {
           if (event.pointerType !== 'touch') on.pointerEnter();

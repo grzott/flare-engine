@@ -114,7 +114,9 @@ for (const pkg of packages) {
   const keys =
     ex && typeof ex === 'object'
       ? Object.keys(ex).filter(
-          (k) => k.startsWith('.') && k !== './package.json' && !k.includes('*'),
+          // A `.css` export is a style sheet: it has no source module for a snippet to import.
+          (k) =>
+            k.startsWith('.') && k !== './package.json' && !k.includes('*') && !k.endsWith('.css'),
         )
       : [];
   if (keys.length === 0) keys.push('.');

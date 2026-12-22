@@ -132,6 +132,103 @@ test('a rasterizer whose result has no size resolves null', async () => {
   expect(await captureView(element(100, 40), 2048)).toBeNull();
 });
 
+/**
+ * Gives every canvas a 2D context that reads `alphaAt(x, y)` as the alpha of each pixel of
+ * whatever was drawn on it. Returns what was read, and the function that takes the context away.
+ */
+function readablePixels(alphaAt: (x: number, y: number) => number) {
+  const reads: { y: number; rows: number }[] = [];
+  const drawn: unknown[][] = [];
+  const getContext = spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+    drawImage: (...args: unknown[]) => {
+      drawn.push(args);
+    },
+    getImageData: (x: number, y: number, width: number, rows: number) => {
+      reads.push({ y, rows });
+      const data = new Uint8ClampedArray(width * rows * 4);
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < width; column++) {
+          data[(row * width + column) * 4 + 3] = alphaAt(x + column, y + row);
+        }
+      }
+      return { data };
+    },
+  })) as unknown as HTMLCanvasElement['getContext']);
+  return { reads, drawn, restore: () => getContext.mockRestore() };
+}
+
+test('a result with no visible pixel resolves null, and warns once', async () => {
+  // What a policy without `data:` images leaves of a modern-screenshot capture.
+  const rasterizer = mock<WebRasterizer>(() => Promise.resolve(raster(200, 80)));
+  setWebRasterizer(rasterizer);
+  const pixels = readablePixels(() => 0);
+
+  const first = await captureView(element(100, 40), 2048);
+  const second = await captureView(element(100, 40), 2048);
+  pixels.restore();
+
+  expect(first).toBeNull();
+  expect(second).toBeNull();
+  expect(rasterizer).toHaveBeenCalledTimes(2);
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(String(warn.mock.calls[0]?.[0])).toContain('no visible pixel');
+  // Every row was read before it was called blank.
+  expect(pixels.reads.reduce((rows, read) => rows + read.rows, 0)).toBe(160);
+});
+
+test('a result whose only visible pixel is its last one is the handle', async () => {
+  const source = raster(200, 160);
+  setWebRasterizer(() => Promise.resolve(source));
+  const pixels = readablePixels((x, y) => (x === 199 && y === 159 ? 1 : 0));
+
+  const image = await captureView(element(100, 80), 2048);
+  pixels.restore();
+
+  expectSameNode(image?.handle, source);
+  expect(pixels.drawn).toEqual([[source, 0, 0]]);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+test('the look for a visible pixel stops at the first one', async () => {
+  setWebRasterizer(() => Promise.resolve(raster(200, 2000)));
+  const pixels = readablePixels(() => 255);
+
+  expect(await captureView(element(100, 1000), 2048)).not.toBeNull();
+  pixels.restore();
+
+  expect(pixels.reads).toHaveLength(1);
+});
+
+test('a result the page may not read resolves null, as a rasterizer that failed', async () => {
+  setWebRasterizer(() => Promise.resolve(raster(200, 80)));
+  const getContext = spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
+    drawImage: () => {},
+    getImageData: () => {
+      throw new DOMException('The canvas has been tainted', 'SecurityError');
+    },
+  })) as unknown as HTMLCanvasElement['getContext']);
+
+  const image = await captureView(element(100, 40), 2048);
+  getContext.mockRestore();
+
+  expect(image).toBeNull();
+  expect(String(warn.mock.calls[0]?.[0])).toContain('SecurityError');
+});
+
+test('where no 2D canvas can read the result, it is the handle all the same', async () => {
+  const source = raster(200, 80);
+  setWebRasterizer(() => Promise.resolve(source));
+  const getContext = spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+    (() => null) as unknown as HTMLCanvasElement['getContext'],
+  );
+
+  const image = await captureView(element(100, 40), 2048);
+  getContext.mockRestore();
+
+  expectSameNode(image?.handle, source);
+  expect(warn).not.toHaveBeenCalled();
+});
+
 test.each([
   ['no width', 0, 40],
   ['no height', 100, 0],
@@ -175,22 +272,21 @@ test('a result longer than asked for is redrawn at 2048 px, and its pixel ratio 
   // It ignores the ratio it is given.
   const source = raster(3240, 5760);
   setWebRasterizer(() => Promise.resolve(source));
-  const drawn: unknown[][] = [];
-  const getContext = spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ({
-    drawImage: (...args: unknown[]) => {
-      drawn.push(args);
-    },
-  })) as unknown as HTMLCanvasElement['getContext']);
+  const pixels = readablePixels(() => 255);
 
   const image = await captureView(element(1080, 1920), 2048);
-  getContext.mockRestore();
+  pixels.restore();
 
   expect(image?.width).toBe(1152);
   expect(image?.height).toBe(2048);
   expect(image?.pixelRatio).toBeCloseTo((2048 / 1920) * (2048 / 5760), 10);
   expectNotSameNode(image?.handle, source);
   expect(image?.handle instanceof HTMLCanvasElement).toBe(true);
-  expect(drawn).toEqual([[source, 0, 0, 1152, 2048]]);
+  // Once as it is, to be read, and once at the size asked for.
+  expect(pixels.drawn).toEqual([
+    [source, 0, 0],
+    [source, 0, 0, 1152, 2048],
+  ]);
 });
 
 test('a result longer than asked for, where no 2D canvas can redraw it, resolves null', async () => {

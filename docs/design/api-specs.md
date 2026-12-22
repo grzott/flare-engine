@@ -507,6 +507,8 @@ Six entries. Every one also exports `UI_FX_ENTRY`, a string constant naming the 
 | `./flash-list` | `'flash-list'` | `FlareFlashList` | The only entry that imports `@shopify/flash-list`. |
 | `./legend-list` | `'legend-list'` | `FlareLegendList` | The only entry that imports `@legendapp/list`. |
 
+One more export is no module: `./dom.css`, a style sheet for `./dom`, described under that entry.
+
 **Two kinds of preset.** A _live_ preset (`fade`, `slide`, `press`, `flip`, `emerge` with `variant: 'live'`, a `defineLivePreset` preset) animates the element's own style and needs only a `FlareProvider`. A _snapshot_ preset (`shatter`, `disintegrate`, `dust`, `iris`, `emerge` with `variant: 'shader'`, a `shaderEffect`) captures the element, hides it and animates the capture on an overlay; it needs a `FlareFxHost` above the element, and on the web a rasterizer. Where a snapshot preset cannot play (no host, no capture, reduced motion) the element plays `liveFallbackOf(preset)` instead.
 
 **Conventions.** Times are seconds. Angles are degrees of travel, 0° up and clockwise, with screen y pointing down (90° is +x, 180° is +y). An `OriginSpec` is `'center'`, `'press'` (the press point, or the centre without one) or `{ x, y }` in 0..1 of the element's box. Preset factories validate their options and throw a `RangeError` naming the field; what they return is deeply frozen.
@@ -568,6 +570,16 @@ The same surface for plain React DOM. Elements are animated through the Web Anim
 | `FlareModal(props: FlareModalProps)` | `children` in a modal `<dialog>` shown with `showModal()`, over a black backdrop. The browser's own `dialog::backdrop` is not the modal's backdrop; style it away under `dialog[data-flare-modal]::backdrop`. `FlareModalProps` is this entry's own type: the props of `.` and the five marked `./dom` only in "Modal, toaster, tooltip" below. |
 | `FlareToaster` / `toast` / `createToastStore` / `FlareTooltip` | As on `.`. The toaster's stack and the tooltip's bubble are fixed elements portalled into `document.body`, or into a modal's dialog when inside one. The bubble has `role="tooltip"` and is named by `aria-describedby`. |
 | Types | `FxEvent`, `ProgressSource`, `ReducedMotionSource`, `FlareElementOptions`, `FlareProviderProps`, `FlareHost`, `FlareListProps`, `FlareModalProps`, `FlareToasterProps`, `FlareTooltipProps`, `TooltipTrigger`, `ToastOptions`, `ToastQueueMode`, `ToastRecord`, `ToastStore`, `ToastFunction`, `FlareFx`. |
+
+**Styles in served markup, and `./dom.css`.** No component of `./dom` renders a `style` attribute of its own on a server, or in the render that hydrates: a Content-Security-Policy without `'unsafe-inline'` blocks the attribute, and hydration does not set it again. The two styles a server would send are set from script in the render after hydration, which no policy blocks: the `display: inline-block` of a `FlareTooltip`'s anchor, and the box of the `<dialog>` of a `FlareModal` that is `visible` from the first render, which the server sends empty and closed. A component that mounts in the browser has its styles from its first render. A `style` prop an app writes itself is rendered as given.
+
+`@flare-engine/ui-fx/dom.css` holds the rules a first paint can show, keyed by the attributes the components carry. It is optional, and under 1 KB:
+
+| Selector | Rule | On |
+| --- | --- | --- |
+| `[data-flare-tooltip-anchor]` | `display: inline-block` | The anchor of a `FlareTooltip`. Without the sheet it is `inline` until the page has hydrated. |
+
+The policy each web entry runs under is in the [README](../../packages/ui-fx/README.md#content-security-policy).
 
 #### Presence: `FlarePresence` and `usePresence`
 
@@ -693,7 +705,7 @@ Both files export `FlareFxHost`, `FlareFxHostProps`, `captureView`, `CAPTURE_PAD
 | `setWebRasterizer(r: WebRasterizer \| null): void` | Set what captures an element for a snapshot effect, or `null` for nothing. With nothing set, snapshot presets play their live fallback. |
 | `WebRasterizer` | `(el: HTMLElement, pixelRatio: number) => Promise<HTMLCanvasElement \| ImageBitmap \| null>`. It may resolve `null`, throw or reject; a capture treats all three the same way. |
 | `modernScreenshotRasterizer(): Promise<WebRasterizer>` | A rasterizer over the optional peer `modern-screenshot`, loaded on the first call. Rejects when the package is not installed. Its captures reach `CAPTURE_PADDING` beyond the element. |
-| `captureView(el: HTMLElement, maxPx: number): Promise<FxImage \| null>` | Capture `el` with the rasterizer that was set. Resolves `null` when none is set, the element has no size, or the rasterizer failed; never rejects. |
+| `captureView(el: HTMLElement, maxPx: number): Promise<FxImage \| null>` | Capture `el` with the rasterizer that was set. Resolves `null` when none is set, the element has no size, the rasterizer failed, or what it drew has no visible pixel (every alpha is 0), so the preset plays its live fallback instead of the overlay taking the element over with nothing to show; never rejects. |
 
 A capture is at most 2,048 image pixels on its longer side on both platforms.
 

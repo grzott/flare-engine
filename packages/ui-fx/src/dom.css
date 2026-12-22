@@ -1,0 +1,7 @@
+/* What the `./dom` components set from script once they have hydrated, for a page that wants it
+   from the first paint. */
+
+/* The anchor of a `FlareTooltip`. */
+[data-flare-tooltip-anchor] {
+  display: inline-block;
+}

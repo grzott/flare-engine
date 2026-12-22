@@ -31,7 +31,7 @@ on phones and through CanvasKit in the browser. Use the whole engine, or take on
 you already have.
 
 **Try it in your browser, no install:** [flareengine.dev/showcases](https://flareengine.dev/showcases/)
-runs three playable demos and five animations on the published packages.
+runs four playable demos and five animations on the published packages.
 
 ## Quick start
 

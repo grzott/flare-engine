@@ -5,13 +5,14 @@ name: issue-closed
 # work only: drop every one of them when an issue closes, and from a PR when it merges
 # (docs/work-tracking.md §4).
 #
-# The PR job runs on `pull_request_target` so it gets a write token for PRs from forks too; it is
-# safe because it checks out no code and reads only the event payload.
+# The PR job runs on `pull_request`, because GitHub blocks `pull_request_target` on public
+# repositories by default. A PR from a fork then gets a read-only token, so the job skips it: remove
+# a status label from a merged fork PR by hand.
 
 on:
   issues:
     types: [closed]
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions: {}
@@ -35,7 +36,10 @@ jobs:
             done
 
   drop-pr-status-labels:
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged == true
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

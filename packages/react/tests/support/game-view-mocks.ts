@@ -219,6 +219,8 @@ export interface RigRun {
   input: MockInput | null;
   /** The bridge the mocked createFrameRenderer returned. */
   bridge: { canvas: unknown; drawAtlas: unknown } | null;
+  /** Queries the mocked World registered and has not removed, in creation order. */
+  registeredQueries: unknown[];
   /** Every instance the mocked engine constructors produced, by GameContextValue key. */
   constructed: Record<string, unknown[]>;
   /** The arguments the latest instance of each was constructed with. */
@@ -278,6 +280,11 @@ export interface GameViewRig {
   rerender(): void;
   /** Run every effect cleanup, last effect first. */
   unmount(): void;
+  /**
+   * Run every effect cleanup, then every effect again, with the hook state
+   * kept: what React StrictMode does to a newly mounted component in development.
+   */
+  remountEffects(): void;
   /** One frame: invoke the loop's onPreRender handler. */
   tick(): void;
   fireDimensionsChange(): void;
@@ -310,6 +317,7 @@ function freshRun(): RigRun {
     batch: null,
     input: null,
     bridge: null,
+    registeredQueries: [],
     constructed: {},
     constructorArgs: {},
     setArgs: { passes: [], viewport: [], canvasEpoch: [] },
@@ -682,7 +690,13 @@ export async function installGameViewMocks(): Promise<GameViewRig> {
         trackConstructed('world', this, args);
       }
       query(..._defs: unknown[]): unknown {
-        return { [Symbol.iterator]: () => [][Symbol.iterator]() };
+        const query = { [Symbol.iterator]: () => [][Symbol.iterator]() };
+        run.registeredQueries.push(query);
+        return query;
+      }
+      removeQuery(query: unknown): void {
+        const i = run.registeredQueries.indexOf(query);
+        if (i !== -1) run.registeredQueries.splice(i, 1);
       }
     },
     Position: { id: 0, bit: 1, name: 'Position', create: () => ({ x: 0, y: 0 }) },
@@ -904,6 +918,15 @@ export async function installGameViewMocks(): Promise<GameViewRig> {
         effect.cleanup = undefined;
       }
       resetHooks();
+    },
+    remountEffects() {
+      for (const effect of effects) {
+        effect.cleanup?.();
+        effect.cleanup = undefined;
+        effect.ran = false;
+      }
+      render();
+      flushEffects();
     },
     tick() {
       const handler = run.loop?.onPreRender._handler;

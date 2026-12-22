@@ -133,6 +133,22 @@ describe('FlareFxHost', () => {
     expect(canvas.height).toBe(600);
   });
 
+  test('the canvas carries data-flare-fx, and a z-index one below the toaster and the tooltip', () => {
+    rendered.push(render(<FlareFxHost />));
+
+    const canvas = canvases()[0]!;
+    expect(canvas.getAttribute('data-flare-fx')).toBe('');
+    expectSameNodes(document.querySelectorAll('[data-flare-fx]'), [canvas]);
+    expect(canvas.style.zIndex).toBe('2147483646');
+  });
+
+  test('a zIndex is the z-index of the canvas, 0 among them', () => {
+    rendered.push(render(<FlareFxHost zIndex={40} />));
+    rendered.push(render(<FlareFxHost zIndex={0} />));
+
+    expect(canvases().map((canvas) => canvas.style.zIndex)).toEqual(['40', '0']);
+  });
+
   test('StrictMode still leaves one canvas, and unmounting removes it', () => {
     const { view } = mount({ strict: true });
     expect(canvases()).toHaveLength(1);
@@ -194,6 +210,24 @@ describe('FlareFxHost', () => {
     rendered.push(render(factory()));
 
     expect(canvases()).toHaveLength(2);
+  });
+
+  test('the canvas of a nested host has data-flare-fx and the z-index of the host above it', () => {
+    let seen: FlareContextValue | null = null;
+    const probe = (
+      <ContextProbe
+        onContext={(ctx) => {
+          seen = ctx;
+        }}
+      />
+    );
+    rendered.push(render(<FlareFxHost zIndex={40}>{probe}</FlareFxHost>));
+    const factory = (seen as FlareContextValue | null)?.hostFactory;
+    if (factory == null) throw new Error('no factory');
+    rendered.push(render(factory()));
+
+    expect(canvases().map((canvas) => canvas.style.zIndex)).toEqual(['40', '40']);
+    expect(document.querySelectorAll('[data-flare-fx]')).toHaveLength(2);
   });
 
   test('the nested host wraps the children it is given, with a runtime of its own, and puts its canvas in the root it is given', () => {
@@ -431,6 +465,19 @@ describe('a prop of a mounted host that changes', () => {
     expect(events).toEqual(['handoff']);
     expect(later.callsOf('drawAtlas')).toHaveLength(1);
     expect(loadCanvasKit).not.toHaveBeenCalled();
+  });
+
+  test('a zIndex given after the mount moves the canvas it has, and one taken away brings the default back', () => {
+    const view = render(<FlareFxHost />);
+    rendered.push(view);
+    const canvas = canvases()[0]!;
+
+    view.rerender(<FlareFxHost zIndex={7} />);
+    expectSameNodes(canvases(), [canvas]);
+    expect(canvas.style.zIndex).toBe('7');
+
+    view.rerender(<FlareFxHost />);
+    expect(canvas.style.zIndex).toBe('2147483646');
   });
 
   test('an effect table given after the mount is what the next run is played with', async () => {

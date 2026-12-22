@@ -28,11 +28,20 @@ export interface FlareFxHostProps {
    * `globalThis.CanvasKit`. The smaller `bin/canvaskit.wasm` does not load.
    */
   wasmUrl?: string;
+  /**
+   * The `z-index` of the canvas. Without it the canvas has 2147483646, one below the toasts and
+   * the tooltips of `./dom`, so it draws above whatever else the page stacks.
+   */
+  zIndex?: number;
 }
+
+// One below the toaster's and the tooltip's of `./dom`, which take the largest a browser does.
+const Z_INDEX = 2147483646;
 
 interface Host {
   canvasKit: CanvasKit | undefined;
   wasmUrl: string | undefined;
+  zIndex: number;
   effects: WebEffects;
   /** What the canvas is appended to. `null` is `document.body`. */
   root: HTMLElement | null;
@@ -50,8 +59,10 @@ function open(host: Host): FxRuntime | null {
   if (host.runtime !== null) return host.runtime;
   if (host.gone || typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
+  canvas.setAttribute('data-flare-fx', '');
   const { style } = canvas;
   style.position = 'fixed';
+  style.zIndex = String(host.zIndex);
   style.inset = '0';
   // The backing store is in device pixels. Without a size the box would be that many CSS pixels.
   style.width = '100%';
@@ -100,6 +111,7 @@ export function WebFxHost({
   children,
   canvasKit,
   wasmUrl,
+  zIndex = Z_INDEX,
   effects,
   root = null,
 }: FlareFxHostProps & { effects: WebEffects; root?: HTMLElement | null }): ReactNode {
@@ -110,6 +122,7 @@ export function WebFxHost({
     const host: Host = {
       canvasKit,
       wasmUrl,
+      zIndex,
       effects,
       root,
       canvas: null,
@@ -127,6 +140,8 @@ export function WebFxHost({
     host.canvasKit = canvasKit;
     host.wasmUrl = wasmUrl;
     host.effects = effects;
+    host.zIndex = zIndex;
+    if (host.canvas !== null) host.canvas.style.zIndex = String(zIndex);
   });
 
   useLayoutEffect(() => {
@@ -140,8 +155,8 @@ export function WebFxHost({
 
   const hostFactory = useCallback(
     (nested?: ReactNode, root?: unknown): ReactNode =>
-      nestedHost(canvasKit, wasmUrl, effects, nested, isElement(root) ? root : null),
-    [canvasKit, wasmUrl, effects],
+      nestedHost(canvasKit, wasmUrl, zIndex, effects, nested, isElement(root) ? root : null),
+    [canvasKit, wasmUrl, zIndex, effects],
   );
   const overlay = useHostOverlay(parent.overlay);
   const value = useMemo<FlareContextValue>(
@@ -155,12 +170,19 @@ export function WebFxHost({
 function nestedHost(
   canvasKit: CanvasKit | undefined,
   wasmUrl: string | undefined,
+  zIndex: number,
   effects: WebEffects,
   children: ReactNode,
   root: HTMLElement | null,
 ): ReactNode {
   return (
-    <WebFxHost canvasKit={canvasKit} wasmUrl={wasmUrl} effects={effects} root={root}>
+    <WebFxHost
+      canvasKit={canvasKit}
+      wasmUrl={wasmUrl}
+      zIndex={zIndex}
+      effects={effects}
+      root={root}
+    >
       {children}
     </WebFxHost>
   );
@@ -182,16 +204,17 @@ const EFFECTS: WebEffects = (preset) => {
  * The snapshot-effect host on the web, under react-native-web and plain React DOM alike: it gives
  * the elements below it the runtime that plays `shatter`, `disintegrate`, `dust`, `iris`, shader
  * `emerge` and `shaderEffect`, and draws them through CanvasKit on one canvas. The canvas is appended to
- * `document.body`, fixed over the viewport, and takes no pointer events.
+ * `document.body`, fixed over the viewport, and takes no pointer events. It carries the attribute
+ * `data-flare-fx`, and its `z-index` is the `zIndex` prop.
  *
  * Mount it inside `FlareProvider`. The nearest host plays an element's effects. CanvasKit is not
  * loaded, and no WebGL context made, before the first snapshot effect; an app that plays only
  * live presets pays for neither. Captures need a rasterizer: see `setWebRasterizer`. Until a
  * preset has a web effect, its run plays the preset's live fallback.
  */
-export function FlareFxHost({ children, canvasKit, wasmUrl }: FlareFxHostProps): ReactNode {
+export function FlareFxHost({ children, canvasKit, wasmUrl, zIndex }: FlareFxHostProps): ReactNode {
   return (
-    <WebFxHost canvasKit={canvasKit} wasmUrl={wasmUrl} effects={EFFECTS}>
+    <WebFxHost canvasKit={canvasKit} wasmUrl={wasmUrl} zIndex={zIndex} effects={EFFECTS}>
       {children}
     </WebFxHost>
   );

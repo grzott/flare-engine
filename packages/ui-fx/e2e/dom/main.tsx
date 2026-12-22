@@ -1,4 +1,4 @@
-import { type FlarePreset, fade, press } from '@flare-engine/ui-fx/core';
+import { dust, type FlarePreset, fade, press } from '@flare-engine/ui-fx/core';
 import {
   createFlareComponent,
   createToastStore,
@@ -8,13 +8,14 @@ import {
   FlareLi,
   FlareList,
   FlareModal,
+  FlarePresence,
   FlareProvider,
   FlareSpan,
   FlareToaster,
   FlareTooltip,
   useFlareFx,
 } from '@flare-engine/ui-fx/dom';
-import { FlareFxHost } from '@flare-engine/ui-fx/fx';
+import { FlareFxHost, modernScreenshotRasterizer, setWebRasterizer } from '@flare-engine/ui-fx/fx';
 import wasmUrl from 'canvaskit-wasm/bin/full/canvaskit.wasm?url';
 import {
   type ComponentProps,
@@ -84,6 +85,7 @@ const TEXT = {
   // The name `run.mjs` looks the dialog up by.
   modalName: 'Delete the file?',
   confirm: 'Delete',
+  remove: 'Remove the button',
 } as const;
 
 const ROWS: readonly string[] = ['row'];
@@ -400,13 +402,69 @@ function RestCase(): ReactNode {
   );
 }
 
-const CASES: Record<string, () => ReactNode> = { modal: ModalCase, rest: RestCase };
+// As a page header is: positioned, with a `z-index` of its own, and painted over what is under it.
+// Of a set height: the button is unmounted while its exit is still drawn, and where it stood has
+// to stay inside the header.
+const HEADER: CSSProperties = {
+  position: 'relative',
+  zIndex: 5,
+  height: 120,
+  padding: 48,
+  background: '#f4a52a',
+};
+
+// Long enough for `run.mjs` to take several pictures of it.
+const STACK_EXIT = dust({ duration: 3 });
+
+// `?z=` is the `zIndex` the host is given. Without it the host has its own.
+const stackZ = new URLSearchParams(location.search).get('z');
+const STACK_Z_INDEX = stackZ === null ? undefined : Number(stackZ);
+
+/**
+ * The page of `?case=stack`: a `FlareButton` with a `dust` exit inside a header that has a
+ * `z-index`, and outside it a button that takes the first away. `run.mjs` takes pictures of where
+ * the `FlareButton` stood while its exit is drawn.
+ */
+function StackCase(): ReactNode {
+  const [shown, setShown] = useState(true);
+  return (
+    <FlareProvider>
+      <FlareFxHost wasmUrl={wasmUrl} zIndex={STACK_Z_INDEX}>
+        <header data-testid="stack-header" style={HEADER}>
+          <FlarePresence>
+            {shown ? (
+              <FlareButton
+                key="button"
+                type="button"
+                data-testid="stack-button"
+                style={BOX}
+                exit={STACK_EXIT}
+              >
+                {TEXT.button}
+              </FlareButton>
+            ) : null}
+          </FlarePresence>
+        </header>
+        <button type="button" data-testid="stack-remove" onClick={() => setShown(false)}>
+          {TEXT.remove}
+        </button>
+      </FlareFxHost>
+    </FlareProvider>
+  );
+}
+
+const CASES: Record<string, () => ReactNode> = {
+  modal: ModalCase,
+  rest: RestCase,
+  stack: StackCase,
+};
 
 const pageCase = new URLSearchParams(location.search).get('case');
 const Page = (pageCase !== null && CASES[pageCase]) || App;
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('ui-fx e2e: the page has no #root');
+if (pageCase === 'stack') setWebRasterizer(await modernScreenshotRasterizer());
 if (pageCase === 'served') hydrateServed(root);
 else createRoot(root).render(<Page />);
 if (pageCase === null) harness.run(GROUPS);

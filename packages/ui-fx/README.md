@@ -190,6 +190,9 @@ export function App(): ReactNode {
   loads from `wasmUrl`: the URL of `canvaskit-wasm/bin/full/canvaskit.wasm`. The smaller
   `bin/canvaskit.wasm` does not load. Nothing is loaded, and no WebGL context made, before the
   first snapshot effect.
+- **The effects draw above the page.** The host's canvas has a `z-index` one below the toasts and
+  tooltips. The `zIndex` prop changes it: see
+  [Where a snapshot effect draws](#where-a-snapshot-effect-draws).
 
 ### React DOM
 
@@ -645,7 +648,7 @@ A run passes when it ends:
 - **Components without `onFx`** (`FlareList`, `FlareFlatList`, `FlareModal`, `FlareToaster`,
   `FlareTooltip`): the content is shown once the enter is over, and removed once the exit is. The
   fixture's `FlareItem` is outside a list and outside a `FlarePresence`, where nothing makes it
-  exit, so only its enter is checked. No fixture renders a `FlarePresence`.
+  exit, so only its enter is checked. Neither of the two pages renders a `FlarePresence`.
 
 A page also fails on any console error, and unless its WebGL contexts are exactly one per FX host
 that drew. A host holds no context before its first snapshot effect. Since 2026-12-22 the React DOM
@@ -768,14 +771,30 @@ elsewhere. So the order the two stack in depends on the platform:
   leaves fly behind the toasts and tooltips still showing, and above the rest of the screen. Seen
   on Android ([#679](https://github.com/grzott/flare-engine/issues/679)). iOS renders the same
   tree and has not been run.
-- **React DOM.** Read from the source, not checked in a browser. The host's canvas is a fixed
-  element appended to `document.body` with no `z-index`, and the toaster's stack and the tooltip's
-  bubble take the largest `z-index` there is. So the shards should draw behind the toasts and
-  tooltips here too. A page element with a positive `z-index` should draw over the shards as well.
+- **React DOM.** The host's canvas is a fixed element appended to `document.body` with a `z-index`
+  of 2147483646. The toaster's stack and the tooltip's bubble take 2147483647, the largest there
+  is. So the shards draw above page content that has a `z-index` of its own, a header for one, and
+  should draw behind the toasts and tooltips here too. The first was checked in a browser, as
+  below. The second is read from the source.
 - **react-native-web.** Read from the source, not checked in a browser. The overlay layer is a
-  view inside the app's root, and the canvas is appended to `document.body` after it. A
-  react-native-web view has a `z-index` of 0, so the shards should draw above the toasts and
-  tooltips, unlike on native.
+  view inside the app's root with a `z-index` of 0, and the canvas is the same one as on React
+  DOM. So the shards should draw above the toasts and tooltips, unlike on native.
+
+On the web, `FlareFxHost` takes a `zIndex` that replaces the 2147483646, for a page that has to
+draw something of its own above the effects. The host of a `FlareModal` inside it gets the same
+value. The canvas also carries the attribute `data-flare-fx`, so a style sheet can select it as
+`canvas[data-flare-fx]`. The React Native host takes no `zIndex`.
+
+A `z-index` orders the canvas among the other children of its stacking context only. The canvas is
+a child of `document.body`, which puts it in the root stacking context unless the page's styles
+make `body` one. The canvas of a `FlareModal` is inside the modal's `<dialog>` instead.
+
+`e2e/run.mjs` has a page for this, `?case=stack`: a `FlareButton` with a `dust` exit inside a
+header that is `position: relative; z-index: 5` and has a background. The page is loaded twice,
+and a screenshot is taken of where the button stood while its exit is drawn. With the host's own
+`z-index` the button's colour has to be in it, and with `zIndex={1}` it must not be, since the
+header then covers the canvas. Both passed on 2026-12-22 in Chrome 159 on Linux, the only browser
+the page was run in. It has not been run in Firefox or WebKit.
 
 ### A rewound enter with `collide` starts with one long frame
 

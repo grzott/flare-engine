@@ -1,7 +1,8 @@
 /**
  * Type surface for `scaffold-e2e.mjs`, hand-written because the implementation
- * is plain ESM like every sibling `scripts/**\/*.mjs` gate. Only the pure
- * helpers `scripts/tests/scaffold-e2e.test.ts` exercises.
+ * is plain ESM like every sibling `scripts/**\/*.mjs` gate: the pure helpers
+ * `scripts/tests/scaffold-e2e.test.ts` exercises, and the workspace reader and
+ * packer `ui-fx-android-app.mjs` reuses.
  */
 
 export interface ScaffoldArgs {
@@ -45,3 +46,9 @@ export declare function linkToTarballs<T extends ScaffoldManifest>(
   tarballs: ReadonlyMap<string, string>,
   tarballsRel: string,
 ): T & { overrides: DependencyMap };
+
+/** Every workspace package manifest by name, with the directory under `packages/` it lives in. */
+export declare function readWorkspaceManifests(): Map<string, WorkspaceManifest & { dir: string }>;
+
+/** `bun pm pack`s the package in `dir` into `dest`; the tarball's file name, or `undefined`. */
+export declare function packTarball(dir: string, dest: string): string | undefined;

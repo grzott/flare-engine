@@ -1,0 +1,96 @@
+name: ui-fx-android
+
+# Compiles `@flare-engine/ui-fx`'s Android module inside a throwaway Expo app (#888). Nothing else
+# in CI builds `packages/ui-fx/android`, which is how a module that no Expo app could build reached
+# main and stayed there until a phone check found it (#887). `bun test` only scans its source text.
+# - The app is a blank Expo app at the SDK that ui-fx's `expo-modules-core` peer floor names, the
+#   oldest the package claims to support.
+# - ui-fx and every workspace package it pulls in are installed from tarballs packed from this
+#   checkout, so a version bump builds before npm has those versions.
+# - Not a required check: a slow or failing download cannot block a merge.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packages/ui-fx/android/**
+      - packages/ui-fx/expo-module.config.json
+      - packages/ui-fx/package.json
+      - scripts/ui-fx-android-app.mjs
+      - scripts/scaffold-e2e.mjs
+      - .github/workflows/ui-fx-android.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/ui-fx/android/**
+      - packages/ui-fx/expo-module.config.json
+      - packages/ui-fx/package.json
+      - scripts/ui-fx-android-app.mjs
+      - scripts/scaffold-e2e.mjs
+      - .github/workflows/ui-fx-android.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-fx-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: bun install --frozen-lockfile
+
+      # A tarball carries `dist/`, so the packages are built before they are packed.
+      - name: Build ui-fx and the workspace packages it depends on
+        run: bunx turbo run build --filter=@flare-engine/ui-fx...
+
+      - name: Scaffold a blank Expo app at ui-fx's SDK floor
+        working-directory: ${{ runner.temp }}
+        run: |
+          sdk=$(bun "$GITHUB_WORKSPACE/scripts/ui-fx-android-app.mjs" sdk)
+          echo "Expo SDK $sdk"
+          npx --yes create-expo-app@latest app --template "blank@sdk-$sdk" --no-install
+
+      - name: Point the app at ui-fx packed from this checkout
+        run: bun scripts/ui-fx-android-app.mjs link "$RUNNER_TEMP/app"
+
+      - name: Install the app
+        working-directory: ${{ runner.temp }}/app
+        run: bun install
+
+      - name: Generate the Android project
+        working-directory: ${{ runner.temp }}/app
+        run: npx expo prebuild --platform android --no-install
+
+      # Autolinking names the Gradle project after the npm package; a rename must fail here, not
+      # pass by compiling nothing.
+      - name: Compile the ui-fx module
+        working-directory: ${{ runner.temp }}/app/android
+        run: |
+          ./gradlew projects --console=plain | tee projects.txt
+          if ! grep -q "':flare-engine-ui-fx'" projects.txt; then
+            echo "::error::no :flare-engine-ui-fx project in the generated Android build"
+            exit 1
+          fi
+          ./gradlew :flare-engine-ui-fx:compileReleaseKotlin --console=plain

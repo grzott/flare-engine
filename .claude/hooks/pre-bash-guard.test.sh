@@ -115,9 +115,11 @@ expect_block "git commit --amend -m x"
 expect_block "git commit --no-verify -m x"
 expect_block "git commit -n -m x"
 # Git takes any unambiguous prefix of a long option, so the guard matches prefixes (#843).
-# `--no-ve` and `--no-v` are ambiguous in git; the guard refuses them without relying on that.
+# `--no-v`, `--no-ve` and `--no-ver` are ambiguous in git (verbose or verify); the guard refuses
+# them without relying on that.
 expect_block "git commit --no-verif -m x"
 expect_block "git commit --no-ve -m x"
+expect_block "git commit --no-ver -m x"
 expect_block "git commit --no-v -m x"
 expect_block "git commit --amend"
 expect_block "git commit --ame -m x"

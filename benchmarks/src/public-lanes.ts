@@ -200,11 +200,13 @@ export const LANES: readonly LaneMeta[] = [
     platform: 'android-web',
     measures:
       'CPU-side submission cost per operation of the 18 render scenarios in Chrome on a ' +
-      'USB-attached phone, through the same on-screen canvas and WebGL path as the desktop GPU lane.',
+      'USB-attached phone, on a page that is being touched, through the same on-screen canvas and ' +
+      'WebGL path as the desktop GPU lane.',
     doesNotMeasure: [
       SUBMISSION_NOT_GPU_TIME,
       'Frame rate or frame capacity.',
       'Behaviour under thermal throttling: a window in which the device reported throttling is refused.',
+      "A page left untouched: Chrome then keeps its main thread off the phone's fastest cores.",
       'A pinned CPU or GPU governor.',
     ],
   },

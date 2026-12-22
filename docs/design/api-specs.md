@@ -556,7 +556,7 @@ While an element exits it takes no touches or pointer events and is hidden from 
 
 #### `./dom` — React DOM
 
-The same surface for plain React DOM. Elements are animated through the Web Animations API: the transform adds to the element's own, and the opacity replaces its own once a preset has played.
+The same surface for plain React DOM. Elements are animated through the Web Animations API: the transform adds to the element's own, and the opacity replaces its own while a preset's animations are on the element. An effect that ends with the element at rest (an enter, an exit run back to its start, a press let go) has its animations cancelled there, and the element is back on its own styles; an exit, an effect that follows `progress` and a held press keep theirs. The same holds on react-native-web. What that makes of the element in CSS is in the README, under [What an element is while it animates on the web](../../packages/ui-fx/README.md#what-an-element-is-while-it-animates-on-the-web).
 
 | API | Description |
 | --- | --- |

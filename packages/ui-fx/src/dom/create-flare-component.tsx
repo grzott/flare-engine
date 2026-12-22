@@ -143,8 +143,9 @@ function withOrigin(
  *
  * A component must pass its `ref` and the host props it is given (`style`, `aria-hidden`, the
  * pointer handlers and `onClick`) on to one DOM element. That element is animated through the Web
- * Animations API: the transform adds to its own, and the opacity replaces its own once a preset
- * has played.
+ * Animations API: the transform adds to its own, and the opacity replaces its own while a preset's
+ * animations are on the element. An effect that ends with the element at rest, as an enter does,
+ * leaves none on it.
  *
  * A preset with an origin, a `flip`, turns about it: from the moment it plays until a preset
  * without one does, `style` also sets `transformOrigin`, over the caller's own, so the element's

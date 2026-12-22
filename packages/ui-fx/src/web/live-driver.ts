@@ -47,6 +47,27 @@ const _press: LivePose = {
 const ignoreCancelled = (): void => {};
 
 /**
+ * Whether pose row `row` is the element at rest: it draws as it does with no animation on it.
+ * `shadowed` also asks that the shadow of an emerge is gone.
+ */
+function rowAtRest(rows: Float32Array, row: number, shadowed: boolean): boolean {
+  const o = row * LIVE_POSE_STRIDE;
+  // The perspective is not asked about: a flip keeps its own at rest, where nothing is turned
+  // for it to show on.
+  return (
+    rows[o + TX]! === 0 &&
+    rows[o + TY]! === 0 &&
+    rows[o + ROTATION]! === 0 &&
+    rows[o + ROTATE_X]! === 0 &&
+    rows[o + ROTATE_Y]! === 0 &&
+    rows[o + SCALE]! === 1 &&
+    rows[o + OPACITY]! === 1 &&
+    rows[o + BRIGHTNESS]! === 1 &&
+    (!shadowed || (rows[o + SHADOW_EDGE]! === 1 && rows[o + SHADOW_OPACITY]! === 0))
+  );
+}
+
+/**
  * The Web Animations keyframes of `count` pose rows, as `sampleLivePosesInto` writes them: one
  * keyframe per row, with no `offset`, so they are evenly spaced unless the caller sets one.
  *
@@ -187,7 +208,7 @@ export interface WebLiveDriver extends LiveDriver {
  *
  * A play samples the compiled pose 60 times a second into two animations that hold their ends:
  * the transform, added on top of the element's own, and the opacity (with the brightness of an
- * emerge), which replaces the element's own for as long as the animation is held.
+ * emerge), which replaces the element's own for as long as the animation is there.
  *
  * A play on its own clock ends through `onEnd` exactly once: `true` when both animations ran
  * out, `false` when `cancel`, `reverse` or another `play` got there first. A play that follows
@@ -195,9 +216,18 @@ export interface WebLiveDriver extends LiveDriver {
  * `cancel` or another `play` ends it, and `reverse` leaves it alone. `dispose` ends nothing and
  * removes every animation the driver made.
  *
+ * A play whose animations run out on the element at rest, as an enter does, or an exit that
+ * `reverse` ran back to its start, is released before `onEnd`: its animations are cancelled, the
+ * shadow's with them, and the element is back on its own styles, its own `opacity` among them. An
+ * animated element has a transform, which makes it the containing block of its `position: fixed`
+ * descendants and a stacking context; a released one is neither unless its own styles make it so.
+ * Every other play holds its last pose: one that ends away from rest, as an exit does, one that
+ * follows `progress`, and one that `cancel` stopped.
+ *
  * The press pose is a third animation, added on top: its scale multiplies the transform, and its
  * opacity and brightness multiply through `filter`. An emerge that starts while a press with
- * opacity or brightness is held replaces that filter until the next press or release.
+ * opacity or brightness is held replaces that filter until the next press or release. A press is
+ * held; a release that has run back to rest is cancelled as a play at rest is.
  *
  * `hidden` is a plain box. `hideSync` applies it as the element's inline `visibility`, which no
  * animation here touches.
@@ -219,6 +249,9 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
   let durationMs = 0;
   /** The play was paused: it follows a progress, or was cancelled. */
   let held = false;
+  /** Whether the first pose of the play, and its last, is the element at rest. */
+  let restsAtStart = false;
+  let restsAtEnd = false;
 
   let overlay: HTMLElement | null = null;
   let look: LiveShadow | null = null;
@@ -274,6 +307,21 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
     shadow = drawn;
   };
 
+  /** Cancel the animations of a play that came to rest, so the element is on its own styles. */
+  const release = (): void => {
+    transform?.cancel();
+    paint?.cancel();
+    shadow?.cancel();
+    transform = null;
+    paint = null;
+    shadow = null;
+    // Without its animation the overlay would draw the whole shadow.
+    if (overlay !== null) {
+      overlay.style.background = '';
+      overlay.style.opacity = '';
+    }
+  };
+
   const stopScrubbing = (): void => {
     progress = null;
     if (frame !== 0) cancelAnimationFrame(frame);
@@ -311,6 +359,8 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
       held = o.progress !== undefined;
 
       look = c.shadow;
+      restsAtStart = rowAtRest(rows, 0, look !== null);
+      restsAtEnd = rowAtRest(rows, count - 1, look !== null);
       shadowFrames = null;
       if (look !== null) {
         edged = edgeAnimates();
@@ -346,7 +396,10 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
       }
       // A cancelled animation rejects `finished`; whatever cancelled it has ended the play.
       Promise.all([played.finished, painted.finished]).then(() => {
-        if (playing !== null && playing.id === id) endPlaying(true);
+        if (playing === null || playing.id !== id) return;
+        // Before `onEnd`, which may start the next play.
+        if (restsAtEnd) release();
+        endPlaying(true);
       }, ignoreCancelled);
     },
     reverse() {
@@ -355,6 +408,13 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
       paint?.reverse();
       shadow?.reverse();
       endPlaying(false);
+      const reversed = transform;
+      if (reversed === null || paint === null || !restsAtStart) return;
+      // Read after `reverse()`, which gives an animation that had finished a new promise.
+      Promise.all([reversed.finished, paint.finished]).then(() => {
+        // A negative rate: it ran out at its start, not at its end after a second `reverse()`.
+        if (transform === reversed && reversed.playbackRate < 0) release();
+      }, ignoreCancelled);
     },
     setShadow(next) {
       if (next === overlay) return;
@@ -386,13 +446,22 @@ export function createWebLiveDriver(el: HTMLElement): WebLiveDriver {
       // Added filter lists concatenate, so these multiply what is already there. An added
       // `opacity` would sum instead.
       const filtered = _press.opacity !== 1 || _press.brightness !== 1;
-      pressAnimation = el.animate(
+      const blended = el.animate(
         [
           pressKeyframe(pressPose, pressFrom, filtered),
           pressKeyframe(pressPose, pressTo, filtered),
         ],
         { duration: pressMs, fill: 'both', easing: 'linear', composite: 'add' },
       );
+      pressAnimation = blended;
+      // `_press` is the pose the animation ends on. A press is held; a release that ends on the
+      // element at rest is cancelled there, unless another press or release took its place.
+      if (pressed || _press.scale !== 1 || _press.opacity !== 1 || _press.brightness !== 1) return;
+      blended.finished.then(() => {
+        if (pressAnimation !== blended) return;
+        blended.cancel();
+        pressAnimation = null;
+      }, ignoreCancelled);
     },
     hideSync() {
       el.style.visibility = hidden.value === 1 ? 'hidden' : '';

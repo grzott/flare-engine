@@ -873,7 +873,8 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  *
  * On react-native-web `C` is used as it is, with no Reanimated around it, and its `ref` must
  * reach a DOM node. The element is animated through the Web Animations API instead: the
- * transform adds to the node's own, and the opacity replaces it once a preset has played. The
+ * transform adds to the node's own, and the opacity replaces it while a preset's animations are
+ * on the node; an effect that ends with the node at rest, as an enter does, leaves none on it. The
  * shadow overlay of a live emerge is a plain `View` there, drawn by the same driver as a gradient
  * at the preset's angle. `C` darkens through a CSS `filter` there, which darkens an element with
  * its children, so a shadow colour other than black starts black on every `C`, with or without a

@@ -52,7 +52,12 @@
  * closed `FlareTooltip` (see `runServedPage`). It fails when that markup carries a `style`
  * attribute, when hydration had to repair it, or when the anchor is not `inline-block` afterwards.
  *
- * Exit code: 0 when every page of every requested engine passed, these two among them, 1 when
+ * A fourth, `?case=rest`, is a `FlareDiv` with an enter and a press around a `position: fixed`
+ * child (see `runRestPage`). It fails when the `FlareDiv` still has an animation or a computed
+ * `transform` once its enter has ended, or once a press with a real mouse was let go, or when the
+ * child is then anywhere but at the bottom of the viewport.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these three among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
@@ -69,7 +74,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
-/** @typedef {{ engine: string, checks: ModalCheck[] }} ServedPageResult */
+/** @typedef {{ engine: string, page: 'served' | 'rest', checks: ModalCheck[] }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -478,7 +483,7 @@ async function runModalPage(browser, engine, url) {
  */
 async function runServedPage(browser, engine, url) {
   /** @type {ServedPageResult} */
-  const result = { engine, checks: [] };
+  const result = { engine, page: 'served', checks: [] };
   const check = (name, ok, detail = '') =>
     result.checks.push({ name, ok, detail: ok ? '' : detail });
   /** @type {string[]} */
@@ -544,6 +549,111 @@ async function runServedPage(browser, engine, url) {
 }
 
 /**
+ * The rest page of the `dom` fixture: a `FlareDiv` that has entered, and one a press was let go
+ * on, has to be back on its own styles. An animation left on it, held at rest, gives it a
+ * transform, and with that it is the containing block of its `position: fixed` child, which then
+ * sits at the bottom of the `FlareDiv` and not of the viewport.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runRestPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, page: 'rest', checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const viewport = { width: 1000, height: 900 };
+  const context = await browser.newContext({ viewport, reducedMotion: 'no-preference' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
+
+    const response = await page.goto(`${url}?case=rest`);
+    /** What the wrapper and its fixed child are right now. */
+    const read = () =>
+      page.evaluate(() => {
+        const wrapper = document.querySelector('[data-testid="rest-wrapper"]');
+        const pinned = document.querySelector('[data-testid="rest-pinned"]');
+        if (wrapper === null || pinned === null) throw new Error('the rest page is not mounted');
+        const style = getComputedStyle(wrapper);
+        const box = pinned.getBoundingClientRect();
+        return {
+          animations: wrapper.getAnimations().map((a) => a.playState),
+          transform: style.transform,
+          opacity: style.opacity,
+          left: box.left,
+          bottom: box.bottom,
+        };
+      });
+    /** @param {string} when  @param {Awaited<ReturnType<typeof read>>} seen */
+    const checkAtRest = (when, seen) => {
+      check(
+        `${when}, the FlareDiv has no animation`,
+        seen.animations.length === 0,
+        `it has ${seen.animations.length}: ${seen.animations.join(', ')}`,
+      );
+      check(
+        `${when}, the FlareDiv has a computed transform of none, and its own opacity`,
+        seen.transform === 'none' && seen.opacity === '1',
+        `its transform is "${seen.transform}" and its opacity "${seen.opacity}"`,
+      );
+      check(
+        `${when}, the fixed child is at the bottom left of the viewport`,
+        Math.abs(seen.left) < 0.5 && Math.abs(seen.bottom - viewport.height) < 0.5,
+        `its left is ${seen.left} and its bottom ${seen.bottom}, in a viewport ${viewport.height} high`,
+      );
+    };
+
+    await page.waitForFunction(() => Reflect.get(window, '__FLARE_REST__') === true);
+    checkAtRest('once entered', await read());
+
+    const box = await page.getByTestId('rest-wrapper').boundingBox();
+    if (box === null) throw new Error('the FlareDiv has no box');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // The press has run in and is held.
+    await page.waitForFunction(() => {
+      const animations =
+        document.querySelector('[data-testid="rest-wrapper"]')?.getAnimations() ?? [];
+      return animations.length === 1 && animations[0].playState === 'finished';
+    });
+    const pressed = await read();
+    check(
+      'while pressed, the FlareDiv holds the press pose',
+      pressed.transform !== 'none',
+      `its transform is "${pressed.transform}"`,
+    );
+    await page.mouse.up();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="rest-wrapper"]')?.getAnimations().length === 0,
+    );
+    checkAtRest('once the press was let go', await read());
+
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
+/**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
  *   Playwright downloads.
@@ -586,7 +696,7 @@ function modalLine(r) {
 function servedLine(r) {
   const failed = r.checks.filter((check) => !check.ok).length;
   return (
-    `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} dom served  ` +
+    `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} dom ${r.page.padEnd(6)}  ` +
     `checks ${r.checks.length - failed}/${r.checks.length}`
   );
 }
@@ -677,6 +787,9 @@ async function main() {
             const served = await runServedPage(browser, engine, url);
             servedResults.push(served);
             console.log(servedLine(served));
+            const rest = await runRestPage(browser, engine, url);
+            servedResults.push(rest);
+            console.log(servedLine(rest));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);
@@ -737,7 +850,7 @@ async function main() {
   if (failures > 0) {
     console.log(`\n${failures} of ${pages} page(s) FAILED`);
     for (const r of servedFailed) {
-      console.log(`\n${r.engine} dom served`);
+      console.log(`\n${r.engine} dom ${r.page}`);
       for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);
     }
     for (const r of modalFailed) {

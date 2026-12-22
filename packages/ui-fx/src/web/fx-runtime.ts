@@ -135,6 +135,9 @@ function warnOnce(key: string, message: string): void {
  * WebGL is missing, or the effect cannot compile what the preset needs, the run calls
  * `onFallback`. A lost WebGL context ends every run that was handed off with `onEnd(false)`; the
  * canvas is cleared when the context comes back.
+ *
+ * When the last run ends with a frame of its own still on the canvas, the canvas is cleared and
+ * flushed there and then, since no frame follows to do it.
  */
 export function createWebFxRuntime(o: {
   kit: () => Promise<CanvasKit>;
@@ -150,6 +153,8 @@ export function createWebFxRuntime(o: {
   let lost = false;
   let disposed = false;
   let frameId = 0;
+  /** A run may have drawn on the canvas since it was last cleared. */
+  let painted = false;
   /** Device pixels per layout pixel. */
   let scale = 1;
   const drawing: Drawing[] = [];
@@ -191,6 +196,7 @@ export function createWebFxRuntime(o: {
       warnOnce('frame', `An effect threw while drawing. ${String(error)}`);
       return;
     }
+    painted = true;
     ck.save();
     ck.scale(scale, scale);
     ck.translate(state.rect.x - state.image.padding, state.rect.y - state.image.padding);
@@ -218,6 +224,7 @@ export function createWebFxRuntime(o: {
     }
     const ck = target.ckCanvas;
     ck.clear(kit.TRANSPARENT);
+    painted = false;
     for (let i = 0; i < drawing.length; i++) draw(drawing[i]!, ck, kit, paint, now);
     target.flush();
     // Backwards, so a run that ends, and one it cancels, leave the rest of the walk alone.
@@ -234,6 +241,15 @@ export function createWebFxRuntime(o: {
     if (frameId === 0) return;
     cancelAnimationFrame(frameId);
     frameId = 0;
+  };
+
+  // The frame loop stops with the last run, so no later frame clears what that run left. A lost
+  // context is cleared when it comes back, and a disposed runtime is freeing its surface.
+  const wipe = (): void => {
+    if (!painted || kit === null || surface === null || lost || disposed) return;
+    surface.ckCanvas.clear(kit.TRANSPARENT);
+    surface.flush();
+    painted = false;
   };
 
   /** The kit, with a surface and a paint to draw with, or `null` when there is none to be had. */
@@ -283,7 +299,9 @@ export function createWebFxRuntime(o: {
       mine.effect.release?.(mine.state);
       mine.atlas.delete();
       mine = null;
-      if (drawing.length === 0) unschedule();
+      if (drawing.length > 0) return;
+      unschedule();
+      wipe();
     };
 
     const end = (finished: boolean): void => {
@@ -456,6 +474,7 @@ export function createWebFxRuntime(o: {
     // Whatever frame the old context last showed must not come back with the new one.
     restored.ckCanvas.clear(kit.TRANSPARENT);
     restored.flush();
+    painted = false;
   };
   canvas.addEventListener('webglcontextlost', onContextLost, false);
   canvas.addEventListener('webglcontextrestored', onContextRestored, false);

@@ -57,7 +57,13 @@
  * `transform` once its enter has ended, or once a press with a real mouse was let go, or when the
  * child is then anywhere but at the bottom of the viewport.
  *
- * Exit code: 0 when every page of every requested engine passed, these three among them, 1 when
+ * A fifth, `?case=stack`, is a `FlareButton` with a `dust` exit inside a header that is
+ * `position: relative; z-index: 5` (see `runStackPage`). It is loaded twice, with the policy
+ * bypassed: a WebKit screenshot breaks it, and the page of the presets plays `dust` under it. It
+ * fails when, with the host's own `z-index`, a screenshot taken while the exit is drawn shows too
+ * little of the button's colour where the button stood, or when, with a `zIndex` of 1, it shows any.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these four among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
@@ -65,6 +71,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { createServer } from 'vite';
 import { DOM_POLICY, FX_POLICY } from './csp.mjs';
+import { decodePng } from './png.mjs';
 import { prepareServerApps, serveApp } from './ssr/apps.mjs';
 import { runServerPage } from './ssr/page.mjs';
 
@@ -74,7 +81,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
-/** @typedef {{ engine: string, page: 'served' | 'rest', checks: ModalCheck[] }} ServedPageResult */
+/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack', checks: ModalCheck[] }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -653,6 +660,123 @@ async function runRestPage(browser, engine, url) {
   return result;
 }
 
+// The header of `dom/main.tsx` has a `z-index` of 5: a host given this one draws under it.
+const STACK_UNDER = 1;
+const STACK_PICTURES = 5;
+
+/**
+ * How many pixels of a screenshot are the blue of the fixtures' boxes, `#2a6df4`. Neither the
+ * orange of the header, the white of the text nor the white edge of `dust` counts.
+ *
+ * @param {Buffer} png
+ */
+function bluePixels(png) {
+  const { data, channels } = decodePng(png);
+  let count = 0;
+  for (let at = 0; at < data.length; at += channels) {
+    if (data[at + 2] - data[at] > 80 && data[at + 2] - data[at + 1] > 60) count++;
+  }
+  return count;
+}
+
+/**
+ * The stack page of the `dom` fixture: a `FlareButton` inside a header that is
+ * `position: relative; z-index: 5` leaves with `dust`. The button is unmounted once the effect is
+ * drawn, so any blue seen where it stood is the canvas, above the header. The page is loaded
+ * twice: with the host's own `z-index` the blue has to be there, and with a `zIndex` under the
+ * header's it must not be, which also shows that the pictures tell the two apart.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runStackPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, page: 'stack', checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+    // Playwright adds an inline style to take a screenshot in WebKit, which the policy refuses.
+    bypassCSP: true,
+  });
+  try {
+    for (const zIndex of [null, STACK_UNDER]) {
+      const page = await context.newPage();
+      const host = zIndex === null ? 'the default z-index' : `zIndex ${zIndex}`;
+      try {
+        page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+        page.on('console', (message) => {
+          if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+        });
+        page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+
+        const address = `${url}?case=stack&rasterizer=on${zIndex === null ? '' : `&z=${zIndex}`}`;
+        await page.goto(address);
+        const button = page.getByTestId('stack-button');
+        await button.waitFor({ state: 'visible' });
+        const clip = await button.boundingBox();
+        if (clip === null) throw new Error('the FlareButton has no box');
+        const whole = bluePixels(await page.screenshot({ clip }));
+
+        const styles = await page.evaluate(() => {
+          const header = getComputedStyle(document.querySelector('[data-testid="stack-header"]'));
+          const canvases = [...document.querySelectorAll('canvas[data-flare-fx]')];
+          return {
+            header: `${header.position} ${header.zIndex}`,
+            canvases: canvases.map((canvas) => getComputedStyle(canvas).zIndex),
+          };
+        });
+        check(
+          `with ${host}, the header is relative with a z-index of 5, and the one canvas is found by data-flare-fx with its z-index`,
+          styles.header === 'relative 5' && styles.canvases.join() === String(zIndex ?? 2147483646),
+          `the header is "${styles.header}", and the canvases found have z-index [${styles.canvases.join(', ')}]`,
+        );
+
+        await page.getByTestId('stack-remove').click();
+        // A host that takes the button over hides it, and an exit unmounts it at that moment. A
+        // live fallback animates the button itself.
+        const state = await page
+          .waitForFunction(() => {
+            const el = document.querySelector('[data-testid="stack-button"]');
+            if (!(el instanceof HTMLElement) || el.style.visibility === 'hidden') return 'drawn';
+            return el.getAnimations().length > 0 ? 'fallback' : null;
+          })
+          .then((handle) => handle.jsonValue());
+        check(
+          `with ${host}, the dust exit is drawn on the canvas`,
+          state === 'drawn',
+          'the button left without a snapshot effect: it played its live fallback',
+        );
+        if (state !== 'drawn') continue;
+
+        let most = 0;
+        for (let i = 0; i < STACK_PICTURES; i++) {
+          most = Math.max(most, bluePixels(await page.screenshot({ clip })));
+        }
+        const seen = `${most} of the button's ${whole} blue pixels were seen where it stood`;
+        if (zIndex === null) {
+          check(`with ${host}, the dust is seen above the header`, most > whole / 4, seen);
+        } else {
+          check(`with ${host}, the header covers the dust`, most === 0, seen);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
 /**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
@@ -790,6 +914,9 @@ async function main() {
             const rest = await runRestPage(browser, engine, url);
             servedResults.push(rest);
             console.log(servedLine(rest));
+            const stack = await runStackPage(browser, engine, url);
+            servedResults.push(stack);
+            console.log(servedLine(stack));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);

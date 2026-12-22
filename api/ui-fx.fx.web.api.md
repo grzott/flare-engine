@@ -21,6 +21,7 @@ export interface FlareFxHostProps {
     canvasKit?: CanvasKit;
     children?: ReactNode;
     wasmUrl?: string;
+    zIndex?: number;
 }
 
 // @public

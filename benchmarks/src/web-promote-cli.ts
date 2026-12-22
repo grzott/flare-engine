@@ -16,7 +16,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { resultsDir, writeFileAtomic } from './results.js';
+import { resultsDir, stringifyJson, writeFileAtomic } from './results.js';
 import { aggregateWebRuns, groupCaptures, type WebPromoteRow } from './web-promote.js';
 
 /**
@@ -165,7 +165,7 @@ const out = {
   ...(coldStart === undefined ? {} : { coldStart }),
 };
 
-writeFileAtomic(baselinePath, `${JSON.stringify(out, null, 2)}\n`);
+writeFileAtomic(baselinePath, stringifyJson(out));
 console.log(`bench:web:promote: wrote ${baselinePath} (${outcome.runs} runs folded)\n`);
 console.log(['scenario', 'p50Ms', 'band'].join('\t'));
 for (const r of outcome.rows) {

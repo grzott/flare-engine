@@ -39,6 +39,7 @@ import {
   readMicrobenchJson,
   repoRoot,
   resultsDir,
+  stringifyJson,
   writeFileAtomic,
 } from './results.js';
 import {
@@ -757,39 +758,8 @@ export function buildPublicExport(inputs: PublicInputs, releaseVersion: string):
   };
 }
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-
-const LINE_WIDTH = 100;
-
-/**
- * `JSON.stringify(doc, null, 2)`, except that an array of scalars short enough for one line is
- * written on one line. That is how Biome formats JSON, and `bun run lint` checks this file: plain
- * `stringify` output fails the gate on every short string array.
- */
-function formatJson(value: Json, indent: string, used: number): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  const inner = `${indent}  `;
-  if (Array.isArray(value)) {
-    if (value.length === 0) return '[]';
-    if (value.every((v) => v === null || typeof v !== 'object')) {
-      const oneLine = `[${value.map((v) => JSON.stringify(v)).join(', ')}]`;
-      // One column is kept for the comma that may follow.
-      if (used + oneLine.length + 1 <= LINE_WIDTH) return oneLine;
-    }
-    const items = value.map((v) => `${inner}${formatJson(v, inner, inner.length)}`);
-    return `[\n${items.join(',\n')}\n${indent}]`;
-  }
-  const entries = Object.entries(value);
-  if (entries.length === 0) return '{}';
-  const members = entries.map(([k, v]) => {
-    const head = `${inner}${JSON.stringify(k)}: `;
-    return `${head}${formatJson(v, inner, head.length)}`;
-  });
-  return `{\n${members.join(',\n')}\n${indent}}`;
-}
-
 export function serializePublicExport(doc: PublicExport): string {
-  return `${formatJson(doc as unknown as Json, '', 0)}\n`;
+  return stringifyJson(doc);
 }
 
 export function writePublicExport(doc: PublicExport): string {

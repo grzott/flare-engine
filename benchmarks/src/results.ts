@@ -327,6 +327,40 @@ export function appendHistoryRow(report: MicrobenchReport): string {
  * leave a truncated published doc behind (a shell `>` redirection truncates the
  * target at spawn, minutes before the first byte of output exists).
  */
+const JSON_LINE_WIDTH = 100;
+
+/**
+ * `JSON.stringify(value, null, 2)` and a closing newline, except that an array of scalars short
+ * enough for one line is written on one line. That is how Biome formats JSON, and `bun run lint`
+ * checks every file under `results/`: plain `stringify` output fails the gate on any short array.
+ * Like `stringify`, it drops object members whose value is `undefined`.
+ */
+export function stringifyJson(value: unknown): string {
+  return `${formatJson(value, '', 0)}\n`;
+}
+
+function formatJson(value: unknown, indent: string, used: number): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    if (value.every((v) => v === null || typeof v !== 'object')) {
+      const oneLine = `[${value.map((v) => JSON.stringify(v) ?? 'null').join(', ')}]`;
+      // One column is kept for the comma that may follow.
+      if (used + oneLine.length + 1 <= JSON_LINE_WIDTH) return oneLine;
+    }
+    const items = value.map((v) => `${inner}${formatJson(v, inner, inner.length)}`);
+    return `[\n${items.join(',\n')}\n${indent}]`;
+  }
+  const entries = Object.entries(value).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return '{}';
+  const members = entries.map(([k, v]) => {
+    const head = `${inner}${JSON.stringify(k)}: `;
+    return `${head}${formatJson(v, inner, head.length)}`;
+  });
+  return `{\n${members.join(',\n')}\n${indent}}`;
+}
+
 export function writeFileAtomic(file: string, contents: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {

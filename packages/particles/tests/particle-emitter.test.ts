@@ -149,6 +149,66 @@ describe('ParticleEmitter', () => {
     expect(p.endG).toBe(1);
   });
 
+  test('a missing endColor defaults to white, so the particle fades to white', () => {
+    const emitter = new ParticleEmitter({
+      rate: 1,
+      lifetime: 2,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+      startColor: Color.create(1, 0, 0, 1),
+    });
+    emitter.update(1);
+    const p = emitter.pool.particles[0]!;
+    expect([p.startR, p.startG, p.startB]).toEqual([1, 0, 0]);
+    expect([p.endR, p.endG, p.endB]).toEqual([1, 1, 1]);
+    // Half its life is gone: halfway from red to white.
+    const mid = emitter.pool.getColor(p);
+    expect([mid.r, mid.g, mid.b]).toEqual([1, 0.5, 0.5]);
+  });
+
+  test('a missing startColor defaults to white', () => {
+    const emitter = new ParticleEmitter({
+      rate: 0,
+      lifetime: 2,
+      speed: 0,
+      direction: 0,
+      spread: 0,
+      endColor: Color.create(0, 1, 0, 1),
+    });
+    emitter.burst(1);
+    const p = emitter.pool.particles[0]!;
+    expect([p.startR, p.startG, p.startB]).toEqual([1, 1, 1]);
+    expect([p.endR, p.endG, p.endB]).toEqual([0, 1, 0]);
+  });
+
+  test('a reused particle gets the white default, not the colour it had before', () => {
+    const emitter = new ParticleEmitter(
+      {
+        rate: 0,
+        lifetime: 1,
+        speed: 0,
+        direction: 0,
+        spread: 0,
+        startColor: Color.create(1, 0, 0, 1),
+        endColor: Color.create(0, 1, 0, 1),
+      },
+      { maxParticles: 1 },
+    );
+    emitter.burst(1);
+    const first = emitter.pool.particles[0]!;
+    expect([first.endR, first.endG, first.endB]).toEqual([0, 1, 0]);
+
+    emitter.update(1); // the particle dies and its slot goes back to the pool
+    expect(emitter.pool.activeCount).toBe(0);
+
+    emitter.config.endColor = undefined;
+    emitter.burst(1);
+    const second = emitter.pool.particles[0]!;
+    expect(second).toBe(first);
+    expect([second.endR, second.endG, second.endB]).toEqual([1, 1, 1]);
+  });
+
   test('applies startSize and endSize', () => {
     const emitter = new ParticleEmitter({
       rate: 1,

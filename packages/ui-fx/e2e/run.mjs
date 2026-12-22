@@ -42,13 +42,24 @@
  *     leaves focus anywhere but on the button that opened it,
  *   - the page logged a console error or threw.
  *
- * Exit code: 0 when every page of every requested engine passed, the modal page among them, 1 when
+ * Every page of the `dom` fixture is served under the Content-Security-Policy the README documents,
+ * from `csp.mjs`: the one for `./fx` where the page sets a rasterizer, so CanvasKit loads and
+ * draws, and the one for `./dom` everywhere else, where no snapshot effect has anything to draw. A
+ * page fails when its response does not carry that policy, or when the browser reports a
+ * violation of it. The `rnw` fixture is served without one: the README documents none for it.
+ *
+ * A third page of the `dom` fixture, `?case=served`, hydrates the markup a server would send for a
+ * closed `FlareTooltip` (see `runServedPage`). It fails when that markup carries a `style`
+ * attribute, when hydration had to repair it, or when the anchor is not `inline-block` afterwards.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these two among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { createServer } from 'vite';
+import { DOM_POLICY, FX_POLICY } from './csp.mjs';
 import { prepareServerApps, serveApp } from './ssr/apps.mjs';
 import { runServerPage } from './ssr/page.mjs';
 
@@ -58,6 +69,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
+/** @typedef {{ engine: string, checks: ModalCheck[] }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -93,6 +105,56 @@ const SOURCE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'
 // react-native-reanimated and react-native-worklets keep their web halves in `.web.js` files.
 const WEB_EXTENSIONS = ['.web.mjs', '.web.js', '.web.ts', '.web.tsx', ...SOURCE_EXTENSIONS];
 
+/** The policy a page of the `dom` fixture is served under. */
+const policyOf = (/** @type {string} */ url) =>
+  new URL(url, 'http://localhost').searchParams.get('rasterizer') === 'on' ? FX_POLICY : DOM_POLICY;
+
+/** Serves every response of the `dom` fixture under the policy of its URL. */
+const cspPlugin = {
+  name: 'ui-fx-e2e-csp',
+  /** @param {import('vite').ViteDevServer} server */
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      response.setHeader('Content-Security-Policy', policyOf(request.url ?? ''));
+      next();
+    });
+  },
+};
+
+/**
+ * Runs in the page before any script of its own, and keeps every violation of the page's policy
+ * the browser reports.
+ */
+function recordViolations() {
+  /** @type {string[]} */
+  const seen = [];
+  Reflect.set(window, '__FLARE_CSP__', seen);
+  document.addEventListener('securitypolicyviolation', (event) => {
+    seen.push(`${event.effectiveDirective} blocked ${event.blockedURI || 'an inline source'}`);
+  });
+}
+
+/**
+ * What is wrong with the policy of a page of the `dom` fixture: its response does not carry
+ * `policy`, or the browser reported violations of it. Empty when nothing is.
+ *
+ * @param {import('playwright').Page} page
+ * @param {import('playwright').Response | null} response  What `page.goto` resolved.
+ * @param {string} policy
+ * @returns {Promise<string[]>}
+ */
+async function policyProblems(page, response, policy) {
+  const problems = [];
+  const served = response?.headers()['content-security-policy'];
+  if (served !== policy) {
+    problems.push(`the page was served under "${served ?? 'no policy'}", not "${policy}"`);
+  }
+  /** @type {string[]} */
+  const violations = await page.evaluate(() => Reflect.get(window, '__FLARE_CSP__') ?? []);
+  for (const violation of new Set(violations)) problems.push(`CSP violation: ${violation}`);
+  return problems;
+}
+
 /** @param {string} fixture */
 function serverConfig(fixture) {
   const native = fixture === 'rnw';
@@ -114,6 +176,7 @@ function serverConfig(fixture) {
     logLevel: 'warn',
     clearScreen: false,
     appType: 'mpa',
+    plugins: native ? [] : [cspPlugin],
     server: {
       host: '127.0.0.1',
       port: 0,
@@ -131,6 +194,7 @@ function serverConfig(fixture) {
         'react/jsx-dev-runtime',
         'react-dom',
         'react-dom/client',
+        ...(native ? [] : ['react-dom/server']),
         'modern-screenshot',
         'canvaskit-wasm/bin/full/canvaskit.js',
         ...(native ? ['react-native-web', 'react-native-reanimated'] : []),
@@ -182,11 +246,16 @@ async function runPage(browser, engine, fixture, url, rasterizer) {
       if (message.type() === 'warning') result.warnings.push(message.text());
     });
     page.on('pageerror', (error) => result.failures.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
 
-    await page.goto(`${url}?rasterizer=${rasterizer}`);
+    const address = `${url}?rasterizer=${rasterizer}`;
+    const response = await page.goto(address);
     await page.waitForFunction(() => Reflect.has(window, '__FLARE_E2E__'), undefined, {
       timeout: PAGE_TIMEOUT_MS,
     });
+    if (fixture === 'dom') {
+      result.failures.push(...(await policyProblems(page, response, policyOf(address))));
+    }
     /** @type {Report} */
     const report = await page.evaluate(() => Reflect.get(window, '__FLARE_E2E__'));
 
@@ -259,8 +328,9 @@ async function runModalPage(browser, engine, url) {
       if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
     });
     page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
 
-    await page.goto(`${url}?case=modal`);
+    const response = await page.goto(`${url}?case=modal`);
     // Every click of the page, by what it landed on.
     await page.evaluate(() => {
       const clicks = [];
@@ -380,6 +450,90 @@ async function runModalPage(browser, engine, url) {
       returned,
       'the opener had focus when the modal opened, and does not have it now',
     );
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
+/**
+ * The served page of the `dom` fixture: the markup a server sends for a closed `FlareTooltip`,
+ * parsed by the browser under the `./dom` policy and then hydrated. A `style` attribute in such
+ * markup is blocked, and hydration does not set it again, so the markup must carry none, and the
+ * anchor must have its `inline-block` once the page has hydrated.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runServedPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
+
+    const response = await page.goto(`${url}?case=served`);
+    await page.waitForFunction(() => Reflect.has(window, '__FLARE_SERVED__'));
+    /** @type {{ html: string, repaired: string[] }} */
+    const served = await page.evaluate(() => Reflect.get(window, '__FLARE_SERVED__'));
+    check(
+      'the served markup holds the anchor and the dialog, and no style attribute',
+      served.html.includes('data-served-anchor') &&
+        served.html.includes('<dialog') &&
+        !/\sstyle=/.test(served.html),
+      served.html,
+    );
+    check('hydration repaired nothing', served.repaired.length === 0, served.repaired.join(' | '));
+    /** The `display` of each element ui-fx styles, read as `anchor dialog`. */
+    const displays = () =>
+      page.evaluate(() =>
+        [
+          document.querySelector('[data-served-anchor]')?.parentElement,
+          document.querySelector('dialog[data-flare-modal]'),
+        ]
+          .map((el) => (el == null ? 'missing' : getComputedStyle(el).display))
+          .join(' '),
+      );
+    const want = 'inline-block flex';
+    // Polled from here: the styles are set in the render after the one that hydrates.
+    const deadline = Date.now() + MODAL_TIMEOUT_MS;
+    let seen = await displays();
+    while (seen !== want && Date.now() < deadline) {
+      await page.waitForTimeout(50);
+      seen = await displays();
+    }
+    check(
+      'once hydrated the anchor is inline-block, and the dialog the flex box of the modal',
+      seen === want,
+      `their displays are "${seen}"`,
+    );
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
   } catch (error) {
     check('the page finished', false, String(error).split('\n')[0]);
   } finally {
@@ -428,6 +582,15 @@ function modalLine(r) {
   );
 }
 
+/** @param {ServedPageResult} r */
+function servedLine(r) {
+  const failed = r.checks.filter((check) => !check.ok).length;
+  return (
+    `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} dom served  ` +
+    `checks ${r.checks.length - failed}/${r.checks.length}`
+  );
+}
+
 async function main() {
   const asked = process.argv.slice(2);
   const named = (known) => {
@@ -453,6 +616,8 @@ async function main() {
   const serverResults = [];
   /** @type {ModalPageResult[]} */
   const modalResults = [];
+  /** @type {ServedPageResult[]} */
+  const servedResults = [];
   /** @type {import('./ssr/apps.mjs').RunningApp[]} */
   const running = [];
   /** @type {Awaited<ReturnType<typeof prepareServerApps>> | null} */
@@ -509,6 +674,9 @@ async function main() {
             const result = await runModalPage(browser, engine, url);
             modalResults.push(result);
             console.log(modalLine(result));
+            const served = await runServedPage(browser, engine, url);
+            servedResults.push(served);
+            console.log(servedLine(served));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);
@@ -536,6 +704,7 @@ async function main() {
   }
   for (const result of serverResults) console.log(serverLine(result));
   for (const result of modalResults) console.log(modalLine(result));
+  for (const result of servedResults) console.log(servedLine(result));
   for (const result of results) console.log(line(result));
 
   const withFallbacks = results.filter((r) => r.rasterizer === 'on' && r.fellBack.length > 0);
@@ -559,13 +728,18 @@ async function main() {
     for (const warning of warnings) console.log(warning);
   }
 
-  const pages = results.length + serverResults.length + modalResults.length;
+  const pages = results.length + serverResults.length + modalResults.length + servedResults.length;
   const failed = results.filter((r) => r.failures.length > 0);
   const serverFailed = serverResults.filter((r) => r.checks.some((check) => !check.ok));
   const modalFailed = modalResults.filter((r) => r.checks.some((check) => !check.ok));
-  const failures = failed.length + serverFailed.length + modalFailed.length;
+  const servedFailed = servedResults.filter((r) => r.checks.some((check) => !check.ok));
+  const failures = failed.length + serverFailed.length + modalFailed.length + servedFailed.length;
   if (failures > 0) {
     console.log(`\n${failures} of ${pages} page(s) FAILED`);
+    for (const r of servedFailed) {
+      console.log(`\n${r.engine} dom served`);
+      for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);
+    }
     for (const r of modalFailed) {
       console.log(`\n${r.engine} dom modal`);
       for (const { name, ok, detail } of r.checks) if (!ok) console.log(`  ${name}: ${detail}`);

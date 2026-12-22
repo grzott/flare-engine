@@ -35,14 +35,15 @@ const IGNORE = new Set(['benchmarks']);
 
 // Public import specifiers for a package: its root plus every declared subpath
 // export (skipping ./package.json and wildcard patterns, which aren't literally
-// importable). Falls back to the bare name when there is no subpath map.
+// importable, and a `.css` style sheet, which is no module and has no types).
+// Falls back to the bare name when there is no subpath map.
 const specifiersFor = (name, exportsField) => {
   if (!exportsField || typeof exportsField === 'string') return [name];
   const keys = Object.keys(exportsField).filter((k) => k.startsWith('.'));
   if (keys.length === 0) return [name];
   const specs = [];
   for (const k of keys) {
-    if (k === './package.json' || k.includes('*')) continue;
+    if (k === './package.json' || k.includes('*') || k.endsWith('.css')) continue;
     specs.push(k === '.' ? name : `${name}/${k.slice(2)}`);
   }
   return specs.length > 0 ? specs : [name];

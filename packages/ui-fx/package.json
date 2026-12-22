@@ -56,6 +56,7 @@
         "default": "./dist/dom.js"
       }
     },
+    "./dom.css": "./dist/dom.css",
     "./flash-list": {
       "import": {
         "types": "./dist/flash-list.d.mts",
@@ -201,5 +202,5 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "sideEffects": false
+  "sideEffects": ["./dist/dom.css"]
 }

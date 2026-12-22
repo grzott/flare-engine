@@ -168,7 +168,7 @@ function Dialog(props: DialogProps): ReactNode {
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       // Not before it is shown: a served dialog is closed until it hydrates, and an inline
-      // `display` would make it a box over the page.
+      // `display` would make it a box over the page. A strict policy would block the attribute too.
       style={dialog === null ? undefined : DIALOG_STYLE}
       onCancel={(event) => {
         // Only its own: a `cancel` bubbles from a file input inside it.

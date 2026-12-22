@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- No favicon request: its 404 would be a console error. -->
-    <link rel="icon" href="data:," />
+    <!-- An icon that is there, and on the page's own origin: a 404 would be a console error, and
+         the policy of `./dom` takes no `data:` image. -->
+    <link rel="icon" href="/picture.svg" />
     <title>ui-fx e2e: React DOM</title>
   </head>
   <body>

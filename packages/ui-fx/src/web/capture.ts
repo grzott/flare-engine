@@ -86,10 +86,44 @@ function downscale(
   return canvas;
 }
 
+// How many rows of a capture are read at a time on the look for a pixel that shows.
+const SCAN_ROWS = 64;
+
+let scan: HTMLCanvasElement | null = null;
+
+/**
+ * Whether `source` has a pixel that is not fully transparent. Also `true` where no 2D canvas can
+ * be had to read it on. It throws for a source the page may not read, as a tainted canvas.
+ */
+function hasVisiblePixel(source: HTMLCanvasElement | ImageBitmap): boolean {
+  scan ??= document.createElement('canvas');
+  const { width, height } = source;
+  scan.width = width;
+  scan.height = height;
+  // It is read in strips, which a browser warns of on a canvas that was not made for reading.
+  const context = scan.getContext('2d', { willReadFrequently: true });
+  if (context === null) return true;
+  try {
+    context.drawImage(source, 0, 0);
+    for (let y = 0; y < height; y += SCAN_ROWS) {
+      const { data } = context.getImageData(0, y, width, Math.min(SCAN_ROWS, height - y));
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] !== 0) return true;
+      }
+    }
+    return false;
+  } finally {
+    // The copy is not kept until the next capture.
+    scan.width = 0;
+    scan.height = 0;
+  }
+}
+
 /**
  * Capture `el` with the rasterizer `setWebRasterizer` was given. Resolves `null` when no capture
- * can be taken: no rasterizer is set, the element has no size, or the rasterizer failed. It never
- * rejects, and warns once in development for a missing or a failing rasterizer.
+ * can be taken: no rasterizer is set, the element has no size, the rasterizer failed, or what it
+ * drew has no visible pixel. It never rejects, and warns once in development for a missing
+ * rasterizer, for a failing one and for a capture with nothing to see.
  *
  * The rasterizer is asked for the screen's pixel ratio, or for less when that would make the
  * capture longer than `maxPx` image pixels on its longer side. A result that is longer all the
@@ -115,6 +149,14 @@ export async function captureView(el: HTMLElement, maxPx: number): Promise<FxIma
   try {
     const source = await rasterize(el, pixelRatio);
     if (source === null || !(source.width > 0 && source.height > 0)) return null;
+    // An overlay that took the element over with such a capture would show nothing in its place.
+    if (!hasVisiblePixel(source)) {
+      warnOnce(
+        'blank',
+        'ui-fx: a capture has no visible pixel, so the snapshot effect plays its live fallback. A Content-Security-Policy without `data:` in `img-src` leaves modernScreenshotRasterizer() nothing to draw.',
+      );
+      return null;
+    }
     const drawn = Math.max(source.width, source.height);
     if (drawn <= maxPx) {
       return { width: source.width, height: source.height, pixelRatio, padding, handle: source };

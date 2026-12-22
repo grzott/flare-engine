@@ -10,6 +10,8 @@ export default defineConfig({
     'src/fx.native.ts',
     'src/fx.web.ts',
   ],
+  // The `./dom.css` export: a style sheet no entry imports, so nothing would bundle it.
+  copy: ['src/dom.css'],
   format: ['esm', 'cjs'],
   dts: true,
   clean: true,

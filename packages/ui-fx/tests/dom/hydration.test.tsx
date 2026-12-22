@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, type ReactNode, StrictMode, useState } from 'react';
 import { fade, slide } from '../../src/core/presets';
 import type { ToastStore } from '../../src/runtime/toast-store';
@@ -10,8 +12,15 @@ import { staticReducedMotion } from '../support/fakes';
 installDom();
 const waapi = installFakeAnimate();
 
-const { createToastStore, FlareDiv, FlareList, FlareModal, FlareProvider, FlareToaster } =
-  await import('../../src/dom');
+const {
+  createToastStore,
+  FlareDiv,
+  FlareList,
+  FlareModal,
+  FlareProvider,
+  FlareToaster,
+  FlareTooltip,
+} = await import('../../src/dom');
 const { renderToString } = await import('react-dom/server');
 const { hydrateRoot } = await import('react-dom/client');
 
@@ -201,6 +210,50 @@ test('a toaster without a provider waits for hydration as well', async () => {
   expect(document.body.querySelector('[data-flare-toaster]')!.textContent).toBe('Saved');
 });
 
+// A policy without `'unsafe-inline'` blocks a `style` attribute in markup, and hydration does not
+// set it again: what the server sends must not need one.
+test('nothing a server renders carries a style attribute of its own', () => {
+  const store = createToastStore();
+  store.show('Saved', { id: 'saved' });
+  const html = renderOnServer(
+    <FlareProvider reducedMotion={motion}>
+      <FlareDiv enter={enter} exit={fade()} press={fade()} holdSpace />
+      <FlareList items={['a']} keyOf={(id) => id} render={(id) => id} enter={enter} />
+      <FlareTooltip content={HELLO}>
+        <button type="button" />
+      </FlareTooltip>
+      <FlareModal visible onClose={() => {}}>
+        {HELLO}
+      </FlareModal>
+      <FlareToaster store={store} />
+    </FlareProvider>,
+  );
+  expect(html).toContain('<button');
+  expect(html).not.toContain('style=');
+});
+
+test('the anchor of a tooltip the server rendered is styled once it has hydrated', () => {
+  const r = hydrate(
+    <FlareProvider reducedMotion={motion}>
+      <FlareTooltip content={HELLO}>
+        <button type="button" />
+      </FlareTooltip>
+    </FlareProvider>,
+  );
+  expect(r.html).toContain('<span data-flare-tooltip-anchor="">');
+  expect(r.errors).toEqual([]);
+  const anchor = r.container.querySelector<HTMLElement>('[data-flare-tooltip-anchor]')!;
+  expect(anchor.style.display).toBe('inline-block');
+});
+
+test('the style sheet gives the anchor the same display, from the first byte', () => {
+  const css = readFileSync(join(import.meta.dir, '..', '..', 'src', 'dom.css'), 'utf8');
+  expect(css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, '')).toBe(
+    '[data-flare-tooltip-anchor]{display:inline-block;}',
+  );
+  expect(Buffer.byteLength(css)).toBeLessThan(1024);
+});
+
 test('a modal open from the first render shows its content once the page has hydrated', () => {
   const r = hydrate(
     <FlareProvider reducedMotion={motion}>
@@ -212,6 +265,9 @@ test('a modal open from the first render shows its content once the page has hyd
   expect(r.html).not.toContain(HELLO);
   expect(r.errors).toEqual([]);
   expect(r.container.querySelector('[data-testid="dialog"]')!.textContent).toBe(HELLO);
+  // The dialog is in the served page, empty and without the style it is given here.
+  expect(r.html).toBe('<dialog data-flare-modal=""></dialog>');
+  expect(r.container.querySelector('dialog')!.style.display).toBe('flex');
   // The content and the backdrop: the server rendered neither, so both enter.
   expect(new Set(waapi.animations.map((a) => a.target)).size).toBe(2);
 });

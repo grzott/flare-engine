@@ -2,7 +2,7 @@
 <!-- flare-capture: 1511cade5bd3 -->
 # Flare Engine — Benchmarks
 
-> **Captured: 2026-12-19** (median of 5 runs) · Rendered: 2026-12-19 · Runtime: Bun 1.3.11 · Platform: win32 x64 · CPU: 13th Gen Intel(R) Core(TM) i9-13900KF (32 cores) · Foreign load: 4.6% · Commit: 1511cade5bd3
+> **Captured: 2026-12-19** (median of 5 runs) · Rendered: 2026-12-22 · Runtime: Bun 1.3.11 · Platform: win32 x64 · CPU: 13th Gen Intel(R) Core(TM) i9-13900KF (32 cores) · Foreign load: 4.6% · Commit: 1511cade5bd3
 
 > Every number below comes from the committed baseline captured on the date above — not from the day this page was rendered. Re-capture with `bun run bench` ×N then `bun run bench:promote`, and re-render with `bun run bench:md`.
 
@@ -325,8 +325,8 @@ Read straight off the installed `canvaskit-wasm` package on disk (raw = file siz
 
 | Cache | Plain network | Throttled 4G |
 |---|---:|---:|
-| cold | 78.6 ms | 16.83 s |
-| warm | 49.2 ms | 16.89 s |
+| cold | 78.0 ms | 16.86 s |
+| warm | 50.8 ms | 16.86 s |
 
 4G throttle profile (Chrome DevTools Protocol `Network.emulateNetworkConditions`, a flare-engine-defined profile stated here for reproducibility — not a copy of any external tool's preset): **download 4 Mbit/s (524288 B/s), upload 3 Mbit/s (393216 B/s), latency 20 ms**.
 
@@ -334,56 +334,56 @@ The throttled cold/warm pair reads nearly identical. Measured directly (via CDP 
 
 ### Render suite — CPU-raster
 
-_Captured: 2026-12-18 · Median of 5 run(s) · Commit: f1067a8b273d · Runtime: web-cpu-raster · Host: win32 x64 (13th Gen Intel(R) Core(TM) i9-13900KF) · Engine version: 0.4.19 · Browser: chromium 159.0.8154.6_
+_Captured: 2026-12-22 · Median of 5 run(s) · Commit: 7f40518c161e · Runtime: web-cpu-raster · Host: win32 x64 (13th Gen Intel(R) Core(TM) i9-13900KF) · Engine version: 0.5.0 · Browser: chromium 159.0.8154.6_
 
 Comparable to the node [Render](#render) suite in **shape**, not in **magnitude** — different pipeline, different runtime. CanvasKit's software rasterizer does real per-pixel work the node lane's counting stub never performs.
 
 | Scenario | p50 | Spread across runs | p95 | p99 | Ops/batch |
 |---|---:|---:|---:|---:|---:|
-| render.flush    100 sprites / 1 atlas | 1.030 ms | 1.025 – 1.035 ms | 1.053 ms | 1.063 ms | 20 |
-| render.flush    500 sprites / 1 atlas | 5.125 ms | 5.125 – 5.150 ms | 5.225 ms | 5.275 ms | 4 |
-| render.flush   1000 sprites / 1 atlas | 10.250 ms | 10.250 – 10.300 ms | 10.450 ms | 10.500 ms | 2 |
-| render.flush   5000 sprites / 1 atlas | 51.200 ms | 51.100 – 51.200 ms | 51.700 ms | 52.000 ms | 1 |
-| render.flush    500 sprites / 4 atlas interleaved | 5.700 ms | 5.675 – 5.700 ms | 5.825 ms | 5.875 ms | 4 |
-| render.flush    500 sprites / 4 atlas clustered | 5.150 ms | 5.125 – 5.175 ms | 5.250 ms | 5.325 ms | 4 |
-| render.flush   1000 sprites / 8 atlas interleaved | 11.350 ms | 11.300 – 11.400 ms | 11.550 ms | 11.650 ms | 2 |
-| render.flush   1000 sprites / 8 atlas clustered | 10.250 ms | 10.250 – 10.300 ms | 10.450 ms | 10.550 ms | 2 |
-| render.flush   1000 sprites / 50% rotated | 10.500 ms | 10.450 – 10.600 ms | 10.700 ms | 10.800 ms | 2 |
-| render.flush   1000 sprites / 100% rotated | 10.750 ms | 10.750 – 10.800 ms | 11.000 ms | 11.050 ms | 2 |
-| render.flush   1000 sprites / 4 alpha runs | 11.200 ms | 11.150 – 11.400 ms | 11.400 ms | 11.450 ms | 2 |
-| render.flush   1000 sprites / tint effect | 12.650 ms | 12.500 – 12.650 ms | 12.800 ms | 12.950 ms | 2 |
-| render.flush   1000 sprites / outline effect | 115.400 ms | 114.600 – 116.200 ms | 116.900 ms | 117.700 ms | 1 |
-| render.flush   1000 sprites / stretch path | 9.000 ms | 9.000 – 9.067 ms | 9.167 ms | 9.267 ms | 3 |
-| render.flush   1000 sprites / zone-bg path | 94.000 ms | 92.200 – 95.800 ms | 97.600 ms | 97.900 ms | 1 |
-| render.sort     500 items (0 swaps) | 0.001 ms | 0.001 – 0.001 ms | 0.001 ms | 0.001 ms | 29150 |
-| render.sort     500 items (5 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.002 ms | 0.002 ms | 8502 |
-| render.sort    1000 items (10 swaps) | 0.009 ms | 0.009 – 0.009 ms | 0.009 ms | 0.009 ms | 2220 |
+| render.flush    100 sprites / 1 atlas | 1.030 ms | 1.030 – 1.045 ms | 1.058 ms | 1.068 ms | 20 |
+| render.flush    500 sprites / 1 atlas | 5.125 ms | 5.125 – 5.175 ms | 5.250 ms | 5.500 ms | 4 |
+| render.flush   1000 sprites / 1 atlas | 10.250 ms | 10.250 – 10.350 ms | 10.600 ms | 10.750 ms | 2 |
+| render.flush   5000 sprites / 1 atlas | 51.200 ms | 51.100 – 51.400 ms | 52.200 ms | 52.700 ms | 1 |
+| render.flush    500 sprites / 4 atlas interleaved | 5.700 ms | 5.625 – 5.700 ms | 5.850 ms | 5.925 ms | 4 |
+| render.flush    500 sprites / 4 atlas clustered | 5.150 ms | 5.100 – 5.150 ms | 5.250 ms | 5.300 ms | 4 |
+| render.flush   1000 sprites / 8 atlas interleaved | 11.350 ms | 11.300 – 11.400 ms | 11.600 ms | 11.850 ms | 2 |
+| render.flush   1000 sprites / 8 atlas clustered | 10.250 ms | 10.250 – 10.300 ms | 10.450 ms | 10.600 ms | 2 |
+| render.flush   1000 sprites / 50% rotated | 10.500 ms | 10.450 – 10.500 ms | 10.750 ms | 10.850 ms | 2 |
+| render.flush   1000 sprites / 100% rotated | 10.700 ms | 10.700 – 10.750 ms | 10.900 ms | 11.150 ms | 2 |
+| render.flush   1000 sprites / 4 alpha runs | 11.150 ms | 11.100 – 11.450 ms | 11.500 ms | 11.850 ms | 2 |
+| render.flush   1000 sprites / tint effect | 12.600 ms | 12.550 – 12.600 ms | 12.850 ms | 13.050 ms | 2 |
+| render.flush   1000 sprites / outline effect | 115.100 ms | 114.800 – 116.400 ms | 116.800 ms | 117.500 ms | 1 |
+| render.flush   1000 sprites / stretch path | 8.967 ms | 8.933 – 9.133 ms | 9.133 ms | 9.300 ms | 3 |
+| render.flush   1000 sprites / zone-bg path | 94.300 ms | 93.900 – 95.500 ms | 96.700 ms | 96.900 ms | 1 |
+| render.sort     500 items (0 swaps) | 0.001 ms | 0.001 – 0.001 ms | 0.001 ms | 0.001 ms | 29197 |
+| render.sort     500 items (5 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.002 ms | 0.002 ms | 8495 |
+| render.sort    1000 items (10 swaps) | 0.009 ms | 0.009 – 0.009 ms | 0.009 ms | 0.009 ms | 2224 |
 
 ### Render suite — desktop GPU
 
-_Captured: 2026-12-18 · Median of 5 run(s) · Commit: f1067a8b273d · Runtime: web-gpu · Host: win32 x64 (13th Gen Intel(R) Core(TM) i9-13900KF) · Engine version: 0.4.19 · Browser: chromium 159.0.8154.6 · Renderer: `ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti (0x00002782) Direct3D11 vs_5_0 ps_5_0, D3D11)`_
+_Captured: 2026-12-22 · Median of 5 run(s) · Commit: 7f40518c161e · Runtime: web-gpu · Host: win32 x64 (13th Gen Intel(R) Core(TM) i9-13900KF) · Engine version: 0.5.0 · Browser: chromium 159.0.8154.6 · Renderer: `ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti (0x00002782) Direct3D11 vs_5_0 ps_5_0, D3D11)`_
 
 Headless Chromium does **not** default to hardware acceleration — with no GPU-related launch flags it silently reports SwiftShader for `UNMASKED_RENDERER_WEBGL` even without `--disable-gpu` — so `playwright.config.ts` pins `--use-angle=d3d11` for this mode, and `browser-driver.mjs` refuses to write a result whose reported renderer still matches `/swiftshader/i`. The renderer string above (`WEBGL_debug_renderer_info`) is the proof this capture used the host GPU.
 
 | Scenario | p50 | Spread across runs | p95 | p99 | Ops/batch |
 |---|---:|---:|---:|---:|---:|
-| render.flush    100 sprites / 1 atlas | 0.024 ms | 0.023 – 0.024 ms | 0.031 ms | 0.043 ms | 848 |
-| render.flush    500 sprites / 1 atlas | 0.068 ms | 0.068 – 0.069 ms | 0.070 ms | 0.071 ms | 294 |
-| render.flush   1000 sprites / 1 atlas | 0.132 ms | 0.131 – 0.133 ms | 0.137 ms | 0.139 ms | 151 |
-| render.flush   5000 sprites / 1 atlas | 0.615 ms | 0.609 – 0.628 ms | 0.634 ms | 0.655 ms | 33 |
-| render.flush    500 sprites / 4 atlas interleaved | 0.887 ms | 0.878 – 0.900 ms | 0.918 ms | 0.927 ms | 23 |
-| render.flush    500 sprites / 4 atlas clustered | 0.082 ms | 0.081 – 0.084 ms | 0.085 ms | 0.087 ms | 243 |
-| render.flush   1000 sprites / 8 atlas interleaved | 1.973 ms | 1.964 – 2.000 ms | 2.020 ms | 2.050 ms | 11 |
-| render.flush   1000 sprites / 8 atlas clustered | 0.156 ms | 0.155 – 0.157 ms | 0.161 ms | 0.164 ms | 128 |
-| render.flush   1000 sprites / 50% rotated | 0.146 ms | 0.144 – 0.146 ms | 0.150 ms | 0.152 ms | 138 |
-| render.flush   1000 sprites / 100% rotated | 0.156 ms | 0.155 – 0.158 ms | 0.162 ms | 0.165 ms | 128 |
-| render.flush   1000 sprites / 4 alpha runs | 0.143 ms | 0.141 – 0.144 ms | 0.148 ms | 0.150 ms | 141 |
-| render.flush   1000 sprites / tint effect | 0.137 ms | 0.135 – 0.137 ms | 0.141 ms | 0.143 ms | 146 |
-| render.flush   1000 sprites / outline effect | 0.883 ms | 0.878 – 0.891 ms | 0.918 ms | 0.941 ms | 23 |
-| render.flush   1000 sprites / stretch path | 0.854 ms | 0.846 – 0.858 ms | 0.874 ms | 0.883 ms | 24 |
-| render.flush   1000 sprites / zone-bg path | 0.714 ms | 0.700 – 0.729 ms | 0.732 ms | 0.741 ms | 28 |
-| render.sort     500 items (0 swaps) | 0.001 ms | 0.001 – 0.001 ms | 0.001 ms | 0.001 ms | 29316 |
-| render.sort     500 items (5 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.002 ms | 0.002 ms | 8499 |
+| render.flush    100 sprites / 1 atlas | 0.023 ms | 0.023 – 0.024 ms | 0.030 ms | 0.043 ms | 853 |
+| render.flush    500 sprites / 1 atlas | 0.068 ms | 0.068 – 0.069 ms | 0.071 ms | 0.072 ms | 294 |
+| render.flush   1000 sprites / 1 atlas | 0.132 ms | 0.132 – 0.133 ms | 0.140 ms | 0.143 ms | 151 |
+| render.flush   5000 sprites / 1 atlas | 0.618 ms | 0.615 – 0.625 ms | 0.658 ms | 0.673 ms | 33 |
+| render.flush    500 sprites / 4 atlas interleaved | 0.887 ms | 0.883 – 0.891 ms | 0.927 ms | 0.936 ms | 23 |
+| render.flush    500 sprites / 4 atlas clustered | 0.082 ms | 0.082 – 0.083 ms | 0.087 ms | 0.089 ms | 243 |
+| render.flush   1000 sprites / 8 atlas interleaved | 1.964 ms | 1.945 – 1.982 ms | 2.030 ms | 2.060 ms | 11 |
+| render.flush   1000 sprites / 8 atlas clustered | 0.156 ms | 0.155 – 0.157 ms | 0.165 ms | 0.169 ms | 129 |
+| render.flush   1000 sprites / 50% rotated | 0.145 ms | 0.145 – 0.147 ms | 0.152 ms | 0.154 ms | 138 |
+| render.flush   1000 sprites / 100% rotated | 0.157 ms | 0.155 – 0.159 ms | 0.164 ms | 0.165 ms | 127 |
+| render.flush   1000 sprites / 4 alpha runs | 0.143 ms | 0.143 – 0.144 ms | 0.149 ms | 0.153 ms | 140 |
+| render.flush   1000 sprites / tint effect | 0.137 ms | 0.136 – 0.137 ms | 0.143 ms | 0.146 ms | 147 |
+| render.flush   1000 sprites / outline effect | 0.887 ms | 0.883 – 0.904 ms | 0.927 ms | 0.945 ms | 23 |
+| render.flush   1000 sprites / stretch path | 0.858 ms | 0.846 – 0.858 ms | 0.887 ms | 0.900 ms | 24 |
+| render.flush   1000 sprites / zone-bg path | 0.721 ms | 0.707 – 0.739 ms | 0.752 ms | 0.767 ms | 28 |
+| render.sort     500 items (0 swaps) | 0.001 ms | 0.001 – 0.001 ms | 0.001 ms | 0.001 ms | 29095 |
+| render.sort     500 items (5 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.002 ms | 0.002 ms | 8451 |
 | render.sort    1000 items (10 swaps) | 0.009 ms | 0.009 – 0.009 ms | 0.009 ms | 0.009 ms | 2216 |
 
 `render.flush 1000 sprites / 1 atlas` costs **0.132 ms** submitting on the GPU path against **10.250 ms** rasterizing on the CPU path — a factor of **77x** on this one desktop machine. Read that as "CanvasKit's software rasterizer is enormously more expensive than handing the same frame to a GPU driver", not as a figure that generalizes to other hardware or to a mobile GPU.
@@ -392,38 +392,38 @@ The three `render.sort` rows touch neither surface — pure JS array sorting —
 
 ### Render suite — Android device (on-device GPU)
 
-_Captured: 2026-12-18 · Median of 5 run(s) · Commit: f1067a8b273d · Runtime: web-android-gpu · Device: Pixel 7 (panther, GS201, Android 17) · Engine version: 0.4.19 · Browser: chrome-android 159.0.8154.107 · Renderer: `ANGLE (ARM, Mali-G710, OpenGL ES 3.2)`_
+_Captured: 2026-12-22 · Median of 5 run(s) · Commit: 7f40518c161e · Runtime: web-android-gpu · Device: Pixel 7 (panther, GS201, Android 17) · Engine version: 0.5.0 · Browser: chrome-android 159.0.8154.112 · Renderer: `ANGLE (ARM, Mali-G710, OpenGL ES 3.2)`_
 
 The same 18 scenarios on real phone hardware, through the identical on-screen `<canvas>` + WebGL path as the desktop GPU lane, so the submission-cost caveat above applies here too.
 
-`bun run bench:web:android` starts the bench server on the host, opens `adb reverse tcp:<port> tcp:<port>` so `localhost:<port>` on the phone resolves back to it, then attaches to the phone's Chrome over its `@chrome_devtools_remote` socket via `adb forward` + `connectOverCDP`. Chrome is **attached to, never launched** — `playwright._android`'s `launchBrowser()` hangs against retail Chrome on this device, and the browser belongs to whoever is holding the phone. The driver refuses to write a capture whose `UNMASKED_RENDERER_WEBGL` reads as a software rasterizer, the same guard the desktop GPU lane uses. Hardware identity comes from `getprop` at capture time, so a row names the phone it actually ran on. Requirements: exactly one authorised device in `adb devices` (the lane refuses zero and refuses to guess between several), USB debugging accepted, screen unlocked throughout.
+`bun run bench:web:android` starts the bench server on the host, opens `adb reverse tcp:<port> tcp:<port>` so `localhost:<port>` on the phone resolves back to it, then attaches to the phone's Chrome over its `@chrome_devtools_remote` socket via `adb forward` + `connectOverCDP`. Chrome is **attached to, never launched** — `playwright._android`'s `launchBrowser()` hangs against retail Chrome on this device, and the browser belongs to whoever is holding the phone. The driver refuses to write a capture whose `UNMASKED_RENDERER_WEBGL` reads as a software rasterizer, the same guard the desktop GPU lane uses. Hardware identity comes from `getprop` at capture time, so a row names the phone it actually ran on. Requirements: exactly one authorised device in `adb devices` (the lane refuses zero and refuses to guess between several), USB debugging accepted, screen unlocked throughout. While it measures, the driver taps the page once a second, the state a player's touches put it in: Chrome keeps an untouched page's main thread off the phone's fastest cores (see the note below).
 
 | Scenario | p50 | Spread across runs | p95 | p99 | Ops/batch |
 |---|---:|---:|---:|---:|---:|
-| render.flush    100 sprites / 1 atlas | 0.112 ms | 0.107 – 0.112 ms | 0.215 ms | 0.279 ms | 179 |
-| render.flush    500 sprites / 1 atlas | 0.200 ms | 0.199 – 0.206 ms | 0.345 ms | 0.417 ms | 100 |
-| render.flush   1000 sprites / 1 atlas | 0.551 ms | 0.532 – 0.561 ms | 0.603 ms | 1.010 ms | 37 |
-| render.flush   5000 sprites / 1 atlas | 2.200 ms | 2.200 – 2.244 ms | 2.367 ms | 3.086 ms | 10 |
-| render.flush    500 sprites / 4 atlas interleaved | 3.667 ms | 3.583 – 3.767 ms | 4.080 ms | 4.440 ms | 6 |
-| render.flush    500 sprites / 4 atlas clustered | 0.421 ms | 0.417 – 0.437 ms | 0.441 ms | 0.697 ms | 48 |
-| render.flush   1000 sprites / 8 atlas interleaved | 7.867 ms | 7.833 – 7.967 ms | 8.067 ms | 8.233 ms | 3 |
-| render.flush   1000 sprites / 8 atlas clustered | 0.673 ms | 0.670 – 0.677 ms | 0.700 ms | 0.914 ms | 30 |
-| render.flush   1000 sprites / 50% rotated | 0.594 ms | 0.588 – 0.597 ms | 0.625 ms | 1.010 ms | 34 |
-| render.flush   1000 sprites / 100% rotated | 0.618 ms | 0.615 – 0.625 ms | 0.648 ms | 1.058 ms | 33 |
-| render.flush   1000 sprites / 4 alpha runs | 0.618 ms | 0.612 – 0.618 ms | 0.652 ms | 1.040 ms | 33 |
-| render.flush   1000 sprites / tint effect | 0.583 ms | 0.577 – 0.594 ms | 0.634 ms | 1.020 ms | 35 |
-| render.flush   1000 sprites / outline effect | 3.129 ms | 3.100 – 3.157 ms | 3.214 ms | 4.040 ms | 7 |
-| render.flush   1000 sprites / stretch path | 3.467 ms | 3.286 – 3.700 ms | 3.567 ms | 4.120 ms | 6 |
-| render.flush   1000 sprites / zone-bg path | 2.886 ms | 2.787 – 3.071 ms | 3.014 ms | 3.500 ms | 7 |
-| render.sort     500 items (0 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.007 ms | 0.016 ms | 8628 |
-| render.sort     500 items (5 swaps) | 0.008 ms | 0.008 – 0.008 ms | 0.023 ms | 0.046 ms | 2627 |
-| render.sort    1000 items (10 swaps) | 0.030 ms | 0.030 – 0.030 ms | 0.088 ms | 0.177 ms | 664 |
+| render.flush    100 sprites / 1 atlas | 0.114 ms | 0.110 – 0.115 ms | 0.231 ms | 0.476 ms | 175 |
+| render.flush    500 sprites / 1 atlas | 0.203 ms | 0.202 – 0.207 ms | 0.246 ms | 0.580 ms | 99 |
+| render.flush   1000 sprites / 1 atlas | 0.364 ms | 0.359 – 0.367 ms | 0.426 ms | 0.846 ms | 55 |
+| render.flush   5000 sprites / 1 atlas | 1.585 ms | 1.569 – 1.608 ms | 1.864 ms | 2.411 ms | 13 |
+| render.flush    500 sprites / 4 atlas interleaved | 2.513 ms | 2.478 – 2.525 ms | 2.625 ms | 4.320 ms | 8 |
+| render.flush    500 sprites / 4 atlas clustered | 0.251 ms | 0.248 – 0.253 ms | 0.268 ms | 0.577 ms | 80 |
+| render.flush   1000 sprites / 8 atlas interleaved | 5.600 ms | 5.525 – 5.625 ms | 5.825 ms | 6.100 ms | 4 |
+| render.flush   1000 sprites / 8 atlas clustered | 0.435 ms | 0.425 – 0.439 ms | 0.465 ms | 0.923 ms | 46 |
+| render.flush   1000 sprites / 50% rotated | 0.388 ms | 0.383 – 0.398 ms | 0.423 ms | 0.824 ms | 52 |
+| render.flush   1000 sprites / 100% rotated | 0.404 ms | 0.404 – 0.419 ms | 0.430 ms | 0.883 ms | 50 |
+| render.flush   1000 sprites / 4 alpha runs | 0.404 ms | 0.402 – 0.406 ms | 0.423 ms | 0.824 ms | 50 |
+| render.flush   1000 sprites / tint effect | 0.387 ms | 0.379 – 0.396 ms | 0.419 ms | 0.833 ms | 52 |
+| render.flush   1000 sprites / outline effect | 2.222 ms | 2.200 – 2.244 ms | 2.289 ms | 3.383 ms | 9 |
+| render.flush   1000 sprites / stretch path | 2.489 ms | 2.433 – 2.525 ms | 2.625 ms | 4.240 ms | 9 |
+| render.flush   1000 sprites / zone-bg path | 2.100 ms | 2.060 – 2.140 ms | 2.244 ms | 3.633 ms | 10 |
+| render.sort     500 items (0 swaps) | 0.002 ms | 0.002 – 0.002 ms | 0.003 ms | 0.009 ms | 10722 |
+| render.sort     500 items (5 swaps) | 0.006 ms | 0.006 – 0.006 ms | 0.026 ms | 0.085 ms | 3224 |
+| render.sort    1000 items (10 swaps) | 0.024 ms | 0.024 – 0.024 ms | 0.067 ms | 0.364 ms | 824 |
 
-The phone costs **2.9x-5.1x** of the desktop's submission time on the flush scenarios and **3.2x-3.4x** on `render.sort`. That split is the informative part: `render.sort` is pure JS with no surface involved, so it isolates raw single-thread JS throughput. The flush rows add real driver and GPU-submission work on top. Neither figure is a frame-rate prediction — it is main-thread cost per operation, which is what a frame budget on this device actually contends with.
+The phone costs **2.5x-4.9x** of the desktop's submission time on the flush scenarios and **2.6x-2.7x** on `render.sort`. That split is the informative part: `render.sort` is pure JS with no surface involved, so it isolates raw single-thread JS throughput. The flush rows add real driver and GPU-submission work on top. Neither figure is a frame-rate prediction — it is main-thread cost per operation, which is what a frame budget on this device actually contends with.
 
-Caveat on repeatability: the phone is thermally and governor-managed in ways the desktop is not. The fold reads Android's own throttling state (`dumpsys thermalservice`) either side of every capture and **refuses any window in which the device reported throttling**, or in which the status was not reported at all — unrecorded is not the same claim as not-throttling. Battery temperature is recorded beside it but deliberately **not** gated: no throttled capture has ever been measured with this instrument, so any drift threshold would be invented rather than calibrated. Nothing here pins the CPU/GPU governor.
+Caveat on repeatability: the phone is thermally and governor-managed in ways the desktop is not. The fold reads Android's own throttling state (`dumpsys thermalservice`) either side of every capture and **refuses any window in which the device reported throttling**, or in which the status was not reported at all — unrecorded is not the same claim as not-throttling. Android lowers the fastest cores' clock cap as the phone warms, before it reports any throttling, so the driver also reads, ten times a second, which cores the page's main thread may use and that cap. Each row records both, and the fold **refuses a row that lost the fastest cores or moved between cores, or whose median clock cap was more than 10% below their top clock**. Battery temperature is recorded beside it and warned about past 1 °C of drift, not gated. Nothing here pins the CPU/GPU governor.
 
-> **Core placement, 2026-12-18.** 16 of the 18 rows in this day's capture read 29-67% above the 2026-11-26 one, while both desktop lanes read 1-2% below theirs. The phone explains it, not the engine: `render.sort` touches no surface and slowed as well, and in two extra runs that recorded it, Chrome's page thread (`CrRendererMain`) was limited to cores 0-5 a few seconds in, which leaves out the two fastest cores (6-7). The device reported no throttling and battery saver was off. What sets the limit is not known: both Chrome (158 to 159) and Android had updated since the earlier capture, and turning off Chrome's `RestrictBigCoreThreadAffinity` feature did not change it. Do not read the step between those two captures as an engine regression.
+> **Core placement, 2026-12-18 and 2026-12-22.** The capture of 2026-12-18 read 29-67% above the 2026-11-26 one on 16 of 18 rows, while both desktop lanes held still. The phone explains it, not the engine: Chrome on this phone keeps a page's main thread (`CrRendererMain`) off its two fastest cores (6-7) unless the page is loading or was touched in the last 2 s, and nothing touched the bench page. Since 2026-12-22 the driver taps it and records the cores. In that day's capture every row ran with all eight cores at full clock, and the flush rows read 0.91-1.06 of 2026-11-26. `render.sort` still reads 1.12-1.34 of 2026-11-26 there. The engine's sort is unchanged since April and as fast as before on the desktop. Run on this phone in Google's stand-alone builds of the JavaScript engines of Chrome 158 and Chrome 159, the same sort takes about what Chrome took in November. So the extra cost comes from how Chrome 159 runs it, and players of a web game pay it too (#997).
 
 ## Notes on interpretation
 

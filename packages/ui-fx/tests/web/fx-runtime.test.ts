@@ -412,6 +412,83 @@ describe('cancel', () => {
     expect(exit.events).toEqual(['handoff']);
   });
 
+  test('of an enter that was the last run, the frame it left is cleared off the canvas, once', async () => {
+    const { fx, mk } = mount();
+    const { run } = start(fx, shatter(), { direction: 1 });
+    await settle();
+    await flushFrames(2);
+    expect(methods(mk).at(-2)).toBe('restore');
+    const drawn = mk.calls.length;
+
+    expect(run.cancel()).toBe(true);
+
+    // No frame is left to clear it, so the cancel does.
+    expect(methods(mk).slice(drawn)).toEqual(['clear', 'flush']);
+    expect(mk.calls[drawn]?.args).toEqual([mk.kit.TRANSPARENT]);
+    expect(pendingFrameCount()).toBe(0);
+    await flushFrames(2);
+    expect(mk.calls).toHaveLength(drawn + 2);
+  });
+
+  test('of an enter while another run draws, the frame on the canvas stays until the next one', async () => {
+    const { fx, mk } = mount();
+    const enter = start(fx, shatter(), { direction: 1 });
+    start(fx, shatter());
+    await settle();
+    await flushFrames(1);
+    const drawn = mk.calls.length;
+
+    expect(enter.run.cancel()).toBe(true);
+
+    // The other run's frame is on the canvas too.
+    expect(mk.calls).toHaveLength(drawn);
+    await flushFrames(1);
+    expect(methods(mk).slice(drawn)).toEqual([
+      'clear',
+      'save',
+      'scale',
+      'translate',
+      'drawAtlas',
+      'restore',
+      'flush',
+    ]);
+  });
+
+  test('before the first frame of the only run, nothing is on the canvas to clear', async () => {
+    const { fx, mk } = mount();
+    const { run } = start(fx, shatter(), { direction: 1 });
+    await settle();
+
+    expect(run.cancel()).toBe(true);
+
+    expect(mk.callsOf('clear')).toHaveLength(0);
+    expect(mk.callsOf('flush')).toHaveLength(0);
+  });
+
+  test('of the last enter from the onEnd of a run ending in the same frame, the frame just drawn is cleared', async () => {
+    const ending = shatter();
+    const short = spriteEffect(1);
+    const long = spriteEffect();
+    const { fx, mk } = mount((preset) => (preset === ending ? short : long));
+    const enter = start(fx, shatter(), { direction: 1 });
+    fx.run(createFakeTarget(), ending, {
+      direction: -1,
+      press: null,
+      onHandoff: () => {},
+      onEnd: () => {
+        enter.run.cancel();
+      },
+      onFallback: () => {},
+    });
+    await settle();
+    await flushFrames(2);
+
+    expect(enter.events).toEqual(['handoff', 'end:false']);
+    // The second frame drew the enter, and no later frame comes to clear it.
+    expect(methods(mk).slice(-4)).toEqual(['restore', 'flush', 'clear', 'flush']);
+    expect(pendingFrameCount()).toBe(0);
+  });
+
   test('from inside onHandoff it returns false: the overlay has already taken over', async () => {
     const { fx } = mount();
     const target = createFakeTarget();
@@ -727,12 +804,14 @@ describe('an effect that paints', () => {
     effect.paint = () => {
       throw new Error('bad paint');
     };
-    const { fx } = mount(effect);
+    const { fx, mk } = mount(effect);
     const { events, target } = start(fx, shatter());
     await settle();
     await flushFrames(1);
 
     expect(events).toEqual(['fallback']);
+    // Whatever the paint drew before it threw is cleared: no frame follows.
+    expect(methods(mk).slice(-3)).toEqual(['flush', 'clear', 'flush']);
     expect(effect.log.at(-1)).toBe('release');
     expect(target.hidden.value).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -842,10 +921,13 @@ describe('dispose', () => {
     const { events } = start(fx, shatter());
     await settle();
     await flushFrames(1);
+    const drawn = mk.calls.length;
 
     fx.dispose();
 
     expect(events).toEqual(['handoff', 'end:false']);
+    // The surface is on its way out: the last frame is not cleared off it.
+    expect(mk.calls).toHaveLength(drawn);
     expect(pendingFrameCount()).toBe(0);
     expect(mk.deletedSurfaces).toBe(1);
     expect(mk.deletedPaints).toBe(1);

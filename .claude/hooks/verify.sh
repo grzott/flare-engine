@@ -10,6 +10,14 @@
 # re-capture the perf lanes, so freshness is a release-time gate (release.yml
 # and `bun run release`), batched for the workstation.
 #
+# CI runs seven more checks that this script leaves out:
+# - check-attribution and check-pr-refs read the PR's title, body and commits, so they need a PR.
+#   Locally the guard checks each commit and GitHub write for AI attribution instead.
+# - check:exports, check:nodenext, check:readme, check:scaffold and check:tarballs each take
+#   minutes: they lint and resolve every package's exports, typecheck the docs' code samples,
+#   scaffold the templates from packed tarballs, and scan the tarballs. Before a hand PR, run
+#   by hand the ones that cover what it changes.
+#
 # Usage: bash .claude/hooks/verify.sh <engine|game|mixed>
 #
 # Exit codes:

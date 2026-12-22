@@ -180,9 +180,15 @@ SHORT_FLAG_CLUSTER = re.compile(r"^-[A-Za-z]+$")
 def is_claude_branch(name):
     return bool(CLAUDE_BRANCH.match(name)) and ".." not in name and not name.endswith(".lock")
 
+# Git takes any unambiguous prefix of a long option: `--no-verif` is `--no-verify` and `--am` is
+# `--amend` (#843). `--no-v` and `--no-ve` are ambiguous in git, and refused here all the same.
+def is_long_prefix(arg, option, shortest):
+    name = arg.split("=", 1)[0]
+    return len(name) >= len(shortest) and option.startswith(name)
+
 def check_commit(tail):
     for a in tail:
-        if a == "--no-verify" or a.startswith("--amend"):
+        if is_long_prefix(a, "--no-verify", "--no-v") or is_long_prefix(a, "--amend", "--am"):
             return "git commit %s rewrites history or skips hooks" % a
         if SHORT_FLAG_CLUSTER.match(a) and "n" in a[1:]:
             return "git commit -n skips the commit hooks"

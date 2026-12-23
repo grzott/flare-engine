@@ -791,6 +791,28 @@ describe('CollisionWorld changed from inside a pair handler', () => {
     ]);
   });
 
+  it('a flip in a start handler restarts a pair that was already touching in the next step, not this one', () => {
+    const world = new CollisionWorld();
+    const log = pairLog(world);
+    world.add(1, AABB(20, 20), -100, 0);
+    world.add(2, AABB(20, 20), 0, 0);
+    world.add(3, AABB(20, 20), 15, 0);
+    world.step();
+    expect(log.splice(0)).toEqual(['collision:start 2-3']);
+    let flipped = false;
+    world.onCollisionStart.add(() => {
+      if (flipped) return;
+      flipped = true;
+      world.add(3, AABB(20, 20), 15, 0, true);
+    });
+
+    world.setPosition(1, -15, 0);
+    world.step();
+    expect(log.splice(0)).toEqual(['collision:start 1-2', 'collision:end 2-3']);
+    world.step();
+    expect(log.splice(0)).toEqual(['trigger:start 2-3']);
+  });
+
   it('a re-add that flips isTrigger in an end handler leaves every pair closed in its own family', () => {
     const world = new CollisionWorld();
     const log = pairLog(world);

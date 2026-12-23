@@ -173,6 +173,8 @@ export class CollisionWorld {
       if (started === (existing.isTrigger || other?.isTrigger === true)) continue;
       this.activePairs.delete(key);
       this.triggerPairs.delete(key);
+      // Inside a `step`, its enter loop would else start the pair again at once.
+      this.foundPairs.delete(key);
       this.emitPair(lo, hi, started, false);
     }
   }

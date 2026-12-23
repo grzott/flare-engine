@@ -213,8 +213,22 @@ function collectManifolds(pool: SolverPool, bodies: Body[]): void {
  *  step (sleep counter 0), giving it this step's gravity so it continues as
  *  if it had been awake for the integration. A sleeper touched only by a
  *  settling body stays asleep. Pairs of two resting bodies never reach here,
- *  so a manifold with one sleeper always has an awake dynamic partner. */
-function wakeByContact(pool: SolverPool, gravity: Vec2, dt: number): void {
+ *  so a manifold with one sleeper always has an awake dynamic partner.
+ *
+ *  Returns `true` when it woke a body: the pairs of that body with static and
+ *  sleeping bodies were skipped by `collectManifolds`, so the caller collects
+ *  again. The woken body's counter is left at -1, which `updateSleep` brings
+ *  to 0 at the end of the step whatever its speed: held up by a neighbour that
+ *  still sleeps it can end the step under the thresholds, and it must still
+ *  count as moving on the next step to wake that neighbour.
+ *
+ *  Not when `steps` is 1. The body that did the waking then falls asleep
+ *  after this one quiet step, the woken body would count as moving and wake
+ *  it on the next, and the two would wake each other forever. With one step
+ *  to sleep, a woken body that ends its wake step quiet sleeps again. */
+function wakeByContact(pool: SolverPool, gravity: Vec2, dt: number, steps: number): boolean {
+  let woke = false;
+  const wokenCounter = steps > 1 ? -1 : 0;
   const { asleep, sleepCounter } = pool;
   for (let mi = 0; mi < pool.manifoldCount; mi++) {
     const m = pool.manifolds[mi]!;
@@ -224,11 +238,13 @@ function wakeByContact(pool: SolverPool, gravity: Vec2, dt: number): void {
     const awakeIdx = aAsleep ? m.bi : m.ai;
     if (sleepCounter[awakeIdx] !== 0) continue;
     asleep[sleeperIdx] = 0;
-    sleepCounter[sleeperIdx] = 0;
+    sleepCounter[sleeperIdx] = wokenCounter;
+    woke = true;
     const sleeper = aAsleep ? m.a : m.b;
     sleeper.velocity.x += gravity.x * dt;
     sleeper.velocity.y += gravity.y * dt;
   }
+  return woke;
 }
 
 /** Derives per-point solver mass terms and the velocity/position bias for
@@ -406,7 +422,9 @@ export function step(world: World, dt: number): void {
   // 2. Broadphase (precomputed AABB reject) + narrowphase (OBB manifold).
   writeGeometry(pool, bodies);
   collectManifolds(pool, bodies);
-  if (sleep !== null) wakeByContact(pool, world.gravity, dt);
+  if (sleep !== null && wakeByContact(pool, world.gravity, dt, sleep.steps)) {
+    collectManifolds(pool, bodies);
+  }
 
   // 3. Solve velocity constraints.
   prepare(pool, world.gravity, dt);

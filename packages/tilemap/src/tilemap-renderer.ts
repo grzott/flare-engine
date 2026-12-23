@@ -48,7 +48,9 @@ function animatedLocalId(anim: TileAnimation, time: number): number {
 
 /**
  * TilemapRenderer — draws a tilemap with viewport culling.
- * Only tiles visible to the camera are submitted to the SpriteBatch.
+ * Only tiles inside `Camera2D.getBounds` are submitted to the SpriteBatch; for a
+ * rotated camera that is the axis-aligned box around its turned view. Tiles of
+ * a tileset with no columns (a Tiled image collection) are not drawn.
  */
 export class TilemapRenderer {
   /** The tilemap data to render. */
@@ -187,7 +189,8 @@ export class TilemapRenderer {
             for (let ts = tilesets[0]; ts !== undefined && ts !== tileset; ts = tilesets[++index]) {
               if (ts.firstGid > runLo) runLo = ts.firstGid;
             }
-            image = images[index];
+            // No columns means no sheet to cut a source rect from.
+            image = tileset.columns > 0 ? images[index] : undefined;
             runHi = tileset.firstGid + tileset.tileCount;
             const next = tilesets[index + 1];
             if (next !== undefined && next.firstGid < runHi) runHi = next.firstGid;

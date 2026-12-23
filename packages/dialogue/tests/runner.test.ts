@@ -614,3 +614,243 @@ describe('runner prototype safety', () => {
     expect(captured.error?.code).toBe('missing-node');
   });
 });
+
+describe('stop() and start() from inside a walk', () => {
+  /** Records every line, choice, action and end the runner emits, in order. */
+  function record(runner: ReturnType<typeof createDialogueRunner>): string[] {
+    const events: string[] = [];
+    runner.onLine.add((e) => events.push(`line:${e.text}`));
+    runner.onChoice.add((e) => events.push(`choice:${e.nodeId}`));
+    runner.onAction.add((key) => events.push(`action:${key}`));
+    runner.onEnd.add((graphId) => events.push(`end:${graphId}`));
+    return events;
+  }
+
+  function actionThenLine(next: string | null): ReturnType<typeof createDialogueGraph> {
+    return createDialogueGraph('A', 'act', {
+      act: { kind: 'action', action: 'openShop', next },
+      tail: { kind: 'line', speaker: 'NPC', text: 'A tail', next: null },
+    });
+  }
+
+  test('an action handler that stops the runner ends the walk there, when the action leads on', () => {
+    const runner = createDialogueRunner({ actions: () => runner.stop() });
+    const events = record(runner);
+
+    runner.start(actionThenLine('tail'));
+
+    expect(events).toEqual(['action:openShop']);
+    expect(runner.state).toBe('idle');
+    expect(runner.currentNodeId).toBeNull();
+    expect(runner.graphId).toBeNull();
+  });
+
+  test('an action handler that stops the runner on the last node leaves it idle, with no onEnd', () => {
+    const runner = createDialogueRunner({ actions: () => runner.stop() });
+    const events = record(runner);
+
+    runner.start(actionThenLine(null));
+
+    expect(events).toEqual(['action:openShop']);
+    expect(runner.state).toBe('idle');
+  });
+
+  test('a stop from an action reached by advance() does not throw out of advance()', () => {
+    const runner = createDialogueRunner({ actions: () => runner.stop() });
+    const events = record(runner);
+    runner.start(
+      createDialogueGraph('A', 'hello', {
+        hello: { kind: 'line', speaker: 'NPC', text: 'Hello', next: 'act' },
+        act: { kind: 'action', action: 'openShop', next: 'tail' },
+        tail: { kind: 'line', speaker: 'NPC', text: 'A tail', next: null },
+      }),
+    );
+
+    runner.advance();
+
+    expect(events).toEqual(['line:Hello', 'action:openShop']);
+    expect(runner.state).toBe('idle');
+  });
+
+  test('an onAction listener that stops the runner ends the walk the same way', () => {
+    const runner = createDialogueRunner();
+    const events = record(runner);
+    runner.onAction.add(() => runner.stop());
+
+    runner.start(actionThenLine('tail'));
+
+    expect(events).toEqual(['action:openShop']);
+    expect(runner.state).toBe('idle');
+  });
+
+  test('an action handler that starts another graph hands over to it', () => {
+    const graphB = createDialogueGraph('B', 'first', {
+      first: { kind: 'line', speaker: 'NPC', text: 'B first', next: 'second' },
+      second: { kind: 'line', speaker: 'NPC', text: 'B second', next: null },
+      // Same id as the node graph A's action leads to.
+      tail: { kind: 'line', speaker: 'NPC', text: 'B tail', next: null },
+    });
+    const runner = createDialogueRunner({ actions: () => runner.start(graphB) });
+    const events = record(runner);
+
+    runner.start(actionThenLine('tail'));
+
+    expect(events).toEqual(['action:openShop', 'line:B first']);
+    expect(runner.graphId).toBe('B');
+    expect(runner.currentNodeId).toBe('first');
+    expect(runner.state).toBe('running');
+
+    runner.advance();
+    runner.advance();
+    expect(events).toEqual(['action:openShop', 'line:B first', 'line:B second', 'end:B']);
+  });
+
+  test('a condition resolver that stops the runner on a branch ends the walk there', () => {
+    const runner = createDialogueRunner({
+      conditions: () => {
+        runner.stop();
+        return true;
+      },
+    });
+    const events = record(runner);
+
+    runner.start(branchGraph());
+
+    expect(events).toEqual([]);
+    expect(runner.state).toBe('idle');
+    expect(runner.currentNodeId).toBeNull();
+  });
+
+  test('a condition resolver that stops the runner on a choice emits no choice and no end', () => {
+    const runner = createDialogueRunner({
+      conditions: () => {
+        runner.stop();
+        return false;
+      },
+    });
+    const events = record(runner);
+    runner.start(choiceGraph());
+
+    runner.advance();
+
+    expect(events).toEqual(['line:Choose wisely.']);
+    expect(runner.state).toBe('idle');
+    runner.selectChoice(0);
+    expect(events).toEqual(['line:Choose wisely.']);
+  });
+
+  test('an onError hook that starts another graph is not ended by the graph it replaced', () => {
+    const fallback = createDialogueGraph('fallback', 'sorry', {
+      sorry: { kind: 'line', speaker: 'NPC', text: 'Sorry?', next: null },
+    });
+    const runner = createDialogueRunner({ onError: () => runner.start(fallback) });
+    const events = record(runner);
+
+    runner.start(
+      createDialogueGraph('broken', 'hello', {
+        hello: { kind: 'line', speaker: 'NPC', text: 'Hello', next: 'nowhere' },
+      }),
+    );
+    runner.advance();
+
+    expect(events).toEqual(['line:Hello', 'line:Sorry?']);
+    expect(runner.graphId).toBe('fallback');
+    expect(runner.state).toBe('running');
+    expect(runner.currentNodeId).toBe('sorry');
+  });
+
+  test('the action handler still runs, once, after an onAction listener stopped the walk', () => {
+    const events: string[] = [];
+    const runner = createDialogueRunner({
+      actions: (key) => {
+        events.push(`handler:${key}:${runner.state}`);
+      },
+    });
+    runner.onLine.add((e) => events.push(`line:${e.text}`));
+    runner.onEnd.add((graphId) => events.push(`end:${graphId}`));
+    runner.onAction.add(() => runner.stop());
+
+    runner.start(actionThenLine('tail'));
+
+    expect(events).toEqual(['handler:openShop:idle']);
+    expect(runner.state).toBe('idle');
+    expect(runner.graphId).toBeNull();
+  });
+
+  test('the action handler runs after the graph an onAction listener started has reached its first line', () => {
+    const graphB = createDialogueGraph('B', 'first', {
+      first: { kind: 'line', speaker: 'NPC', text: 'B first', next: null },
+      tail: { kind: 'line', speaker: 'NPC', text: 'B tail', next: null },
+    });
+    const events: string[] = [];
+    const runner = createDialogueRunner({
+      actions: (key) => {
+        events.push(`handler:${key}:${runner.graphId}`);
+      },
+    });
+    runner.onLine.add((e) => events.push(`line:${e.text}`));
+    runner.onEnd.add((graphId) => events.push(`end:${graphId}`));
+    runner.onAction.add(() => runner.start(graphB));
+
+    runner.start(actionThenLine('tail'));
+
+    expect(events).toEqual(['line:B first', 'handler:openShop:B']);
+    expect(runner.currentNodeId).toBe('first');
+    expect(runner.state).toBe('running');
+  });
+
+  test('a condition resolver that stopped the runner is not asked about the remaining branch arms', () => {
+    const asked: string[] = [];
+    const runner = createDialogueRunner({
+      conditions: (key) => {
+        asked.push(key);
+        runner.stop();
+        return false;
+      },
+    });
+
+    runner.start(branchGraph());
+
+    expect(asked).toEqual(['rich']);
+    expect(runner.state).toBe('idle');
+  });
+
+  test('a condition resolver that stopped the runner is not asked about the remaining options', () => {
+    const asked: string[] = [];
+    const runner = createDialogueRunner({
+      conditions: (key) => {
+        asked.push(key);
+        runner.stop();
+        return true;
+      },
+    });
+    const events = record(runner);
+
+    runner.start(
+      createDialogueGraph('gated', 'ask', {
+        ask: {
+          kind: 'choice',
+          options: [
+            { text: 'Bribe', next: 'done', condition: 'rich' },
+            { text: 'Sneak', next: 'done', condition: 'sneaky' },
+          ],
+        },
+        done: { kind: 'end' },
+      }),
+    );
+
+    expect(asked).toEqual(['rich']);
+    expect(events).toEqual([]);
+    expect(runner.state).toBe('idle');
+  });
+
+  test('a walk nobody interrupts still ends with onEnd', () => {
+    const runner = createDialogueRunner({ actions: () => {} });
+    const events = record(runner);
+
+    runner.start(actionThenLine(null));
+
+    expect(events).toEqual(['action:openShop', 'end:A']);
+    expect(runner.state).toBe('ended');
+  });
+});

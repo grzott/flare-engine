@@ -68,6 +68,7 @@ that imports neither React nor Skia, so it runs under `bun test` with no mocks.
 - Engine systems: `setupShmup` registers `createMovementSystem` (priority 0) and `createBoundsCullSystem` (priority 2). They run when `App.tsx` calls `ctx.world.step(dt)` in `onUpdate`; the game loop does not step the world for you.
 - Pooled `Position` objects: `createShmupState` pre-allocates `MAX_BULLETS` and `MAX_ENEMIES` of them. `fireBullet` and `spawnEnemy` pop one, and skip the spawn when the pool is empty; a hit or a cull pushes it back. Every bullet shares one `Velocity` and one `Sprite` object, and so does every enemy.
 - Queries registered once: `createShmupState` calls `world.query` for bullets and for enemies at setup, and `stepShmup` walks their `entities` arrays by index each frame.
+- A camera anchored to the top-left corner: a `Camera2D` draws its `x`/`y` at the centre of the viewport, so `anchorCameraTopLeft` moves it to the middle of the viewport each frame. World (0, 0) is then the screen's top-left corner, which is the layout the player clamp, the spawn lanes and the cull box assume.
 - A `VirtualJoystick` moves the player, and the score `Text` re-renders only when a kill lands.
 
 ## Layout
@@ -92,7 +93,7 @@ that imports neither React nor Skia, so it runs under `bun test` with no mocks.
 bun test
 ```
 
-Runs `tests/logic.test.ts` — headless tests over a real `World` with no Skia or React Native: AABB overlap, bullet and enemy pool exhaustion without throwing, culled bullets returning every `Position` to the pool, and a bullet-enemy hit destroying both, scoring, and returning both pools.
+Runs `tests/logic.test.ts` — headless tests over a real `World` with no Skia or React Native: AABB overlap, the camera anchor against a real `Camera2D`, bullet and enemy pool exhaustion without throwing, culled bullets returning every `Position` to the pool, and a bullet-enemy hit destroying both, scoring, and returning both pools.
 
 The tests use Bun's runner (`bun:test`), so they need Bun even when the app was
 installed with npm or pnpm. Install it with `npm install -g bun` (or run

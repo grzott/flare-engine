@@ -45,17 +45,24 @@ export class World {
    */
   private notifyEpoch = 0;
   private pendingQueryRemove: WorldQuery[] | null = null;
+  /** Registered queries that match an entity with no component, so spawn() must notify. */
+  private bareQueries = 0;
   private systems: {
     fn: (world: World, dt: number) => void;
     priority: number;
+    /** Set by a removeSystem during a step; the entry leaves the list when the step ends. */
+    removed: boolean;
   }[] = [];
   private systemsSorted = false;
+  private stepDepth = 0;
+  private systemRemovePending = false;
 
   /** Create a new entity. Returns the entity ID. */
   spawn(): number {
     const id = this.nextId++;
     this.archetypes.set(id, 0);
     if (this.highWords !== 0) this.claimRow(id);
+    if (this.bareQueries !== 0) this.notifyQueries(id, 0, false);
     return id;
   }
 
@@ -282,6 +289,7 @@ export class World {
   private register(q: Query): void {
     if (!(q instanceof WorldQuery)) return;
     this.queries.push(q);
+    if (q._matchesBare) this.bareQueries++;
     if (this.highWords === 0) {
       for (const [entityId, arch] of this.archetypes) {
         q._check(entityId, arch);
@@ -309,8 +317,14 @@ export class World {
       this.pendingQueryRemove.push(q);
       return;
     }
+    this.unregister(q);
+  }
+
+  private unregister(q: WorldQuery): void {
     const idx = this.queries.indexOf(q);
-    if (idx !== -1) this.queries.splice(idx, 1);
+    if (idx === -1) return;
+    this.queries.splice(idx, 1);
+    if (q._matchesBare) this.bareQueries--;
   }
 
   /** Notify queries in order, deferring any removeQuery until the loop unwinds. */
@@ -354,24 +368,32 @@ export class World {
   private endQueryIteration(): void {
     this.queryIterDepth--;
     if (this.queryIterDepth === 0 && this.pendingQueryRemove !== null) {
-      for (const q of this.pendingQueryRemove) {
-        const idx = this.queries.indexOf(q);
-        if (idx !== -1) this.queries.splice(idx, 1);
-      }
+      for (const q of this.pendingQueryRemove) this.unregister(q);
       this.pendingQueryRemove.length = 0;
     }
   }
 
   /** Register a system function. Lower priority runs first. */
   addSystem(fn: (world: World, dt: number) => void, priority = 0): void {
-    this.systems.push({ fn, priority });
+    this.systems.push({ fn, priority, removed: false });
     this.systemsSorted = false;
   }
 
-  /** Remove a system. */
+  /**
+   * Remove a system. Safe to call from a system during `step()`: the removed system does not run
+   * again, and every other system still runs in that step.
+   */
   removeSystem(fn: (world: World, dt: number) => void): void {
-    const idx = this.systems.findIndex((s) => s.fn === fn);
-    if (idx !== -1) this.systems.splice(idx, 1);
+    const idx = this.systems.findIndex((s) => s.fn === fn && !s.removed);
+    const sys = this.systems[idx];
+    if (sys === undefined) return;
+    if (this.stepDepth === 0) {
+      this.systems.splice(idx, 1);
+      return;
+    }
+    // Splicing here would shift the systems after it under the walk in step()
+    sys.removed = true;
+    this.systemRemovePending = true;
   }
 
   /** Run all systems in priority order. */
@@ -380,8 +402,27 @@ export class World {
       this.systems.sort((a, b) => a.priority - b.priority);
       this.systemsSorted = true;
     }
-    for (const sys of this.systems) {
-      sys.fn(this, dt);
+    const systems = this.systems;
+    this.stepDepth++;
+    try {
+      for (let i = 0; i < systems.length; i++) {
+        const sys = systems[i];
+        if (sys !== undefined && !sys.removed) sys.fn(this, dt);
+      }
+    } finally {
+      this.stepDepth--;
+      if (this.stepDepth === 0 && this.systemRemovePending) this.dropRemovedSystems();
     }
+  }
+
+  private dropRemovedSystems(): void {
+    const systems = this.systems;
+    let kept = 0;
+    for (let i = 0; i < systems.length; i++) {
+      const sys = systems[i];
+      if (sys !== undefined && !sys.removed) systems[kept++] = sys;
+    }
+    systems.length = kept;
+    this.systemRemovePending = false;
   }
 }

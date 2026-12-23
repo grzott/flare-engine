@@ -12,6 +12,20 @@ describe('RipplePool', () => {
     expect(rp.heightAt(400, 0, 1)).toBe(0);
   });
 
+  test('a front born at a large clock value ages from that exact time', () => {
+    // Seconds since the epoch: 32-bit floats are 128 s apart at this size.
+    const born = 1700000037.3;
+    const rp = createRipplePool(8);
+    rp.emit(0, 0, born, 20, 100, 30, 2);
+    expect(rp.heightAt(0, 0, born)).toBe(20);
+    // The clock itself is only exact to 2.4e-7 s here, so the age is 1 s to 6 digits.
+    expect(rp.heightAt(100, 0, born + 1)).toBeCloseTo(10.58847, 4);
+    rp.prune(born + 9);
+    expect(rp.count).toBe(1);
+    rp.prune(born + 11);
+    expect(rp.count).toBe(0);
+  });
+
   test('the wavefront travels outward over time', () => {
     const rp = createRipplePool(8);
     rp.emit(0, 0, 0, 20, 100, 30, 5);

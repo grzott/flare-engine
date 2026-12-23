@@ -40,13 +40,14 @@ export function tween(from: number, to: number, duration: number, easing?: Easin
 /**
  * Update a tween by dt seconds. Returns the current value.
  * When complete, triggers onComplete callback.
+ * A duration that is zero, negative or NaN completes the tween on its first update.
  */
 export function updateTween(tw: Tween, dt: number): number {
   if (tw.done) return tw.value;
 
   tw.elapsed += dt;
 
-  if (tw.elapsed >= tw.duration) {
+  if (tw.elapsed >= tw.duration || Number.isNaN(tw.duration)) {
     tw.elapsed = tw.duration;
     tw.value = tw.to;
     tw.done = true;

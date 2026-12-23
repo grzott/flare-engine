@@ -11,8 +11,10 @@ import { describe, expect, test } from 'bun:test';
 import type { Query } from '@flare-engine/ecs';
 import { Position, World } from '@flare-engine/ecs';
 import type { SpriteData } from '@flare-engine/render';
+import { Camera2D } from '@flare-engine/render';
 import {
   aabbOverlap,
+  anchorCameraTopLeft,
   createShmupState,
   fireBullet,
   MAX_BULLETS,
@@ -65,6 +67,41 @@ describe('aabbOverlap', () => {
   test('false just outside touch boundary', () => {
     // x-distance = 11, sum of hw = 10 → separated
     expect(aabbOverlap(0, 0, 5, 5, 11, 0, 5, 5)).toBe(false);
+  });
+});
+
+// ─── anchorCameraTopLeft ─────────────────────────────────────────────────────
+
+describe('anchorCameraTopLeft', () => {
+  test.each([
+    [412, 915],
+    [390, 844],
+    [1280, 720],
+  ])(
+    'on a %dx%d viewport, world coordinates are screen coordinates from the top-left corner',
+    (vw, vh) => {
+      const camera = new Camera2D();
+      camera.setViewport(vw, vh);
+
+      anchorCameraTopLeft(camera, vw, vh);
+
+      expect(camera.worldToScreen(0, 0)).toEqual({ x: 0, y: 0 });
+      expect(camera.worldToScreen(vw, vh)).toEqual({ x: vw, y: vh });
+      // The player's start in App.tsx, and an enemy's spawn point above the top edge.
+      expect(camera.worldToScreen(160, 600)).toEqual({ x: 160, y: 600 });
+      expect(camera.worldToScreen(24, -16)).toEqual({ x: 24, y: -16 });
+    },
+  );
+
+  test('follows the viewport when it changes size', () => {
+    const camera = new Camera2D();
+    camera.setViewport(412, 915);
+    anchorCameraTopLeft(camera, 412, 915);
+
+    camera.setViewport(915, 412);
+    anchorCameraTopLeft(camera, 915, 412);
+
+    expect(camera.worldToScreen(0, 0)).toEqual({ x: 0, y: 0 });
   });
 });
 

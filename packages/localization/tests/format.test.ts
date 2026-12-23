@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { formatMessage } from '../src/format.js';
+import type { MessageValues } from '../src/types.js';
 
 describe('formatMessage', () => {
   test('literal text passes through unchanged', () => {
@@ -90,5 +91,44 @@ describe('formatMessage', () => {
 
   test('explicit own property named constructor interpolates correctly', () => {
     expect(formatMessage('{constructor}', { constructor: 'hello' }, 'en')).toBe('hello');
+  });
+});
+
+describe('formatMessage — a plural count that is not a number', () => {
+  const withZero = '{n, plural, =0 {none} one {# item} other {# items}}';
+  const plain = '{n, plural, one {# item} other {# items}}';
+
+  test('an empty or blank string takes `other` and renders # empty, like any non-numeric string', () => {
+    for (const n of ['', ' ', '\t\n']) {
+      expect(formatMessage(withZero, { n }, 'en')).toBe(' items');
+      expect(formatMessage(plain, { n }, 'en')).toBe(' items');
+    }
+  });
+
+  test('a numeric string with spaces around it still reads as its number', () => {
+    expect(formatMessage(withZero, { n: ' 0 ' }, 'en')).toBe('none');
+    expect(formatMessage(plain, { n: ' 1 ' }, 'en')).toBe('1 item');
+  });
+
+  test('a value outside string | number from untyped code takes `other`, not 0 or 1', () => {
+    for (const value of [null, false, true, [], [1], {}, { valueOf: () => 5 }]) {
+      const values = { n: value } as unknown as MessageValues;
+      expect(formatMessage(withZero, values, 'en')).toBe(' items');
+    }
+  });
+
+  test('a bigint and a boxed number or string from untyped code still count', () => {
+    const cases: [unknown, string][] = [
+      [5n, '5 items'],
+      [1n, '1 item'],
+      [0n, 'none'],
+      [new Number(5), '5 items'],
+      [new String('1'), '1 item'],
+      [new String(' '), ' items'],
+    ];
+    for (const [value, expected] of cases) {
+      const values = { n: value } as unknown as MessageValues;
+      expect(formatMessage(withZero, values, 'en')).toBe(expected);
+    }
   });
 });

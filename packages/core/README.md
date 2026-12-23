@@ -36,7 +36,8 @@ refresh rate. A coroutine ends exactly one of three ways — completed, `cancell
 teardown is a cancel from the coroutine's point of view), so a `finally` block is the place for
 cleanup — it runs on completion, on cancel, on teardown and on failure alike. A throw in the body
 ends the coroutine with `failed` set and `error` holding the thrown value; it does not escape
-`update()` or `start()`. A rejected Promise is thrown into the generator; catch it to keep going, or
+`update()` or `start()`. If a `finally` block throws while `clear()` closes its coroutine, `clear()`
+still closes the rest and then throws the first such error. A rejected Promise is thrown into the generator; catch it to keep going, or
 let it end the coroutine with `failed` set:
 
 ```ts

@@ -22,7 +22,7 @@ import type React from 'react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { createShmupState, setupShmup, stepShmup } from './logic';
+import { anchorCameraTopLeft, createShmupState, setupShmup, stepShmup } from './logic';
 
 // ─── Colour palette ───────────────────────────────────────────────────────────
 // ARGB hex constants.  Change these to re-skin the whole game in seconds.
@@ -114,6 +114,9 @@ export function App(): React.ReactElement {
       // update here — pure number writes, no allocation.
       const vw = ctx.camera.viewportWidth > 0 ? ctx.camera.viewportWidth : 400;
       const vh = ctx.camera.viewportHeight > 0 ? ctx.camera.viewportHeight : 750;
+      // Everything below treats world (0, 0) as the screen's top-left corner;
+      // the camera is centred on world (0, 0) until it is moved.
+      anchorCameraTopLeft(ctx.camera, vw, vh);
       bounds.minX = -32;
       bounds.minY = -64;
       bounds.maxX = vw + 32;

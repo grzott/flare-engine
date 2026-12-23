@@ -67,6 +67,8 @@ export interface CollisionGrid {
   // Packed cell key → cell. Named as SpatialIndex names its own map: the
   // cell-walk tests bound both through the same private field.
   readonly _cells: Map<number, GridCell>;
+  /** Every cell of `_cells`, in an array a query can walk without an iterator. */
+  readonly cellList: GridCell[];
   /** Emptied groups, reused so a body entering a cell allocates nothing once warm. */
   readonly freeGroups: CellGroup[];
   /** Monotone stamp source for duplicate suppression across cells. */
@@ -76,7 +78,7 @@ export interface CollisionGrid {
 }
 
 export function createCollisionGrid(): CollisionGrid {
-  return { _cells: new Map(), freeGroups: [], gen: 0, size: 0 };
+  return { _cells: new Map(), cellList: [], freeGroups: [], gen: 0, size: 0 };
 }
 
 function groupFor(grid: CollisionGrid, cell: GridCell, layer: number, mask: number): CellGroup {
@@ -107,6 +109,7 @@ function link(grid: CollisionGrid, e: CollisionEntry): void {
       if (cell === undefined) {
         cell = { cx, cy, groups: [] };
         grid._cells.set(k, cell);
+        grid.cellList.push(cell);
       }
       const group = groupFor(grid, cell, e.layer, e.mask);
       e.cells[n] = cell;
@@ -226,6 +229,7 @@ export function gridRemove(grid: CollisionGrid, e: CollisionEntry): void {
 
 export function gridClear(grid: CollisionGrid): void {
   grid._cells.clear();
+  grid.cellList.length = 0;
   grid.freeGroups.length = 0;
   grid.size = 0;
 }
@@ -244,20 +248,44 @@ export function gridQuery(
   const cxMax = cellMax(minX, maxX);
   const cyMin = cellMin(minY);
   const cyMax = cellMax(minY, maxY);
+
+  // A rect over more cells than the grid holds, such as the bounding box of a
+  // long diagonal ray: read the cells that exist and keep those inside it.
+  const cellList = grid.cellList;
+  if ((cxMax - cxMin + 1) * (cyMax - cyMin + 1) > cellList.length) {
+    for (let c = 0; c < cellList.length; c++) {
+      const cell = cellList[c]!;
+      if (cell.cx < cxMin || cell.cx > cxMax || cell.cy < cyMin || cell.cy > cyMax) continue;
+      queryCell(cell, gen, minX, minY, maxX, maxY, out);
+    }
+    return;
+  }
+
   for (let cx = cxMin; cx <= cxMax; cx++) {
     for (let cy = cyMin; cy <= cyMax; cy++) {
       const cell = grid._cells.get(cellKey(cx, cy));
-      if (cell === undefined) continue;
-      const groups = cell.groups;
-      for (let g = 0; g < groups.length; g++) {
-        const items = groups[g]!.items;
-        for (let i = 0; i < items.length; i++) {
-          const e = items[i]!;
-          if (e.stamp === gen) continue;
-          e.stamp = gen;
-          if (e.maxX > minX && e.minX < maxX && e.maxY > minY && e.minY < maxY) out.push(e);
-        }
-      }
+      if (cell !== undefined) queryCell(cell, gen, minX, minY, maxX, maxY, out);
+    }
+  }
+}
+
+function queryCell(
+  cell: GridCell,
+  gen: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  out: CollisionEntry[],
+): void {
+  const groups = cell.groups;
+  for (let g = 0; g < groups.length; g++) {
+    const items = groups[g]!.items;
+    for (let i = 0; i < items.length; i++) {
+      const e = items[i]!;
+      if (e.stamp === gen) continue;
+      e.stamp = gen;
+      if (e.maxX > minX && e.minX < maxX && e.maxY > minY && e.minY < maxY) out.push(e);
     }
   }
 }

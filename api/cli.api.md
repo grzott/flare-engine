@@ -51,7 +51,10 @@ export type TiledLayer = TiledTileLayer | TiledObjectLayer;
 // @public
 export interface TiledMap {
     height: number;
+    infinite?: boolean;
     layers: TiledLayer[];
+    orientation?: string;
+    properties?: TiledProperty[];
     tileheight: number;
     tilesets: TiledTileset[];
     tilewidth: number;
@@ -127,9 +130,11 @@ export interface TiledTileset {
     image: string;
     imageheight: number;
     imagewidth: number;
+    margin?: number;
     name: string;
     properties?: TiledProperty[];
     source?: string;
+    spacing?: number;
     tilecount: number;
     tileheight: number;
     tiles?: TiledTile[];

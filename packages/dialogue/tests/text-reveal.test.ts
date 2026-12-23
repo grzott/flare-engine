@@ -269,3 +269,51 @@ describe('resetTextReveal', () => {
     expect(s.complete).toBe(true);
   });
 });
+
+describe('updateTextReveal — characters outside the BMP', () => {
+  // A high surrogate with no low one after it, or a low one with no high one before it.
+  const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+  test('an emoji appears whole, never as half a surrogate pair', () => {
+    const s = createTextReveal('A😀B');
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      updateTextReveal(s, 1 / 30);
+      seen.push(s.visibleText);
+    }
+    expect(seen).toEqual(['A', 'A😀', 'A😀', 'A😀B']);
+    expect(s.complete).toBe(true);
+  });
+
+  test('no frame of a mixed line shows a lone surrogate', () => {
+    const text = '😀 Zażółć 𠮷野家. 🎉🎉 ok';
+    const s = createTextReveal(text);
+    let frames = 0;
+    while (!s.complete && frames < 2000) {
+      updateTextReveal(s, 1 / 120);
+      expect(LONE_SURROGATE.test(s.visibleText)).toBe(false);
+      expect(text.startsWith(s.visibleText)).toBe(true);
+      frames++;
+    }
+    expect(s.complete).toBe(true);
+    expect(s.visibleText).toBe(text);
+  });
+
+  test('a line that ends in an emoji completes when the emoji appears', () => {
+    const s = createTextReveal('A😀');
+    updateTextReveal(s, 1 / 30);
+    expect(s.visibleText).toBe('A');
+    expect(s.complete).toBe(false);
+    updateTextReveal(s, 1 / 30);
+    expect(s.visibleText).toBe('A😀');
+    expect(s.complete).toBe(true);
+  });
+
+  test('a lone high surrogate in the text does not pull in the next character', () => {
+    const s = createTextReveal('\ud83dAB');
+    updateTextReveal(s, 1 / 30);
+    expect(s.visibleText).toBe('\ud83d');
+    updateTextReveal(s, 1 / 30);
+    expect(s.visibleText).toBe('\ud83dA');
+  });
+});

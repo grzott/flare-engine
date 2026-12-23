@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { version } from '../package.json';
@@ -15,6 +15,31 @@ function builtBin(name: string): string {
   );
   return path;
 }
+
+describe('bin error output', () => {
+  /** Runs the bin from source with the runtime running these tests; nothing is scaffolded. */
+  function binStderr(args: readonly string[]): { status: number | null; stderr: string } {
+    const r = spawnSync(process.execPath, [join(PKG_DIR, 'src', 'bin.ts'), ...args], {
+      cwd: PKG_DIR,
+      encoding: 'utf8',
+    });
+    return { status: r.status, stderr: r.stderr };
+  }
+
+  test('an error from the scaffolder is printed with its prefix once', () => {
+    expect(binStderr(['bad name', '--skip-install'])).toEqual({
+      status: 1,
+      stderr: '[flare-create] invalid app name: bad name\n',
+    });
+  });
+
+  test('an error that carries no prefix gets one', () => {
+    expect(binStderr(['my-game', '--package-manager', 'yarn'])).toEqual({
+      status: 1,
+      stderr: '[flare-create] invalid --package-manager: yarn (expected bun|npm|pnpm)\n',
+    });
+  });
+});
 
 describe('bin smoke', () => {
   test('CJS bin (dist/bin.js) prints version without crashing', () => {

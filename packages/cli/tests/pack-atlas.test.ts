@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -177,6 +178,22 @@ describe('packAtlas', () => {
     );
   });
 
+  test('throws when a single sprite is larger than maxSize', async () => {
+    const { inDir, outDir } = await setup();
+    await makeSprite(join(inDir, 'wide.png'), 300, 40, 255, 0, 0);
+    await expect(packAtlas({ input: inDir, out: outDir, maxSize: 64 })).rejects.toThrow(
+      /do not fit in a single 64x64 atlas/,
+    );
+    expect(await readdir(outDir)).toEqual([]);
+  });
+
+  test('a sprite exactly maxSize on both sides still packs', async () => {
+    const { inDir, outDir } = await setup();
+    await makeSprite(join(inDir, 'full.png'), 64, 64, 255, 0, 0);
+    const r = await packAtlas({ input: inDir, out: outDir, maxSize: 64, padding: 2 });
+    expect([r.width, r.height]).toEqual([64, 64]);
+  });
+
   test('writes next to the sprites, named atlas, when out and name are omitted', async () => {
     const { inDir } = await setup();
     await makeSprite(join(inDir, 'x.png'), 8, 8, 128, 128, 128);
@@ -184,6 +201,118 @@ describe('packAtlas', () => {
     expect(r.imagePath).toBe(join(inDir, 'atlas.png'));
     expect(r.jsonPath).toBe(join(inDir, 'atlas.json'));
     expect((await readdir(inDir)).sort()).toEqual(['atlas.json', 'atlas.png', 'x.png']);
+  });
+
+  test('running again without out does not pack the atlas the last run wrote', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'coin.png'), 8, 8, 255, 255, 0);
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+
+    const first = await packAtlas({ input: inDir });
+    const second = await packAtlas({ input: inDir });
+    const third = await packAtlas({ input: inDir });
+
+    expect(first.frames.map((f) => f.name)).toEqual(['coin', 'hero']);
+    expect(second.frames).toEqual(first.frames);
+    expect(third.frames).toEqual(first.frames);
+    expect([third.width, third.height]).toEqual([first.width, first.height]);
+    const json = JSON.parse(await readFile(third.jsonPath, 'utf8'));
+    expect(Object.keys(json.frames)).toEqual(['coin', 'hero']);
+    expect((await sharp(third.imagePath).metadata()).width).toBe(first.width);
+  });
+
+  test('refuses to overwrite a source sprite that has the atlas file name', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'atlas.png'), 16, 16, 0, 0, 255);
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+
+    const err = await packAtlas({ input: inDir }).catch((e: unknown) => e);
+
+    if (!(err instanceof Error)) throw new Error('expected packAtlas to reject');
+    expect(err.message).toContain(join(inDir, 'atlas.png'));
+    expect(err.message).toContain('--out');
+    expect(err.message).toContain('--name');
+    const untouched = await sharp(join(inDir, 'atlas.png')).metadata();
+    expect([untouched.width, untouched.height]).toEqual([16, 16]);
+    expect((await readdir(inDir)).sort()).toEqual(['atlas.png', 'hero.png']);
+  });
+
+  test.each([
+    ['another tool', { app: 'https://www.codeandweb.com/texturepacker', image: 'atlas.png' }],
+    ['this tool for a webp atlas', { app: '@flare-engine/cli', image: 'atlas.webp' }],
+  ])('refuses a sprite with the atlas file name beside a JSON written by %s', async (_, meta) => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'atlas.png'), 16, 16, 0, 0, 255);
+    await writeFile(join(inDir, 'atlas.json'), JSON.stringify({ frames: {}, meta }));
+
+    await expect(packAtlas({ input: inDir })).rejects.toThrow(/--out.*--name/);
+    const untouched = await sharp(join(inDir, 'atlas.png')).metadata();
+    expect([untouched.width, untouched.height]).toEqual([16, 16]);
+  });
+
+  test('a sprite with the atlas file name packs once name points elsewhere', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'atlas.png'), 16, 16, 0, 0, 255);
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+
+    const r = await packAtlas({ input: inDir, name: 'sheet' });
+
+    expect(r.frames.map((f) => f.name)).toEqual(['atlas', 'hero']);
+    const untouched = await sharp(join(inDir, 'atlas.png')).metadata();
+    expect([untouched.width, untouched.height]).toEqual([16, 16]);
+  });
+
+  test('a sprite whose name differs from the atlas file only by case is protected where the file system folds case', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'ATLAS.png'), 16, 16, 0, 0, 255);
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+    const foldsCase = existsSync(join(inDir, 'atlas.png'));
+
+    const outcome = await packAtlas({ input: inDir }).then(
+      (r) => r.frames.map((f) => f.name),
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+
+    if (foldsCase) {
+      expect(outcome).toContain('--out');
+      const untouched = await sharp(join(inDir, 'ATLAS.png')).metadata();
+      expect([untouched.width, untouched.height]).toEqual([16, 16]);
+    } else {
+      expect(outcome).toEqual(['ATLAS', 'hero']);
+    }
+  });
+
+  test('an atlas left by a run with another format is packed as a sprite, then refused with a way out', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+
+    const png = await packAtlas({ input: inDir });
+    const webp = await packAtlas({ input: inDir, format: 'webp' });
+    const err = await packAtlas({ input: inDir }).catch((e: unknown) => e);
+
+    expect(png.frames.map((f) => f.name)).toEqual(['hero']);
+    // Only the image at this run's output path is left out, and that is now atlas.webp.
+    expect(webp.frames.map((f) => f.name)).toEqual(['atlas', 'hero']);
+    if (!(err instanceof Error)) throw new Error('expected packAtlas to reject');
+    expect(err.message).toContain(join(inDir, 'atlas.png'));
+    expect(err.message).toContain('atlas.json');
+    expect(err.message).toContain('--format');
+    expect(err.message).toContain('delete it');
+    const untouched = await sharp(join(inDir, 'atlas.png')).metadata();
+    expect([untouched.width, untouched.height]).toEqual([png.width, png.height]);
+
+    await rm(join(inDir, 'atlas.png'));
+    const again = await packAtlas({ input: inDir });
+    expect(again.frames).toEqual(png.frames);
+  });
+
+  test('a folder holding only the last atlas has no sprites to pack', async () => {
+    const { inDir } = await setup();
+    await makeSprite(join(inDir, 'hero.png'), 16, 16, 255, 0, 0);
+    await packAtlas({ input: inDir });
+    await rm(join(inDir, 'hero.png'));
+
+    await expect(packAtlas({ input: inDir })).rejects.toThrow(/no \.png files/);
   });
 
   test('frames are non-overlapping and within atlas bounds', async () => {

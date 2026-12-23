@@ -10,6 +10,7 @@ import { version } from '../package.json';
 import {
   buildProgram,
   createAppSpawnArgs,
+  createAppSpawnCall,
   createAppSpawnSpec,
   isValidAppName,
 } from '../src/cli.js';
@@ -47,10 +48,17 @@ describe('buildProgram', () => {
 interface SpawnCall {
   cmd: string;
   args: readonly string[];
+  shell: boolean;
 }
 
 const spawnCalls: SpawnCall[] = [];
 let spawnExitCode = 0;
+let spawnError: Error | undefined;
+
+/** The command line a spawn amounts to, whether it went through a shell or not. */
+function commandLine(call: SpawnCall): string {
+  return [call.cmd, ...call.args].join(' ');
+}
 
 const tempDirs: string[] = [];
 
@@ -63,10 +71,14 @@ afterEach(async () => {
 const realChildProcess = { ...childProcess };
 mock.module('node:child_process', () => ({
   ...realChildProcess,
-  spawn: (cmd: string, args: readonly string[]) => {
-    spawnCalls.push({ cmd, args });
+  spawn: (cmd: string, args: readonly string[], options: { shell?: boolean }) => {
+    spawnCalls.push({ cmd, args, shell: options.shell === true });
     const child = new EventEmitter();
-    queueMicrotask(() => child.emit('exit', spawnExitCode));
+    const failure = spawnError;
+    // A command that cannot be started emits `error` and never `exit`.
+    queueMicrotask(() =>
+      failure ? child.emit('error', failure) : child.emit('exit', spawnExitCode),
+    );
     return child;
   },
 }));
@@ -76,7 +88,11 @@ mock.module('node:child_process', () => ({
  * an empty directory as a second guard, so a spawn that slipped past the module
  * mock would fail to find `npx` rather than run it.
  */
-async function runFlare(argv: readonly string[], exitCode = 0): Promise<SpawnCall[]> {
+async function runFlare(
+  argv: readonly string[],
+  exitCode = 0,
+  platform: NodeJS.Platform = process.platform,
+): Promise<SpawnCall[]> {
   const program = buildProgram();
   for (const cmd of [program, ...program.commands]) {
     cmd.exitOverride();
@@ -92,9 +108,13 @@ async function runFlare(argv: readonly string[], exitCode = 0): Promise<SpawnCal
   process.env.PATH = emptyBin;
   spawnCalls.length = 0;
   spawnExitCode = exitCode;
+  const realPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
   try {
     await program.parseAsync([...argv], { from: 'user' });
   } finally {
+    Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true });
+    spawnError = undefined;
     process.env.PATH = savedPath;
     exitSpy.mockRestore();
     writeSpy.mockRestore();
@@ -104,26 +124,65 @@ async function runFlare(argv: readonly string[], exitCode = 0): Promise<SpawnCal
 
 describe('flare new', () => {
   test('spawns the pinned scaffolder with the name and the default template', async () => {
-    expect(await runFlare(['new', 'my-game'])).toEqual([
-      { cmd: 'npx', args: [`@flare-engine/create@${version}`, 'my-game', '--template', 'blank'] },
+    const calls = await runFlare(['new', 'my-game']);
+    expect(calls.map(commandLine)).toEqual([
+      `npx @flare-engine/create@${version} my-game --template blank`,
     ]);
   });
 
   test('forwards --template and --package-manager', async () => {
     const calls = await runFlare(['new', '@scope/game', '-t', 'shmup', '-p', 'pnpm']);
+    expect(calls.map(commandLine)).toEqual([
+      `npx @flare-engine/create@${version} @scope/game --template shmup --package-manager pnpm`,
+    ]);
+  });
+
+  test('spawns in the form for this platform, never an argument array through a shell', async () => {
+    const calls = await runFlare(['new', 'my-game', '-t', 'topdown']);
+    expect(calls).toEqual([
+      createAppSpawnCall(process.platform, version, ['my-game', '--template', 'topdown']),
+    ]);
+    expect(calls.filter((c) => c.shell && c.args.length > 0)).toEqual([]);
+  });
+
+  // The platform is set by hand so that the Windows form is checked on every runner.
+  test('on Windows the shell gets one command line and an empty argument array', async () => {
+    const calls = await runFlare(['new', 'my-game', '-t', 'topdown'], 0, 'win32');
+    expect(calls).toEqual([
+      {
+        cmd: `npx @flare-engine/create@${version} my-game --template topdown`,
+        args: [],
+        shell: true,
+      },
+    ]);
+  });
+
+  test('off Windows npx is started without a shell, with an argument array', async () => {
+    const calls = await runFlare(['new', 'my-game', '-t', 'topdown'], 0, 'linux');
     expect(calls).toEqual([
       {
         cmd: 'npx',
-        args: [
-          `@flare-engine/create@${version}`,
-          '@scope/game',
-          '--template',
-          'shmup',
-          '--package-manager',
-          'pnpm',
-        ],
+        args: [`@flare-engine/create@${version}`, 'my-game', '--template', 'topdown'],
+        shell: false,
       },
     ]);
+  });
+
+  test('says so on stderr, with a command to run instead, when npx cannot be started', async () => {
+    const written: string[] = [];
+    const errSpy = spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    spawnError = new Error('spawn npx ENOENT');
+    try {
+      await expect(runFlare(['new', 'my-game', '-t', 'shmup'])).rejects.toThrow('process.exit(1)');
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(written.join('')).toBe(
+      `[flare] could not run npx (spawn npx ENOENT). Run the scaffolder with another runner, for example: bunx @flare-engine/create@${version} my-game --template shmup\n`,
+    );
   });
 
   test('exits with the scaffolder exit code when it fails', async () => {
@@ -157,7 +216,7 @@ describe('flare new', () => {
 
     for (const id of createIds) {
       const calls = await runFlare(['new', 'my-game', '--template', id]);
-      expect(calls.map((c) => c.args.slice(2))).toEqual([['--template', id]]);
+      expect(calls.map((c) => commandLine(c).split(' ').slice(3))).toEqual([['--template', id]]);
     }
 
     const rejection = await runFlare(['new', 'my-game', '--template', 'no-such-template']).then(
@@ -264,6 +323,24 @@ describe('createAppSpawnSpec', () => {
 
   test('linux → shell:false, cmd is npx', () => {
     expect(createAppSpawnSpec('linux')).toEqual({ cmd: 'npx', shell: false });
+  });
+});
+
+describe('createAppSpawnCall', () => {
+  test('win32 → one command line for the shell and no argument array', () => {
+    expect(createAppSpawnCall('win32', '0.4.0', ['my-game', '--template', 'shmup'])).toEqual({
+      cmd: 'npx @flare-engine/create@0.4.0 my-game --template shmup',
+      args: [],
+      shell: true,
+    });
+  });
+
+  test('linux → npx with an argument array and no shell', () => {
+    expect(createAppSpawnCall('linux', '0.4.0', ['my-game', '--template', 'shmup'])).toEqual({
+      cmd: 'npx',
+      args: ['@flare-engine/create@0.4.0', 'my-game', '--template', 'shmup'],
+      shell: false,
+    });
   });
 });
 

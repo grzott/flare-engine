@@ -1,18 +1,26 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** File the fake package manager writes its arguments to, in the directory it was run in. */
-export const FAKE_PM_ARGS_FILE = 'fake-pm-args.txt';
+const FAKE_PM_ARGS_FILE = 'fake-pm-args.txt';
 
-/** The fake is a POSIX shell script, so the tests that use it skip on Windows. */
-export const FAKE_PM_UNSUPPORTED = process.platform === 'win32';
+const WINDOWS = process.platform === 'win32';
+
+/** The arguments the fake package manager was run with in `dir`, one per line as it wrote them. */
+export function readFakePmArgs(dir: string): string[] {
+  return readFileSync(join(dir, FAKE_PM_ARGS_FILE), 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line !== '');
+}
 
 /**
  * Makes `PATH` a single temp directory holding the given fake package managers,
  * so `scaffoldApp`'s install step spawns a script that records its arguments
  * and exits with `exitCode`. Because nothing else is on `PATH`, a lookup that
- * misses the fake fails to spawn; it can never reach a real package manager.
+ * misses the fake fails to find a package manager; it can never reach a real
+ * one. The fake is a shell script, or on Windows a `.cmd` that the install
+ * step's shell resolves by name.
  *
  * Returns a function that restores `PATH` and deletes the directory.
  */
@@ -22,6 +30,13 @@ export function useFakePackageManagers(
 ): () => void {
   const dir = mkdtempSync(join(tmpdir(), 'flare-fake-pm-'));
   for (const name of names) {
+    if (WINDOWS) {
+      writeFileSync(
+        join(dir, `${name}.cmd`),
+        `@echo off\r\necho %*> ${FAKE_PM_ARGS_FILE}\r\nexit /b ${exitCode}\r\n`,
+      );
+      continue;
+    }
     const file = join(dir, name);
     writeFileSync(
       file,

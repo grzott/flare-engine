@@ -14,17 +14,21 @@ export interface GridConfig {
   height: number;
   /** Pre-filled grid data. Length must equal width * height. */
   data?: Uint8Array;
-  /** Default cost for all cells when `data` is not provided. 0 = blocked, 1+ = walkable cost. Default 1. */
+  /**
+   * Default cost for all cells when `data` is not provided. 0 = blocked, 1+ = walkable cost. Default 1.
+   * Stored as `setCost` stores a cost: cut to an integer and held to 0..255.
+   */
   defaultCost?: number;
 }
 
 export function createGrid(config: GridConfig): Grid {
   const { width, height, defaultCost = 1 } = config;
-  if (width <= 0 || height <= 0) {
-    throw new RangeError('Grid dimensions must be positive');
-  }
   const w = width | 0;
   const h = height | 0;
+  // On the truncated values: a fraction below 1, NaN and Infinity all come to 0 cells.
+  if (w <= 0 || h <= 0) {
+    throw new RangeError('Grid dimensions must be positive');
+  }
   let data: Uint8Array;
   if (config.data) {
     if (config.data.length !== w * h) {
@@ -33,8 +37,9 @@ export function createGrid(config: GridConfig): Grid {
     data = config.data;
   } else {
     data = new Uint8Array(w * h);
-    if (defaultCost > 0) {
-      data.fill(defaultCost);
+    const cost = defaultCost > 255 ? 255 : defaultCost < 0 ? 0 : defaultCost | 0;
+    if (cost > 0) {
+      data.fill(cost);
     }
   }
   return { width: w, height: h, data };

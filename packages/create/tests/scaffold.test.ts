@@ -7,11 +7,12 @@ import { version } from '../package.json';
 import { isTemplateId, TEMPLATES, type TemplateId } from '../src/manifest.js';
 import {
   detectPackageManager,
+  installSpawnCall,
   installSpawnSpec,
   isValidAppName,
   scaffoldApp,
 } from '../src/scaffold.js';
-import { FAKE_PM_ARGS_FILE, FAKE_PM_UNSUPPORTED, useFakePackageManagers } from './support/fake-pm';
+import { readFakePmArgs, useFakePackageManagers } from './support/fake-pm';
 
 const TEMPLATES_DIR = join(__dirname, '..', 'templates');
 
@@ -130,6 +131,25 @@ describe('installSpawnSpec', () => {
   });
 });
 
+describe('installSpawnCall', () => {
+  test('win32 → one command line for the shell and no argument array', () => {
+    expect(installSpawnCall('npm', 'win32')).toEqual({ cmd: 'npm install', args: [], shell: true });
+    expect(installSpawnCall('pnpm', 'win32')).toEqual({
+      cmd: 'pnpm install',
+      args: [],
+      shell: true,
+    });
+  });
+
+  test('linux → the pm name with an argument array and no shell', () => {
+    expect(installSpawnCall('bun', 'linux')).toEqual({
+      cmd: 'bun',
+      args: ['install'],
+      shell: false,
+    });
+  });
+});
+
 describe('scaffoldApp', () => {
   test('scaffolds the blank template with token replacement', async () => {
     const base = await tmp();
@@ -232,6 +252,7 @@ describe('scaffoldApp', () => {
       '@flare-engine/render',
     ]);
     expect(app).toContain('setupShmup');
+    expect(app).toContain('anchorCameraTopLeft(ctx.camera, vw, vh)');
   });
 
   test('throws on unknown template', async () => {
@@ -334,7 +355,7 @@ describe('scaffoldApp token replacement', () => {
   }
 });
 
-describe.skipIf(FAKE_PM_UNSUPPORTED)('scaffoldApp install step', () => {
+describe('scaffoldApp install step', () => {
   let restorePath: (() => void) | undefined;
 
   afterEach(() => {
@@ -356,10 +377,10 @@ describe.skipIf(FAKE_PM_UNSUPPORTED)('scaffoldApp install step', () => {
 
     expect(r.installed).toBe(true);
     expect(r.packageManager).toBe('npm');
-    expect(await readFile(join(target, FAKE_PM_ARGS_FILE), 'utf8')).toBe('install\n');
+    expect(readFakePmArgs(target)).toEqual(['install']);
   });
 
-  test('rejects with the exit code when install exits non-zero', async () => {
+  test('a failed install names the exit code, the project folder and the command to finish', async () => {
     const target = join(await tmp(), 'failed-app');
     restorePath = useFakePackageManagers(['pnpm'], 3);
 
@@ -371,22 +392,36 @@ describe.skipIf(FAKE_PM_UNSUPPORTED)('scaffoldApp install step', () => {
         packageManager: 'pnpm',
         templatesDir: TEMPLATES_DIR,
       }),
-    ).rejects.toThrow('[flare-create] pnpm install exited with code 3');
-    expect(await readFile(join(target, FAKE_PM_ARGS_FILE), 'utf8')).toBe('install\n');
+    ).rejects.toThrow(
+      `[flare-create] pnpm install exited with code 3. The project files are in ${target}: run \`pnpm install\` there to finish.`,
+    );
+    expect(readFakePmArgs(target)).toEqual(['install']);
+    const pkg = JSON.parse(await readFile(join(target, 'package.json'), 'utf8'));
+    expect(pkg.name).toBe('failed-app');
   });
 
-  test('rejects with code 1 when the package manager cannot be spawned', async () => {
+  test('a package manager that is not on PATH is reported with the same way forward', async () => {
     const target = join(await tmp(), 'no-pm-app');
     restorePath = useFakePackageManagers([], 0);
 
-    await expect(
-      scaffoldApp({
-        name: 'no-pm-app',
-        template: 'blank',
-        targetDir: target,
-        packageManager: 'npm',
-        templatesDir: TEMPLATES_DIR,
-      }),
-    ).rejects.toThrow('[flare-create] npm install exited with code 1');
+    const err = await scaffoldApp({
+      name: 'no-pm-app',
+      template: 'blank',
+      targetDir: target,
+      packageManager: 'npm',
+      templatesDir: TEMPLATES_DIR,
+    }).catch((e: unknown) => e);
+
+    if (!(err instanceof Error)) throw new Error('expected scaffoldApp to reject');
+    // Windows runs the install through a shell, which starts, reports the missing command itself
+    // and exits 1. Elsewhere the spawn itself fails and there is no exit code to report.
+    expect(err.message).toStartWith(
+      process.platform === 'win32'
+        ? '[flare-create] npm install exited with code 1. '
+        : '[flare-create] could not run npm (',
+    );
+    expect(err.message).toEndWith(
+      `The project files are in ${target}: run \`npm install\` there to finish.`,
+    );
   });
 });

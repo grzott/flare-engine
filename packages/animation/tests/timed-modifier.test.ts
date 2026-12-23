@@ -15,6 +15,18 @@ describe('createTimedModifier', () => {
     expect(() => createTimedModifier(1, -1, (b, m) => b + m)).toThrow('duration must be > 0');
   });
 
+  it('throws when duration is NaN', () => {
+    expect(() => createTimedModifier(1, Number.NaN, (b, m) => b + m)).toThrow(
+      'duration must be > 0',
+    );
+  });
+
+  it('accepts an infinite duration as a modifier that never runs out', () => {
+    const mod = createTimedModifier(1, Number.POSITIVE_INFINITY, (b, m) => b + m);
+    tickModifier(mod, 1e9);
+    expect(isModifierActive(mod)).toBe(true);
+  });
+
   it('creates modifier with correct fields', () => {
     const combine = (b: number, m: number) => b + m;
     const mod = createTimedModifier(5, 2, combine);

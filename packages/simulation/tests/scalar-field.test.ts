@@ -174,6 +174,74 @@ describe('ScalarField', () => {
     expect(f.sample(40, 40)).toBe(0);
   });
 
+  describe('erode and localMean visit each cell once', () => {
+    type Field = ReturnType<typeof createScalarField>;
+    const filled = (edge: 'toroidal' | 'clamp', value: number): Field => {
+      const f = createScalarField(40, 40, 4, edge);
+      for (let y = 2; y < 40; y += 4) for (let x = 2; x < 40; x += 4) f.deposit(x, y, value);
+      return f;
+    };
+    const cellValue = (f: Field, col: number, row: number): number =>
+      f.sample(col * 4 + 2, row * 4 + 2);
+    const rowValues = (f: Field, row: number): number[] => {
+      const out: number[] = [];
+      for (let col = 0; col < f.cols; col++) out.push(cellValue(f, col, row));
+      return out;
+    };
+
+    test('erode at a clamped edge multiplies the edge cells once', () => {
+      const f = filled('clamp', 16);
+      f.erode(2, 22, 12, 0.5); // cell (0, 5), a radius of three cells
+      expect(rowValues(f, 5)).toEqual([8, 8, 8, 8, 16, 16, 16, 16, 16, 16]);
+      expect(rowValues(f, 2)).toEqual([8, 16, 16, 16, 16, 16, 16, 16, 16, 16]);
+      expect(rowValues(f, 1)).toEqual([16, 16, 16, 16, 16, 16, 16, 16, 16, 16]);
+    });
+
+    test('erode in a clamped corner multiplies the corner cell once', () => {
+      const f = filled('clamp', 16);
+      f.erode(2, 2, 4, 0.5);
+      expect(rowValues(f, 0)).toEqual([8, 8, 16, 16, 16, 16, 16, 16, 16, 16]);
+      expect(rowValues(f, 1)).toEqual([8, 16, 16, 16, 16, 16, 16, 16, 16, 16]);
+    });
+
+    test('erode centred outside a clamped field reaches only the cells its disc covers', () => {
+      const out = filled('clamp', 16);
+      out.erode(-20, 22, 4, 0.5); // five cells left of the field, a radius of one
+      expect(rowValues(out, 5)).toEqual([16, 16, 16, 16, 16, 16, 16, 16, 16, 16]);
+
+      const reaching = filled('clamp', 16);
+      reaching.erode(-6, 22, 12, 0.5); // cell (-2, 5), a radius of three
+      expect(rowValues(reaching, 5)).toEqual([8, 8, 16, 16, 16, 16, 16, 16, 16, 16]);
+      expect(rowValues(reaching, 3)).toEqual([8, 16, 16, 16, 16, 16, 16, 16, 16, 16]);
+    });
+
+    test('erode with a disc wider than a toroidal field multiplies no cell twice', () => {
+      const f = filled('toroidal', 16);
+      f.erode(22, 22, 24, 0.5); // a radius of six cells on a field ten wide
+      expect(rowValues(f, 5)).toEqual([8, 8, 8, 8, 8, 8, 8, 8, 8, 8]);
+      for (let row = 0; row < 10; row++) {
+        for (const v of rowValues(f, row)) expect(v === 8 || v === 16).toBe(true);
+      }
+      // (0, 0) is five cells from (5, 5) on both axes: outside the disc.
+      expect(cellValue(f, 0, 0)).toBe(16);
+    });
+
+    test('localMean at a clamped edge counts the edge cell once', () => {
+      const f = createScalarField(40, 40, 4, 'clamp');
+      f.deposit(2, 22, 13);
+      // Cell (0, 5) and its three neighbours inside the field.
+      expect(f.localMean(2, 22, 4)).toBe(13 / 4);
+      expect(f.localMean(-20, 22, 4)).toBe(0);
+      expect(filled('clamp', 3).localMean(2, 2, 8)).toBe(3);
+    });
+
+    test('localMean with a disc wider than a toroidal field is the mean of the field', () => {
+      const f = createScalarField(40, 40, 4);
+      f.deposit(6, 30, 100);
+      expect(f.localMean(22, 22, 1000)).toBe(1);
+    });
+  });
+
   test('step clamps cells to maxVal', () => {
     const f = createScalarField(120, 80, 4);
     for (let i = 0; i < 50; i++) f.deposit(40, 40, 10); // 500 in cell (10, 10), centre (42, 42)

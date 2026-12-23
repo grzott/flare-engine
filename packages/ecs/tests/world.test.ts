@@ -274,6 +274,71 @@ describe('World.queryBuilder', () => {
   });
 });
 
+describe('a query with no required component', () => {
+  it.each([
+    ['world.query()', (world: World) => world.query()],
+    ['without() alone', (world: World) => world.queryBuilder().without(Dead).build()],
+  ])('%s holds entities spawned before and after it was built', (_label, build) => {
+    const world = new World();
+    const before = world.spawn();
+    const q = build(world);
+    const added: number[] = [];
+    q.onEntityAdded.add((id) => {
+      added.push(id);
+    });
+    const after = world.spawn();
+    expect(q.has(before)).toBe(true);
+    expect(q.has(after)).toBe(true);
+    expect(q.count).toBe(world.entityCount);
+    expect(added).toEqual([after]);
+
+    world.add(after, Position);
+    expect(q.has(after)).toBe(true);
+    expect(added).toEqual([after]);
+    world.destroy(after);
+    expect([...q.entities]).toEqual([before]);
+  });
+
+  it('drops a spawned entity once it gains an excluded component', () => {
+    const world = new World();
+    const alive = world.queryBuilder().without(Dead).build();
+    const e = world.spawn();
+    expect(alive.has(e)).toBe(true);
+    world.add(e, Dead);
+    expect(alive.has(e)).toBe(false);
+    world.remove(e, Dead);
+    expect(alive.has(e)).toBe(true);
+  });
+
+  it('leaves a query with a required component empty on spawn', () => {
+    const world = new World();
+    const all = world.query();
+    const positioned = world.query(Position);
+    const e = world.spawn();
+    expect(all.has(e)).toBe(true);
+    expect(positioned.count).toBe(0);
+  });
+
+  it('stops updating once removed, also when removed from its own handler', () => {
+    const world = new World();
+    const removed = world.query();
+    const selfRemoving = world.query();
+    const kept = world.query();
+    selfRemoving.onEntityAdded.add(() => world.removeQuery(selfRemoving));
+    world.removeQuery(removed);
+
+    const first = world.spawn();
+    const second = world.spawn();
+    expect(removed.count).toBe(0);
+    expect([...selfRemoving.entities]).toEqual([first]);
+    expect([...kept.entities]).toEqual([first, second]);
+
+    world.removeQuery(kept);
+    world.spawn();
+    expect(kept.count).toBe(2);
+  });
+});
+
 describe('World.removeQuery', () => {
   it('stops a removed query from updating', () => {
     const world = new World();
@@ -471,6 +536,119 @@ describe('World.addSystem/step', () => {
     world.step(0.016);
     expect(receivedWorld === world).toBe(true);
     expect(receivedDt).toBeCloseTo(0.016);
+  });
+
+  it('a system that removes itself during a step does not make the next one skip the step', () => {
+    const world = new World();
+    const log: string[] = [];
+    const once = (): void => {
+      log.push('once');
+      world.removeSystem(once);
+    };
+    world.addSystem(once, 0);
+    world.addSystem(() => {
+      log.push('move');
+    }, 1);
+    world.addSystem(() => {
+      log.push('render');
+    }, 2);
+    world.step(0);
+    expect(log).toEqual(['once', 'move', 'render']);
+    log.length = 0;
+    world.step(0);
+    expect(log).toEqual(['move', 'render']);
+  });
+
+  it('a system that removes an earlier or a later one during a step skips no other', () => {
+    const world = new World();
+    const log: string[] = [];
+    const first = (): void => {
+      log.push('first');
+    };
+    const last = (): void => {
+      log.push('last');
+    };
+    world.addSystem(first, 0);
+    world.addSystem(() => {
+      log.push('remover');
+      world.removeSystem(first);
+      world.removeSystem(last);
+    }, 1);
+    world.addSystem(() => {
+      log.push('middle');
+    }, 2);
+    world.addSystem(last, 3);
+    world.step(0);
+    expect(log).toEqual(['first', 'remover', 'middle']);
+    log.length = 0;
+    world.step(0);
+    expect(log).toEqual(['remover', 'middle']);
+  });
+
+  it('a system removed and added again during a step is registered once', () => {
+    const world = new World();
+    const log: string[] = [];
+    const target = (): void => {
+      log.push('target');
+    };
+    let swapped = false;
+    world.addSystem(() => {
+      log.push('swapper');
+      if (swapped) return;
+      swapped = true;
+      world.removeSystem(target);
+      world.addSystem(target, 5);
+    }, 0);
+    world.addSystem(target, 5);
+    world.step(0);
+    expect(log).toEqual(['swapper', 'target']);
+    log.length = 0;
+    world.step(0);
+    expect(log).toEqual(['swapper', 'target']);
+    world.removeSystem(target);
+    log.length = 0;
+    world.step(0);
+    expect(log).toEqual(['swapper']);
+  });
+
+  it('a removal inside a nested step skips no system of the outer step', () => {
+    const world = new World();
+    const log: string[] = [];
+    let nested = false;
+    world.addSystem(() => {
+      if (nested) return;
+      nested = true;
+      world.step(0);
+    }, 0);
+    const once = (): void => {
+      log.push('once');
+      world.removeSystem(once);
+    };
+    world.addSystem(once, 1);
+    world.addSystem(() => {
+      log.push('render');
+    }, 2);
+    world.step(0);
+    expect(log).toEqual(['once', 'render', 'render']);
+  });
+
+  it('a system that throws leaves removeSystem working after the step', () => {
+    const world = new World();
+    const log: string[] = [];
+    const failing = (): void => {
+      throw new Error('boom');
+    };
+    const other = (): void => {
+      log.push('other');
+    };
+    world.addSystem(failing, 0);
+    world.addSystem(other, 1);
+    expect(() => world.step(0)).toThrow('boom');
+    world.removeSystem(failing);
+    world.addSystem(failing, 2);
+    world.removeSystem(failing);
+    world.step(0);
+    expect(log).toEqual(['other']);
   });
 
   it('removeSystem works', () => {

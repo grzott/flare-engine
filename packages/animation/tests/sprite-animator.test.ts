@@ -153,4 +153,47 @@ describe('SpriteAnimator', () => {
     playAnimation(state, 'bad');
     expect(() => updateAnimator(state, 0.016)).toThrow('updateAnimator: frameDuration must be > 0');
   });
+
+  it('throws when frameDuration is NaN', () => {
+    const sheet = makeSheet();
+    sheet.animations.set('bad', {
+      name: 'bad',
+      frameIndices: [0],
+      frameDuration: Number.NaN,
+      loop: true,
+    });
+    const state = createSpriteAnimator(sheet);
+    playAnimation(state, 'bad');
+    expect(() => updateAnimator(state, 0.016)).toThrow('updateAnimator: frameDuration must be > 0');
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN])(
+    'ignores a dt of %d on a looping animation',
+    (dt) => {
+      const state = createSpriteAnimator(makeSheet());
+      playAnimation(state, 'walk');
+      updateAnimator(state, 0.15);
+      expect(updateAnimator(state, dt)!.name).toBe('walk_1');
+      expect(state.elapsed).toBeCloseTo(0.05, 10);
+      expect(updateAnimator(state, 0.1)!.name).toBe('walk_2');
+    },
+  );
+
+  it.each([Number.NEGATIVE_INFINITY, Number.NaN])(
+    'ignores a dt of %d on a non-looping animation',
+    (dt) => {
+      const state = createSpriteAnimator(makeSheet());
+      playAnimation(state, 'die');
+      expect(updateAnimator(state, dt)!.name).toBe('walk_0');
+      expect(updateAnimator(state, 0.1)!.name).toBe('walk_1');
+      expect(state.finished).toBe(false);
+    },
+  );
+
+  it('ends a non-looping animation on its last frame for an infinite dt', () => {
+    const state = createSpriteAnimator(makeSheet());
+    playAnimation(state, 'die');
+    expect(updateAnimator(state, Number.POSITIVE_INFINITY)!.name).toBe('walk_2');
+    expect(state.finished).toBe(true);
+  });
 });

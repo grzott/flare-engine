@@ -11,7 +11,7 @@
 export interface TextRevealState {
   /** Full text being revealed. */
   readonly fullText: string;
-  /** Characters revealed so far. */
+  /** Characters revealed so far. Never ends between the two halves of a surrogate pair. */
   visibleText: string;
   /** Whether the full text has been revealed. */
   complete: boolean;
@@ -91,7 +91,14 @@ export function updateTextReveal(
   state._cursor = cursor;
   state._pause = pause;
 
-  const charCount = Math.min(Math.floor(cursor), len);
+  let charCount = Math.min(Math.floor(cursor), len);
+  // The cursor counts UTF-16 code units. Between the two halves of a surrogate
+  // pair it shows the whole character instead of a lone high surrogate.
+  if (charCount > 0 && charCount < len) {
+    const before = state.fullText.charCodeAt(charCount - 1);
+    const after = state.fullText.charCodeAt(charCount);
+    if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) charCount++;
+  }
   if (charCount >= len) {
     state.visibleText = state.fullText;
     state.complete = true;

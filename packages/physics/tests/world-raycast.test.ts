@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { CollisionWorld } from '../src/collision-world.js';
+import { type RaycastTarget, raycast } from '../src/raycast.js';
 import { AABB, CircleShape } from '../src/shape.js';
-import { CELL_LOOKUP_BUDGET, cellMapOf, withCellLookupBudget } from './support.js';
+import { CELL_LOOKUP_BUDGET, cellMapOf, rng, withCellLookupBudget } from './support.js';
 
 /**
  * OSS-M11 — the standalone `raycast()` takes a caller-supplied target array, so
@@ -239,6 +240,58 @@ describe('CollisionWorld.raycast — unbounded maxDist (F036)', () => {
     expect(result).not.toBeNull();
     expect(result!.entity).toBe(1);
     expect(result!.distance).toBeCloseTo(15, 6); // 20 - half-width 5
+  });
+});
+
+describe('CollisionWorld.raycast: a long ray over a sparse world', () => {
+  test('a long diagonal ray costs the cells in use, not every cell under its bounding box', () => {
+    const world = new CollisionWorld();
+    world.add(1, AABB(10, 10), 60, 80);
+    world.add(2, AABB(10, 10), 6000, 8000);
+    world.add(3, AABB(10, 10), -60, -80);
+    const cells = cellMapOf(world);
+
+    // The bounding box of this ray covers 9377 x 12502 cells.
+    const { result, calls } = withCellLookupBudget(cells, () => world.raycast(0, 0, 0.6, 0.8, 1e6));
+
+    expect(calls).toBeLessThanOrEqual(cells.size);
+    expect(result).not.toBeNull();
+    expect(result!.entity).toBe(1);
+    expect(result!.distance).toBeCloseTo(93.75, 6);
+  });
+
+  test('long rays in every diagonal direction agree with the standalone raycast over the same colliders', () => {
+    const next = rng(0xd1a60);
+    const world = new CollisionWorld();
+    const targets: RaycastTarget[] = [];
+    for (let entity = 1; entity <= 60; entity++) {
+      const shape =
+        next() < 0.5 ? AABB(20 + next() * 200, 20 + next() * 200) : CircleShape(10 + next() * 90);
+      const x = (next() - 0.5) * 20000;
+      const y = (next() - 0.5) * 20000;
+      world.add(entity, shape, x, y);
+      targets.push({ entity, shape, x, y });
+    }
+
+    let hits = 0;
+    for (let i = 0; i < 400; i++) {
+      const ox = (next() - 0.5) * 20000;
+      const oy = (next() - 0.5) * 20000;
+      const angle = next() * Math.PI * 2;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const expected = raycast(ox, oy, dx, dy, 5e5, targets);
+      const actual = world.raycast(ox, oy, dx, dy, 5e5);
+      if (expected === null) {
+        expect(actual).toBeNull();
+        continue;
+      }
+      hits++;
+      expect(actual).not.toBeNull();
+      expect(actual!.entity).toBe(expected.entity);
+      expect(actual!.distance).toBe(expected.distance);
+    }
+    expect(hits).toBeGreaterThan(20);
   });
 });
 

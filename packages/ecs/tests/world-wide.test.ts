@@ -624,3 +624,18 @@ describe('World with 128 types against a reference model', () => {
     }
   });
 });
+
+describe('a query with no required component in a wide World', () => {
+  it('holds a spawned entity when it only excludes a type of a later word', () => {
+    const { types, world } = wideWorld('BareWide');
+    const excluding = world.queryBuilder().without(at(types, 100)).build();
+    const requiringHigh = world.query(at(types, 100));
+    const e = world.spawn();
+    expect(excluding.has(e)).toBe(true);
+    expect(requiringHigh.has(e)).toBe(false);
+
+    world.add(e, at(types, 100));
+    expect(excluding.has(e)).toBe(false);
+    expect(requiringHigh.has(e)).toBe(true);
+  });
+});

@@ -26,6 +26,8 @@ flare-create my-game [--template blank|topdown|shmup] \
 
 `flare new` in [`@flare-engine/cli`](https://github.com/grzott/flare-engine/tree/main/packages/cli) runs the same scaffolder.
 
+If the install step fails, the project files stay in the new folder and the error names it. Run your package manager's install in that folder to finish. Do not run the scaffolder on it again: it refuses a folder that is not empty.
+
 Programmatic API:
 
 ```ts

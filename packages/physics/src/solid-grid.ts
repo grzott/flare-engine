@@ -40,6 +40,8 @@ export interface SolidGrid {
  * Build a `SolidGrid` from a list of solid tile positions.
  * Input is structurally typed (`readonly SolidTile[]`) so the caller does not
  * need to import `@flare-engine/tilemap` — physics stays tilemap-free.
+ * A tile that names no cell of the grid (out of range, or not an integer) is
+ * ignored, as `setSolidAt` ignores it.
  */
 export function buildSolidGrid(
   width: number,
@@ -49,10 +51,11 @@ export function buildSolidGrid(
   options?: SolidGridOptions,
 ): SolidGrid {
   const solid = new Uint8Array(width * height);
+  const grid: SolidGrid = { width, height, tileSize, solid, outside: options?.outside ?? 'solid' };
   for (const t of tiles) {
-    solid[t.row * width + t.col] = 1;
+    if (isCell(grid, t.col, t.row)) solid[t.row * width + t.col] = 1;
   }
-  return { width, height, tileSize, solid, outside: options?.outside ?? 'solid' };
+  return grid;
 }
 
 /**
@@ -67,6 +70,9 @@ const EDGE = 1e-4;
  * blocks only when the grid was built with `outside: 'solid'` (the default);
  * with `'open'` the out-of-grid cells are empty and only the in-grid cells the
  * box overlaps are tested. Uses half-open EDGE semantics on max edges.
+ *
+ * A box with no extent on an axis is a point on that axis and tests the tile
+ * the point is in: on a tile boundary, the tile that starts there.
  */
 export function isBlockedAABB(
   grid: SolidGrid,
@@ -80,6 +86,10 @@ export function isBlockedAABB(
   let maxCol = Math.floor((x + halfW - EDGE) / ts);
   let minRow = Math.floor((y - halfH) / ts);
   let maxRow = Math.floor((y + halfH - EDGE) / ts);
+  // A box thinner than EDGE just past a tile boundary would end one tile short
+  // of where it starts and read no tile at all.
+  if (maxCol < minCol) maxCol = minCol;
+  if (maxRow < minRow) maxRow = minRow;
   if (minCol < 0 || minRow < 0 || maxCol >= grid.width || maxRow >= grid.height) {
     if (grid.outside === 'solid') return true;
     // Clamp to the in-grid cells; a box fully outside yields an empty range.

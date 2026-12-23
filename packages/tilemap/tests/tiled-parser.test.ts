@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseTiled } from '../src/tiled-parser.js';
 import { extractColliders } from '../src/tilemap-collider.js';
-import { decodeGidFlags, getTilesetForGid } from '../src/tilemap-data.js';
+import { decodeGidFlags, getTileSourceRect, getTilesetForGid } from '../src/tilemap-data.js';
 import { expectParseError } from './fixtures/expect-parse-error.js';
 import { twoTilesetFlippedTmj } from './fixtures/two-tileset-flipped.js';
 
@@ -733,6 +733,292 @@ describe('parseTiled — tile animations', () => {
       const bad = withTiles([{ id: 5, animation: [{ tileid: 5, duration }] }]);
       expectTiledError(bad, 'water', 'tile 5');
     }
+  });
+});
+
+describe('parseTiled — tileset margin and spacing', () => {
+  const sheet = {
+    firstgid: 1,
+    name: 'padded',
+    tilewidth: 16,
+    tileheight: 16,
+    columns: 4,
+    tilecount: 8,
+    image: 'padded.png',
+    imagewidth: 72,
+    imageheight: 36,
+  };
+
+  test('a non-zero margin and spacing are kept on the tileset and move the source rect', () => {
+    const map = parseTiled(makeTiledJSON({ tilesets: [{ ...sheet, margin: 1, spacing: 2 }] }));
+    const ts = map.tilesets[0]!;
+    expect(ts.margin).toBe(1);
+    expect(ts.spacing).toBe(2);
+    // Local id 5 is column 1, row 1: 1 + 1 * (16 + 2) = 19 on both axes.
+    expect(getTileSourceRect(ts, 6)).toEqual({ x: 19, y: 19, width: 16, height: 16 });
+    // Local id 3 is column 3, row 0.
+    expect(getTileSourceRect(ts, 4)).toEqual({ x: 55, y: 1, width: 16, height: 16 });
+  });
+
+  test('a margin alone and a spacing alone each apply', () => {
+    const margin = parseTiled(makeTiledJSON({ tilesets: [{ ...sheet, margin: 3 }] })).tilesets[0]!;
+    expect(getTileSourceRect(margin, 6)).toEqual({ x: 19, y: 19, width: 16, height: 16 });
+    const spacing = parseTiled(makeTiledJSON({ tilesets: [{ ...sheet, spacing: 4 }] }))
+      .tilesets[0]!;
+    expect(getTileSourceRect(spacing, 6)).toEqual({ x: 20, y: 20, width: 16, height: 16 });
+  });
+
+  test('a zero or absent margin and spacing leave the tileset without those keys', () => {
+    for (const extra of [{}, { margin: 0, spacing: 0 }]) {
+      const ts = parseTiled(makeTiledJSON({ tilesets: [{ ...sheet, ...extra }] })).tilesets[0]!;
+      expect(Object.hasOwn(ts, 'margin')).toBe(false);
+      expect(Object.hasOwn(ts, 'spacing')).toBe(false);
+      expect(getTileSourceRect(ts, 6)).toEqual({ x: 16, y: 16, width: 16, height: 16 });
+    }
+  });
+});
+
+describe('parseTiled — image-collection tileset', () => {
+  test('a map carrying one beside its terrain tileset still parses, with columns 0', () => {
+    const map = parseTiled(
+      makeTiledJSON({
+        width: 1,
+        height: 1,
+        layers: [
+          {
+            type: 'tilelayer',
+            name: 'g',
+            width: 1,
+            height: 1,
+            data: [1],
+            visible: true,
+            opacity: 1,
+          },
+        ],
+        tilesets: [
+          {
+            firstgid: 1,
+            name: 'terrain',
+            tilewidth: 16,
+            tileheight: 16,
+            columns: 1,
+            tilecount: 1,
+            image: 'terrain.png',
+            imagewidth: 16,
+            imageheight: 16,
+          },
+          {
+            firstgid: 2,
+            name: 'sprites',
+            tilewidth: 32,
+            tileheight: 48,
+            columns: 0,
+            tilecount: 1,
+            margin: 0,
+            spacing: 0,
+            tiles: [{ id: 0, image: 'tree.png', imagewidth: 32, imageheight: 48 }],
+          },
+        ],
+      }),
+    );
+    expect(map.tilesets.map((ts) => [ts.name, ts.columns])).toEqual([
+      ['terrain', 1],
+      ['sprites', 0],
+    ]);
+  });
+});
+
+describe('parseTiled — a property named __proto__', () => {
+  const sheet = {
+    firstgid: 1,
+    name: 't',
+    tilewidth: 16,
+    tileheight: 16,
+    columns: 1,
+    tilecount: 1,
+    image: 't.png',
+    imagewidth: 16,
+    imageheight: 16,
+  };
+
+  test('on a tile it is an own entry and does not mark the tile solid', () => {
+    const map = parseTiled(
+      makeTiledJSON({
+        width: 1,
+        height: 1,
+        layers: [
+          {
+            type: 'tilelayer',
+            name: 'g',
+            width: 1,
+            height: 1,
+            data: [1],
+            visible: true,
+            opacity: 1,
+          },
+        ],
+        tilesets: [
+          {
+            ...sheet,
+            tiles: [
+              { id: 0, properties: [{ name: '__proto__', type: 'class', value: { solid: true } }] },
+            ],
+          },
+        ],
+      }),
+    );
+    const ts = map.tilesets[0]!;
+    const props = ts.tileProperties.get(0);
+    if (props === undefined) throw new Error('expected tile 0 to keep its property');
+    expect(Object.keys(props)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    expect(props.solid).toBeUndefined();
+    expect(ts.solidTiles.size).toBe(0);
+    expect(extractColliders(map)).toEqual([]);
+  });
+
+  test('on the map it is an own entry and nothing is inherited from its value', () => {
+    const map = parseTiled(
+      makeTiledJSON({
+        properties: [{ name: '__proto__', type: 'class', value: { injected: true } }],
+      }),
+    );
+    expect(Object.keys(map.properties)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(map.properties)).toBe(Object.prototype);
+    expect(map.properties.injected).toBeUndefined();
+  });
+
+  test('a primitive value is kept instead of dropped', () => {
+    const map = parseTiled(
+      makeTiledJSON({ properties: [{ name: '__proto__', type: 'int', value: 7 }] }),
+    );
+    expect(Object.entries(map.properties)).toEqual([['__proto__', 7]]);
+  });
+});
+
+describe('parseTiled — malformed layer data and entries', () => {
+  const tileLayer = {
+    type: 'tilelayer',
+    name: 'g',
+    width: 2,
+    height: 2,
+    data: [1, 0, 0, 1],
+    visible: true,
+    opacity: 1,
+  };
+  const objectLayer = { type: 'objectgroup', name: 'objs', visible: true, opacity: 1, objects: [] };
+  const sheet = {
+    firstgid: 1,
+    name: 't',
+    tilewidth: 16,
+    tileheight: 16,
+    columns: 1,
+    tilecount: 1,
+    image: 't.png',
+    imagewidth: 16,
+    imageheight: 16,
+  };
+  const base = makeTiledJSON({ width: 2, height: 2, layers: [tileLayer], tilesets: [sheet] });
+
+  test('the well-formed base map parses', () => {
+    const layer = parseTiled(base).layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(Array.from(layer.tiles)).toEqual([1, 0, 0, 1]);
+  });
+
+  test('a tile layer without data throws TilemapParseError naming the layer', () => {
+    const { data: _data, ...noData } = tileLayer;
+    expectTiledError({ ...base, layers: [noData] }, 'layer "g" has "data" of type undefined');
+    expectTiledError(
+      { ...base, layers: [{ ...tileLayer, data: { 0: 1 } }] },
+      'layer "g" has "data" of type object',
+    );
+  });
+
+  test('typed-array data parses like a number[], flip bits kept', () => {
+    const flipped = 0x80000000 + 1;
+    for (const data of [
+      new Uint32Array([1, 0, 0, flipped]),
+      new Float64Array([1, 0, 0, flipped]),
+    ]) {
+      const layer = parseTiled({ ...base, layers: [{ ...tileLayer, data }] }).layers[0]!;
+      if (layer.type !== 'tile') throw new Error('expected a tile layer');
+      expect(Array.from(layer.tiles)).toEqual([1, 0, 0, flipped]);
+    }
+    expectTiledError(
+      { ...base, layers: [{ ...tileLayer, data: new Uint32Array([1, 0, 0]) }] },
+      'layer "g" has 3 entries in "data"',
+    );
+    expectTiledError(
+      { ...base, layers: [{ ...tileLayer, data: new DataView(new ArrayBuffer(16)) }] },
+      'layer "g" has "data" of type object',
+    );
+  });
+
+  test('a tile layer without its own width and height throws naming both', () => {
+    const { width: _width, height: _height, ...noSize } = tileLayer;
+    expectTiledError(
+      { ...base, layers: [noSize] },
+      'layer "g" has "width" of type undefined and "height" of type undefined',
+    );
+  });
+
+  test('a null or non-object entry in objects throws naming the layer and index', () => {
+    const object = { id: 1, name: 'spawn', x: 0, y: 0, width: 16, height: 16, rotation: 0 };
+    expectTiledError(
+      { ...base, layers: [{ ...objectLayer, objects: [object, null] }] },
+      'layer "objs" has objects[1] of type null',
+    );
+    expectTiledError(
+      { ...base, layers: [{ ...objectLayer, objects: [7] }] },
+      'layer "objs" has objects[0] of type number',
+    );
+  });
+
+  test('tile layer data shorter or longer than width * height throws, naming both counts', () => {
+    expectTiledError(
+      { ...base, layers: [{ ...tileLayer, data: [1] }] },
+      'layer "g" has 1 entries in "data"',
+      '2 x 2 = 4',
+    );
+    expectTiledError(
+      { ...base, layers: [{ ...tileLayer, data: [1, 0, 0, 1, 1] }] },
+      'layer "g" has 5 entries in "data"',
+      '2 x 2 = 4',
+    );
+  });
+
+  test('an object layer without objects throws TilemapParseError naming the layer', () => {
+    const { objects: _objects, ...noObjects } = objectLayer;
+    expectTiledError(
+      { ...base, layers: [noObjects] },
+      'layer "objs" has "objects" of type undefined',
+    );
+  });
+
+  test('a null properties entry throws TilemapParseError naming its owner and index', () => {
+    expectTiledError({ ...base, properties: [null] }, 'map has properties[0] of type null');
+    expectTiledError(
+      {
+        ...base,
+        layers: [{ ...tileLayer, properties: [{ name: 'a', type: 'int', value: 1 }, 'b'] }],
+      },
+      'layer "g" has properties[1] of type string',
+    );
+  });
+
+  test('a null tiles entry throws TilemapParseError naming the tileset and index', () => {
+    expectTiledError(
+      { ...base, tilesets: [{ ...sheet, tiles: [null] }] },
+      'tileset "t" has tiles[0] of type null',
+    );
+  });
+
+  test('object-form tiles throw TilemapParseError naming the tileset', () => {
+    expectTiledError(
+      { ...base, tilesets: [{ ...sheet, tiles: { 0: { type: 'solid' } } }] },
+      'tileset "t" has "tiles" of type object',
+    );
   });
 });
 

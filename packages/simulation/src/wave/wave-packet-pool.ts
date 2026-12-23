@@ -37,7 +37,7 @@ export function createRipplePool(capacity: number): RipplePool {
   const cap = Math.max(1, Math.floor(capacity));
   const ox = new Float32Array(cap);
   const oy = new Float32Array(cap);
-  const t0 = new Float32Array(cap);
+  const t0 = new Float64Array(cap);
   const amp = new Float32Array(cap);
   const speed = new Float32Array(cap);
   const wavelength = new Float32Array(cap);

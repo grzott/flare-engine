@@ -72,6 +72,37 @@ describe('buildSolidGrid', () => {
     expect(countSolid(grid)).toBe(1);
   });
 
+  test('a tile that names no cell is ignored, not written to another cell', () => {
+    const grid = buildSolidGrid(
+      W,
+      H,
+      TS,
+      [
+        { row: 4, col: W }, // would alias to (row 5, col 0)
+        { row: 3, col: -1 }, // would alias to (row 2, col W - 1)
+        { row: 1.5, col: 2 }, // would alias to (row 1, col 7)
+        { row: -1, col: 3 },
+        { row: H, col: 0 },
+        { row: 2, col: 2.5 },
+        { row: Number.NaN, col: 0 },
+      ],
+      { outside: 'open' },
+    );
+    expect(countSolid(grid)).toBe(0);
+    expect(isBlockedAABB(grid, 8, 5 * TS + 8, 4, 4)).toBe(false);
+  });
+
+  test('tiles that name a cell are still written beside ones that do not', () => {
+    const grid = makeGrid([
+      { row: 4, col: W },
+      { row: 4, col: W - 1 },
+      { row: 0, col: 0 },
+    ]);
+    expect(countSolid(grid)).toBe(2);
+    expect(isSolidAt(grid, W - 1, 4)).toBe(true);
+    expect(isSolidAt(grid, 0, 0)).toBe(true);
+  });
+
   test('outside defaults to solid and stores open when requested', () => {
     expect(makeGrid([]).outside).toBe('solid');
     expect(buildSolidGrid(W, H, TS, [], { outside: 'open' }).outside).toBe('open');
@@ -195,6 +226,49 @@ describe('isBlockedAABB', () => {
     expect(isBlockedAABB(grid, 36, 8, 4, 4)).toBe(false);
     // 1 px into the tile (x 31..41) it is blocked.
     expect(isBlockedAABB(grid, 36, 8, 5, 4)).toBe(true);
+  });
+
+  describe('a box with no extent is a point probe', () => {
+    function allSolid(options?: { outside: 'solid' | 'open' }): SolidGrid {
+      const tiles: SolidTile[] = [];
+      for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) tiles.push({ row, col });
+      return buildSolidGrid(W, H, TS, tiles, options);
+    }
+
+    test('it is blocked anywhere inside solid tiles, on a tile boundary and just past one too', () => {
+      const grid = allSolid();
+      expect(isBlockedAABB(grid, 40, 40, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 32, 40, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 40, 32, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 32, 32, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 32.00005, 40, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 40, 32.00005, 0, 0)).toBe(true);
+      expect(isBlockedAABB(grid, 0, 0, 0, 0)).toBe(true);
+    });
+
+    test('on a tile boundary it tests the tile that starts there', () => {
+      // Col 2 is x 32..48.
+      expect(isBlockedAABB(solidAt(0, 2), 32, 8, 0, 0)).toBe(true);
+      expect(isBlockedAABB(solidAt(0, 1), 32, 8, 0, 0)).toBe(false);
+      expect(isBlockedAABB(solidAt(0, 1), 31.999, 8, 0, 0)).toBe(true);
+      // Row 2 is y 32..48.
+      expect(isBlockedAABB(solidAt(2, 0), 8, 32, 0, 0)).toBe(true);
+      expect(isBlockedAABB(solidAt(1, 0), 8, 32, 0, 0)).toBe(false);
+    });
+
+    test('a line with extent on one axis only is a point on the other', () => {
+      // A vertical line at x 32 through rows 0..1.
+      expect(isBlockedAABB(solidAt(1, 2), 32, 16, 0, 12)).toBe(true);
+      expect(isBlockedAABB(solidAt(1, 1), 32, 16, 0, 12)).toBe(false);
+    });
+
+    test('on the far map edge it is outside the map', () => {
+      expect(isBlockedAABB(makeGrid([]), W * TS, 8, 0, 0)).toBe(true);
+      expect(isBlockedAABB(makeGrid([]), 8, H * TS, 0, 0)).toBe(true);
+      expect(isBlockedAABB(allSolid({ outside: 'open' }), W * TS, 8, 0, 0)).toBe(false);
+      expect(isBlockedAABB(allSolid({ outside: 'open' }), 8, H * TS, 0, 0)).toBe(false);
+      expect(isBlockedAABB(makeGrid([]), W * TS - 0.001, 8, 0, 0)).toBe(false);
+    });
   });
 
   test('HALF-OPEN boundary: min y exactly on a solid tile far boundary does NOT block', () => {

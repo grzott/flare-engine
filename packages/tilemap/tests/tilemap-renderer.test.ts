@@ -1034,3 +1034,120 @@ describe('TilemapRenderer — tileset and image resolved once per run', () => {
     expect(drawRunMap(map, images, { time: 0.3, alphaScale: 0.5 })).toEqual(GOLDEN_ANIMATED);
   });
 });
+
+// The cull rect is Camera2D.getBoundsInto, from the built @flare-engine/render: the renderer adds
+// nothing for rotation, so these fail against a render build whose bounds ignore it.
+describe('TilemapRenderer — rotated camera', () => {
+  /** A 40x40 map of 16 px tiles, every cell gid 1. */
+  function makeBigMap(): TilemapData {
+    const layer = makeLayer(40, 40, new Array<number>(1600).fill(1));
+    return makeMap([layer], [makeTileset()]);
+  }
+
+  /** The cells `renderer` queues for `camera`, as a set of "col,row" keys. */
+  function queuedCellKeys(renderer: TilemapRenderer, camera: Camera2D): Set<string> {
+    const batch = new SpriteBatch();
+    renderer.drawInto(camera, batch);
+    const keys = new Set<string>();
+    batch.flush((_image, commands) => {
+      for (const cmd of commands)
+        keys.add(`${Math.floor(cmd.dstX / 16)},${Math.floor(cmd.dstY / 16)}`);
+    });
+    return keys;
+  }
+
+  /** The cell under every 8th screen pixel of the viewport, edges included. */
+  function cellsOnScreen(camera: Camera2D): Set<string> {
+    const keys = new Set<string>();
+    for (let sy = 0; sy <= camera.viewportHeight; sy += 8) {
+      for (let sx = 0; sx <= camera.viewportWidth; sx += 8) {
+        const world = camera.screenToWorld(sx, sy);
+        keys.add(`${Math.floor(world.x / 16)},${Math.floor(world.y / 16)}`);
+      }
+    }
+    return keys;
+  }
+
+  function makeCamera(rotation: number): Camera2D {
+    const camera = new Camera2D();
+    camera.setViewport(320, 96);
+    camera.x = 320;
+    camera.y = 320;
+    camera.rotation = rotation;
+    return camera;
+  }
+
+  test('a quarter-turned camera queues the tiles of the turned view, not of the unturned one', () => {
+    const renderer = new TilemapRenderer(makeBigMap());
+    renderer.setTilesetImage('terrain', mockImage());
+    const camera = makeCamera(Math.PI / 2);
+
+    const queued = queuedCellKeys(renderer, camera);
+    // The turned 320x96 view covers world x 272..368, y 160..480.
+    expect(queued.has('20,10')).toBe(true); // (320, 160): the top of the turned view
+    expect(queued.has('20,29')).toBe(true); // (320, 479): its bottom
+    for (const key of cellsOnScreen(camera)) expect(queued.has(key)).toBe(true);
+    // Nothing from the unturned view's sides: x 160..256 and x 384..480 are off screen.
+    expect(queued.has('12,20')).toBe(false);
+    expect(queued.has('27,20')).toBe(false);
+  });
+
+  test('at any angle every tile under the screen is queued', () => {
+    const renderer = new TilemapRenderer(makeBigMap());
+    renderer.setTilesetImage('terrain', mockImage());
+    for (const rotation of [0.3, -0.7, 1.2, 2.5, Math.PI, -Math.PI / 2, 4]) {
+      const camera = makeCamera(rotation);
+      const queued = queuedCellKeys(renderer, camera);
+      for (const key of cellsOnScreen(camera)) expect(queued.has(key)).toBe(true);
+    }
+  });
+
+  test('a zoomed rotated camera culls with the zoomed view', () => {
+    const renderer = new TilemapRenderer(makeBigMap());
+    renderer.setTilesetImage('terrain', mockImage());
+    const camera = makeCamera(Math.PI / 2);
+    camera.zoom = 2;
+
+    const queued = queuedCellKeys(renderer, camera);
+    for (const key of cellsOnScreen(camera)) expect(queued.has(key)).toBe(true);
+    // Zoom 2 halves the view: world x 296..344, y 240..400.
+    expect(queued.has('20,12')).toBe(false);
+    expect(queued.has('20,27')).toBe(false);
+  });
+
+  test('an unrotated camera queues exactly what it did', () => {
+    const renderer = new TilemapRenderer(makeBigMap());
+    renderer.setTilesetImage('terrain', mockImage());
+    const batch = new SpriteBatch();
+    renderer.drawInto(makeCamera(0), batch);
+    // View x 160..480, y 272..368, far edges inclusive: cols 10..30 x rows 17..23.
+    expect(batch.count).toBe(21 * 7);
+  });
+});
+
+describe('TilemapRenderer — tileset without a sheet', () => {
+  test('tiles of a tileset with 0 columns are skipped even when an image is set for it', () => {
+    const terrain = makeTileset({ tileCount: 4 });
+    const sprites = makeTileset({ name: 'sprites', firstGid: 5, columns: 0, tileCount: 2 });
+    const map = makeMap([makeLayer(3, 1, [1, 5, 2])], [terrain, sprites]);
+    const renderer = new TilemapRenderer(map);
+    renderer.setTilesetImage('terrain', mockImage());
+    renderer.setTilesetImage('sprites', mockImage());
+    const camera = new Camera2D();
+    camera.setViewport(48, 16);
+    camera.x = 24;
+    camera.y = 8;
+    const batch = new SpriteBatch();
+
+    renderer.drawInto(camera, batch);
+
+    const drawn: number[][] = [];
+    batch.flush((_image, commands) => {
+      for (const cmd of commands) drawn.push([cmd.srcX, cmd.srcY, cmd.dstX, cmd.dstY]);
+    });
+    expect(drawn.sort((a, b) => a[2]! - b[2]!)).toEqual([
+      [0, 0, 0, 0],
+      [16, 0, 32, 0],
+    ]);
+  });
+});

@@ -89,4 +89,8 @@ describe('periodicTween', () => {
     expect(() => periodicTween(0, 1, 0)).toThrow('periodicTween: period must be > 0');
     expect(() => periodicTween(0, 1, -0.5)).toThrow('periodicTween: period must be > 0');
   });
+
+  it('a NaN period throws at factory', () => {
+    expect(() => periodicTween(0, 1, Number.NaN)).toThrow('periodicTween: period must be > 0');
+  });
 });

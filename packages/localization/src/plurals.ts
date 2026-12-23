@@ -87,11 +87,16 @@ const RULES: Record<string, PluralRule> = {
 const SUBTAG_SEPARATOR = /[-_]/;
 const UNDERSCORES = /_/g;
 
+/** The rule listed for `tag`. `constructor` is a key of every object, but not a listed tag. */
+function ownRule(tag: string): PluralRule | undefined {
+  return Object.hasOwn(RULES, tag) ? RULES[tag] : undefined;
+}
+
 function ruleFor(locale: LocaleCode): PluralRule {
   const tag = locale.toLowerCase();
   const sep = tag.search(SUBTAG_SEPARATOR);
-  if (sep < 0) return RULES[tag] ?? ENGLISH;
-  return RULES[tag.replace(UNDERSCORES, '-')] ?? RULES[tag.slice(0, sep)] ?? ENGLISH;
+  if (sep < 0) return ownRule(tag) ?? ENGLISH;
+  return ownRule(tag.replace(UNDERSCORES, '-')) ?? ownRule(tag.slice(0, sep)) ?? ENGLISH;
 }
 
 /**

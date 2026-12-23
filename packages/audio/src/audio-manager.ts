@@ -105,6 +105,32 @@ export function setSourceEndHandler(source: AudioBufferSourceNodeLike, handler: 
 }
 
 /**
+ * Stops a source and lets go of it. `gain` is the voice's own gain node.
+ *
+ * react-native-audio-api finishes a source only while it renders it, and keeps the node, its
+ * copy of the samples and its end handler until then. So a node with `onEnded` stays connected,
+ * silent from the next render on, and its end handler calls `releaseSource`.
+ */
+export function stopSource(source: AudioBufferSourceNodeLike, gain: GainNodeLike): void {
+  try {
+    source.stop();
+    if ('onEnded' in source) return;
+  } catch {
+    // Already stopped
+  }
+  releaseSource(source, gain);
+}
+
+/**
+ * Disconnects a finished voice. react-native-audio-api keeps an `onEnded` handler, and through
+ * it the node, until the handler is taken off.
+ */
+export function releaseSource(source: AudioBufferSourceNodeLike, gain: GainNodeLike): void {
+  gain.disconnect();
+  if ('onEnded' in source) source.onEnded = null;
+}
+
+/**
  * A start offset in seconds that a source can take: `undefined`, `NaN` and negative
  * values give 0, and a value past the buffer's end gives its `duration`. A buffer
  * whose `duration` is not a finite number sets no upper bound, and `Infinity` then

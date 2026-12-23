@@ -4,7 +4,14 @@ import type {
   AudioContextLike,
   GainNodeLike,
 } from './audio-manager.js';
-import { clampOffset, isPendingSource, setParam, setSourceEndHandler } from './audio-manager.js';
+import {
+  clampOffset,
+  isPendingSource,
+  releaseSource,
+  setParam,
+  setSourceEndHandler,
+  stopSource,
+} from './audio-manager.js';
 
 /** Options for playing a sound effect. */
 export interface PlaySFXOptions {
@@ -80,7 +87,7 @@ export class SFXPool {
   private maxPolyphony: number;
 
   constructor(maxPolyphony = 16) {
-    if (maxPolyphony <= 0) throw new Error('SFXPool: maxPolyphony must be > 0');
+    if (!(maxPolyphony > 0)) throw new Error('SFXPool: maxPolyphony must be > 0');
     this.maxPolyphony = maxPolyphony;
   }
 
@@ -236,17 +243,12 @@ export class SFXPool {
     if (idx !== -1) {
       this.active.splice(idx, 1);
     }
-    entry.gain.disconnect();
+    if (entry.source) releaseSource(entry.source, entry.gain);
+    else entry.gain.disconnect();
   }
 }
 
 function stopVoice(entry: ActiveSource): void {
-  if (entry.source) {
-    try {
-      entry.source.stop();
-    } catch {
-      // Already stopped
-    }
-  }
-  entry.gain.disconnect();
+  if (entry.source) stopSource(entry.source, entry.gain);
+  else entry.gain.disconnect();
 }

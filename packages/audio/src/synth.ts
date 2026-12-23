@@ -34,9 +34,13 @@ export interface SynthSound {
 
 const TWO_PI = Math.PI * 2;
 
-/** Samples `duration` seconds occupy at `sampleRate`: `ceil(duration * sampleRate)`, 0 for a non-finite or negative duration. */
+/**
+ * Samples `duration` seconds occupy at `sampleRate`: `ceil(duration * sampleRate)`, 0 for a
+ * non-finite or negative duration and for a sample rate that is not finite and above 0.
+ */
 export function synthSampleCount(duration: number, sampleRate: number): number {
   if (!Number.isFinite(duration) || duration < 0) return 0;
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return 0;
   return Math.ceil(duration * sampleRate);
 }
 
@@ -88,7 +92,7 @@ export function renderSynth(sound: SynthSound, sampleRate: number, out: Float32A
     if (release > 0 && t >= releaseStart) gain *= (duration - t) / release;
     out[i] = osc * gain * volume;
     phase += (f0 + sweep * t) * dt;
-    if (phase >= 1) phase -= Math.floor(phase);
+    if (phase >= 1 || phase < 0) phase -= Math.floor(phase);
   }
   return n;
 }

@@ -3,7 +3,7 @@ import type { AudioContextLike, GainNodeLike } from './audio-manager.js';
 /** A volume channel that wraps a GainNode. */
 export interface Channel {
   readonly name: string;
-  /** Current volume (0.0 - 1.0). */
+  /** Current volume (0.0 - 1.0). A value outside is clamped; `NaN` is ignored. */
   volume: number;
   /** The underlying GainNode. */
   readonly node: GainNodeLike;
@@ -46,7 +46,9 @@ function createChannel(name: string, node: GainNodeLike): Channel {
       return vol;
     },
     set volume(v: number) {
-      vol = Math.max(0, Math.min(1, v));
+      const next = Math.max(0, Math.min(1, v));
+      if (Number.isNaN(next)) return;
+      vol = next;
       node.gain.value = vol;
     },
     node,

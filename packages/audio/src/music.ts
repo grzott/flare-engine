@@ -8,8 +8,10 @@ import {
   clampOffset,
   endRamp,
   isPendingSource,
+  releaseSource,
   setParam,
   setSourceEndHandler,
+  stopSource,
 } from './audio-manager.js';
 
 /**
@@ -195,6 +197,9 @@ export class Music {
 
     // Start new track fading in
     this.startTrack(this.ctx, this.output, name, buffer, loop, 0, (g) => {
+      // A param reads back what was last rendered or assigned, not what is scheduled, and a
+      // `setVolume` or `crossfadeTo` made before the first render starts from that value.
+      g.gain.value = 0;
       g.gain.setValueAtTime(0, now);
       g.gain.linearRampToValueAtTime(1, now + duration);
     });
@@ -282,7 +287,7 @@ export class Music {
         this.fadingSource = null;
         this.fadingGain = null;
       }
-      gain.disconnect();
+      releaseSource(source, gain);
     });
   }
 
@@ -300,15 +305,9 @@ export class Music {
   }
 
   private stopInternal(): void {
-    if (this.currentSource) {
-      try {
-        this.currentSource.stop();
-      } catch {
-        // Already stopped
-      }
-    }
     if (this.currentGain) {
-      this.currentGain.disconnect();
+      if (this.currentSource) stopSource(this.currentSource, this.currentGain);
+      else this.currentGain.disconnect();
     }
     this.currentSource = null;
     this.currentGain = null;
@@ -317,15 +316,9 @@ export class Music {
   }
 
   private stopFading(): void {
-    if (this.fadingSource) {
-      try {
-        this.fadingSource.stop();
-      } catch {
-        // Already stopped
-      }
-    }
     if (this.fadingGain) {
-      this.fadingGain.disconnect();
+      if (this.fadingSource) stopSource(this.fadingSource, this.fadingGain);
+      else this.fadingGain.disconnect();
     }
     this.fadingSource = null;
     this.fadingGain = null;

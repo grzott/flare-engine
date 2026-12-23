@@ -258,6 +258,52 @@ describe('SFXPool', () => {
     expect(gainDisconnects(rig)).toEqual([1]);
   });
 
+  it('takes the handler off a native source that has ended', () => {
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+    pool.play('a');
+    const source = rig.sources[0];
+    source?.onEnded?.(undefined);
+    expect(source?.onEnded).toBeNull();
+  });
+
+  it.each([
+    ['handle.stop', 1],
+    ['stopAll', 1],
+    ['eviction', 2],
+  ])('%s keeps a native source connected until it has ended', (how, sources) => {
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
+    const pool = new SFXPool(1);
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+    const handle = pool.play('a', { loop: true });
+    if (how === 'handle.stop') handle?.stop();
+    else if (how === 'stopAll') pool.stopAll();
+    else pool.play('a');
+    expect(rig.sources.length).toBe(sources);
+    expect(rig.stops).toEqual([[]]);
+    expect(pool.activeCount).toBe(sources - 1);
+    expect(gainDisconnects(rig)[0]).toBe(0);
+
+    const source = rig.sources[0];
+    source?.onEnded?.(undefined);
+    expect(gainDisconnects(rig)[0]).toBe(1);
+    expect(source?.onEnded).toBeNull();
+    expect(pool.activeCount).toBe(sources - 1);
+  });
+
+  it('lets go of a native source at once when stop() throws', () => {
+    const rig = createRecordingContext({ endAccessor: 'onEnded', stopThrows: true });
+    const pool = new SFXPool();
+    pool.connect(rig.ctx, rig.output);
+    pool.register('a', mockBuffer());
+    pool.play('a')?.stop();
+    expect(gainDisconnects(rig)).toEqual([1]);
+    expect(rig.sources[0]?.onEnded).toBeNull();
+  });
+
   it('releases the voice when a DOM-shaped node fires onended', () => {
     const rig = createRecordingContext();
     const pool = new SFXPool();
@@ -305,6 +351,10 @@ describe('SFXPool', () => {
 
   it('throws when maxPolyphony is 0', () => {
     expect(() => new SFXPool(0)).toThrow('SFXPool: maxPolyphony must be > 0');
+  });
+
+  it('throws when maxPolyphony is NaN', () => {
+    expect(() => new SFXPool(Number.NaN)).toThrow('SFXPool: maxPolyphony must be > 0');
   });
 
   it('throws when maxPolyphony is negative', () => {

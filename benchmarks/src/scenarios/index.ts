@@ -11,6 +11,7 @@
  * module.
  */
 import { ANIMATION_SCENARIOS, type AnimationKind, type AnimationScenario } from './animation.js';
+import { DYNAMICS_SCENARIOS, type DynamicsScenario } from './dynamics.js';
 import {
   ECS_CHURN_SCENARIOS,
   ECS_SCENARIOS,
@@ -60,6 +61,7 @@ import {
 export type {
   AnimationKind,
   AnimationScenario,
+  DynamicsScenario,
   EcsChurnScenario,
   EcsScenario,
   EcsWideKind,
@@ -93,6 +95,7 @@ export type {
 };
 export {
   ANIMATION_SCENARIOS,
+  DYNAMICS_SCENARIOS,
   ECS_CHURN_SCENARIOS,
   ECS_SCENARIOS,
   ECS_WIDE_SCENARIOS,
@@ -131,6 +134,7 @@ type SuiteTitle =
   | 'ShapesDraw'
   | 'UiFx'
   | 'EcsWide'
+  | 'Dynamics'
   | 'PhysicsCurtain';
 
 type NamedScenario = { readonly name: string };
@@ -152,5 +156,6 @@ export const SCENARIOS: Readonly<Record<SuiteTitle, readonly NamedScenario[]>> =
   ShapesDraw: SHAPES_DRAW_SCENARIOS,
   UiFx: UI_FX_SCENARIOS,
   EcsWide: ECS_WIDE_SCENARIOS,
+  Dynamics: DYNAMICS_SCENARIOS,
   PhysicsCurtain: PHYSICS_CURTAIN_SCENARIOS,
 };

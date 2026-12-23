@@ -8,6 +8,13 @@ import {
   buildAnimators,
   buildTweens,
 } from '../src/animation.bench.js';
+import {
+  buildDynamicsWorld,
+  dynamicsBenches,
+  dynamicsNearPairCount,
+  dynamicsOutOfPileCount,
+  dynamicsStep,
+} from '../src/dynamics.bench.js';
 import { ecsBenches } from '../src/ecs.bench.js';
 import {
   buildEcsWideState,
@@ -106,6 +113,7 @@ const SUITES: Record<string, () => BenchStats[]> = {
   ShapesDraw: () => shapesDrawBenches(SMOKE_OVERRIDES),
   UiFx: () => uiFxBenches(SMOKE_OVERRIDES),
   EcsWide: () => ecsWideBenches(SMOKE_OVERRIDES),
+  Dynamics: () => dynamicsBenches(SMOKE_OVERRIDES),
   PhysicsCurtain: () => physicsCurtainBenches(SMOKE_OVERRIDES),
 };
 
@@ -178,6 +186,25 @@ describe('workload stationarity', () => {
     // Bolts meet shots and the ship all run long; a curtain with no contacts
     // would time an empty narrowphase.
     expect(starts).toBeGreaterThan(100);
+  });
+
+  // The dynamics rows time a pile that has already settled. A pile still
+  // falling, spilling out of its trough, thinning out or compacting while it
+  // is measured would time a different contact count from sample to sample.
+  test('the dynamics pile stays in its trough and keeps its touching pairs across many steps', () => {
+    const state = buildDynamicsWorld(100);
+    expect(state.world.bodies).toHaveLength(103);
+    expect(dynamicsOutOfPileCount(state)).toBe(0);
+    const pairs = dynamicsNearPairCount(state);
+    // More than two near neighbours per box: a pile, not one layer on the floor.
+    expect(pairs).toBeGreaterThan(200);
+
+    for (let block = 0; block < 4; block++) {
+      for (let i = 0; i < 300; i++) dynamicsStep(state);
+      expect(dynamicsOutOfPileCount(state)).toBe(0);
+      const now = dynamicsNearPairCount(state);
+      expect(Math.abs(now - pairs) / pairs).toBeLessThan(0.1);
+    }
   });
 
   // The animation, postfx and tilemap rows each claim a population that stays

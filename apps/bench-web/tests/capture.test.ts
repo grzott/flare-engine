@@ -5,6 +5,7 @@ import {
   classifyHostLoad,
   compareToBaseline,
   devtoolsSocketPublished,
+  foldRefusalWarnings,
   verifyAppended,
 } from '../scripts/capture.js';
 
@@ -244,5 +245,67 @@ describe('androidGapRefusal', () => {
         androidGapRefusal(mode, { historyPath, now: () => nowMs, readLines: unread }),
       ).toBeNull();
     }
+  });
+});
+
+describe('foldRefusalWarnings', () => {
+  /** The capture machine: 8 P-cores (16 threads) + 16 E-cores = 24 cores / 32 logical. */
+  const pinned = { mask: '0xffff', selected: 16, physical: 24, logical: 32 };
+  const unpinned = { mask: '0xffffffff', selected: 32, physical: 24, logical: 32 };
+  const highPerformance = {
+    guid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
+    label: 'High performance',
+  };
+  const powerSaver = { guid: 'a1841308-3541-4fab-bc81-f71556f20b4a', label: 'Power saver' };
+  const clean = { gitDirty: false, scheme: highPerformance, affinity: pinned };
+
+  it('says nothing about a clean, pinned, High performance capture', () => {
+    for (const mode of ['cpu-raster', 'gpu', 'android'] as const) {
+      expect(foldRefusalWarnings(mode, clean)).toEqual([]);
+    }
+  });
+
+  it('gives an unpinned capture on a hybrid CPU the command that pins its own lane', () => {
+    const cpu = foldRefusalWarnings('cpu-raster', { ...clean, affinity: unpinned });
+    expect(cpu).toHaveLength(1);
+    expect(cpu[0]).toContain('24 cores / 32 logical, mask 0xffffffff');
+    expect(cpu[0]).toEndWith('cmd /c "start /affinity ffff /b /wait bun run bench:web"');
+
+    const gpu = foldRefusalWarnings('gpu', { ...clean, affinity: unpinned });
+    expect(gpu[0]).toEndWith('cmd /c "start /affinity ffff /b /wait bun run bench:web:gpu"');
+  });
+
+  it('warns of Power saver with the command that leaves it', () => {
+    const warnings = foldRefusalWarnings('gpu', { ...clean, scheme: powerSaver });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('"Power saver" plan');
+    expect(warnings[0]).toContain('powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c');
+  });
+
+  it('warns of a dirty tree on every lane, and names the paths that count', () => {
+    for (const mode of ['cpu-raster', 'gpu', 'android'] as const) {
+      const warnings = foldRefusalWarnings(mode, { ...clean, gitDirty: true });
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('uncommitted edits');
+      expect(warnings[0]).toContain('apps/bench-web/scripts');
+    }
+  });
+
+  it('does not judge the host on the android lane, where the fold does not either', () => {
+    expect(
+      foldRefusalWarnings('android', { gitDirty: false, scheme: powerSaver, affinity: unpinned }),
+    ).toEqual([]);
+  });
+
+  it('says nothing about what could not be read', () => {
+    expect(
+      foldRefusalWarnings('cpu-raster', { gitDirty: undefined, scheme: null, affinity: null }),
+    ).toEqual([]);
+  });
+
+  it('names every condition at once', () => {
+    expect(
+      foldRefusalWarnings('cpu-raster', { gitDirty: true, scheme: powerSaver, affinity: unpinned }),
+    ).toHaveLength(3);
   });
 });

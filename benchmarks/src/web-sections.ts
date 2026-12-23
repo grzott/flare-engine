@@ -70,9 +70,22 @@ export type WebNamedValue = {
   } | null;
 };
 
+/** The thermal readings of every capture a baseline was folded from. */
+export type WebThermalWindow = {
+  readonly statusMax: number | null;
+  readonly batteryTempCMin: number | null;
+  readonly batteryTempCMax: number | null;
+};
+
 export type WebCaptureFile = {
   readonly generated: string;
   readonly render: readonly WebRenderRow[];
+  /**
+   * Written by `bench:web:promote` on the android lane. A row's own `thermal` is the newest
+   * capture's, so it cannot stand for the window. Absent on a baseline folded before the fold
+   * recorded it.
+   */
+  readonly thermalWindow?: WebThermalWindow;
   readonly payload?: readonly WebNamedValue[];
   readonly coldStart?: readonly WebNamedValue[];
 };

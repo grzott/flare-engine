@@ -25,7 +25,7 @@ Closes #
 
 - [ ] `bun run lint` clean (Biome)
 - [ ] `bun run typecheck` clean
-- [ ] `bun test` green — new behavior and edge cases (`NaN`, `Infinity`, zero, negative) covered
+- [ ] `bun run test` green — new behavior and edge cases (`NaN`, `Infinity`, zero, negative) covered
 - [ ] `bun run build` green (verifies the full dependency chain)
 - [ ] `docs/design/api-specs.md` + the package README updated if the public API moved
 - [ ] Changeset added for user-facing changes (`bun changeset`)

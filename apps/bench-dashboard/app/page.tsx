@@ -2,7 +2,7 @@ import { CaptureBanner } from './components/CaptureBanner';
 import { HeadlineCard } from './components/HeadlineCard';
 import { assertPublishable, getMicrobenchReport } from './lib/data';
 import { requireScenario } from './lib/schema';
-import { fmtTime } from './lib/units';
+import { fmtBand, fmtTime } from './lib/units';
 
 export default function OverviewPage() {
   const report = getMicrobenchReport();
@@ -45,10 +45,12 @@ export default function OverviewPage() {
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {cards.map(({ result, caption }) => {
           const { value, unit } = fmtTime(result.medianNs);
-          const band =
+          const spread =
             result.bandMinNs === undefined || result.bandMaxNs === undefined
               ? undefined
-              : `${fmtTime(result.bandMinNs).value}–${fmtTime(result.bandMaxNs).value} ${fmtTime(result.bandMaxNs).unit}`;
+              : fmtBand(result.bandMinNs, result.bandMaxNs);
+          const band =
+            spread === undefined ? undefined : `${spread.min}–${spread.max} ${spread.unit}`;
           return (
             <HeadlineCard key={caption} value={value} unit={unit} caption={caption} band={band} />
           );
@@ -69,8 +71,10 @@ export default function OverviewPage() {
             <a href="/web" className="underline hover:text-slate-300">
               Web
             </a>{' '}
-            page, but are CPU-raster figures (an offscreen, CPU-backed <code>MakeSurface</code>) —
-            not GPU-backed frame costs.
+            page. Its cold start and first render suite are CPU-raster figures (an offscreen,
+            CPU-backed <code>MakeSurface</code>), not GPU-backed frame costs. The desktop GPU and
+            Android suites after them run the on-screen WebGL path, and time CPU-side submission,
+            not GPU execution.
           </li>
           <li>
             iOS has never been measured at all. <span className="font-mono">PERFORMANCE.md</span> at

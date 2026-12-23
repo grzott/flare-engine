@@ -14,6 +14,9 @@ describe('judgePowerScheme', () => {
     // The message must carry the fix, not just the verdict — this fires on a machine mid-capture.
     expect(v.message).toContain('powercfg /setactive');
     expect(v.message).toContain(HIGH_PERFORMANCE);
+    // The one-line form goes into refusal lists, where a line break would cut the command off.
+    expect(v.summary).not.toContain('\n');
+    expect(v.summary).toContain(`powercfg /setactive ${HIGH_PERFORMANCE}`);
   });
 
   it('accepts High performance and Ultimate', () => {

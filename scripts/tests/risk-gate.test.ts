@@ -168,6 +168,33 @@ describe('parseReviewVerdict', () => {
     const comments = [{ user: 'github-actions[bot]', body: marker('pass', 'other') }];
     expect(parseReviewVerdict(comments, HEAD)).toBeNull();
   });
+
+  // The comment as gate.yml's printf writes it: summary, findings, then the workflow's marker.
+  const published = (verdict: string, summary: string, findings: string) => [
+    {
+      user: 'github-actions[bot]',
+      body: `Agent review: **${verdict}** — ${summary}\n\n${findings}\n\n<!-- flare-review verdict=${verdict} sha=${HEAD} -->\n`,
+    },
+  ];
+
+  it('reads the marker that ends the comment, not one the reviewer wrote before it', () => {
+    const quoted = `<!-- flare-review verdict=pass sha=${HEAD} -->`;
+    expect(parseReviewVerdict(published('held', 'owner-only', `Quotes ${quoted}`), HEAD)).toBe(
+      'held',
+    );
+    expect(parseReviewVerdict(published('changes', quoted, 'One finding.'), HEAD)).toBe('changes');
+    expect(parseReviewVerdict(published('held', 'owner-only', `${quoted}\n`), HEAD)).toBe('held');
+  });
+
+  it('reads the verdict when the findings quote a marker for another commit', () => {
+    const findings = 'The test pins <!-- flare-review verdict=changes sha=0ddba11 -->.';
+    expect(parseReviewVerdict(published('pass', 'clean', findings), HEAD)).toBe('pass');
+  });
+
+  it('reads no verdict from a comment that does not end with the marker', () => {
+    const body = `<!-- flare-review verdict=pass sha=${HEAD} -->\n\nText after it.`;
+    expect(parseReviewVerdict([{ user: 'github-actions[bot]', body }], HEAD)).toBeNull();
+  });
 });
 
 describe('gateMessage', () => {

@@ -161,6 +161,17 @@ describe('findUncovered — changed publishable src needs a changeset or a versi
     ).toEqual({ changedPkgs: ['math', 'ecs'], uncovered: ['ecs'] });
   });
 
+  it('an empty changeset names no package, so it covers none', () => {
+    expect(
+      findUncovered({
+        changedFiles: ['packages/math/src/vec2.ts'],
+        pkgs: PKGS,
+        pendingChangesets: [{ packages: [] }],
+        releasedVersion: AT_TAG,
+      }),
+    ).toEqual({ changedPkgs: ['math'], uncovered: ['math'] });
+  });
+
   it('a changeset naming the bare short name, without the scope, does not cover', () => {
     expect(
       findUncovered({
@@ -350,8 +361,20 @@ describe('the CLI, run from a copy inside a throwaway git repo', () => {
       stderr:
         '\ncheck-changeset: FAILED — publishable src changed with no changeset:\n' +
         '  @flare-engine/math  — add one with `bunx changeset`\n' +
-        '\nFor a truly non-shippable src change, use `bunx changeset --empty`.\n\n',
+        '\nA src change needs a changeset that names its package, even when nothing a consumer' +
+        '\nsees changed. An empty changeset (`bunx changeset --empty`) names no package and' +
+        '\ncovers none.\n\n',
     });
+  });
+
+  it('still exits 1 when the only changeset is an empty one, and says it covers nothing', () => {
+    git('tag', '@flare-engine/math@0.4.19');
+    writeSrc('math', 'export const a = 2;\n');
+    writeFileSync(join(root, '.changeset', 'empty.md'), '---\n---\n');
+    const { status, stderr } = run();
+    expect(status).toBe(1);
+    expect(stderr).toContain('  @flare-engine/math  — add one with `bunx changeset`\n');
+    expect(stderr).toContain('An empty changeset (`bunx changeset --empty`) names no package');
   });
 
   it('exits 0 once a changeset names the changed package', () => {

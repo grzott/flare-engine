@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { type Affinity, isHybrid, judgeAffinity, readAffinity } from '../src/affinity.js';
+import {
+  type Affinity,
+  isHybrid,
+  judgeAffinity,
+  performanceCoreMask,
+  readAffinity,
+} from '../src/affinity.js';
 
 /** The capture machine: i9-13900KF, 8 P-cores (16 threads) + 16 E-cores = 24 cores / 32 logical. */
 const hybrid = (mask: string, selected: number): Affinity => ({
@@ -42,6 +48,15 @@ describe('judgeAffinity', () => {
     expect(v.message).toContain('1.70-1.80');
   });
 
+  it('summarises the refusal on one line, with no command left hanging', () => {
+    const v = judgeAffinity(hybrid('0xffffffff', 32));
+    if (v.kind !== 'refuse') throw new Error('expected a refusal');
+    expect(v.summary).toBe(
+      'unpinned on a hybrid CPU (24 cores / 32 logical, mask 0xffffffff), where the scheduler ' +
+        'picks the core class run to run',
+    );
+  });
+
   it('accepts a pinned capture on a hybrid host', () => {
     expect(judgeAffinity(hybrid('0xffff', 16)).kind).toBe('ok');
   });
@@ -52,6 +67,21 @@ describe('judgeAffinity', () => {
 
   it('accepts a host that cannot report affinity rather than fabricating a verdict', () => {
     expect(judgeAffinity(null).kind).toBe('ok');
+  });
+});
+
+describe('performanceCoreMask', () => {
+  it('selects the 16 P-core threads of the 24-core / 32-thread capture machine', () => {
+    expect(performanceCoreMask(hybrid('0xffffffff', 32))).toBe('ffff');
+  });
+
+  it('selects the 12 P-core threads of a 6P + 8E part', () => {
+    expect(performanceCoreMask({ physical: 14, logical: 20 })).toBe('fff');
+  });
+
+  it('is the mask a pinned capture on that host records, so a pinned capture is accepted', () => {
+    const mask = performanceCoreMask({ physical: 24, logical: 32 });
+    expect(judgeAffinity(hybrid(`0x${mask}`, 16)).kind).toBe('ok');
   });
 });
 

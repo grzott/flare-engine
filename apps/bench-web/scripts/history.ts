@@ -92,6 +92,14 @@ export type Provenance = {
   readonly powerSchemeLabel?: string;
   readonly affinityMask?: string;
   readonly affinityCpus?: number;
+  /** Recorded with the mask: the fold needs both to tell a hybrid host, where an unpinned capture
+   *  is refused. */
+  readonly hostPhysicalCores?: number;
+  readonly hostLogicalCpus?: number;
+  /** Whether `WEB_MEASURED_PATHS` had uncommitted edits at capture time, on every lane. Absent
+   *  when git could not say. The fold refuses `true`: such a capture names a commit that does not
+   *  hold the code it measured. */
+  readonly gitDirty?: boolean;
 };
 
 export type RenderHistoryRecord = Provenance & {
@@ -163,6 +171,29 @@ function gitOutput(args: string[]): string | null {
   }
 }
 
+/**
+ * What a web capture measures, as paths for `git status`: every package, this app's page and
+ * drivers, and the node harness files the page imports. The last five are the web instrument
+ * `check:perf-freshness` reads from `.perf-baseline.json`. `benchmarks/results` is left out on
+ * purpose: each capture appends to it, so every capture after the first would read as dirty.
+ */
+export const WEB_MEASURED_PATHS: readonly string[] = [
+  'packages',
+  'apps/bench-web/src',
+  'apps/bench-web/scripts',
+  'benchmarks/src/harness.ts',
+  'benchmarks/src/scenarios/render.ts',
+  'benchmarks/src/scenarios/index.ts',
+];
+
+/** Whether anything a web capture measures is uncommitted, or `undefined` when git cannot say. */
+export function readGitDirty(
+  git: (args: string[]) => string | null = gitOutput,
+): boolean | undefined {
+  const status = git(['status', '--porcelain', '--', ...WEB_MEASURED_PATHS]);
+  return status === null ? undefined : status.length > 0;
+}
+
 /** Mirrors `benchmarks/src/results.ts`'s `collectProvenance` shape (short git SHA, no literal
  *  hostname — this repo goes public and a machine name adds nothing the CPU model does not
  *  already say), but under the field names the web provenance schema specifies. */
@@ -173,8 +204,12 @@ export function collectHostAndCommit(): {
   powerSchemeLabel?: string;
   affinityMask?: string;
   affinityCpus?: number;
+  hostPhysicalCores?: number;
+  hostLogicalCpus?: number;
+  gitDirty?: boolean;
 } {
   const sha = gitOutput(['rev-parse', '--short=12', 'HEAD']);
+  const gitDirty = readGitDirty();
   const cpuModel = cpus()[0]?.model.trim() ?? 'unknown';
   // Reused from the node lane rather than reimplemented: two independent readings of the same
   // machine state that could quietly disagree is the defect these fields exist to prevent.
@@ -184,7 +219,15 @@ export function collectHostAndCommit(): {
     commit: sha ?? 'unknown',
     host: `${process.platform} ${process.arch} (${cpuModel})`,
     ...(scheme === null ? {} : { powerSchemeGuid: scheme.guid, powerSchemeLabel: scheme.label }),
-    ...(affinity === null ? {} : { affinityMask: affinity.mask, affinityCpus: affinity.selected }),
+    ...(affinity === null
+      ? {}
+      : {
+          affinityMask: affinity.mask,
+          affinityCpus: affinity.selected,
+          hostPhysicalCores: affinity.physical,
+          hostLogicalCpus: affinity.logical,
+        }),
+    ...(gitDirty === undefined ? {} : { gitDirty }),
   };
 }
 
@@ -215,6 +258,9 @@ export function buildProvenance(input: {
   powerSchemeLabel?: string;
   affinityMask?: string;
   affinityCpus?: number;
+  hostPhysicalCores?: number;
+  hostLogicalCpus?: number;
+  gitDirty?: boolean;
 }): Provenance {
   return { ...input };
 }

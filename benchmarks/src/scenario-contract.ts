@@ -90,8 +90,8 @@ export const EXPECTED_SUITE_TITLES = [
  *
  * Emptied by the 0.4.12 recapture (#159, #96), by the 2026-11-17 recapture
  * after #430 (`ParticlesDraw`, #347; `ShapesDraw`, #348), by the 2026-11-26
- * recapture (`PhysicsCurtain`, #579), and by the 2026-12-18 recapture (`UiFx`,
- * #414; `EcsWide`, #173). `Dynamics` (#821) waits for the next one.
+ * recapture (`PhysicsCurtain`, #579), by the 2026-12-18 recapture (`UiFx`, #414;
+ * `EcsWide`, #173), and by the 2026-12-23 recapture (`Dynamics`, #821).
  *
  * Emptying it takes two recaptures. This file is under `benchmarks/src`, which
  * `check:perf-freshness` treats as the instrument for every node suite, and a

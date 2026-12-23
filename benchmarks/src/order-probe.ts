@@ -1,11 +1,11 @@
-import { resolve } from 'node:path';
 import { applyBenchDevFlag } from './dev-flag.js';
 import { integrationBenches } from './integration.bench.js';
 import { particlesBenches } from './particles.bench.js';
 import { particlesDrawBenches } from './particles-draw.bench.js';
+import { orderProbeCommand } from './probe-command.js';
 import { renderBenches } from './render.bench.js';
 import { renderSystemBenches } from './render-system.bench.js';
-import { benchmarksDir, srcDir } from './results.js';
+import { benchmarksDir } from './results.js';
 
 /**
  * Bench-order probe for the coloured sprite path.
@@ -85,7 +85,7 @@ export function measureOrder(mode: OrderMode): number {
 }
 
 function spawnReading(mode: OrderMode): number {
-  const proc = Bun.spawnSync(['bun', 'run', resolve(srcDir(), 'order-probe.ts'), '--mode', mode], {
+  const proc = Bun.spawnSync(orderProbeCommand(mode), {
     cwd: benchmarksDir(),
     stdout: 'pipe',
     stderr: 'inherit',

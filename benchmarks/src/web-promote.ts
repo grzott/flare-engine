@@ -8,8 +8,9 @@
  *
  * **Fail-closed, for the same reason `promote.ts` is:** the output becomes the reference every
  * later run is judged against, so averaging-anyway is the wrong default. Runs that are not one
- * measurement (different commit, runtime, browser, renderer or phone) are refused rather than
- * blended, and so is a window the device was throttling through.
+ * measurement (different commit, runtime, browser, machine, renderer or phone) are refused rather
+ * than blended, and so is a window the device was throttling through, a capture from a dirty tree,
+ * and a desktop capture taken under a power plan or CPU affinity the node lane refuses.
  *
  * ## Threshold calibration
  *
@@ -41,6 +42,9 @@
  * observed what drift magnitude corresponds to a bad capture, and a threshold invented for it
  * would be the exact mistake this docstring exists to avoid.
  */
+
+import { judgeAffinity, performanceCoreMask } from './affinity.js';
+import { judgePowerScheme } from './power.js';
 
 /** Two or more runs this far from the folded median mean the median is straddling two states. */
 export const MAX_RUN_DEVIATION_PERCENT = 10;
@@ -74,6 +78,18 @@ export type WebPromoteRow = {
   readonly commit: string;
   readonly runtime: string;
   readonly browserVersion: string;
+  /** The machine the work ran on: the desktop's OS and CPU, or the phone on the android lane. */
+  readonly host?: string;
+  /** Whether what the lane measures had uncommitted edits. Absent on older captures: unknown. */
+  readonly gitDirty?: boolean;
+  /** Desktop lanes only. Absent on the android lane, where the phone is what is measured. */
+  readonly powerSchemeGuid?: string;
+  readonly powerSchemeLabel?: string;
+  readonly affinityMask?: string;
+  readonly affinityCpus?: number;
+  /** Desktop lanes only, and absent on older captures: without them a mask cannot be judged. */
+  readonly hostPhysicalCores?: number;
+  readonly hostLogicalCpus?: number;
   readonly rendererString?: string;
   readonly device?: { readonly model: string };
   readonly thermal?: {
@@ -104,6 +120,15 @@ export type WebFoldedRow = {
   readonly cores?: WebRowCores;
 };
 
+/** What the phone reported across every capture of a folded window. */
+export type WebWindowThermal = {
+  /** Highest throttling status either side of any capture; 0 is none. */
+  readonly statusMax: number | null;
+  /** Lowest and highest battery temperature either side of any capture. */
+  readonly batteryTempCMin: number | null;
+  readonly batteryTempCMax: number | null;
+};
+
 export type WebAggregateOutcome =
   | {
       readonly ok: true;
@@ -111,6 +136,8 @@ export type WebAggregateOutcome =
       readonly runs: number;
       /** Non-blocking observations. Reported, never a reason to refuse. */
       readonly warnings: string[];
+      /** Present on a window whose captures carry a thermal record: the android lane. */
+      readonly thermal?: WebWindowThermal;
     }
   | { readonly ok: false; readonly problems: string[] };
 
@@ -127,6 +154,37 @@ export function windowTempDriftC(captures: readonly WebPromoteRow[][]): number |
   const to = last?.batteryTempCAfter;
   if (from === null || from === undefined || to === null || to === undefined) return null;
   return to - from;
+}
+
+/**
+ * The thermal readings of a whole window, or `null` when no capture carries any (desktop lanes).
+ *
+ * A folded row keeps the newest capture's own `thermal`, which is one before/after pair. Published
+ * as the window's range, that pair read 23.5-23.5 C on 2026-12-23 for five captures that had climbed
+ * from 21.6 C. One reading a capture did not report makes that value `null` for the window, since
+ * "not reported" is not "not throttling".
+ */
+export function windowThermal(captures: readonly WebPromoteRow[][]): WebWindowThermal | null {
+  const readings = captures.map((c) => c[0]?.thermal);
+  if (readings.every((t) => t === undefined)) return null;
+  const reduce = (
+    values: readonly (number | null | undefined)[],
+    pick: (...v: number[]) => number,
+  ): number | null => {
+    const known: number[] = [];
+    for (const v of values) {
+      if (v === null || v === undefined) return null;
+      known.push(v);
+    }
+    return pick(...known);
+  };
+  const status = readings.flatMap((t) => [t?.statusBefore, t?.statusAfter]);
+  const temps = readings.flatMap((t) => [t?.batteryTempCBefore, t?.batteryTempCAfter]);
+  return {
+    statusMax: reduce(status, Math.max),
+    batteryTempCMin: reduce(temps, Math.min),
+    batteryTempCMax: reduce(temps, Math.max),
+  };
 }
 
 /**
@@ -364,9 +422,60 @@ function foldCores(name: string, picked: readonly WebPromoteRow[], problems: str
   return { cores: { ...first, fastCapMhz: Math.min(...all.map((c) => c.fastCapMhz)) } };
 }
 
+/**
+ * Refusals for what a capture recorded about its tree and, on the desktop lanes, its machine: the
+ * three conditions `promote.ts` refuses on the node lane. A field a capture does not carry reads
+ * as unknown and is not judged. That is every capture taken before the field was recorded, and the
+ * power plan and affinity of the android lane, where the phone is what is measured.
+ */
+function judgeCaptureConditions(capture: readonly WebPromoteRow[]): string[] {
+  const head = capture[0] as WebPromoteRow;
+  const problems: string[] = [];
+  if (head.gitDirty === true) {
+    problems.push(
+      `capture ${head.capturedAt} was taken from a dirty tree — commit first so the baseline ` +
+        'names the code it measured',
+    );
+  }
+  if (head.powerSchemeGuid !== undefined) {
+    const verdict = judgePowerScheme({
+      guid: head.powerSchemeGuid,
+      label: head.powerSchemeLabel ?? '',
+    });
+    if (verdict.kind === 'refuse') {
+      problems.push(
+        `capture ${head.capturedAt} was taken under a refused power plan — ${verdict.summary}`,
+      );
+    }
+  }
+  if (
+    head.affinityMask !== undefined &&
+    head.affinityCpus !== undefined &&
+    head.hostPhysicalCores !== undefined &&
+    head.hostLogicalCpus !== undefined
+  ) {
+    const affinity = {
+      mask: head.affinityMask,
+      selected: head.affinityCpus,
+      physical: head.hostPhysicalCores,
+      logical: head.hostLogicalCpus,
+    };
+    const verdict = judgeAffinity(affinity);
+    if (verdict.kind === 'refuse') {
+      // The command, because nothing else pins a web capture: `bench:pinned` is the node lane's.
+      const script = head.runtime === 'web-gpu' ? 'bench:web:gpu' : 'bench:web';
+      problems.push(
+        `capture ${head.capturedAt} ran ${verdict.summary}. Re-capture pinned to the performance ` +
+          `cores: cmd /c "start /affinity ${performanceCoreMask(affinity)} /b /wait bun run ${script}"`,
+      );
+    }
+  }
+  return problems;
+}
+
 function sharedField(
   captures: readonly WebPromoteRow[][],
-  field: 'commit' | 'runtime' | 'browserVersion',
+  field: 'commit' | 'runtime' | 'browserVersion' | 'host',
   problems: string[],
 ): void {
   const seen = [...new Set(captures.map((c) => (c[0] as WebPromoteRow)[field]))];
@@ -415,6 +524,8 @@ export function aggregateWebRuns(
   sharedField(captures, 'commit', problems);
   sharedField(captures, 'runtime', problems);
   sharedField(captures, 'browserVersion', problems);
+  sharedField(captures, 'host', problems);
+  for (const c of captures) problems.push(...judgeCaptureConditions(c));
 
   const renderers = [
     ...new Set(captures.map((c) => (c[0] as WebPromoteRow).rendererString ?? '—')),
@@ -503,6 +614,10 @@ export function aggregateWebRuns(
   // a step function that reads 0 right up until it does not, so it cannot fire
   // during the warm-up that actually moves these numbers (PERF-21).
   const warnings: string[] = [];
+  const thermal = windowThermal(captures);
+  // A desktop window has no battery to report, so it is not told that none was reported.
+  if (thermal === null) return { ok: true, rows, runs: captures.length, warnings };
+
   const drift = windowTempDriftC(captures);
   if (drift === null) {
     warnings.push(
@@ -517,5 +632,5 @@ export function aggregateWebRuns(
     );
   }
 
-  return { ok: true, rows, runs: captures.length, warnings };
+  return { ok: true, rows, runs: captures.length, warnings, thermal };
 }

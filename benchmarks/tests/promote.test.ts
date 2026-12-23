@@ -5,7 +5,7 @@ import {
   MAX_RUN_DEVIATION_PERCENT,
   SCENARIO_DEVIATION_OVERRIDES,
 } from '../src/load.js';
-import { aggregateRuns } from '../src/promote.js';
+import { aggregateRuns, judgeBaselineWrite } from '../src/promote.js';
 import { type MicrobenchReport, type MicrobenchResult, SCHEMA_VERSION } from '../src/results.js';
 import {
   EXPECTED_ALLOC_SCENARIOS,
@@ -294,6 +294,9 @@ describe('aggregateRuns', () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.problems.some((p) => p.includes('Power saver'))).toBe(true);
+    const refusal = outcome.problems.find((p) => p.includes('refused power plan'));
+    expect(refusal).toContain('powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c');
+    expect(refusal).not.toContain('Switch with:');
   });
 
   test('refuses a window captured unpinned on a hybrid 24-core/32-thread host', () => {
@@ -309,6 +312,9 @@ describe('aggregateRuns', () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.problems.some((p) => p.includes('CPU pinning'))).toBe(true);
+    const refusal = outcome.problems.find((p) => p.includes('CPU pinning'));
+    expect(refusal).toContain('mask 0xffffffff');
+    expect(refusal).toEndWith('Re-capture the window with `bun run bench:pinned`');
   });
 
   test('refuses a window where several runs straddle different machine states', () => {
@@ -375,6 +381,81 @@ describe('aggregateRuns', () => {
     expect(r.medianNs).toBe(42);
     expect(r.bandMinNs).toBe(42);
     expect(r.bandMaxNs).toBe(42);
+  });
+});
+
+describe('judgeBaselineWrite — the single-run shortcut', () => {
+  test('lets a clean, quiet, pinned High performance capture become the baseline', () => {
+    const clean = runAt(100, {
+      powerSchemeGuid: '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
+      powerSchemeLabel: 'High performance',
+      affinityMask: '0xffff',
+      affinityCpus: 16,
+      hostPhysicalCores: 24,
+      hostLogicalCpus: 32,
+    });
+    expect(judgeBaselineWrite(clean)).toEqual([]);
+  });
+
+  test('refuses a capture taken under Power saver', () => {
+    const problems = judgeBaselineWrite(
+      runAt(100, { powerSchemeGuid: POWER_SAVER, powerSchemeLabel: 'Power saver' }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('Power saver');
+    // The line is all the single-run shortcut prints, so it has to end in the way out.
+    expect(problems[0]).toEndWith(
+      'Switch to High performance (`powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c`) ' +
+        'and re-capture.',
+    );
+  });
+
+  test('refuses a capture that ran unpinned on a hybrid host', () => {
+    const problems = judgeBaselineWrite(
+      runAt(100, {
+        affinityMask: '0xffffffff',
+        affinityCpus: 32,
+        hostPhysicalCores: 24,
+        hostLogicalCpus: 32,
+      }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('CPU pinning');
+    expect(problems[0]).toContain('24 cores / 32 logical, mask 0xffffffff');
+    // `bench:baseline` never pins, so on this host it is refused every time: the line has to name
+    // the form that both pins and writes the baseline.
+    expect(problems[0]).toEndWith(
+      'Build, then from benchmarks/ run `bun run bench:pinned --write-baseline`.',
+    );
+  });
+
+  test('refuses a capture from a dirty tree', () => {
+    const problems = judgeBaselineWrite(runAt(100, { gitDirty: true }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('dirty tree');
+  });
+
+  test('still refuses a contended machine and a failed allocation gate', () => {
+    const failed = {
+      ...allocRow(EXPECTED_ALLOC_SCENARIOS[0] as string),
+      problems: ['poolMisses 3'],
+    };
+    const problems = judgeBaselineWrite(
+      runAt(100, {
+        foreignLoadPercent: 40,
+        alloc: [failed, ...EXPECTED_ALLOC_SCENARIOS.slice(1).map(allocRow)],
+      }),
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems.join(' ')).toContain('Allocation gate failed');
+    expect(problems.join(' ')).toContain('40.0% busy');
+  });
+
+  test('names every reason at once, so one re-capture can fix them all', () => {
+    const problems = judgeBaselineWrite(
+      runAt(100, { gitDirty: true, powerSchemeGuid: POWER_SAVER, foreignLoadPercent: 40 }),
+    );
+    expect(problems).toHaveLength(3);
   });
 });
 

@@ -10,8 +10,9 @@
  *
  * Exempt: private packages, `benchmarks`, and anything
  * whose change is confined to `tests/`, docs, or tooling (only `src/**` counts).
- * For a truly non-shippable src change, add an empty changeset (`bunx changeset
- * --empty`). Bun-runnable plain ESM. Exit 1 on any violation, 0 when clean.
+ * A src change that ships nothing a consumer sees still needs a changeset naming
+ * its package: an empty changeset (`bunx changeset --empty`) names none and
+ * covers none. Bun-runnable plain ESM. Exit 1 on any violation, 0 when clean.
  *
  * It also REFUSES a pending changeset that names a `"private": true` package.
  * Versioning is lockstep (`fixed: [["@flare-engine/*"]]`), so such a file bumps
@@ -217,7 +218,11 @@ if (import.meta.main) {
     for (const s of uncovered) {
       console.error(`  ${SCOPE}${s}  — add one with \`bunx changeset\``);
     }
-    console.error('\nFor a truly non-shippable src change, use `bunx changeset --empty`.\n');
+    console.error(
+      '\nA src change needs a changeset that names its package, even when nothing a consumer' +
+        '\nsees changed. An empty changeset (`bunx changeset --empty`) names no package and' +
+        '\ncovers none.\n',
+    );
     process.exit(1);
   }
 

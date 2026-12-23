@@ -50,6 +50,65 @@ function sharedField(
 }
 
 /**
+ * Why one capture may not overwrite the baseline through `bench:baseline`, or `[]` when it may.
+ *
+ * The single-run shortcut skips the fold, so it has to refuse for itself what the fold refuses of
+ * each run: a failed allocation gate, a contended machine, a refused power plan, an unpinned
+ * capture on a hybrid host, and a dirty tree. The last three were printed as warnings and the
+ * baseline was written anyway.
+ */
+export function judgeBaselineWrite(report: MicrobenchReport): string[] {
+  const problems: string[] = [];
+  if ((report.alloc ?? []).some((r) => r.problems.length > 0)) {
+    problems.push('Allocation gate failed.');
+  }
+  if (
+    report.foreignLoadPercent !== undefined &&
+    report.foreignLoadPercent > MAX_FOREIGN_LOAD_PERCENT
+  ) {
+    problems.push(
+      `Machine was ${report.foreignLoadPercent.toFixed(1)}% busy with other processes ` +
+        `(ceiling ${MAX_FOREIGN_LOAD_PERCENT}%) — a contended capture.`,
+    );
+  }
+  const power = judgePowerScheme(
+    report.powerSchemeGuid === undefined
+      ? null
+      : { guid: report.powerSchemeGuid, label: report.powerSchemeLabel ?? '' },
+  );
+  if (power.kind === 'refuse') {
+    problems.push(`Captured under a refused power plan — ${power.summary}.`);
+  }
+  if (
+    report.affinityMask !== undefined &&
+    report.affinityCpus !== undefined &&
+    report.hostPhysicalCores !== undefined &&
+    report.hostLogicalCpus !== undefined
+  ) {
+    const affinity = judgeAffinity({
+      mask: report.affinityMask,
+      selected: report.affinityCpus,
+      physical: report.hostPhysicalCores,
+      logical: report.hostLogicalCpus,
+    });
+    if (affinity.kind === 'refuse') {
+      // Names the form that works: `bench:baseline` itself never pins, so on a hybrid host it is
+      // refused every time, and `bench:pinned` alone does not write the baseline.
+      problems.push(
+        `Captured without CPU pinning — ${affinity.summary}. \`bench:baseline\` does not pin. ` +
+          'Build, then from benchmarks/ run `bun run bench:pinned --write-baseline`.',
+      );
+    }
+  }
+  if (report.gitDirty === true) {
+    problems.push(
+      'Captured from a dirty tree — commit first so the baseline names the code it measured.',
+    );
+  }
+  return problems;
+}
+
+/**
  * Folds N independent capture runs into one baseline: per-scenario
  * median-of-medians plus the run-to-run spread of those medians.
  *
@@ -208,9 +267,7 @@ export function aggregateRuns(runs: readonly MicrobenchReport[]): AggregateOutco
         : { guid: run.powerSchemeGuid, label: run.powerSchemeLabel ?? '' },
     );
     if (verdict.kind === 'refuse') {
-      environment.push(
-        `run captured under a refused power plan — ${verdict.message.split('\n')[0]}`,
-      );
+      environment.push(`run captured under a refused power plan — ${verdict.summary}`);
     }
   }
 
@@ -233,7 +290,10 @@ export function aggregateRuns(runs: readonly MicrobenchReport[]): AggregateOutco
       logical: run.hostLogicalCpus,
     });
     if (verdict.kind === 'refuse') {
-      environment.push(`run captured without CPU pinning — ${verdict.message.split('\n')[0]}`);
+      environment.push(
+        `run captured without CPU pinning — ${verdict.summary}. Re-capture the window with ` +
+          '`bun run bench:pinned`',
+      );
     }
   }
 

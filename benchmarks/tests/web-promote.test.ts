@@ -189,6 +189,126 @@ describe('aggregateWebRuns — fail-closed', () => {
     expect(out.problems.join(' ')).toContain('contract drifted');
   });
 });
+describe('aggregateWebRuns — what a desktop capture recorded about itself', () => {
+  const HIGH_PERFORMANCE = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';
+  const POWER_SAVER = 'a1841308-3541-4fab-bc81-f71556f20b4a';
+  /** An i9-13900KF: 24 cores, 32 logical, of which the first 16 are the performance cores. */
+  const PINNED = {
+    affinityMask: '0xffff',
+    affinityCpus: 16,
+    hostPhysicalCores: 24,
+    hostLogicalCpus: 32,
+  };
+  const UNPINNED = { ...PINNED, affinityMask: '0xffffffff', affinityCpus: 32 };
+
+  /** A healthy two-capture desktop window; `second` overrides the newer capture only. */
+  function desktop(
+    over: Partial<WebPromoteRow> = {},
+    second: Partial<WebPromoteRow> = {},
+  ): WebPromoteRow[][] {
+    return [1, 1.01].map((p50Ms, i) => [
+      row({
+        name: 'render.flush 1000',
+        p50Ms,
+        capturedAt: `2026-12-23T12:0${i}:00.000Z`,
+        runtime: 'web-gpu',
+        host: 'win32 x64 (13th Gen Intel(R) Core(TM) i9-13900KF)',
+        device: undefined,
+        thermal: undefined,
+        cores: undefined,
+        powerSchemeGuid: HIGH_PERFORMANCE,
+        powerSchemeLabel: 'High performance',
+        gitDirty: false,
+        ...PINNED,
+        ...over,
+        ...(i === 1 ? second : {}),
+      }),
+    ]);
+  }
+
+  function problemsOf(captures: WebPromoteRow[][]): string[] {
+    const out = aggregateWebRuns(captures);
+    return out.ok ? [] : out.problems;
+  }
+
+  it('folds a pinned, High performance, clean window and warns about nothing', () => {
+    const out = aggregateWebRuns(desktop());
+    expect(out.ok).toBe(true);
+    // A desktop has no battery: the "temperature was not reported" line is the android lane's.
+    expect(out.ok && out.warnings).toEqual([]);
+  });
+
+  it('refuses captures from different machines', () => {
+    const problems = problemsOf(desktop({}, { host: 'win32 x64 (AMD Ryzen 9 7950X)' }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('captures disagree on host');
+    expect(problems[0]).toContain('i9-13900KF');
+    expect(problems[0]).toContain('Ryzen 9 7950X');
+  });
+
+  it('refuses a capture taken under Power saver, and names it', () => {
+    const problems = problemsOf(
+      desktop({}, { powerSchemeGuid: POWER_SAVER, powerSchemeLabel: 'Power saver' }),
+    );
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('capture 2026-12-23T12:01:00.000Z');
+    expect(problems[0]).toContain('refused power plan');
+    expect(problems[0]).toContain('Power saver');
+    expect(problems[0]).toEndWith(
+      'Switch to High performance (`powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c`) ' +
+        'and re-capture',
+    );
+  });
+
+  it('refuses a whole window under Power saver, which no spread check can see', () => {
+    const problems = problemsOf(desktop({ powerSchemeGuid: POWER_SAVER }));
+    expect(problems.filter((p) => p.includes('refused power plan'))).toHaveLength(2);
+  });
+
+  it('refuses a capture that ran unpinned on a hybrid CPU', () => {
+    const problems = problemsOf(desktop({}, UNPINNED));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('capture 2026-12-23T12:01:00.000Z ran unpinned on a hybrid CPU');
+    expect(problems[0]).toContain('mask 0xffffffff');
+    // `bench:pinned` pins the node lane only, so the refusal carries the command for this lane.
+    expect(problems[0]).toEndWith('cmd /c "start /affinity ffff /b /wait bun run bench:web:gpu"');
+  });
+
+  it('names the cpu-raster capture command for an unpinned cpu-raster capture', () => {
+    const problems = problemsOf(desktop({ runtime: 'web-cpu-raster' }, UNPINNED));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toEndWith('cmd /c "start /affinity ffff /b /wait bun run bench:web"');
+  });
+
+  it('does not judge a full mask on a host that is not hybrid', () => {
+    const smt = {
+      affinityMask: '0xffff',
+      affinityCpus: 16,
+      hostPhysicalCores: 8,
+      hostLogicalCpus: 16,
+    };
+    expect(problemsOf(desktop(smt))).toEqual([]);
+  });
+
+  it('refuses a capture taken from a dirty tree', () => {
+    const problems = problemsOf(desktop({}, { gitDirty: true }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('capture 2026-12-23T12:01:00.000Z was taken from a dirty tree');
+  });
+
+  it('reads what an older capture did not record as unknown, not as a refusal', () => {
+    const older = {
+      gitDirty: undefined,
+      hostPhysicalCores: undefined,
+      hostLogicalCpus: undefined,
+      powerSchemeGuid: undefined,
+      powerSchemeLabel: undefined,
+    };
+    // The mask alone cannot say whether the host is hybrid, so it is not judged.
+    expect(problemsOf(desktop({ ...UNPINNED, ...older }))).toEqual([]);
+  });
+});
+
 describe('judgeWindowRecency', () => {
   const published = '2026-09-05T07:07:24.475Z';
 

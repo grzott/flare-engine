@@ -23,6 +23,14 @@
  * only way through is a document the owner signed, and it leaves the reasoning
  * behind the bump durable instead of in a shell history.
  *
+ * **A level it cannot read is refused, not skipped.** Changesets reads the
+ * frontmatter as YAML, so `"minor"`, `minor # note` and `{ 'pkg': major }` are
+ * all real bumps. This gate does not follow YAML: `readChangesetFrontmatter`
+ * (shared with `classify-pr-risk.mjs`) reads the plain `'name': level` form
+ * only, and a changeset written any other way is refused until it is rewritten.
+ * A directory in `.changeset/` is refused the same way: Changesets still applies
+ * one as a version-1 changeset and takes its levels from its `changes.json`.
+ *
  * **What it does NOT claim.** Level is a proxy, not the safety property.
  * A `patch` can still break a consumer — a behaviour change in a hot path (say,
  * flipping a boundary comparison from `<=` to `<`) ships as `patch` and this
@@ -33,6 +41,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readChangesetFrontmatter } from './classify-pr-risk.mjs';
 import { REPO_ROOT } from './lib/pack.mjs';
 
 const CHANGESET_DIR = join(REPO_ROOT, '.changeset');
@@ -40,11 +49,9 @@ const DESIGN_DIR = join(REPO_ROOT, 'docs', 'design');
 
 const RANK = { patch: 0, minor: 1, major: 2 };
 
-/** Levels named in a changeset's frontmatter block. Body text is never scanned. */
+/** Levels named in a changeset's frontmatter block, plain form only. Body text is never scanned. */
 export function parseLevels(source) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
-  if (m === null) return [];
-  return [...m[1].matchAll(/:\s*(major|minor|patch)\s*$/gm)].map((x) => x[1]);
+  return readChangesetFrontmatter(source).levels;
 }
 
 /** ADR ids cited anywhere in a changeset, e.g. `ADR-0002`. Case-insensitive. */
@@ -87,6 +94,17 @@ function selftest() {
   const prose = "---\n'@flare-engine/math': patch\n---\n\nthis is not a major change\n";
   if (maxLevel(parseLevels(prose)) !== 'patch') f.push('body prose leaked into level detection');
 
+  // A level Changesets would read and this gate cannot must be reported, never read as "none".
+  const unreadable = (source) => readChangesetFrontmatter(source).unreadable.length > 0;
+  if (unreadable(fm('patch'))) f.push('plain frontmatter reported as unreadable');
+  if (unreadable('---\n---\n')) f.push('empty changeset reported as unreadable');
+  if (!unreadable(fm('"minor"'))) f.push('quoted level not reported as unreadable');
+  if (!unreadable(fm('major # note'))) f.push('commented level not reported as unreadable');
+  if (!unreadable("---\n{ '@flare-engine/math': major }\n---\n"))
+    f.push('flow mapping not reported as unreadable');
+  if (!unreadable(`\n${fm('major')}`)) f.push('text before the fence not reported as unreadable');
+  if (!unreadable('no frontmatter here')) f.push('missing frontmatter not reported as unreadable');
+
   if (parseAdrRefs('see ADR-0007 for why').join() !== '0007') f.push('ADR ref not parsed');
   if (parseAdrRefs('adr-0012 lowercase').join() !== '0012') f.push('ADR ref case-sensitive');
   if (parseAdrRefs('no reference').length !== 0) f.push('ADR ref false positive');
@@ -100,14 +118,30 @@ function selftest() {
 
 /** Changeset file names in a `.changeset` directory. Throws when it is unreadable. */
 export function listChangesetFiles(changesetDir) {
-  return readdirSync(changesetDir).filter((n) => n.endsWith('.md') && n !== 'README.md');
+  return readdirSync(changesetDir, { withFileTypes: true })
+    .filter((e) => !e.isDirectory() && e.name.endsWith('.md') && e.name !== 'README.md')
+    .map((e) => e.name);
 }
 
-/** Each named changeset's highest level and the ADR ids it cites. */
+const VERSION_1_DIR =
+  'is a directory, which Changesets applies as a version-1 changeset (`changes.json`)';
+
+/**
+ * One entry per directory in a `.changeset` directory, each with a level this gate does not
+ * read: Changesets takes a version-1 changeset's levels from `<directory>/changes.json`.
+ */
+export function readPendingDirs(changesetDir) {
+  return readdirSync(changesetDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => ({ name: e.name, level: null, adrs: [], unreadable: [VERSION_1_DIR] }));
+}
+
+/** Each named changeset's highest level, the ADR ids it cites, and why its level is in doubt. */
 export function readPending(changesetDir, entries) {
   return entries.map((name) => {
     const source = readFileSync(join(changesetDir, name), 'utf8');
-    return { name, level: maxLevel(parseLevels(source)), adrs: parseAdrRefs(source) };
+    const { levels, unreadable } = readChangesetFrontmatter(source);
+    return { name, level: maxLevel(levels), adrs: parseAdrRefs(source), unreadable };
   });
 }
 
@@ -147,13 +181,15 @@ export function findBumpProblems(raised, designDir) {
 
 /** The pass/refuse decision over parsed changesets; `allowed` is the gate's answer. */
 export function judgePending(pending, designDir) {
+  // No ADR authorises a level nobody can read, so these stand whatever the readable levels are.
+  const problems = pending.flatMap((p) => p.unreadable.map((why) => `${p.name} ${why}`));
   const highest = maxLevel(pending.map((p) => p.level).filter((l) => l !== null));
   if (highest === null || highest === 'patch') {
-    return { allowed: true, highest, raised: [], problems: [] };
+    return { allowed: problems.length === 0, highest, raised: [], problems };
   }
   // Above patch. Find the changesets responsible and the ADR each one cites.
   const raised = raisedAbovePatch(pending);
-  const problems = findBumpProblems(raised, designDir);
+  problems.push(...findBumpProblems(raised, designDir));
   return { allowed: problems.length === 0, highest, raised, problems };
 }
 
@@ -171,15 +207,28 @@ if (import.meta.main) {
   }
 
   let entries;
+  let dirs;
   try {
     entries = listChangesetFiles(CHANGESET_DIR);
+    dirs = readPendingDirs(CHANGESET_DIR);
   } catch (err) {
     console.error(`\ncheck-bump-level: cannot read .changeset — ${err.message}\n`);
     process.exit(2);
   }
 
-  const pending = readPending(CHANGESET_DIR, entries);
+  const pending = [...readPending(CHANGESET_DIR, entries), ...dirs];
   const { allowed, highest, raised, problems } = judgePending(pending, DESIGN_DIR);
+
+  if (pending.some((p) => p.unreadable.length > 0)) {
+    console.error('\ncheck-bump-level: REFUSED — a changeset names its level in a form this');
+    console.error('gate does not read, so the size of the release cannot be checked.\n');
+    for (const p of problems) console.error(`  - ${p}`);
+    console.error('\nWrite each changeset as one `.changeset/<name>.md` file with its frontmatter');
+    console.error('in the plain form: a first line `---`, one line per package such as');
+    console.error("`'@flare-engine/math': patch`, then a line `---`. No quotes around the level,");
+    console.error('no comment, no indentation, nothing before the first `---`.\n');
+    process.exit(1);
+  }
 
   if (highest === null || highest === 'patch') {
     console.log(

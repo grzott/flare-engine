@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { resolve } from 'node:path';
 import { judgeOrder, ORDER_TOLERANCE_PERCENT } from '../src/order-probe.js';
-import { srcDir } from '../src/results.js';
+import { orderProbeCommand } from '../src/probe-command.js';
+import { benchmarksDir } from '../src/results.js';
 
 /**
  * The probe's timing verdict is not asserted here: a shared CI runner cannot
@@ -41,20 +41,22 @@ describe('bench-order probe', () => {
   });
 
   it('the child form runs in a real subprocess and prints one reading', () => {
-    const proc = Bun.spawnSync(
-      ['bun', 'run', resolve(srcDir(), 'order-probe.ts'), '--mode', 'alone'],
-      { cwd: resolve(srcDir(), '..'), stdout: 'pipe', stderr: 'pipe' },
-    );
+    const proc = Bun.spawnSync(orderProbeCommand('alone'), {
+      cwd: benchmarksDir(),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
     expect(proc.exitCode).toBe(0);
     const line = proc.stdout.toString().trim().split('\n').pop() ?? '';
     expect(Number(line)).toBeGreaterThan(0);
   }, 30_000);
 
   it('the child form rejects a mode it does not know', () => {
-    const proc = Bun.spawnSync(
-      ['bun', 'run', resolve(srcDir(), 'order-probe.ts'), '--mode', 'sideways'],
-      { cwd: resolve(srcDir(), '..'), stdout: 'pipe', stderr: 'pipe' },
-    );
+    const proc = Bun.spawnSync([...orderProbeCommand('alone').slice(0, -1), 'sideways'], {
+      cwd: benchmarksDir(),
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
     expect(proc.exitCode).toBe(2);
   }, 30_000);
 });

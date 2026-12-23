@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import {
   allRecords,
   androidWebBaselineFilePath,
@@ -13,9 +13,11 @@ import {
   gpuWebBaselineFilePath,
   gpuWebLatestFilePath,
   readAppVersion,
+  readGitDirty,
   toColdStartRecords,
   toPayloadRecords,
   toRenderRecords,
+  WEB_MEASURED_PATHS,
   webBaselineFilePath,
   webLatestFilePath,
   writeAndroidWebLatestCapture,
@@ -54,6 +56,26 @@ describe('buildProvenance', () => {
 
 describe('toRenderRecords / toPayloadRecords / toColdStartRecords', () => {
   const p = buildProvenance(PROVENANCE_INPUT);
+
+  it('writes the tree state and host core counts onto every history row', () => {
+    const machine = { gitDirty: true, hostPhysicalCores: 24, hostLogicalCpus: 32 };
+    const [rec] = toRenderRecords(
+      [
+        {
+          name: 'r',
+          samples: 100,
+          p50Ms: 1,
+          p95Ms: 2,
+          p99Ms: 3,
+          opsPerBatch: 100,
+          batchMs: 20,
+          frameDeltaMs: 16.7,
+        },
+      ],
+      buildProvenance({ ...PROVENANCE_INPUT, ...machine }),
+    );
+    expect(rec).toMatchObject(machine);
+  });
 
   it('render records carry the ms unit and full provenance on every row', () => {
     const [rec] = toRenderRecords(
@@ -140,11 +162,57 @@ describe('buildWebCapture / allRecords', () => {
   });
 });
 
+describe('readGitDirty', () => {
+  it('asks git about what the web lanes measure, and never about the results a capture appends to', () => {
+    const asked: string[][] = [];
+    readGitDirty((args) => {
+      asked.push(args);
+      return '';
+    });
+    expect(asked).toEqual([['status', '--porcelain', '--', ...WEB_MEASURED_PATHS]]);
+    expect(WEB_MEASURED_PATHS.filter((p) => p.startsWith('benchmarks/results'))).toEqual([]);
+  });
+
+  it('covers every path check:perf-freshness holds a web lane stale for', () => {
+    const baseline = JSON.parse(
+      readFileSync(resolve(import.meta.dir, '..', '..', '..', '.perf-baseline.json'), 'utf8'),
+    ) as { freshness: { webLanes: { instrument: string[] } } };
+    expect(WEB_MEASURED_PATHS).toEqual(['packages', ...baseline.freshness.webLanes.instrument]);
+  });
+
+  it('is dirty on any uncommitted path, clean on none', () => {
+    expect(readGitDirty(() => ' M packages/render/src/sprite-batch.ts')).toBe(true);
+    expect(readGitDirty(() => '?? apps/bench-web/src/new.ts')).toBe(true);
+    expect(readGitDirty(() => '')).toBe(false);
+  });
+
+  it('is unknown when git cannot answer, never clean', () => {
+    expect(readGitDirty(() => null)).toBeUndefined();
+  });
+});
+
 describe('collectHostAndCommit', () => {
   it('returns non-empty commit and host strings', () => {
     const { commit, host } = collectHostAndCommit();
     expect(commit.length).toBeGreaterThan(0);
     expect(host.length).toBeGreaterThan(0);
+  });
+
+  it('records whether the tree was dirty whenever it can name the commit', () => {
+    const { commit, gitDirty } = collectHostAndCommit();
+    expect(typeof gitDirty).toBe(commit === 'unknown' ? 'undefined' : 'boolean');
+  });
+
+  it('records the host core counts whenever it records an affinity mask', () => {
+    const machine = collectHostAndCommit();
+    const counted = (v: number | undefined) => v !== undefined && Number.isInteger(v) && v > 0;
+    if (machine.affinityMask === undefined) {
+      expect(machine.hostLogicalCpus).toBeUndefined();
+    } else {
+      // Without both counts the fold cannot tell a hybrid host, so the mask would go unjudged.
+      expect(counted(machine.hostPhysicalCores)).toBe(true);
+      expect(counted(machine.hostLogicalCpus)).toBe(true);
+    }
   });
 });
 

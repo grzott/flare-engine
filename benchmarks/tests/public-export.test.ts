@@ -290,6 +290,39 @@ describe('committed public.json', () => {
   });
 });
 
+describe('the android lane thermal summary', () => {
+  const android = inputs.webAndroid;
+  const laneOf = (capture: PublicInputs['webAndroid']) =>
+    buildPublicExport({ ...inputs, webAndroid: capture }, committed.release.version).lanes.find(
+      (l) => l.id === 'web-android-gpu',
+    );
+
+  it('is the range the fold recorded across the window, not the folded rows own reading', () => {
+    if (android === null) throw new Error('no committed web-android.json to rebuild from');
+    // Every folded row carries the newest capture's thermal object, so the rows alone can only
+    // ever say what that one capture read.
+    const window = { statusMax: 0, batteryTempCMin: 1.5, batteryTempCMax: 99.5 };
+    expect(laneOf({ ...android, thermalWindow: window })?.machine?.thermal).toEqual(window);
+  });
+
+  it('falls back to the rows for a baseline folded before the window was recorded', () => {
+    if (android === null) throw new Error('no committed web-android.json to rebuild from');
+    const { thermalWindow: _window, ...older } = android;
+    const reading = {
+      statusBefore: 0,
+      statusAfter: 1,
+      batteryTempCBefore: 30,
+      batteryTempCAfter: 31,
+    };
+    const rows = older.render.map((r) => ({ ...r, thermal: reading }));
+    expect(laneOf({ ...older, render: rows })?.machine?.thermal).toEqual({
+      statusMax: 1,
+      batteryTempCMin: 30,
+      batteryTempCMax: 31,
+    });
+  });
+});
+
 describe('the checks above fail on the defects they name', () => {
   it('a lane rendered in benchmarks.md but absent from the export', () => {
     const doc = clone(committed);

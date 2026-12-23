@@ -46,12 +46,21 @@ describe('synthSampleCount', () => {
 
   it('is 0 for a non-finite or negative duration', () => {
     expect(synthSampleCount(Number.NaN, 44100)).toBe(0);
+    for (const rate of [0, -44100, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(synthSampleCount(1, rate)).toBe(0);
+    }
     expect(synthSampleCount(-1, 44100)).toBe(0);
     expect(synthSampleCount(Number.POSITIVE_INFINITY, 44100)).toBe(0);
   });
 });
 
 describe('renderSynth', () => {
+  it.each(['saw', 'square', 'sine'] as const)('a %s swept below 0 Hz stays in [-1, 1]', (wave) => {
+    const out = new Float32Array(8820);
+    renderSynth({ wave, frequency: 100, endFrequency: -300, duration: 0.2 }, 44100, out);
+    expect(Math.max(...out.map(Math.abs))).toBeLessThanOrEqual(1);
+  });
+
   it('renders a sine at the requested frequency', () => {
     const pcm = render({ wave: 'sine', frequency: 440, duration: 1 });
     const crossings = risingCrossings(pcm);

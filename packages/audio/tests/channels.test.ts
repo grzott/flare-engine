@@ -61,4 +61,13 @@ describe('Channels', () => {
     music.volume = 0.3;
     expect(music.node.gain.value).toBeCloseTo(0.3, 5);
   });
+
+  it('keeps the volume when it is set to NaN', () => {
+    const { ctx } = createRecordingContext();
+    const music = createChannels(ctx).get('music')!;
+    music.volume = 0.4;
+    music.volume = Number.NaN;
+    expect(music.volume).toBe(0.4);
+    expect(music.node.gain.value).toBe(0.4);
+  });
 });

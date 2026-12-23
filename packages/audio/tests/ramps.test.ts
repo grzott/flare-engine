@@ -274,3 +274,28 @@ describe.each(MODES)('final value of a param, %s', (_mode, options) => {
     });
   });
 });
+
+describe.each(MODES)(
+  'a call right after crossfadeTo, before anything rendered, %s',
+  (_mode, options) => {
+    it('setVolume ramps the incoming track up from silence', () => {
+      const rig = createTimelineContext({ ...options, currentTime: NOW });
+      const music = connectedMusic(rig);
+      music.crossfadeTo('b', 2);
+      music.setVolume(0.5, 2);
+      rig.advance(FRAME);
+      expect(rig.gains[0]?.gain.value).toBeLessThan(0.02);
+      rig.advance(3);
+      expect(rig.gains[0]?.gain.value).toBeCloseTo(0.5, 5);
+    });
+
+    it('a second crossfadeTo fades out from silence the track that was fading in', () => {
+      const rig = createTimelineContext({ ...options, currentTime: NOW });
+      const music = connectedMusic(rig);
+      music.crossfadeTo('a', 2);
+      music.crossfadeTo('b', 2);
+      rig.advance(FRAME);
+      expect(rig.gains[0]?.gain.value).toBeLessThan(0.02);
+    });
+  },
+);

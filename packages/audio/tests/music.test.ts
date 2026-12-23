@@ -92,6 +92,43 @@ describe('Music', () => {
     expect(gainDisconnects(rig)).toEqual([1]);
   });
 
+  it('a native track is let go of once it has ended, not when it is stopped', () => {
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    music.register('a', mockBuffer());
+    music.register('b', mockBuffer());
+    music.play('a');
+    const first = rig.sources[0];
+    const ended = first?.onEnded;
+
+    music.play('b');
+    expect(rig.stops).toEqual([[]]);
+    expect(gainDisconnects(rig)).toEqual([0, 0]);
+
+    ended?.(undefined);
+    expect(gainDisconnects(rig)).toEqual([1, 0]);
+    expect(first?.onEnded).toBeNull();
+    expect(music.playing).toBe('b');
+  });
+
+  it('a native track that a crossfade cuts short is let go of once it has ended', () => {
+    const rig = createRecordingContext({ endAccessor: 'onEnded' });
+    const music = new Music();
+    music.connect(rig.ctx, rig.output);
+    music.register('a', mockBuffer());
+    music.register('b', mockBuffer());
+    music.play('a');
+    music.crossfadeTo('b', 2);
+    music.stop();
+    expect(rig.stops).toEqual([[2], [], []]);
+    expect(gainDisconnects(rig)).toEqual([0, 0]);
+
+    for (const source of rig.sources) source.onEnded?.(undefined);
+    expect(gainDisconnects(rig)).toEqual([1, 1]);
+    expect(rig.sources.map((source) => source.onEnded)).toEqual([null, null]);
+  });
+
   it('clears playing when a DOM-shaped node fires onended', () => {
     const rig = createRecordingContext();
     const music = new Music();
@@ -213,6 +250,7 @@ describe('Music node graph (characterization)', () => {
       'source1.stop(12)',
       'createBufferSource:source2',
       'createGain:gain2',
+      'gain2.gain.value=0',
       'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(1,12)',
       'source2.connect(gain2)',
@@ -235,6 +273,7 @@ describe('Music node graph (characterization)', () => {
     expect(rig.log).toEqual([
       'createBufferSource:source1',
       'createGain:gain1',
+      'gain1.gain.value=0',
       'gain1.gain.setValueAtTime(0,10)',
       'gain1.gain.linearRampToValueAtTime(1,13)',
       'source1.connect(gain1)',
@@ -343,13 +382,14 @@ describe('Music node graph (characterization)', () => {
     music.crossfadeTo('c', 2);
 
     expect(rig.log).toEqual([
-      'gain2.gain.setValueAtTime(1,10)',
+      'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(0,12)',
       'source2.stop(12)',
       'source1.stop()',
       'gain1.disconnect()',
       'createBufferSource:source3',
       'createGain:gain3',
+      'gain3.gain.value=0',
       'gain3.gain.setValueAtTime(0,10)',
       'gain3.gain.linearRampToValueAtTime(1,12)',
       'source3.connect(gain3)',
@@ -538,6 +578,7 @@ describe('Music node graph (characterization)', () => {
       'source1.stop(12)',
       'createBufferSource:source2',
       'createGain:gain2',
+      'gain2.gain.value=0',
       'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(1,12)',
     ]);
@@ -579,6 +620,7 @@ describe('Music node graph (characterization)', () => {
       'gain2.disconnect()',
       'createBufferSource:source3',
       'createGain:gain3',
+      'gain3.gain.value=0',
       'gain3.gain.setValueAtTime(0,10)',
       'gain3.gain.linearRampToValueAtTime(1,12)',
       'source3.connect(gain3)',
@@ -690,6 +732,7 @@ describe('Music with sources whose stop() throws', () => {
       'source1.stop(12)',
       'createBufferSource:source2',
       'createGain:gain2',
+      'gain2.gain.value=0',
       'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(1,12)',
       'source2.connect(gain2)',
@@ -708,13 +751,14 @@ describe('Music with sources whose stop() throws', () => {
     music.crossfadeTo('c', 2);
 
     expect(rig.log).toEqual([
-      'gain2.gain.setValueAtTime(1,10)',
+      'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(0,12)',
       'source2.stop(12)',
       'source1.stop()',
       'gain1.disconnect()',
       'createBufferSource:source3',
       'createGain:gain3',
+      'gain3.gain.value=0',
       'gain3.gain.setValueAtTime(0,10)',
       'gain3.gain.linearRampToValueAtTime(1,12)',
       'source3.connect(gain3)',
@@ -1095,7 +1139,7 @@ describe('Music setRate and setVolume', () => {
     music.setRate(1.5);
 
     expect(rig.log).toEqual([
-      'gain2.gain.setValueAtTime(1,10)',
+      'gain2.gain.setValueAtTime(0,10)',
       'gain2.gain.linearRampToValueAtTime(0.5,11)',
       'rate2.value=1.5',
       'rate2.setValueAtTime(1.5,10)',

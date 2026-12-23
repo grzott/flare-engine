@@ -100,7 +100,7 @@ if (canDecode<number | string>(ctx)) {
 
 The context decodes the file, so the formats are those of the context, not of this package.
 
-- **Native.** As measured in Pan Tvardowski on `react-native-audio-api` 0.11.7: Ogg Opus decodes on Android and on iOS without FFmpeg, and AAC needs the library's FFmpeg build. Other versions and formats were not measured.
+- **Native.** As measured in an app on `react-native-audio-api` 0.11.7: Ogg Opus decodes on Android and on iOS without FFmpeg, and AAC needs the library's FFmpeg build. Other versions and formats were not measured.
 - **Web.** Ask the browser, with `canPlayType`, before choosing which file to fetch:
 
 ```ts

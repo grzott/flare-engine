@@ -35,7 +35,11 @@ export interface TimeScrubView {
   rewind(framesAgo: number): void;
 }
 
-/** Time-scrub hook — exposes the scrubber's imperative controls. */
+/**
+ * Time-scrub hook — exposes the scrubber's imperative controls. `paused`,
+ * `scrubbing` and `available` are read when the component renders; calling a
+ * control does not re-render it.
+ */
 export function useTimeScrub(): TimeScrubView {
   const { scrubber } = useDevtools();
   return {

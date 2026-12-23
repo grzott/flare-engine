@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { FileCtorLike, WebNavigatorLike } from '../src/index.js';
+import type { FileCtorLike, NativeShareLike, WebNavigatorLike } from '../src/index.js';
 import {
   createNativeShareTransport,
   createWebClipboardTransport,
@@ -196,6 +196,21 @@ describe('createWebClipboardTransport', () => {
     expect(t.canShare({ title: 't' })).toBe(false);
   });
 
+  test('an empty url does not hide a message it can copy', async () => {
+    const { nav, written } = recordingClipboard();
+    const t = createWebClipboardTransport(nav);
+    expect(t.canShare({ url: '', message: 'hi' })).toBe(true);
+    const viaManager = await new ShareManager().register(t).share({ url: '', message: 'hi' });
+    expect(viaManager).toEqual({ dispatched: true, via: 'web-clipboard' });
+    expect(written).toEqual(['hi']);
+  });
+
+  test('declines a payload whose message and url are both empty', () => {
+    const t = createWebClipboardTransport(recordingClipboard().nav);
+    expect(t.canShare({ url: '', message: '' })).toBe(false);
+    expect(t.canShare({ url: '' })).toBe(false);
+  });
+
   test('share() with neither message nor url writes nothing and reports undispatched', async () => {
     const { nav, written } = recordingClipboard();
     const t = createWebClipboardTransport(nav);
@@ -283,6 +298,39 @@ describe('createNativeShareTransport', () => {
     await t.share({ message: 'm' });
     expect(received).toEqual([{ title: 't', message: 'm', url: 'https://f' }, { message: 'm' }]);
     expect('url' in (received[1] as NativeContent)).toBe(false);
+  });
+
+  test('a module that resolves with nothing, as react-native-web does, reports dispatched', async () => {
+    // react-native-web's Share.share returns navigator.share()'s promise: undefined once shared,
+    // a rejection on cancel. An app passes it typed as RN's Share, hence the cast.
+    const rnwShare = { share: async () => undefined } as unknown as NativeShareLike;
+    const t = createNativeShareTransport(rnwShare);
+    expect(await t.share({ message: 'hi' })).toEqual({ dispatched: true, via: 'native' });
+  });
+
+  test('a result without an action still reports undispatched', async () => {
+    const t = createNativeShareTransport({
+      async share() {
+        return {};
+      },
+    });
+    expect((await t.share({ message: 'hi' })).dispatched).toBe(false);
+  });
+
+  test('canShare needs a message, a url or a screenshot, as RN Share does', () => {
+    const { t } = recordingNative();
+    expect(t.canShare({ title: 'x' })).toBe(false);
+    expect(t.canShare({})).toBe(false);
+    expect(t.canShare({ title: 'x', message: 'm' })).toBe(true);
+    expect(t.canShare({ url: 'https://f' })).toBe(true);
+    expect(t.canShare({ screenshot: pngShot })).toBe(true);
+  });
+
+  test('the manager does not hand a title-only payload to the native transport', async () => {
+    const { received, t } = recordingNative();
+    const res = await new ShareManager().register(t).share({ title: 'x' });
+    expect(res).toEqual({ dispatched: false, via: 'noop' });
+    expect(received).toEqual([]);
   });
 
   test('a screenshot-only payload satisfies RN Share\'s "URL or message" invariant', async () => {

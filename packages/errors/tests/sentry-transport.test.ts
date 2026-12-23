@@ -208,6 +208,41 @@ describe('createSentryTransport', () => {
       expect(capturedErr.stack).toBe(payload.stack as string);
     });
 
+    test('reports started before the SDK has loaded share one init', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/12' });
+
+      // What `setTransport` does when it drains buffered boot errors: every
+      // report starts before the first import has resolved.
+      const reports = [1, 2, 3, 4, 5].map((n) =>
+        t.report(createCrashPayload(new Error(`boot ${n}`))),
+      );
+      await Promise.all(reports);
+
+      expect(initCalls.length).toBe(1);
+      expect(captured.map((c) => (c.err as Error).message)).toStrictEqual([
+        'boot 1',
+        'boot 2',
+        'boot 3',
+        'boot 4',
+        'boot 5',
+      ]);
+
+      await t.close?.();
+      expect(closeCalls).toBe(1);
+    });
+
+    test('close while several first reports wait on the import: no init, nothing sent', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/13' });
+
+      const reports = [1, 2, 3].map((n) => t.report(createCrashPayload(new Error(`boot ${n}`))));
+      await t.close?.();
+      await Promise.all(reports);
+
+      expect(initCalls.length).toBe(0);
+      expect(captured.length).toBe(0);
+      expect(closeCalls).toBe(0);
+    });
+
     test('integrations hook receives kept + defaults and its return reaches init', async () => {
       const hookCalls: Array<{ kept: FakeIntegration[]; defaults: FakeIntegration[] }> = [];
       const t = createSentryTransport({

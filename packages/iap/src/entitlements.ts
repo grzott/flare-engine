@@ -33,7 +33,15 @@ export interface EntitlementStore {
   revoke(key: EntitlementKey): void;
   /** Current entitlement set as a new sorted array. */
   snapshot(): readonly EntitlementKey[];
-  /** Call `provider.restore()` and grant everything it returns. */
+  /**
+   * Call `provider.restore()` and grant everything it returns.
+   *
+   * This is the call a "Restore purchases" button makes, so at launch it does whatever the
+   * provider's `restore()` does. With `@flare-engine/iap-revenuecat` that is
+   * `Purchases.restorePurchases()`, which RevenueCat says to call only from a user action: it can
+   * show the store's sign-in prompt and can move purchases between app user ids. Call it at
+   * launch only with a provider whose `restore()` is safe there.
+   */
   restoreOnBoot(provider: IAPProvider): Promise<void>;
   /**
    * Subscribe to `provider.onTransaction` — auto-grants as purchases stream
@@ -61,7 +69,7 @@ export function createEntitlementStore(
     let changed = false;
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      if (k && !granted.has(k)) {
+      if (k !== undefined && !granted.has(k)) {
         granted.add(k);
         changed = true;
       }

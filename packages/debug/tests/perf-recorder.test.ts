@@ -162,6 +162,70 @@ describe('createPerfRecorder — section bucketing', () => {
     const report = rec.flush();
     expect(report.sections.length).toBe(0);
   });
+
+  test('endSection after a reset() inside the section records nothing', () => {
+    const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
+    // A clock far from 0, as in a process that has been running for a while.
+    let clock = 600_000;
+    const spy = spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      rec.beginSection('update');
+      clock += 2;
+      rec.reset();
+      clock += 2;
+      rec.endSection('update');
+      expect(rec.flush().sections.find((x) => x.name === 'update')?.count).toBe(0);
+
+      for (const ms of [1, 2, 3]) {
+        rec.beginSection('update');
+        clock += ms;
+        rec.endSection('update');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    const s = rec.flush().sections.find((x) => x.name === 'update');
+    expect(s?.count).toBe(3);
+    expect(s?.min).toBeCloseTo(1, 5);
+    expect(s?.max).toBeCloseTo(3, 5);
+    expect(s?.mean).toBeCloseTo(2, 5);
+  });
+
+  test('a second endSection with no beginSection in between records nothing', () => {
+    const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
+    let clock = 1000;
+    const spy = spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      rec.beginSection('render');
+      clock += 4;
+      rec.endSection('render');
+      clock += 50;
+      rec.endSection('render');
+    } finally {
+      spy.mockRestore();
+    }
+    const s = rec.flush().sections.find((x) => x.name === 'render');
+    expect(s?.count).toBe(1);
+    expect(s?.max).toBeCloseTo(4, 5);
+  });
+
+  test('a second beginSection restarts the section from the later time', () => {
+    const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
+    let clock = 1000;
+    const spy = spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      rec.beginSection('render');
+      clock += 30;
+      rec.beginSection('render');
+      clock += 5;
+      rec.endSection('render');
+    } finally {
+      spy.mockRestore();
+    }
+    const s = rec.flush().sections.find((x) => x.name === 'render');
+    expect(s?.count).toBe(1);
+    expect(s?.max).toBeCloseTo(5, 5);
+  });
 });
 
 describe('createPerfRecorder — counter tracking', () => {

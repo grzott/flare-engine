@@ -21,14 +21,19 @@ declare const source: CaptureSource;
 const shot = await captureScreenshotAsync(source, { format: 'png' });
 
 const share = new ShareManager()
-  .register(createNativeShareTransport(Share))
   .register(createWebShareTransport(navigator, File))
-  .register(createWebClipboardTransport(navigator));
+  .register(createWebClipboardTransport(navigator))
+  .register(createNativeShareTransport(Share));
 
 if (shot) {
   await share.share({ message: 'New high score! https://example.com', screenshot: shot });
 }
 ```
+
+Register the web transports before the RN one. In a browser they take the payload. On iOS and
+Android there is no `navigator.share` and no `navigator.clipboard`, so both decline and the payload
+reaches RN `Share`. The RN transport accepts every payload that has a `message`, a `url` or a
+`screenshot`, so a transport registered after it is chosen only for a payload with none of them.
 
 Platform notes:
 
@@ -38,7 +43,9 @@ Platform notes:
   when `url` is unset — an explicit `url` wins and no image is attached then. Android's RN `Share`
   forwards only `title` and `message`, so put a link in `message`; the image is not attached there,
   and a payload with a screenshot but no `message` opens an empty sheet that still reports
-  `dispatched: true`.
+  `dispatched: true`. It declines a payload with only a `title`, which RN `Share` throws on. On
+  react-native-web, RN `Share` calls `navigator.share`: the result is `dispatched: true` once
+  shared, and a cancelled share or a browser without `navigator.share` rejects.
 - `createWebClipboardTransport` copies `message` and `url` text only.
 - `createExpoShareTransport` shares the screenshot as an image file; see below.
 

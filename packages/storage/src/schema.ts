@@ -49,14 +49,32 @@ function checkBoolean(input: unknown, path: string): ParseResult<boolean> {
   return { ok: true, value: input };
 }
 
-interface InternalSchema<T> extends Schema<T> {
-  _check: (input: unknown, path: string) => ParseResult<T>;
+type Check<T> = (input: unknown, path: string) => ParseResult<T>;
+
+/**
+ * The path-aware check of each schema built by `s`. Kept beside the schema, not
+ * on it: a property would be carried into `{ ...s.number(), safeParse }`, and
+ * the combinators would then run the copied check in place of that `safeParse`.
+ */
+const checks = new WeakMap<Schema<unknown>, Check<unknown>>();
+
+function wrap<T>(check: Check<T>): Schema<T> {
+  const schema = makeSchema<T>((input) => check(input, ''));
+  checks.set(schema, check);
+  return schema;
 }
 
-function wrap<T>(check: (input: unknown, path: string) => ParseResult<T>): InternalSchema<T> {
-  const s = makeSchema<T>((input) => check(input, '')) as InternalSchema<T>;
-  s._check = check;
-  return s;
+/**
+ * The path-aware check of a schema built by `s`, or one made from the public
+ * `safeParse` of any other `Schema`, whose error is then put under the path.
+ */
+function checkOf<T>(schema: Schema<T>): Check<T> {
+  const own = checks.get(schema) as Check<T> | undefined;
+  if (own !== undefined) return own;
+  return (input, path) => {
+    const r = schema.safeParse(input);
+    return r.ok ? r : err(path, r.error);
+  };
 }
 
 export const s = {
@@ -76,14 +94,14 @@ export const s = {
     });
   },
   optional<T>(inner: Schema<T>): Schema<T | undefined> {
-    const ic = (inner as InternalSchema<T>)._check;
+    const ic = checkOf(inner);
     return wrap<T | undefined>((input, path) => {
       if (input === undefined) return { ok: true, value: undefined };
       return ic(input, path);
     });
   },
   array<T>(item: Schema<T>): Schema<T[]> {
-    const ic = (item as InternalSchema<T>)._check;
+    const ic = checkOf(item);
     return wrap((input, path) => {
       if (!Array.isArray(input)) return err(path, `expected array, got ${typeof input}`);
       const out: T[] = [];
@@ -98,16 +116,19 @@ export const s = {
   object<Shape extends Record<string, Schema<unknown>>>(
     shape: Shape,
   ): Schema<{ [K in keyof Shape]: Infer<Shape[K]> }> {
-    const entries = Object.entries(shape) as [string, InternalSchema<unknown>][];
+    const entries = Object.entries(shape).map(([key, child]): [string, Check<unknown>] => [
+      key,
+      checkOf(child),
+    ]);
     return wrap((input, path) => {
       if (input === null || typeof input !== 'object' || Array.isArray(input))
         return err(path, `expected object, got ${Array.isArray(input) ? 'array' : typeof input}`);
       const record = input as Record<string, unknown>;
       const out: Record<string, unknown> = {};
       for (let i = 0; i < entries.length; i++) {
-        const [key, child] = entries[i]!;
+        const [key, check] = entries[i]!;
         const childPath = path === '' ? key : `${path}.${key}`;
-        const r = child._check(record[key], childPath);
+        const r = check(record[key], childPath);
         if (!r.ok) return r;
         out[key] = r.value;
       }
@@ -115,7 +136,7 @@ export const s = {
     });
   },
   union<T extends Schema<unknown>[]>(...options: T): Schema<Infer<T[number]>> {
-    const checks = options.map((o) => (o as InternalSchema<unknown>)._check);
+    const checks = options.map((o) => checkOf(o));
     return wrap((input, path) => {
       for (let i = 0; i < checks.length; i++) {
         const r = checks[i]!(input, path);

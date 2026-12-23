@@ -40,7 +40,7 @@ function mapProduct(p: RevenueCatStoreProduct): Product {
     title: p.title,
     description: p.description,
     priceDisplay: p.priceString,
-    priceMicros: p.price * 1e6,
+    priceMicros: Math.round(p.price * 1e6),
     currency: p.currencyCode,
     type: mapProductType(p.productCategory, p.productType),
   };
@@ -91,6 +91,7 @@ function findPurchaseTx(
 export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider {
   // Per-instance cache so multiple providers are independent (and tests are isolated).
   let sdkCache: RevenueCatPurchasesModule | null = null;
+  let lookUpBothCategories = false;
   // Memoize the whole configure sequence, not a post-await boolean: a boolean flips
   // only after two awaits, so concurrent first callers (e.g. Promise.all([getProducts,
   // restore])) all pass the guard and double-call Purchases.configure (which RevenueCat
@@ -113,6 +114,8 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
         // react-native is also lazy-loaded so this module never hard-loads on web.
         const rn = await import('react-native');
         const apiKey = rn.Platform.OS === 'ios' ? config.apiKeyIos : config.apiKeyAndroid;
+        // iOS ignores the type, so a second lookup there would only repeat the first.
+        lookUpBothCategories = rn.Platform.OS === 'android' && config.productCategory === undefined;
         Purchases.configure({ apiKey, appUserID: config.appUserId ?? null });
         return Purchases;
       })();
@@ -130,11 +133,39 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
     }
   }
 
+  // The SDK's `getProducts` defaults its type to SUBSCRIPTION, and the Android bridge asks Play
+  // for one product type per call, so a one-time product is listed only under NON_SUBSCRIPTION.
+  // Subscriptions are looked up first, as the SDK default always did; `subscriptionsSuffice`
+  // stops there when that lookup lists anything, which is enough to find one product. A catalog
+  // of subscriptions needed no second lookup before, so when that one rejects, the subscriptions
+  // already listed are kept and the error goes to `onError`; with nothing to keep it is thrown.
+  async function lookUpProducts(
+    Purchases: RevenueCatPurchasesModule,
+    ids: string[],
+    subscriptionsSuffice: boolean,
+  ): Promise<RevenueCatStoreProduct[]> {
+    if (!lookUpBothCategories) return Purchases.getProducts(ids, config.productCategory);
+    const subscriptions = await Purchases.getProducts(ids, 'SUBSCRIPTION');
+    if (subscriptionsSuffice && subscriptions.length > 0) return subscriptions;
+    let oneTime: RevenueCatStoreProduct[];
+    try {
+      oneTime = await Purchases.getProducts(ids, 'NON_SUBSCRIPTION');
+    } catch (err) {
+      if (subscriptions.length === 0) throw err;
+      config.onError?.(err);
+      return subscriptions;
+    }
+    // A module that ignores the type lists the same products twice.
+    return subscriptions.concat(
+      oneTime.filter((p) => !subscriptions.some((s) => s.identifier === p.identifier)),
+    );
+  }
+
   return {
     async getProducts(ids: readonly ProductId[]): Promise<readonly Product[]> {
       try {
         const Purchases = await ensureConfigured();
-        const raw = await Purchases.getProducts([...ids], config.productCategory);
+        const raw = await lookUpProducts(Purchases, [...ids], false);
         return raw.map(mapProduct);
       } catch (err) {
         config.onError?.(err);
@@ -146,7 +177,7 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
       // No-throw contract: all paths return PurchaseResult rather than throw.
       try {
         const Purchases = await ensureConfigured();
-        const products = await Purchases.getProducts([id], config.productCategory);
+        const products = await lookUpProducts(Purchases, [id], true);
         const product = products[0];
         if (!product) {
           return { status: 'failed', error: new Error(`Product not found: ${id}`) };

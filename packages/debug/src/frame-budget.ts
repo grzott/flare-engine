@@ -2,9 +2,18 @@ export type FrameBudgetLimits = Record<string, number>;
 export type FrameBudgetSnapshot = Record<string, number>;
 
 export type FrameBudgetHandle = {
+  /**
+   * Record one frame. Pass the raw frame time in seconds (`clock.rawDt`), not
+   * the scaled `dt` a `GameLoop` hands its update listeners: the scaled value
+   * is 0 while the game is paused and is multiplied by the timescale otherwise,
+   * so the average would read as a frame rate the display never had. A window
+   * whose times do not add up to a positive number (every dt 0, or a NaN among
+   * them) measured nothing and does not fire the watchdog.
+   */
   recordFrame(dtSec: number): void;
   recordCounters(snapshot: FrameBudgetSnapshot): void;
   getSnapshot(): Readonly<FrameBudgetSnapshot>;
+  /** Average fps over the ring. 0 until the ring is full, and while it holds no time. */
   getAvgFps(): number;
   resetFpsRing(): void;
 };
@@ -51,7 +60,8 @@ export function createFrameBudget(opts: FrameBudgetOpts): FrameBudgetHandle {
       }
     }
 
-    if (filled === ringSize && !watchdogFired) {
+    // `sum > 0`: a window that measured no time (all zero dt, or a NaN) is not a low frame rate.
+    if (filled === ringSize && !watchdogFired && sum > 0) {
       if (getAvgFps() < fpsThreshold) {
         watchdogFired = true;
         onWatchdog?.();

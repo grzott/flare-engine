@@ -136,6 +136,16 @@ describe('EntitlementStore', () => {
     expect(store.snapshot()).toEqual([]);
   });
 
+  test('grantProduct grants an empty-string key, as grant() does', () => {
+    const store = createEntitlementStore(createProductCatalog([{ productId: 'p', grants: [''] }]));
+    let changes = 0;
+    store.onChange.add(() => changes++);
+    store.grantProduct('p');
+    expect(store.isEntitled('')).toBe(true);
+    expect(changes).toBe(1);
+    expect(store.snapshot()).toEqual(['']);
+  });
+
   test('initial seeds entitlements', () => {
     const store = createEntitlementStore(catalog, { initial: ['saved_key'] });
     expect(store.isEntitled('saved_key')).toBe(true);

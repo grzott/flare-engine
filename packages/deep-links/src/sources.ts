@@ -20,7 +20,9 @@ export function createMemorySource(initialUrl: string | null = null): DeepLinkSo
       return () => listeners.delete(handler);
     },
     push(url: string) {
-      for (const l of listeners) l(url);
+      // Snapshot, as in createWebSource: a handler that subscribes during the push, such as a
+      // manager restarted from onMatch, must not receive that push.
+      for (const l of [...listeners]) l(url);
     },
   };
 }

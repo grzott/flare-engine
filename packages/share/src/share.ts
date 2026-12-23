@@ -92,7 +92,7 @@ export function createWebClipboardTransport(nav: WebNavigatorLike): ShareTranspo
   return {
     name: 'web-clipboard',
     canShare(payload) {
-      return Boolean(nav.clipboard && (payload.url ?? payload.message));
+      return Boolean(nav.clipboard && (payload.url || payload.message));
     },
     async share(payload) {
       if (!nav.clipboard) return { dispatched: false, via: 'web-clipboard' };
@@ -121,12 +121,21 @@ export interface ExpoSharingLike {
  * `url` takes precedence and no image is attached then. Android's RN `Share` forwards only
  * `title` and `message`, so there neither `url` nor the screenshot reaches the sheet: a payload
  * with a screenshot and no `message` opens an empty sheet and still reports `dispatched: true`.
+ *
+ * `canShare` is true for a payload with a `message`, a `url` or a `screenshot`: RN's `Share`
+ * throws when it gets neither a message nor a URL, so a payload with only a `title` is declined.
+ * On react-native-web, `Share.share` resolves with nothing once shared and rejects on cancel;
+ * a missing result is reported as `dispatched: true`.
  */
 export function createNativeShareTransport(rnShare: NativeShareLike): ShareTransport {
   return {
     name: 'native',
-    canShare() {
-      return true;
+    canShare(payload) {
+      return (
+        payload.message !== undefined ||
+        payload.url !== undefined ||
+        payload.screenshot !== undefined
+      );
     },
     async share(payload) {
       const content: { title?: string; message?: string; url?: string } = {};
@@ -137,10 +146,12 @@ export function createNativeShareTransport(rnShare: NativeShareLike): ShareTrans
         const { format, base64 } = payload.screenshot;
         content.url = `data:image/${format};base64,${base64}`;
       }
-      const res = await rnShare.share(content);
+      // react-native-web's Share returns navigator.share()'s promise, which resolves undefined
+      // once shared, whatever RN's typings say.
+      const res: { action?: string } | null | undefined = await rnShare.share(content);
       // RN Share resolves to Share.sharedAction ('sharedAction') or
       // Share.dismissedAction ('dismissedAction') — never a bare 'dismissed'.
-      return { dispatched: res.action === 'sharedAction', via: 'native' };
+      return { dispatched: res == null || res.action === 'sharedAction', via: 'native' };
     },
   };
 }

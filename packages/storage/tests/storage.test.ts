@@ -44,6 +44,46 @@ describe('createStorage — slots', () => {
     ).rejects.toThrow('hp: expected number, got string');
   });
 
+  test('saveSlot refuses an undefined array element, which JSON would store as null', async () => {
+    const { adapter, setKeys } = recordingAdapter();
+    const storage = createStorage({
+      adapter,
+      schema: s.object({ equipped: s.array(s.optional(s.string())) }),
+      version: 1,
+    });
+    await expect(
+      storage.saveSlot('auto', { equipped: ['sword', undefined, 'shield'] }),
+    ).rejects.toThrow(
+      'slot "auto" would not load back once written as JSON: equipped[1]: expected string, got object',
+    );
+    expect(setKeys).toEqual([]);
+
+    await storage.saveSlot('auto', { equipped: ['sword', 'shield'] });
+    expect(await storage.loadSlot('auto')).toEqual({ equipped: ['sword', 'shield'] });
+  });
+
+  test('saveSlot refuses a top-level undefined, which JSON would drop from the envelope', async () => {
+    const { adapter, setKeys } = recordingAdapter();
+    const storage = createStorage({ adapter, schema: s.optional(s.string()), version: 1 });
+    await expect(storage.saveSlot('auto', undefined)).rejects.toThrow(
+      'slot "auto" would not load back once written as JSON: the data is dropped',
+    );
+    expect(setKeys).toEqual([]);
+
+    await storage.saveSlot('auto', 'kept');
+    expect(await storage.loadSlot('auto')).toBe('kept');
+  });
+
+  test('saveSlot keeps accepting an undefined object field, which loads back as absent', async () => {
+    const storage = createStorage({
+      adapter: createMemoryAdapter(),
+      schema: s.object({ name: s.string(), nickname: s.optional(s.string()) }),
+      version: 1,
+    });
+    await storage.saveSlot('auto', { name: 'hero', nickname: undefined });
+    expect(await storage.loadSlot('auto')).toEqual({ name: 'hero', nickname: undefined });
+  });
+
   test('loadSlot returns null for missing slot', async () => {
     const storage = makeStorage();
     expect(await storage.loadSlot('none')).toBeNull();
@@ -192,13 +232,60 @@ describe('createStorage — JSON import/export', () => {
     expect(await storage.loadSlot('keep')).toEqual({ name: 'survivor', hp: 42 });
   });
 
-  test('importJSON clears existing data first', async () => {
+  test('importJSON with no entries leaves the storage empty', async () => {
     const storage = makeStorage();
     await storage.saveSlot('old', { name: 'old', hp: 1 });
 
     const fresh = JSON.stringify({ version: 1, entries: {} });
     await storage.importJSON(fresh);
     expect(await storage.listSlots()).toEqual([]);
+  });
+
+  test('importJSON removes a stored key the payload does not have and keeps one it has', async () => {
+    const storage = makeStorage();
+    await storage.saveSlot('old', { name: 'old', hp: 1 });
+    await storage.saveSlot('both', { name: 'before', hp: 1 });
+    await storage.set('meta', 'stale');
+
+    const backup = makeStorage();
+    await backup.saveSlot('both', { name: 'after', hp: 2 });
+    await backup.saveSlot('new', { name: 'new', hp: 3 });
+    await storage.importJSON(await backup.exportJSON());
+
+    expect((await storage.listSlots()).sort()).toEqual(['both', 'new']);
+    expect(await storage.loadSlot('both')).toEqual({ name: 'after', hp: 2 });
+    expect(await storage.loadSlot('new')).toEqual({ name: 'new', hp: 3 });
+    expect(await storage.get('meta')).toBeNull();
+  });
+
+  test('importJSON deletes nothing when a write fails part-way', async () => {
+    const inner = createMemoryAdapter();
+    let failOn: string | null = null;
+    const adapter = {
+      ...inner,
+      set(key: string, value: string) {
+        if (key === failOn) return Promise.reject(new Error('disk full'));
+        return inner.set(key, value);
+      },
+    };
+    const storage = makeStorage({ adapter });
+    await storage.saveSlot('one', { name: 'A', hp: 1 });
+    await storage.saveSlot('two', { name: 'B', hp: 2 });
+
+    const backup = makeStorage();
+    await backup.saveSlot('a', { name: 'X', hp: 8 });
+    await backup.saveSlot('b', { name: 'Y', hp: 9 });
+    const json = await backup.exportJSON();
+
+    failOn = 'slot:b';
+    await expect(storage.importJSON(json)).rejects.toThrow('disk full');
+    expect(await storage.loadSlot('one')).toEqual({ name: 'A', hp: 1 });
+    expect(await storage.loadSlot('two')).toEqual({ name: 'B', hp: 2 });
+    expect((await storage.listSlots()).sort()).toEqual(['a', 'one', 'two']);
+
+    failOn = null;
+    await storage.importJSON(json);
+    expect((await storage.listSlots()).sort()).toEqual(['a', 'b']);
   });
 
   test('importJSON rejects malformed payload', async () => {

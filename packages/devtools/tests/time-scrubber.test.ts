@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { GameLoop } from '@flare-engine/core';
 import { createSnapshotRingBuffer } from '../src/ring-buffer.js';
-import { TimeScrubber } from '../src/time-scrubber.js';
+import {
+  dropEndedPause,
+  handOverOwnedPause,
+  releaseOwnedPause,
+  TimeScrubber,
+} from '../src/time-scrubber.js';
 
 describe('TimeScrubber', () => {
   test('pause / resume toggle clock timescale', () => {
@@ -184,5 +189,227 @@ describe('TimeScrubber', () => {
     expect(loop.clock.timescale).toBe(0);
     scrub.resume();
     expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('resume while the loop is running leaves the live timescale alone', () => {
+    const loop = new GameLoop();
+    const buffer = createSnapshotRingBuffer(4, () => 1);
+    const scrub = new TimeScrubber({ loop, buffer });
+    scrub.pause();
+    scrub.resume(); // saved speed is now 1
+
+    loop.clock.timescale = 0.3; // the game enters slow motion on its own
+    scrub.step();
+    scrub.resume();
+
+    expect(loop.clock.timescale).toBe(0.3);
+    // The rest of resume() still applies.
+    expect(scrub.consumeStep()).toBe(false);
+  });
+
+  test('resume on a never-paused scrubber does not force a running loop to 1', () => {
+    const loop = new GameLoop();
+    const buffer = createSnapshotRingBuffer(4, () => 1);
+    const scrub = new TimeScrubber({ loop, buffer });
+    loop.clock.timescale = 2;
+
+    scrub.resume();
+
+    expect(loop.clock.timescale).toBe(2);
+  });
+
+  test('resume still unpauses a loop the scrubber did not pause, at the saved speed', () => {
+    const loop = new GameLoop();
+    const buffer = createSnapshotRingBuffer(4, () => 1);
+    const scrub = new TimeScrubber({ loop, buffer });
+    loop.clock.timescale = 0;
+
+    scrub.resume();
+
+    expect(loop.clock.timescale).toBe(1);
+  });
+});
+
+describe('releaseOwnedPause', () => {
+  function mount() {
+    const loop = new GameLoop();
+    const buffer = createSnapshotRingBuffer<number>(4, () => 1);
+    buffer.capture();
+    buffer.capture();
+    return { loop, scrub: new TimeScrubber<number>({ loop, buffer }) };
+  }
+
+  test("resumes a pause the scrubber's pause() made, at the pre-pause speed", () => {
+    const { loop, scrub } = mount();
+    loop.clock.timescale = 0.5;
+    scrub.pause();
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('resumes a pause made by rewind() and clears the scrub state', () => {
+    const { loop, scrub } = mount();
+    scrub.rewind(1);
+    expect(scrub.scrubbing).toBe(true);
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(1);
+    expect(scrub.scrubbing).toBe(false);
+  });
+
+  test('leaves a pause the game made itself', () => {
+    const { loop, scrub } = mount();
+    loop.clock.timescale = 0;
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('leaves a game pause that pause() was called on top of', () => {
+    const { loop, scrub } = mount();
+    loop.clock.timescale = 0;
+    scrub.pause();
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('does nothing once resume() has ended the pause', () => {
+    const { loop, scrub } = mount();
+    scrub.pause();
+    scrub.resume();
+    loop.clock.timescale = 0; // the game pauses later, on its own
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('leaves the loop alone when the game already restarted it', () => {
+    const { loop, scrub } = mount();
+    scrub.pause();
+    loop.clock.timescale = 0.25;
+
+    releaseOwnedPause(scrub);
+    expect(loop.clock.timescale).toBe(0.25);
+
+    // The ownership is spent: a later game pause is not undone either.
+    loop.clock.timescale = 0;
+    releaseOwnedPause(scrub);
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('is safe to call twice', () => {
+    const { loop, scrub } = mount();
+    scrub.pause();
+
+    releaseOwnedPause(scrub);
+    loop.clock.timescale = 0;
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+});
+
+describe('dropEndedPause', () => {
+  function mount() {
+    const loop = new GameLoop();
+    const buffer = createSnapshotRingBuffer<number>(4, () => 1);
+    return { loop, scrub: new TimeScrubber<number>({ loop, buffer }) };
+  }
+
+  test('while the loop is still paused the scrubber keeps its pause', () => {
+    const { loop, scrub } = mount();
+    loop.clock.timescale = 0.5;
+    scrub.pause();
+
+    dropEndedPause(scrub);
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('once the game has restarted the loop, a later game pause is not released', () => {
+    const { loop, scrub } = mount();
+    scrub.pause();
+    loop.clock.timescale = 1;
+    dropEndedPause(scrub);
+    loop.clock.timescale = 0;
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test("a new pause() after that is the scrubber's own again", () => {
+    const { loop, scrub } = mount();
+    scrub.pause();
+    loop.clock.timescale = 0.25;
+    dropEndedPause(scrub);
+    scrub.pause();
+
+    releaseOwnedPause(scrub);
+
+    expect(loop.clock.timescale).toBe(0.25);
+  });
+});
+
+describe('handOverOwnedPause', () => {
+  function mount() {
+    const loop = new GameLoop();
+    const make = () =>
+      new TimeScrubber<number>({ loop, buffer: createSnapshotRingBuffer<number>(4, () => 1) });
+    return { loop, from: make(), to: make() };
+  }
+
+  test('the loop stays paused and the new scrubber resumes at the saved speed', () => {
+    const { loop, from, to } = mount();
+    loop.clock.timescale = 0.5;
+    from.pause();
+
+    handOverOwnedPause(from, to);
+
+    expect(loop.clock.timescale).toBe(0);
+    to.resume();
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('the pause now belongs to the new scrubber, not to the old one', () => {
+    const { loop, from, to } = mount();
+    loop.clock.timescale = 0.5;
+    from.pause();
+    handOverOwnedPause(from, to);
+
+    releaseOwnedPause(from);
+    expect(loop.clock.timescale).toBe(0);
+
+    releaseOwnedPause(to);
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('a pause the game made is not handed over', () => {
+    const { loop, from, to } = mount();
+    loop.clock.timescale = 0;
+    from.pause();
+
+    handOverOwnedPause(from, to);
+    releaseOwnedPause(to);
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('a running loop is left running', () => {
+    const { loop, from, to } = mount();
+    from.pause();
+    loop.clock.timescale = 0.25;
+
+    handOverOwnedPause(from, to);
+
+    expect(loop.clock.timescale).toBe(0.25);
   });
 });

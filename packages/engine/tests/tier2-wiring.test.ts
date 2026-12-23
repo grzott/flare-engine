@@ -272,4 +272,106 @@ describe('createTier2Wiring', () => {
       expect(achievementUnlocks).toEqual([]);
     });
   });
+
+  describe('a provider call that rejects is reported, not left as an unhandled rejection', () => {
+    /** Emit through a wiring whose providers reject, and collect what reaches each sink. */
+    async function emitWithRejectingProviders(
+      rule: Tier2Rule,
+      zone: string,
+    ): Promise<{ unhandled: unknown[]; reported: unknown[][] }> {
+      const unhandled: unknown[] = [];
+      const reported: unknown[][] = [];
+      const onUnhandled = (reason: unknown): void => {
+        unhandled.push(reason);
+      };
+      const consoleError = console.error;
+      console.error = (...args: unknown[]): void => {
+        reported.push(args);
+      };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const emitter = new EventEmitter<Events>();
+        createTier2Wiring({
+          events: emitter,
+          providers: {
+            analytics: { track: (event) => Promise.reject(new Error(`track ${event}`)) },
+            leaderboards: { submitScore: (id) => Promise.reject(new Error(`submit ${id}`)) },
+            achievements: { unlock: (id) => Promise.reject(new Error(`unlock ${id}`)) },
+          },
+          rules: [rule],
+        });
+        emitter.emit('zone-complete', zone, 1);
+        // Unhandled rejections are raised after the microtask queue drains.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+        console.error = consoleError;
+      }
+      return { unhandled, reported };
+    }
+
+    function reportedErrors(reported: unknown[][]): string[] {
+      return reported.map((args) => {
+        const error = args.find((arg) => arg instanceof Error);
+        return error instanceof Error ? error.message : 'no error passed';
+      });
+    }
+
+    test('analytics', async () => {
+      const { unhandled, reported } = await emitWithRejectingProviders(ANALYTICS_RULE, 'z1');
+
+      expect(unhandled).toEqual([]);
+      expect(reportedErrors(reported)).toEqual(['track zone_complete']);
+      expect(String(reported[0]?.[0])).toContain('analytics.track');
+    });
+
+    test('leaderboard', async () => {
+      const { unhandled, reported } = await emitWithRejectingProviders(LEADERBOARD_RULE, 'z1');
+
+      expect(unhandled).toEqual([]);
+      expect(reportedErrors(reported)).toEqual(['submit zone_z1_high_score']);
+      expect(String(reported[0]?.[0])).toContain('leaderboards.submitScore');
+    });
+
+    test('achievement, single id', async () => {
+      const { unhandled, reported } = await emitWithRejectingProviders(ACHIEVEMENT_RULE, 'z1');
+
+      expect(unhandled).toEqual([]);
+      expect(reportedErrors(reported)).toEqual(['unlock first_shard']);
+      expect(String(reported[0]?.[0])).toContain('achievements.unlock');
+    });
+
+    test('achievement, every id of an array', async () => {
+      const { unhandled, reported } = await emitWithRejectingProviders(ACHIEVEMENT_RULE, 'z8');
+
+      expect(unhandled).toEqual([]);
+      expect(reportedErrors(reported)).toEqual(['unlock all_shards', 'unlock complete']);
+    });
+  });
+
+  test('a provider that resolves or returns nothing reports no error', async () => {
+    const reported: unknown[][] = [];
+    const consoleError = console.error;
+    console.error = (...args: unknown[]): void => {
+      reported.push(args);
+    };
+    try {
+      const emitter = new EventEmitter<Events>();
+      createTier2Wiring({
+        events: emitter,
+        providers: {
+          analytics: { track: () => Promise.resolve() },
+          leaderboards: { submitScore: () => {} },
+          achievements: { unlock: () => Promise.resolve() },
+        },
+        rules: [ANALYTICS_RULE, LEADERBOARD_RULE, ACHIEVEMENT_RULE],
+      });
+      emitter.emit('zone-complete', 'z8', 1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      console.error = consoleError;
+    }
+
+    expect(reported).toEqual([]);
+  });
 });

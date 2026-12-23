@@ -8,7 +8,7 @@ React error boundary + structured crash payloads. `createCrashPayload(err, conte
 bun add @flare-engine/errors
 ```
 
-Optional peer deps: `react`, `@sentry/react-native` (only if you wire the Sentry transport).
+Peer dep: `react`. Optional peer dep: `@sentry/react-native` (only if you wire the Sentry transport).
 
 ## Usage
 
@@ -66,7 +66,10 @@ the allowlist is used.
 On consent revocation, close the transport. The Sentry transport awaits the SDK's `close()` once
 (only if it was ever loaded), and every later `report()` sends nothing; a second `close()` resolves
 without closing again. `composeTransports` forwards `close()` to each child that has one, so the
-chain from the first example shuts down in one call:
+chain from the first example shuts down in one call. From that call on the chain sends nothing, to
+any child: a later `report()` also skips a child with no `close` of its own, such as
+`createConsoleTransport` or `createClientTransport`, so the console line stops too. A second
+`close()` on the chain returns the same promise.
 
 ```ts
 import { composeTransports, createConsoleTransport, createSentryTransport } from '@flare-engine/errors';
@@ -87,13 +90,14 @@ noop a DSN-less `createSentryTransport` returns leave it undefined.
 
 `ErrorBoundary` only sees errors thrown during React's render phase. Most of a game's crashes are
 not there — they are in the update loop, in an asset load, in a promise nobody awaited.
-`installGlobalErrorCapture` routes those into the same transport chain.
+`installGlobalErrorCapture` routes those into the same transport chain: uncaught errors on both
+platforms, and unhandled promise rejections on web only (see the notes below).
 
 ```ts
 import { installGlobalErrorCapture, createConsoleTransport } from '@flare-engine/errors';
 
 // `globalThis` supplies `addEventListener` on web and `ErrorUtils` on React
-// Native, so one call covers both.
+// Native, so the same call installs on either.
 const capture = installGlobalErrorCapture(globalThis, {
   transport: createConsoleTransport(),
   context: { build: '1.2.3' },
@@ -118,11 +122,18 @@ const capture = installGlobalErrorCapture(globalThis);   // no transport yet
 capture.setTransport(createClientTransport(Sentry));     // buffered errors drain here
 ```
 
-Two things worth knowing:
+Three things worth knowing:
 
 - On React Native the previous `ErrorUtils` handler is **chained, not replaced** — that handler is
   what shows the red box in development and ends the process on a fatal, so it still runs.
-  `uninstall()` restores it.
+  `uninstall()` restores it. If another handler was set on `ErrorUtils` after this one,
+  `uninstall()` leaves that handler in place and this capture only forwards from then on.
+- On React Native an unhandled promise rejection is **not** captured. The capture hooks only
+  `ErrorUtils` there, and React Native (checked against 0.83) does not send rejections through the
+  `ErrorUtils` global handler: its own rejection tracker is enabled in development builds only and
+  does not call that handler. Unhandled rejections are captured on web, through the
+  `unhandledrejection` event. A rejection with no value (`reject()`) is reported as
+  `Promise rejected with undefined`.
 - `createSentryTransport` is native-only (it imports `@sentry/react-native`).
   `createClientTransport` is the web counterpart: you initialise a browser client and inject it, so
   this package depends on no reporter of its own.

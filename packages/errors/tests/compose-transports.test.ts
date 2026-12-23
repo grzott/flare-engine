@@ -184,4 +184,96 @@ describe('composeTransports', () => {
       log.mockRestore();
     }
   });
+
+  test('report() after close() reaches no child, closable or not', async () => {
+    const sent: string[] = [];
+    const plain: CrashTransport = {
+      report(payload) {
+        sent.push(`plain:${payload.message}`);
+      },
+    };
+    const closable: CrashTransport = {
+      report(payload) {
+        sent.push(`closable:${payload.message}`);
+      },
+      async close() {},
+    };
+
+    const t = composeTransports(plain, closable);
+    await t.report(createCrashPayload(new Error('before')));
+    await t.close?.();
+    await expect(t.report(createCrashPayload(new Error('after')))).resolves.toBeUndefined();
+
+    expect(sent).toEqual(['plain:before', 'closable:before']);
+  });
+
+  test('report() is silent from the moment close() is called, not from when it resolves', async () => {
+    const sent: string[] = [];
+    let releaseClose: () => void = () => {};
+    const slowClose: CrashTransport = {
+      report() {},
+      close: () =>
+        new Promise<void>((resolve) => {
+          releaseClose = resolve;
+        }),
+    };
+    const plain: CrashTransport = {
+      report(payload) {
+        sent.push(payload.message);
+      },
+    };
+
+    const t = composeTransports(slowClose, plain);
+    const closing = t.close?.();
+    await t.report(createCrashPayload(new Error('during close')));
+    releaseClose();
+    await closing;
+
+    expect(sent).toEqual([]);
+  });
+
+  test('a report in flight when close() is called stops before the next child', async () => {
+    const sent: string[] = [];
+    let releaseFirst: () => void = () => {};
+    const slow: CrashTransport = {
+      report: () =>
+        new Promise<void>((resolve) => {
+          sent.push('slow');
+          releaseFirst = resolve;
+        }),
+    };
+    const plain: CrashTransport = {
+      report() {
+        sent.push('plain');
+      },
+    };
+
+    const t = composeTransports(slow, plain);
+    const reporting = t.report(createCrashPayload(new Error('in flight')));
+    const closing = t.close?.();
+    releaseFirst();
+    await reporting;
+    await closing;
+
+    expect(sent).toEqual(['slow']);
+  });
+
+  test('a second close() returns the same promise and closes no child twice', async () => {
+    let closes = 0;
+    const closable: CrashTransport = {
+      report() {},
+      async close() {
+        closes++;
+      },
+    };
+
+    const t = composeTransports(closable);
+    const first = t.close?.();
+    const second = t.close?.();
+    expect(second).toBe(first);
+    await second;
+    await t.close?.();
+
+    expect(closes).toBe(1);
+  });
 });

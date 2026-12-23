@@ -2,7 +2,7 @@ import type { AnalyticsEvent, AnalyticsProps, AnalyticsProvider } from './provid
 
 /** Options for `createMemoryAnalytics`. */
 export interface MemoryAnalyticsOptions {
-  /** Ring-buffer capacity; clamped to >= 1. Defaults to 256. */
+  /** Ring-buffer capacity; clamped to >= 1. Defaults to 256, also for `NaN`. */
   capacity?: number;
   /** Timestamp source in unix ms. Defaults to `() => Date.now()`. */
   now?: () => number;
@@ -48,7 +48,10 @@ function screenEvent(name: string, timestamp: number, props?: AnalyticsProps): A
  * event is dropped. `flush` is a no-op.
  */
 export function createMemoryAnalytics(opts?: MemoryAnalyticsOptions): MemoryAnalytics {
-  const capacity = Math.max(1, opts?.capacity ?? 256);
+  const requested = opts?.capacity;
+  // Math.max(1, NaN) is NaN, and no length exceeds NaN: the buffer would never drop an event.
+  const capacity =
+    requested === undefined || Number.isNaN(requested) ? 256 : Math.max(1, requested);
   const now = opts?.now ?? ((): number => Date.now());
   let events: AnalyticsEvent[] = [];
 

@@ -14,7 +14,7 @@ export function createIndexedDbAdapter(dbName?: string, storeName?: string): Sto
 export function createMemoryAdapter(): StorageAdapter;
 
 // @public
-export function createMmkvAdapter(mmkv: MMKVLike): StorageAdapter;
+export function createMmkvAdapter(mmkv: MMKVLike | MMKVLikeV4): StorageAdapter;
 
 // @public
 export function createStorage<T, H = unknown>(options: StorageOptions<T, H>): Storage_2<T, H>;
@@ -63,6 +63,15 @@ export interface MMKVLike {
     delete(key: string): void;
     getAllKeys(): string[];
     getString(key: string): string | undefined;
+    set(key: string, value: string): void;
+}
+
+// @public
+export interface MMKVLikeV4 {
+    clearAll(): void;
+    getAllKeys(): string[];
+    getString(key: string): string | undefined;
+    remove(key: string): void;
     set(key: string, value: string): void;
 }
 

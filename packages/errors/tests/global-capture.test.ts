@@ -114,6 +114,40 @@ describe('installGlobalErrorCapture — web target', () => {
     expect(transport.seen[0]!.context.source).toBe('unhandledrejection');
   });
 
+  test('a rejection with no reason says so instead of reporting the event object', () => {
+    const target = fakeWebTarget();
+    const transport = recorder();
+    installGlobalErrorCapture(target, { transport });
+
+    target.fire('unhandledrejection', {
+      type: 'unhandledrejection',
+      isTrusted: true,
+      reason: undefined,
+    });
+    target.fire('unhandledrejection', { type: 'unhandledrejection', reason: null });
+
+    expect(transport.seen.map((p) => p.message)).toEqual([
+      'Promise rejected with undefined',
+      'Promise rejected with null',
+    ]);
+    expect(transport.seen.map((p) => p.context.source)).toEqual([
+      'unhandledrejection',
+      'unhandledrejection',
+    ]);
+  });
+
+  test('a falsy but present rejection reason is reported as that value', () => {
+    const target = fakeWebTarget();
+    const transport = recorder();
+    installGlobalErrorCapture(target, { transport });
+
+    target.fire('unhandledrejection', { reason: 0 });
+    target.fire('unhandledrejection', { reason: '' });
+    target.fire('unhandledrejection', { reason: false });
+
+    expect(transport.seen.map((p) => p.message)).toEqual(['0', '', 'false']);
+  });
+
   test('falls back to the event message when no error object is attached', () => {
     // Cross-origin script errors arrive with `error: null`.
     const target = fakeWebTarget();
@@ -227,6 +261,86 @@ describe('installGlobalErrorCapture — React Native target', () => {
     expect(transport.seen.length).toBe(0);
     expect(prior).toEqual([[err, true]]);
     expect(prior[0]?.[0]).toBe(err);
+  });
+
+  test('a thrown value no conversion can describe still reaches the previous handler', () => {
+    const prior: unknown[] = [];
+    const errorUtils = fakeErrorUtils((error) => prior.push(error));
+    const transport = recorder();
+    installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport });
+
+    const bare: Record<string, unknown> = Object.create(null);
+    bare.self = bare;
+    expect(() => errorUtils.throwFatal(bare)).not.toThrow();
+
+    expect(prior).toEqual([bare]);
+    expect(prior[0]).toBe(bare);
+    expect(transport.seen.map((p) => p.message)).toEqual(['[object Object]']);
+  });
+
+  test('a value that cannot be turned into a payload is logged, not rethrown, and still chains', () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const prior: unknown[] = [];
+      const errorUtils = fakeErrorUtils((error) => prior.push(error));
+      const web = fakeWebTarget();
+      const transport = recorder();
+      installGlobalErrorCapture({ ...web, ErrorUtils: errorUtils }, { transport });
+
+      // `instanceof` itself throws on a revoked proxy.
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      expect(() => errorUtils.throwFatal(proxy)).not.toThrow();
+      expect(() => web.fire('error', { error: proxy })).not.toThrow();
+      expect(() => web.fire('unhandledrejection', { reason: proxy })).not.toThrow();
+
+      expect(prior.length).toBe(1);
+      expect(prior[0]).toBe(proxy);
+      expect(transport.seen.length).toBe(0);
+      expect(log).toHaveBeenCalledTimes(3);
+      expect(log.mock.calls[0]?.[0]).toBe('[@flare-engine/errors] could not build a crash payload');
+      expect(log.mock.calls[0]?.[1]).toBeInstanceOf(TypeError);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test('uninstalling out of order leaves a handler installed later in the chain', () => {
+    const platform: unknown[] = [];
+    const errorUtils = fakeErrorUtils((error) => platform.push(error));
+    const first = recorder();
+    const second = recorder();
+    const a = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport: first });
+    const b = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport: second });
+    const handlerOfB = errorUtils.current;
+
+    a.uninstall();
+    expect(errorUtils.current).toBe(handlerOfB);
+
+    const err = new Error('after a.uninstall()');
+    errorUtils.throwFatal(err);
+    expect(first.seen.length).toBe(0);
+    expect(second.seen.map((p) => p.message)).toEqual(['after a.uninstall()']);
+    expect(platform).toEqual([err]);
+
+    b.uninstall();
+    const later = new Error('after both');
+    errorUtils.throwFatal(later);
+    expect(first.seen.length).toBe(0);
+    expect(second.seen.length).toBe(1);
+    expect(platform).toEqual([err, later]);
+  });
+
+  test('uninstalling in reverse order restores the original handler', () => {
+    const platform = (): void => {};
+    const errorUtils = fakeErrorUtils(platform);
+    const a = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport: recorder() });
+    const b = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport: recorder() });
+
+    b.uninstall();
+    a.uninstall();
+
+    expect(errorUtils.current).toBe(platform);
   });
 
   test('an ErrorUtils without getGlobalHandler still captures and detaches on uninstall', () => {

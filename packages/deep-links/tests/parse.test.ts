@@ -28,6 +28,18 @@ describe('parseUrl', () => {
     expect(p?.query.emoji).toBe('🚀');
   });
 
+  test('keeps a literal + in a path segment and decodes %2B', () => {
+    const p = parseUrl('myapp://lang/c++/a%2Bb/c%20d?q=a+b');
+    expect(p?.segments).toEqual(['lang', 'c++', 'a+b', 'c d']);
+    expect(p?.query).toEqual({ q: 'a b' });
+  });
+
+  test('a path segment or query value with a malformed escape is kept as written', () => {
+    const p = parseUrl('/a/%E0%A4%A/b+c?x=a+%E0%A4%A');
+    expect(p?.segments).toEqual(['a', '%E0%A4%A', 'b+c']);
+    expect(p?.query).toEqual({ x: 'a+%E0%A4%A' });
+  });
+
   test('strips fragment', () => {
     const p = parseUrl('/path?x=1#section');
     expect(p?.query).toEqual({ x: '1' });

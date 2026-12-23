@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ComponentDef } from '@flare-engine/ecs';
 import { defineComponent, World } from '@flare-engine/ecs';
 import { serializeScene, snapshotsEqual } from '../src/scene-snapshot.js';
+import { createTestWorld } from '../src/test-world.js';
 
 // Components are defined once at module scope.  Each test creates a fresh World,
 // so the WeakMap-based query memoization in serializeScene starts empty per test.
@@ -174,5 +175,169 @@ describe('snapshotsEqual', () => {
   test('accepts hand-built snapshots that match, null and nested arrays included', () => {
     const build = () => one({ Pos: null, Path: { pts: [1, [2, 3]] }, Tag: undefined });
     expect(snapshotsEqual(build(), build())).toBe(true);
+  });
+});
+
+describe('snapshotsEqual on values that refer to themselves', () => {
+  type Node = { value: number; self?: Node | null; kids: Node[] };
+  const Tree = defineComponent<Node>('Tree');
+
+  function cyclicWorld() {
+    const w = new World();
+    const e = w.spawn();
+    const live: Node = { value: 1, kids: [] };
+    live.self = live;
+    live.kids.push(live);
+    w.add(e, Tree, live);
+    return { w, live };
+  }
+
+  test('two snapshots of an unchanged world are equal', () => {
+    const { w } = cyclicWorld();
+    expect(snapshotsEqual(serializeScene(w, [Tree]), serializeScene(w, [Tree]))).toBe(true);
+  });
+
+  test('a change inside the cycle is still detected', () => {
+    const { w, live } = cyclicWorld();
+    const before = serializeScene(w, [Tree]);
+    live.value = 2;
+    expect(snapshotsEqual(before, serializeScene(w, [Tree]))).toBe(false);
+  });
+
+  test('a cycle does not equal a value that ends', () => {
+    const { w, live } = cyclicWorld();
+    const before = serializeScene(w, [Tree]);
+    live.self = { value: 1, self: null, kids: [] };
+    live.kids[0] = live.self;
+    const after = serializeScene(w, [Tree]);
+
+    expect(snapshotsEqual(before, after)).toBe(false);
+    expect(snapshotsEqual(after, before)).toBe(false);
+  });
+
+  test('a shared value on one side equals two equal values on the other', () => {
+    const shared = { n: 1 };
+    const one = (twins: unknown[]) => ({ entities: [{ id: 0, components: { Twins: twins } }] });
+    expect(snapshotsEqual(one([shared, shared]), one([{ n: 1 }, { n: 1 }]))).toBe(true);
+    expect(snapshotsEqual(one([shared, shared]), one([{ n: 1 }, { n: 2 }]))).toBe(false);
+  });
+});
+
+describe('serializeScene copies component data', () => {
+  test('a snapshot keeps its values when the same world mutates a component in place', () => {
+    const { world, loop, stepFrames } = createTestWorld();
+    const e = world.spawn();
+    world.add(e, Pos, { x: 0, y: 0 });
+    loop.onUpdate.add((dt) => {
+      const p = world.get(e, Pos);
+      if (p) p.x += 60 * dt;
+    });
+
+    const before = serializeScene(world, [Pos]);
+    stepFrames(60, 1 / 60);
+    const after = serializeScene(world, [Pos]);
+
+    expect(before.entities[0]?.components.Pos).toEqual({ x: 0, y: 0 });
+    expect(before.entities[0]?.components.Pos).not.toBe(world.get(e, Pos));
+    const moved = after.entities[0]?.components.Pos as { x: number } | undefined;
+    expect(moved?.x).toBeCloseTo(60, 6);
+    expect(snapshotsEqual(before, after)).toBe(false);
+  });
+
+  test('nested objects, arrays and typed arrays are copied', () => {
+    const Path = defineComponent<{ pts: { x: number }[]; weights: Float32Array }>('Path');
+    const w = new World();
+    const e = w.spawn();
+    const live = { pts: [{ x: 1 }, { x: 2 }], weights: new Float32Array([0.5, 0.25]) };
+    w.add(e, Path, live);
+
+    const before = serializeScene(w, [Path]);
+    live.pts[1]!.x = 9;
+    live.pts.push({ x: 3 });
+    live.weights[0] = 7;
+    const after = serializeScene(w, [Path]);
+
+    const kept = before.entities[0]?.components.Path as typeof live;
+    expect(kept.pts).toEqual([{ x: 1 }, { x: 2 }]);
+    expect(kept.weights).toBeInstanceOf(Float32Array);
+    expect(Array.from(kept.weights)).toEqual([0.5, 0.25]);
+    expect(snapshotsEqual(before, after)).toBe(false);
+  });
+
+  test('a typed array that is the whole component is copied', () => {
+    const Cells = defineComponent<Uint8Array>('Cells');
+    const w = new World();
+    const e = w.spawn();
+    const live = new Uint8Array([1, 2, 3]);
+    w.add(e, Cells, live);
+
+    const before = serializeScene(w, [Cells]);
+    live[2] = 9;
+
+    expect(Array.from(before.entities[0]?.components.Cells as Uint8Array)).toEqual([1, 2, 3]);
+    expect(snapshotsEqual(before, serializeScene(w, [Cells]))).toBe(false);
+  });
+
+  test('functions and class instances are kept by reference', () => {
+    class Rng {
+      seed = 1;
+    }
+    const Brain = defineComponent<{ think: () => number; rng: Rng; at: Date }>('Brain');
+    const w = new World();
+    const e = w.spawn();
+    const live = { think: () => 1, rng: new Rng(), at: new Date(0) };
+    w.add(e, Brain, live);
+
+    const kept = serializeScene(w, [Brain]).entities[0]?.components.Brain as typeof live;
+    expect(kept).not.toBe(live);
+    expect(kept.think).toBe(live.think);
+    expect(kept.rng).toBe(live.rng);
+    expect(kept.at).toBe(live.at);
+  });
+
+  test('a component that refers to itself is copied once and keeps its shape', () => {
+    type Node = { value: number; self?: Node; twins: { n: number }[] };
+    const Tree = defineComponent<Node>('Tree');
+    const w = new World();
+    const e = w.spawn();
+    const shared = { n: 1 };
+    const live: Node = { value: 1, twins: [shared, shared] };
+    live.self = live;
+    w.add(e, Tree, live);
+
+    const kept = serializeScene(w, [Tree]).entities[0]?.components.Tree as Node;
+    expect(kept).not.toBe(live);
+    expect(kept.self).toBe(kept);
+    expect(kept.twins[0]).not.toBe(shared);
+    expect(kept.twins[0]).toBe(kept.twins[1]);
+  });
+
+  test('a Buffer is copied, not viewed', () => {
+    const Blob = defineComponent<{ bytes: Uint8Array }>('Blob');
+    const w = new World();
+    const e = w.spawn();
+    const live = { bytes: Buffer.from([1, 2, 3]) };
+    w.add(e, Blob, live);
+
+    const before = serializeScene(w, [Blob]);
+    live.bytes[0] = 99;
+
+    const kept = before.entities[0]?.components.Blob as typeof live;
+    expect(Array.from(kept.bytes)).toEqual([1, 2, 3]);
+    expect(snapshotsEqual(before, serializeScene(w, [Blob]))).toBe(false);
+  });
+
+  test('a null-prototype component stays null-prototype', () => {
+    const Bag = defineComponent<Record<string, number>>('Bag');
+    const w = new World();
+    const e = w.spawn();
+    const live: Record<string, number> = Object.create(null);
+    live.gold = 3;
+    w.add(e, Bag, live);
+
+    const kept = serializeScene(w, [Bag]).entities[0]?.components.Bag as Record<string, number>;
+    expect(kept).not.toBe(live);
+    expect(Object.getPrototypeOf(kept)).toBeNull();
+    expect(kept.gold).toBe(3);
   });
 });

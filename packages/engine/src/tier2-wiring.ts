@@ -74,6 +74,9 @@ export interface Tier2WiringOptions {
 /**
  * Subscribe every rule to the event source. Returns an unsubscribe function
  * that tears down every listener.
+ *
+ * A provider call that returns a promise is not awaited. If that promise
+ * rejects, the rejection is reported with `console.error`.
  */
 export function createTier2Wiring(options: Tier2WiringOptions): () => void {
   const { events, providers, rules } = options;
@@ -92,6 +95,25 @@ export function createTier2Wiring(options: Tier2WiringOptions): () => void {
   };
 }
 
+/**
+ * Report the rejection of a provider call. The event that triggered the call
+ * has no caller to hand the failure to, and a promise dropped with a rejection
+ * pending is an unhandled rejection. A provider that returns nothing costs one
+ * type check.
+ */
+function reportRejection(result: unknown, onRejected: (error: unknown) => void): void {
+  if (typeof result !== 'object' || result === null) return;
+  const thenable = result as { then?: unknown };
+  if (typeof thenable.then !== 'function') return;
+  (result as PromiseLike<unknown>).then(undefined, onRejected);
+}
+
+function logRejection(call: string): (error: unknown) => void {
+  return (error: unknown) => {
+    console.error(`[createTier2Wiring] ${call}() rejected`, error);
+  };
+}
+
 function buildHandler(
   rule: Tier2Rule,
   providers: Tier2Providers,
@@ -100,34 +122,37 @@ function buildHandler(
     case 'analytics': {
       const p = providers.analytics;
       if (!p) return null;
+      const onRejected = logRejection('analytics.track');
       return (...args: readonly unknown[]) => {
         const payload = rule.map(...args);
         if (!payload) return;
-        void p.track(payload.event, payload.props);
+        reportRejection(p.track(payload.event, payload.props), onRejected);
       };
     }
     case 'leaderboard': {
       const p = providers.leaderboards;
       if (!p) return null;
+      const onRejected = logRejection('leaderboards.submitScore');
       return (...args: readonly unknown[]) => {
         const payload = rule.map(...args);
         if (!payload) return;
-        void p.submitScore(payload.id, payload.score);
+        reportRejection(p.submitScore(payload.id, payload.score), onRejected);
       };
     }
     case 'achievement': {
       const p = providers.achievements;
       if (!p) return null;
+      const onRejected = logRejection('achievements.unlock');
       return (...args: readonly unknown[]) => {
         const payload = rule.map(...args);
         if (payload === null) return;
         if (typeof payload === 'string') {
-          void p.unlock(payload);
+          reportRejection(p.unlock(payload), onRejected);
           return;
         }
         for (let i = 0; i < payload.length; i++) {
           const id = payload[i];
-          if (typeof id === 'string') void p.unlock(id);
+          if (typeof id === 'string') reportRejection(p.unlock(id), onRejected);
         }
       };
     }

@@ -93,44 +93,54 @@ export function createSentryTransport(opts: SentryTransportOptions): CrashTransp
   const integrations =
     opts.integrations === undefined ? keepEventProcessors : withIntegrationsHook(opts.integrations);
   let mod: SentryMod | null = null;
+  let loading: Promise<SentryMod | null> | null = null;
   let loadFailed = false;
   let closed = false;
   let closing: Promise<void> | null = null;
+
+  // One import and one `init` per transport: reports that start before the SDK
+  // has loaded all wait on this promise instead of each starting a client.
+  const load = (): Promise<SentryMod | null> => {
+    loading ??= (async () => {
+      try {
+        const loaded = await import('@sentry/react-native');
+        // `close()` may have run while the import was pending; starting a
+        // client now would leave one nothing can shut down.
+        if (closed) return null;
+        loaded.init({
+          dsn,
+          environment: opts.environment,
+          release: opts.release,
+          sampleRate: opts.sampleRate,
+          integrations,
+          enableAutoSessionTracking: false,
+          enableNativeCrashHandling: false,
+          enableAppHangTracking: false,
+          enableWatchdogTerminationTracking: false,
+          sendClientReports: false,
+        });
+        mod = loaded;
+        return loaded;
+      } catch {
+        console.error(
+          '[@flare-engine/errors] Failed to load @sentry/react-native — degrading to noop',
+        );
+        loadFailed = true;
+        return null;
+      }
+    })();
+    return loading;
+  };
 
   return {
     async report(payload: CrashPayload): Promise<void> {
       if (loadFailed || closed) return;
 
-      if (mod === null) {
-        try {
-          const loaded = await import('@sentry/react-native');
-          // `close()` may have run while the import was pending; starting a
-          // client now would leave one nothing can shut down.
-          if (closed) return;
-          loaded.init({
-            dsn,
-            environment: opts.environment,
-            release: opts.release,
-            sampleRate: opts.sampleRate,
-            integrations,
-            enableAutoSessionTracking: false,
-            enableNativeCrashHandling: false,
-            enableAppHangTracking: false,
-            enableWatchdogTerminationTracking: false,
-            sendClientReports: false,
-          });
-          mod = loaded;
-        } catch {
-          console.error(
-            '[@flare-engine/errors] Failed to load @sentry/react-native — degrading to noop',
-          );
-          loadFailed = true;
-          return;
-        }
-      }
+      const sdk = mod ?? (await load());
+      if (sdk === null || closed) return;
 
       try {
-        mod.captureException(payloadToError(payload), {
+        sdk.captureException(payloadToError(payload), {
           extra: { ...payload.context, capturedAt: payload.timestamp },
         });
       } catch {

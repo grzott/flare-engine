@@ -50,6 +50,43 @@ describe('createCrashPayload', () => {
     expect(p.name).toBe('NonError');
   });
 
+  test('a value neither JSON.stringify nor String() can convert still yields a payload', () => {
+    const bare: Record<string, unknown> = Object.create(null);
+    bare.self = bare;
+    const p = createCrashPayload(bare);
+    expect(p.name).toBe('NonError');
+    expect(p.message).toBe('[object Object]');
+
+    const hostile = {
+      toJSON(): never {
+        throw new Error('toJSON exploded');
+      },
+      toString(): never {
+        throw new Error('toString exploded');
+      },
+    };
+    expect(createCrashPayload(hostile).message).toBe('[object Object]');
+  });
+
+  test('a value whose every conversion throws gets a fixed message', () => {
+    const bare: Record<string | symbol, unknown> = Object.create(null);
+    bare.self = bare;
+    Object.defineProperty(bare, Symbol.toStringTag, {
+      get(): never {
+        throw new Error('tag exploded');
+      },
+    });
+
+    const p = createCrashPayload(bare, { scene: 'play' });
+    expect(p).toStrictEqual({
+      message: '[unserializable thrown value]',
+      name: 'NonError',
+      stack: null,
+      timestamp: p.timestamp,
+      context: { scene: 'play' },
+    });
+  });
+
   test('merges caller context', () => {
     const p = createCrashPayload(new Error('x'), { userId: 'abc', scene: 'menu' });
     expect(p.context).toEqual({ userId: 'abc', scene: 'menu' });

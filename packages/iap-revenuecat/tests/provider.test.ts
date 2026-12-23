@@ -16,6 +16,7 @@ import {
   purchasesSdk,
   removeListenerMock,
   restoreMock,
+  storeProducts,
   testConfig,
   waitFor,
 } from './support/mock-sdk.js';
@@ -43,17 +44,167 @@ describe('createRevenueCatProvider', () => {
       apiKey: 'android-key',
       appUserID: null,
     });
-    expect(getProductsMock).toHaveBeenCalledTimes(1);
-    expect(getProductsMock.mock.calls[0]![0]).toEqual(['x']);
+    expect(getProductsMock.mock.calls).toEqual([
+      [['x'], 'SUBSCRIPTION'],
+      [['x'], 'NON_SUBSCRIPTION'],
+    ]);
 
     expect(products).toHaveLength(1);
     const p = products[0]!;
     expect(p.id).toBe('x');
     expect(p.title).toBe('X Title');
     expect(p.priceDisplay).toBe('$0.99');
-    expect(p.priceMicros).toBeCloseTo(990000);
+    expect(p.priceMicros).toBe(990000);
     expect(p.currency).toBe('USD');
     expect(p.type).toBe('consumable');
+  });
+
+  describe('product category', () => {
+    test('android, no productCategory: lists one-time products and subscriptions together', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+      const products = await provider.getProducts(['x', 'sub']);
+
+      expect(products.map((p) => [p.id, p.type])).toEqual([
+        ['sub', 'subscription'],
+        ['x', 'consumable'],
+      ]);
+      expect(getProductsMock.mock.calls.map((call) => call[1])).toEqual([
+        'SUBSCRIPTION',
+        'NON_SUBSCRIPTION',
+      ]);
+    });
+
+    test('android, no productCategory: buys a one-time product', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+      const result = await provider.purchase('x');
+
+      expect(result.status).toBe('purchased');
+      expect(getProductsMock.mock.calls).toEqual([
+        [['x'], 'SUBSCRIPTION'],
+        [['x'], 'NON_SUBSCRIPTION'],
+      ]);
+      expect(purchaseMock.mock.calls[0]![0]).toBe(storeProducts[0]);
+    });
+
+    test('android, no productCategory: a subscription is bought after one lookup', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+      const result = await provider.purchase('sub');
+
+      expect(result.status).toBe('purchased');
+      expect(getProductsMock.mock.calls).toEqual([[['sub'], 'SUBSCRIPTION']]);
+      expect(purchaseMock.mock.calls[0]![0]).toBe(storeProducts[1]);
+    });
+
+    test('android, no productCategory: a module that ignores the category lists each product once', async () => {
+      const listEverything = async (): Promise<RevenueCatStoreProduct[]> => [...storeProducts];
+      getProductsMock.mockImplementationOnce(listEverything);
+      getProductsMock.mockImplementationOnce(listEverything);
+
+      const provider = createRevenueCatProvider(testConfig);
+      const products = await provider.getProducts(['x', 'sub']);
+
+      expect(products.map((p) => p.id)).toEqual(['x', 'sub']);
+    });
+
+    test('android, no productCategory: a failed one-time lookup reports onError and keeps the subscriptions', async () => {
+      const lookupError = new Error('billing unavailable');
+      getProductsMock.mockImplementationOnce(async () => [storeProducts[1]!]);
+      getProductsMock.mockImplementationOnce(async () => {
+        throw lookupError;
+      });
+      const onErrorSpy = mock((_err: unknown) => {});
+
+      const provider = createRevenueCatProvider({ ...testConfig, onError: onErrorSpy });
+      const products = await provider.getProducts(['x', 'sub']);
+
+      expect(products.map((p) => [p.id, p.type])).toEqual([['sub', 'subscription']]);
+      expect(onErrorSpy.mock.calls).toEqual([[lookupError]]);
+    });
+
+    test('android, no productCategory: a failed one-time lookup after no subscription was found lists nothing', async () => {
+      const lookupError = new Error('billing unavailable');
+      getProductsMock.mockImplementationOnce(async () => []);
+      getProductsMock.mockImplementationOnce(async () => {
+        throw lookupError;
+      });
+      const onErrorSpy = mock((_err: unknown) => {});
+
+      const provider = createRevenueCatProvider({ ...testConfig, onError: onErrorSpy });
+
+      expect(await provider.getProducts(['x'])).toEqual([]);
+      expect(onErrorSpy.mock.calls).toEqual([[lookupError]]);
+    });
+
+    test('android, no productCategory: a failed subscription lookup lists nothing and skips the one-time lookup', async () => {
+      const lookupError = new Error('billing unavailable');
+      getProductsMock.mockImplementationOnce(async () => {
+        throw lookupError;
+      });
+      const onErrorSpy = mock((_err: unknown) => {});
+
+      const provider = createRevenueCatProvider({ ...testConfig, onError: onErrorSpy });
+
+      expect(await provider.getProducts(['x', 'sub'])).toEqual([]);
+      expect(onErrorSpy.mock.calls).toEqual([[lookupError]]);
+      expect(getProductsMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('android, no productCategory: purchase fails with the error of a failed one-time lookup', async () => {
+      const lookupError = new Error('billing unavailable');
+      getProductsMock.mockImplementationOnce(async () => []);
+      getProductsMock.mockImplementationOnce(async () => {
+        throw lookupError;
+      });
+      const onErrorSpy = mock((_err: unknown) => {});
+
+      const provider = createRevenueCatProvider({ ...testConfig, onError: onErrorSpy });
+      const result = await provider.purchase('x');
+
+      expect(result.status).toBe('failed');
+      expect(result.error).toBe(lookupError);
+      expect(onErrorSpy).not.toHaveBeenCalled();
+      expect(purchaseMock).not.toHaveBeenCalled();
+    });
+
+    test('android, productCategory set: one lookup, with that category', async () => {
+      const provider = createRevenueCatProvider({ ...testConfig, productCategory: 'inapp' });
+      const products = await provider.getProducts(['x', 'sub']);
+      const purchased = await provider.purchase('sub');
+
+      expect(products.map((p) => p.id)).toEqual(['x']);
+      expect(purchased.error?.message).toBe('Product not found: sub');
+      expect(getProductsMock.mock.calls).toEqual([
+        [['x', 'sub'], 'inapp'],
+        [['sub'], 'inapp'],
+      ]);
+    });
+
+    test('ios, no productCategory: one lookup, with no category', async () => {
+      platform.OS = 'ios';
+      const provider = createRevenueCatProvider(testConfig);
+      const products = await provider.getProducts(['x', 'sub']);
+      const purchased = await provider.purchase('x');
+
+      expect(products.map((p) => p.id)).toEqual(['x', 'sub']);
+      expect(purchased.status).toBe('purchased');
+      expect(getProductsMock.mock.calls).toEqual([
+        [['x', 'sub'], undefined],
+        [['x'], undefined],
+      ]);
+    });
+  });
+
+  test.each([
+    [32.99, 32990000],
+    [64.99, 64990000],
+    [16.49, 16490000],
+  ])('a price of %p maps to exactly %p micros', async (price, micros) => {
+    getProductsMock.mockImplementationOnce(async () => [{ ...storeProducts[1]!, price }]);
+
+    const provider = createRevenueCatProvider(testConfig);
+    const products = await provider.getProducts(['sub']);
+
+    expect(products.map((p) => p.priceMicros)).toEqual([micros]);
   });
 
   test('configure uses the iOS key on ios and passes appUserId through', async () => {
@@ -306,14 +457,13 @@ describe('createRevenueCatProvider', () => {
   });
 
   test('purchase fails with "Product not found" and never calls the store when it lists no product', async () => {
-    getProductsMock.mockImplementationOnce(async () => []);
-
     const provider = createRevenueCatProvider(testConfig);
-    const result = await provider.purchase('x');
+    const result = await provider.purchase('unlisted');
 
     expect(result.status).toBe('failed');
     expect(result.error).toBeInstanceOf(Error);
-    expect(result.error?.message).toBe('Product not found: x');
+    expect(result.error?.message).toBe('Product not found: unlisted');
+    expect(getProductsMock).toHaveBeenCalledTimes(2);
     expect(result.transaction).toBeUndefined();
     expect(purchaseMock).not.toHaveBeenCalled();
   });
@@ -384,12 +534,6 @@ describe('createRevenueCatProvider', () => {
     await waitFor(() => removeListenerMock.mock.calls.length > 0);
     expect(removeListenerMock).toHaveBeenCalledTimes(1);
     expect(removeListenerMock.mock.calls[0]![0]).toBe(addListenerMock.mock.calls[0]![0]);
-  });
-
-  test('productCategory is passed as second arg to getProducts', async () => {
-    const provider = createRevenueCatProvider({ ...testConfig, productCategory: 'inapp' });
-    await provider.getProducts(['x']);
-    expect(getProductsMock.mock.calls[0]![1]).toBe('inapp');
   });
 
   test('expired entitlement is not re-granted on restore', async () => {

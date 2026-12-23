@@ -96,6 +96,29 @@ test('a rejected OS read leaves motion unreduced and the listener live', async (
   expect(source.get()).toBe(true);
 });
 
+test('given the setting at launch, get() has it before the OS answers, then follows the OS', async () => {
+  const source = nativeReducedMotionSource(undefined, true);
+  const heard: boolean[] = [];
+  source.subscribe((v) => heard.push(v));
+  expect(source.get()).toBe(true);
+
+  answer!.resolve(true);
+  await tick();
+  expect(source.get()).toBe(true);
+  expect(heard).toEqual([]);
+
+  rn.emit('reduceMotionChanged', false);
+  expect(source.get()).toBe(false);
+  expect(heard).toEqual([false]);
+});
+
+test('an OS answer that differs from the setting at launch wins', async () => {
+  const source = nativeReducedMotionSource(undefined, true);
+  answer!.resolve(false);
+  await tick();
+  expect(source.get()).toBe(false);
+});
+
 test('only reduceMotionChanged is listened for', () => {
   nativeReducedMotionSource();
   expect([...rn.handlers.keys()]).toEqual(['reduceMotionChanged']);

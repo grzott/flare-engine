@@ -17,10 +17,10 @@ export interface ReducedMotionBox {
   subscribe(cb: (v: boolean) => void): () => void;
 }
 
-/** Motion is unreduced until the platform source reports otherwise. */
-export function createReducedMotionBox(manager?: A11yManager): ReducedMotionBox {
+/** Holds `initial` until the platform source reports otherwise. */
+export function createReducedMotionBox(manager?: A11yManager, initial = false): ReducedMotionBox {
   const listeners = new Set<(v: boolean) => void>();
-  let value = false;
+  let value = initial;
   return {
     get value() {
       return value;

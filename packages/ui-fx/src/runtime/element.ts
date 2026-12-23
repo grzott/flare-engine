@@ -16,7 +16,11 @@ import { liveEntries, snapshotEntry } from '../core/timeline';
 import type { FxEvent, FxImage, FxRun, FxTarget, LiveDriver, ProgressSource } from './contracts';
 import { useHydrating } from './hydrating';
 import { usePresence } from './presence';
-import { type FlareContextValue, useFlareContext } from './provider-context';
+import {
+  type FlareContextValue,
+  NO_REDUCED_MOTION_SOURCE,
+  useFlareContext,
+} from './provider-context';
 import { effectiveReduced } from './reduced-motion';
 
 export interface FlareElementOptions {
@@ -43,6 +47,8 @@ export interface ElementPlatform {
   target: FxTarget | null;
   /** The element's laid-out size in pixels, or `null` before layout. */
   size(): { w: number; h: number } | null;
+  /** Whether motion was reduced when the app started. Read only without a provider. */
+  reducedAtLaunch?: boolean;
 }
 
 export interface FlareElementHandle {
@@ -171,7 +177,12 @@ function emit(m: Machine, phase: FxEvent['phase'], cause: FxEvent['cause'], fini
 }
 
 function isReduced(m: Machine, mode: PresetCommon['reduceMotion']): boolean {
-  return effectiveReduced(mode ?? m.o.reduceMotion ?? 'system', m.ctx.reducedMotion);
+  const wanted = mode ?? m.o.reduceMotion ?? 'system';
+  const source = m.ctx.reducedMotion;
+  if (source === NO_REDUCED_MOTION_SOURCE && wanted === 'system') {
+    return m.p.reducedAtLaunch === true;
+  }
+  return effectiveReduced(wanted, source);
 }
 
 function canSnapshot(m: Machine, preset: SnapshotStep): boolean {

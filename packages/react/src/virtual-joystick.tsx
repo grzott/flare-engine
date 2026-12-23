@@ -46,10 +46,10 @@ interface Finger {
  * `ctx.input`. While a finger is held on the canvas, a touch that starts on
  * the stick does not move it and is delivered to `ctx.input` instead.
  *
- * On native, going by React Native 0.83's responder code (not yet confirmed
- * on a device), the stick loses the responder when any other finger lifts: it
- * reports `active: false` until its own finger next moves, when it takes the
- * responder back.
+ * On native, going by React Native 0.83's responder code, the stick loses the
+ * responder when any other finger lifts: it reports `active: false` until its
+ * own finger next moves, when it takes the responder back. On a Pixel 7 with
+ * React Native 0.88 it stayed held.
  */
 export function VirtualJoystick({
   config,

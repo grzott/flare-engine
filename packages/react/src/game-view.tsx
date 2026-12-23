@@ -457,7 +457,8 @@ export function GameView({
   // React Native 0.83's Fabric renderer releases the responder when any finger
   // lifts (a native touch's `target` is a view tag, which its "is a touch still
   // inside the responder" test never matches; seen by running its renderer JS
-  // on native-shaped events, not on a device). Each is lifted where it was last
+  // on native-shaped events). On a Pixel 7 with React Native 0.88 the responder
+  // is kept until the last finger lifts. Each is lifted where it was last
   // seen. Backwards, because onPointerUp removes the entry.
   const onResponderGone = useCallback((): void => {
     const touches = ctx.input.touches;

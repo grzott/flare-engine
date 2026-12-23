@@ -153,6 +153,8 @@ export const reanimated = {
   styleRenders: 0,
   linear,
   ReduceMotion,
+  /** What `useReducedMotion()` answers: the system setting when the app started. */
+  reducedAtLaunch: false,
   /** Moves every running timing `fraction` of the way from where it started to its target. */
   advance(fraction: number): void {
     for (const run of running.values()) {
@@ -295,6 +297,7 @@ const reanimatedModule = {
   },
   Easing: { linear },
   ReduceMotion,
+  useReducedMotion: (): boolean => reanimated.reducedAtLaunch,
 };
 
 const workletsModule = {

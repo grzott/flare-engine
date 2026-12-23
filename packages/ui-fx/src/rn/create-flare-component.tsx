@@ -25,7 +25,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import Animated, { createAnimatedComponent } from 'react-native-reanimated';
+import Animated, { createAnimatedComponent, useReducedMotion } from 'react-native-reanimated';
 import type { Vec2Out } from '../core/conventions';
 import { type LiveShadow, transformOriginOf } from '../core/live';
 import type { RectLike } from '../core/placement';
@@ -559,11 +559,13 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     const [shadow, setShadow] = useState<LiveShadow | null>(null);
     const webLive = useRef<WebLiveDriver | null>(null);
     const layout = useRef<Size | null>(null);
+    const reducedAtLaunch = useReducedMotion();
     const created = useRef<ElementPlatform | null>(null);
     created.current ??= {
       driver: null,
       target: null,
       size: () => layout.current ?? measuredSize(host.current),
+      reducedAtLaunch: !web && reducedAtLaunch,
     };
     const platform = created.current;
     const drivenKey = useRef(recycleKey);

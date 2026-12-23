@@ -24,10 +24,19 @@ export interface FlareContextValue {
 
 const unsubscribe = (): void => {};
 
-// What an element gets without a provider: live presets only, motion never reduced.
+/**
+ * The source of an element without a provider. It reports unreduced motion; an element whose
+ * platform knows the setting reads `ElementPlatform.reducedAtLaunch` in its place.
+ */
+export const NO_REDUCED_MOTION_SOURCE: ReducedMotionSource = {
+  get: () => false,
+  subscribe: () => unsubscribe,
+};
+
+// What an element gets without a provider: live presets only.
 const DEFAULT_CONTEXT: FlareContextValue = {
   registry: /* @__PURE__ */ createPresetRegistry(),
-  reducedMotion: { get: () => false, subscribe: () => unsubscribe },
+  reducedMotion: NO_REDUCED_MOTION_SOURCE,
   fx: null,
   capture: null,
   overlay: null,

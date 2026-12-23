@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { I18nManager, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { createPresetRegistry, type PresetRegistry } from '../core/registry';
 import { nativeReducedMotionSource } from '../native/reduced-motion';
 import type { ReducedMotionSource } from '../runtime/contracts';
@@ -113,9 +114,11 @@ export function FlareProvider({
     ownRegistry.current ??= createPresetRegistry();
     resolvedRegistry = ownRegistry.current;
   }
+  // Read synchronously when the app starts, and the same on every render.
+  const atLaunch = useReducedMotion();
   let source = reducedMotion;
   if (source === undefined) {
-    defaultReducedMotion ??= nativeReducedMotionSource();
+    defaultReducedMotion ??= nativeReducedMotionSource(undefined, atLaunch);
     source = defaultReducedMotion;
   }
   const resolvedRtl = rtl ?? I18nManager.isRTL;

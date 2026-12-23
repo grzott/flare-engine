@@ -74,9 +74,27 @@ if (canDecode(ctx)) {
 }
 ```
 
-- A source is an `ArrayBuffer` or a promise of one. All sources are decoded at the same time.
+- A source is an `ArrayBuffer`, another input the context's decoder takes (see below), or a promise of either. All sources are decoded at the same time.
 - The promise `decodeSounds` returns never rejects. A source whose own promise rejects, or which the decoder refuses, is listed in `failures` with the reason and is absent from `buffers`; the others still decode.
 - `buffers` and `failures` are `Map`s in the order the sources were given.
+
+### Bundled files on Android and iOS
+
+A `react-native-audio-api` context decodes a bundled asset by the module id that `require` returns, and a file by its path or URL, so the app reads no bytes itself. Name those inputs in `canDecode`:
+
+```ts
+import { canDecode, decodeSounds } from '@flare-engine/audio';
+import type { AudioContextLike } from '@flare-engine/audio';
+
+declare const ctx: AudioContextLike; // a react-native-audio-api context
+declare const jump: number; // require('./sounds/jump.opus')
+
+if (canDecode<number | string>(ctx)) {
+  const { buffers, failures } = await decodeSounds(ctx, { jump });
+}
+```
+
+`canDecode` checks that the decoder exists, not what it takes: a browser's own context takes an `ArrayBuffer` only, and any other source lands in `failures`. Metro bundles a sound file only when its extension is in `resolver.assetExts`.
 
 ### Formats
 
@@ -115,10 +133,10 @@ if (startBuffer) {
 }
 ```
 
-- The three names are sounds registered in the pool. The third argument is the length of the start sound in seconds, the `duration` of its buffer.
+- The names are sounds registered in the pool, and only `loop` is required. The third argument is the length of the start sound in seconds, the `duration` of its buffer; a chain without a start ignores it.
 - `playChain` returns `null`, with nothing left playing, when the start or the loop cannot be played: a name that is not registered, or a pool that is not connected.
 - `release` stops the start and the loop and plays the stop sound once. A second `release` does nothing. A stop name that is not registered makes `release` only stop the chain.
-- The sounds are voices of the pool: they count toward its polyphony, and `stopAll` stops them.
+- The sounds are voices of the pool: they count toward its polyphony, so in a full pool the loop can cut off the start, and `stopAll` stops them.
 
 ## The first gesture on the web
 

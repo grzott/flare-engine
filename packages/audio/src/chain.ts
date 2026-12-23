@@ -1,26 +1,26 @@
 import type { SFXPool } from './sfx-pool.js';
 
-/** The names, as registered in the `SFXPool`, of the three sounds of a chain. */
+/** The names, as registered in the `SFXPool`, of the sounds of a chain. Only the loop is required. */
 export interface SoundChain {
   /** Plays once, at once. */
-  start: string;
-  /** Loops from the moment the start ends until release. */
+  start?: string;
+  /** Loops from the moment the start ends, or at once without a start, until release. */
   loop: string;
   /** Plays once on release. */
-  stop: string;
+  stop?: string;
 }
 
 /** Options for `playChain`. */
 export interface PlayChainOptions {
-  /** Volume (0-1) of each of the three sounds. Default: 1. */
+  /** Volume (0-1) of each sound of the chain. Default: 1. */
   volume?: number;
 }
 
 /** A handle to a playing chain. */
 export interface ChainHandle {
   /**
-   * Stops the start and the loop, whichever is sounding, and plays the stop sound
-   * once. A second call does nothing.
+   * Stops the start and the loop, whichever is sounding, and plays the stop sound,
+   * if there is one, once. A second call does nothing.
    */
   release(): void;
 }
@@ -33,26 +33,27 @@ export interface ChainHandle {
  *   its buffer. The loop is scheduled that long from now on the context clock,
  *   through the `delay` option of `SFXPool.play`, so it begins at the start's last
  *   sample and no timer is involved. A value that is not finite and positive begins
- *   the loop at once.
+ *   the loop at once, and a chain without a start ignores it.
  * - Returns null, with nothing left playing, when the start or the loop cannot be
  *   played: a name that is not registered, or a pool that is not connected.
- * - The three sounds are voices of the pool. They count toward its polyphony, and
- *   `SFXPool.stopAll` stops them.
+ * - The sounds are voices of the pool. They count toward its polyphony, so in a full
+ *   pool the loop can take the start's voice and cut it off, and `SFXPool.stopAll`
+ *   stops them.
  * - A stop name that is not registered makes `release` only stop the chain.
  */
 export function playChain(
   pool: SFXPool,
   chain: SoundChain,
-  startDuration: number,
+  startDuration = 0,
   opts?: PlayChainOptions,
 ): ChainHandle | null {
   const volume = opts?.volume;
-  const stopName = chain.stop;
-  const start = pool.play(chain.start, { volume });
-  const loop = pool.play(chain.loop, { volume, loop: true, delay: startDuration });
-  if (!start || !loop) {
+  const { start: startName, stop: stopName } = chain;
+  const start = startName === undefined ? null : pool.play(startName, { volume });
+  if (startName !== undefined && !start) return null;
+  const loop = pool.play(chain.loop, { volume, loop: true, delay: start ? startDuration : 0 });
+  if (!loop) {
     start?.stop();
-    loop?.stop();
     return null;
   }
 
@@ -61,9 +62,9 @@ export function playChain(
     release() {
       if (released) return;
       released = true;
-      start.stop();
+      start?.stop();
       loop.stop();
-      pool.play(stopName, { volume });
+      if (stopName !== undefined) pool.play(stopName, { volume });
     },
   };
 }

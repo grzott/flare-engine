@@ -92,6 +92,33 @@ describe('playChain', () => {
     expect(rig.starts[1]).toEqual({ args: [], loop: true });
   });
 
+  it('loops at once without a start, whatever the duration', () => {
+    const { rig, pool } = setup();
+
+    playChain(pool, { loop: 'loop', stop: 'stop' }, 0.5)?.release();
+
+    expect(rig.starts[0]).toEqual({ args: [], loop: true });
+    expect(rig.sources.map((source) => source.buffer)).toEqual([LOOP, STOP]);
+    expect(callsOn(rig, 'source1')).toContain('stop()');
+  });
+
+  it('only stops the loop on release without a stop', () => {
+    const { rig, pool } = setup();
+
+    playChain(pool, { loop: 'loop' })?.release();
+
+    expect(rig.sources.length).toBe(1);
+    expect(callsOn(rig, 'source1')).toContain('stop()');
+    expect(pool.activeCount).toBe(0);
+  });
+
+  it('plays nothing when the start is not registered', () => {
+    const { rig, pool } = setup();
+    pool.unregister('start');
+    playChain(pool, CHAIN, START.duration);
+    expect(rig.sources.length).toBe(0);
+  });
+
   it('returns null and leaves nothing playing when the loop is not registered', () => {
     const { rig, pool } = setup();
     pool.unregister('loop');

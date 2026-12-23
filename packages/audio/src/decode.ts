@@ -1,16 +1,35 @@
 import type { AudioBufferLike, AudioContextLike } from './audio-manager.js';
 
-/** A context that has `decodeAudioData`. */
-export type DecodingContext = AudioContextLike &
-  Required<Pick<AudioContextLike, 'decodeAudioData'>>;
+/**
+ * A context that has `decodeAudioData`. `Input` is what its decoder takes besides an
+ * `ArrayBuffer`: `number | string` for `react-native-audio-api`, whose contexts also
+ * take a bundled asset's module id and a file path or URL.
+ */
+export interface DecodingContext<Input = ArrayBuffer> extends AudioContextLike {
+  decodeAudioData(data: Input | ArrayBuffer): PromiseLike<AudioBufferLike>;
+}
 
-/** True when the context can decode sound files, which narrows it to a `DecodingContext`. */
-export function canDecode(ctx: AudioContextLike): ctx is DecodingContext {
+/**
+ * True when the context can decode sound files, which narrows it to a `DecodingContext`.
+ *
+ * It checks that the decoder exists, not what the decoder takes. Name the inputs only
+ * when the context is known to take them: `canDecode<number | string>(ctx)` for a
+ * native `react-native-audio-api` context.
+ */
+export function canDecode<Input = ArrayBuffer>(
+  ctx: AudioContextLike,
+): ctx is DecodingContext<Input> {
   return typeof ctx.decodeAudioData === 'function';
 }
 
-/** The bytes of one sound file, or a promise of them, such as a `fetch` that reads the file. */
-export type SoundSource = ArrayBuffer | PromiseLike<ArrayBuffer>;
+/**
+ * One sound file: its bytes, or another input the context's decoder takes. It can be a
+ * promise, such as a `fetch` that reads the file.
+ */
+export type SoundSource<Input = ArrayBuffer> =
+  | Input
+  | ArrayBuffer
+  | PromiseLike<Input | ArrayBuffer>;
 
 /** What `decodeSounds` resolves to. Both maps are in the order the sources were given. */
 export interface DecodedSounds<K extends string = string> {
@@ -30,9 +49,9 @@ export interface DecodedSounds<K extends string = string> {
  *   other sources are not affected. A source fails when its own promise rejects, and
  *   when the decoder rejects or throws.
  */
-export async function decodeSounds<K extends string>(
-  ctx: DecodingContext,
-  sources: Readonly<Record<K, SoundSource>>,
+export async function decodeSounds<K extends string, Input = ArrayBuffer>(
+  ctx: DecodingContext<Input>,
+  sources: Readonly<Record<K, SoundSource<NoInfer<Input>>>>,
 ): Promise<DecodedSounds<K>> {
   const names: K[] = [];
   const pending: Promise<AudioBufferLike>[] = [];
@@ -55,6 +74,9 @@ export async function decodeSounds<K extends string>(
 }
 
 // An async function, so a decoder that throws instead of returning a promise is a rejection too.
-async function decodeOne(ctx: DecodingContext, source: SoundSource): Promise<AudioBufferLike> {
+async function decodeOne<Input>(
+  ctx: DecodingContext<Input>,
+  source: SoundSource<Input>,
+): Promise<AudioBufferLike> {
   return ctx.decodeAudioData(await source);
 }

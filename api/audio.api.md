@@ -70,7 +70,7 @@ export interface AudioParamLike {
 export type AudioState = 'uninitialized' | 'running' | 'suspended' | 'closed';
 
 // @public
-export function canDecode(ctx: AudioContextLike): ctx is DecodingContext;
+export function canDecode<Input = ArrayBuffer>(ctx: AudioContextLike): ctx is DecodingContext<Input>;
 
 // @public
 export interface ChainHandle {
@@ -97,10 +97,12 @@ export interface DecodedSounds<K extends string = string> {
 }
 
 // @public
-export function decodeSounds<K extends string>(ctx: DecodingContext, sources: Readonly<Record<K, SoundSource>>): Promise<DecodedSounds<K>>;
+export function decodeSounds<K extends string, Input = ArrayBuffer>(ctx: DecodingContext<Input>, sources: Readonly<Record<K, SoundSource<NoInfer<Input>>>>): Promise<DecodedSounds<K>>;
 
 // @public
-export type DecodingContext = AudioContextLike & Required<Pick<AudioContextLike, 'decodeAudioData'>>;
+export interface DecodingContext<Input = ArrayBuffer> extends AudioContextLike {
+    decodeAudioData(data: Input | ArrayBuffer): PromiseLike<AudioBufferLike>;
+}
 
 // @public
 export function fillPCMBuffer(buffer: PCMBufferLike, pcm: Float32Array): void;
@@ -137,7 +139,7 @@ export interface PCMBufferLike extends AudioBufferLike {
 }
 
 // @public
-export function playChain(pool: SFXPool, chain: SoundChain, startDuration: number, opts?: PlayChainOptions): ChainHandle | null;
+export function playChain(pool: SFXPool, chain: SoundChain, startDuration?: number, opts?: PlayChainOptions): ChainHandle | null;
 
 // @public
 export interface PlayChainOptions {
@@ -182,12 +184,12 @@ export class SFXPool {
 // @public
 export interface SoundChain {
     loop: string;
-    start: string;
-    stop: string;
+    start?: string;
+    stop?: string;
 }
 
 // @public
-export type SoundSource = ArrayBuffer | PromiseLike<ArrayBuffer>;
+export type SoundSource<Input = ArrayBuffer> = Input | ArrayBuffer | PromiseLike<Input | ArrayBuffer>;
 
 // @public
 export interface SynthEnvelope {

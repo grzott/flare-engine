@@ -145,6 +145,44 @@ describe('decodeSounds', () => {
   });
 });
 
+describe('decodeSounds with a decoder that takes more than bytes', () => {
+  it('hands module ids, paths and bytes to the decoder as they are', async () => {
+    const decoded: unknown[] = [];
+    const ctx: AudioContextLike = {
+      ...createRecordingContext().ctx,
+      async decodeAudioData(data: number | string | ArrayBuffer) {
+        decoded.push(data);
+        return mockBuffer(1);
+      },
+    };
+    const bytes = new ArrayBuffer(2);
+
+    if (!canDecode<number | string>(ctx)) throw new Error('the context has a decoder');
+    const { buffers, failures } = await decodeSounds(ctx, {
+      asset: 17,
+      file: 'file:///jump.opus',
+      later: Promise.resolve(18),
+      bytes,
+    });
+
+    expect(new Set(decoded)).toEqual(new Set([17, 'file:///jump.opus', 18, bytes]));
+    expect([...buffers.keys()]).toEqual(['asset', 'file', 'later', 'bytes']);
+    expect(failures.size).toBe(0);
+  });
+});
+
+// Compile-checked: a decoder of bytes refuses a module id, and a wide decoder infers its inputs.
+export function sourceTypes(
+  bytesOnly: DecodingContext,
+  wide: AudioContextLike & WideInputDecoder,
+): Promise<unknown>[] {
+  return [
+    // @ts-expect-error a module id is not an ArrayBuffer
+    decodeSounds(bytesOnly, { jump: 17 }),
+    decodeSounds(wide, { jump: 17, land: '/land.opus' }),
+  ];
+}
+
 // Compile-checked by `bun run typecheck:tests`: each of these contexts' decoders fits the
 // optional member without a cast.
 type DecodeMember = Pick<AudioContextLike, 'decodeAudioData'>;

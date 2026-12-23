@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "generated": "2026-12-22T07:42:05.186Z",
+  "generated": "2026-12-23T12:39:10.744Z",
   "render": [
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -20,8 +20,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -33,24 +33,24 @@
       "kind": "render",
       "name": "render.flush    100 sprites / 1 atlas",
       "samples": 100,
-      "p50Ms": 0.11428571428571428,
-      "p95Ms": 0.2310344826901096,
-      "p99Ms": 0.47619047619047616,
-      "bandMinMs": 0.11049723756906077,
-      "bandMaxMs": 0.11494252873563218,
+      "p50Ms": 0.11494252873563218,
+      "p95Ms": 0.23529411764705882,
+      "p99Ms": 0.5050000004470349,
+      "bandMinMs": 0.11173184357541899,
+      "bandMaxMs": 0.11695906432748537,
       "runs": 5,
-      "opsPerBatch": 175,
+      "opsPerBatch": 174,
       "batchMs": 20,
-      "frameDeltaMs": 22.299999999999727
+      "frameDeltaMs": 22.200000000000273
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -61,8 +61,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -74,24 +74,24 @@
       "kind": "render",
       "name": "render.flush    500 sprites / 1 atlas",
       "samples": 100,
-      "p50Ms": 0.2030303032711299,
-      "p95Ms": 0.24634146326925696,
-      "p99Ms": 0.580000000340598,
+      "p50Ms": 0.20618556701030927,
+      "p95Ms": 0.25316455696202533,
+      "p99Ms": 0.640625,
       "bandMinMs": 0.20202020202020202,
-      "bandMaxMs": 0.20721649478391274,
+      "bandMaxMs": 0.21157894730567933,
       "runs": 5,
-      "opsPerBatch": 99,
-      "batchMs": 20.099999994039536,
-      "frameDeltaMs": 22.199999999999818
+      "opsPerBatch": 97,
+      "batchMs": 20,
+      "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -102,8 +102,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -115,24 +115,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / 1 atlas",
       "samples": 100,
-      "p50Ms": 0.36363636363636365,
+      "p50Ms": 0.360714285501412,
       "p95Ms": 0.425531914893617,
-      "p99Ms": 0.8458333325882753,
+      "p99Ms": 0.8120000004768372,
       "bandMinMs": 0.35892857132213457,
-      "bandMaxMs": 0.3672727275978435,
+      "bandMaxMs": 0.37735849056603776,
       "runs": 5,
-      "opsPerBatch": 55,
-      "batchMs": 20.100000023841858,
+      "opsPerBatch": 56,
+      "batchMs": 20.099999994039536,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -143,8 +143,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -156,24 +156,24 @@
       "kind": "render",
       "name": "render.flush   5000 sprites / 1 atlas",
       "samples": 100,
-      "p50Ms": 1.5846153864493737,
-      "p95Ms": 1.8636363636363635,
-      "p99Ms": 2.4111111097865634,
+      "p50Ms": 1.5769230769230769,
+      "p95Ms": 1.7750000009934108,
+      "p99Ms": 3,
       "bandMinMs": 1.5692307696892664,
-      "bandMaxMs": 1.607692308150805,
+      "bandMaxMs": 1.6000000009169946,
       "runs": 5,
       "opsPerBatch": 13,
-      "batchMs": 20.69999998807907,
+      "batchMs": 20.5,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -184,8 +184,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -197,24 +197,24 @@
       "kind": "render",
       "name": "render.flush    500 sprites / 4 atlas interleaved",
       "samples": 100,
-      "p50Ms": 2.5125000029802322,
-      "p95Ms": 2.625,
-      "p99Ms": 4.319999998807907,
-      "bandMinMs": 2.4777777757909565,
-      "bandMaxMs": 2.525000002235174,
+      "p50Ms": 2.4888888895511627,
+      "p95Ms": 2.650000002235174,
+      "p99Ms": 4.260000002384186,
+      "bandMinMs": 2.466666668653488,
+      "bandMaxMs": 2.512499999254942,
       "runs": 5,
-      "opsPerBatch": 8,
-      "batchMs": 20.30000001192093,
-      "frameDeltaMs": 22.299999999999272
+      "opsPerBatch": 9,
+      "batchMs": 22,
+      "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -225,8 +225,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -239,23 +239,23 @@
       "name": "render.flush    500 sprites / 4 atlas clustered",
       "samples": 100,
       "p50Ms": 0.2512499999254942,
-      "p95Ms": 0.26799999992052714,
-      "p99Ms": 0.5771428576537541,
+      "p95Ms": 0.27297297321461345,
+      "p99Ms": 0.5230769224655933,
       "bandMinMs": 0.24814814807456217,
-      "bandMaxMs": 0.25250000022351743,
+      "bandMaxMs": 0.25769230761589146,
       "runs": 5,
       "opsPerBatch": 80,
       "batchMs": 20.099999994039536,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -266,8 +266,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -279,24 +279,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / 8 atlas interleaved",
       "samples": 100,
-      "p50Ms": 5.600000001490116,
-      "p95Ms": 5.824999995529652,
-      "p99Ms": 6.100000001490116,
-      "bandMinMs": 5.524999998509884,
-      "bandMaxMs": 5.625,
+      "p50Ms": 5.524999998509884,
+      "p95Ms": 5.774999998509884,
+      "p99Ms": 6.149999998509884,
+      "bandMinMs": 5.5,
+      "bandMaxMs": 5.575000002980232,
       "runs": 5,
       "opsPerBatch": 4,
-      "batchMs": 22.400000005960464,
+      "batchMs": 22.099999994039536,
       "frameDeltaMs": 22.299999999999272
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -307,8 +307,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -320,24 +320,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / 8 atlas clustered",
       "samples": 100,
-      "p50Ms": 0.43478260869565216,
-      "p95Ms": 0.46511627906976744,
-      "p99Ms": 0.9227272732691332,
-      "bandMinMs": 0.4250000001241763,
-      "bandMaxMs": 0.43913043452345807,
+      "p50Ms": 0.43191489387065807,
+      "p95Ms": 0.4674418603265008,
+      "p99Ms": 0.8239999997615814,
+      "bandMinMs": 0.425531914893617,
+      "bandMaxMs": 0.443478260351264,
       "runs": 5,
-      "opsPerBatch": 46,
+      "opsPerBatch": 47,
       "batchMs": 20.19999998807907,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -348,8 +348,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -361,24 +361,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / 50% rotated",
       "samples": 100,
-      "p50Ms": 0.3884615388054114,
-      "p95Ms": 0.42291666691501933,
-      "p99Ms": 0.8239999997615814,
+      "p50Ms": 0.3849056604898201,
+      "p95Ms": 0.40400000035762784,
+      "p99Ms": 0.8500000002483526,
       "bandMinMs": 0.38301886814945146,
-      "bandMaxMs": 0.39803921592001823,
+      "bandMaxMs": 0.39038461504074246,
       "runs": 5,
       "opsPerBatch": 52,
-      "batchMs": 20.19999998807907,
+      "batchMs": 20.100000023841858,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -389,8 +389,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -403,23 +403,23 @@
       "name": "render.flush   1000 sprites / 100% rotated",
       "samples": 100,
       "p50Ms": 0.4039999997615814,
-      "p95Ms": 0.42978723442300837,
-      "p99Ms": 0.8826086961704752,
-      "bandMinMs": 0.4039999997615814,
-      "bandMaxMs": 0.4187499998758237,
+      "p95Ms": 0.43478260869565216,
+      "p99Ms": 0.7249999993613788,
+      "bandMinMs": 0.4019999998807907,
+      "bandMaxMs": 0.40816326530612246,
       "runs": 5,
       "opsPerBatch": 50,
       "batchMs": 20.19999998807907,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -430,37 +430,37 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
         "allowed": ["0-7"],
         "keptFastest": true,
-        "fastCapMhz": 2704,
+        "fastCapMhz": 2802,
         "fastMaxMhz": 2850
       },
       "kind": "render",
       "name": "render.flush   1000 sprites / 4 alpha runs",
       "samples": 100,
-      "p50Ms": 0.4039999997615814,
-      "p95Ms": 0.42291666691501933,
-      "p99Ms": 0.8239999997615814,
-      "bandMinMs": 0.4019999998807907,
-      "bandMaxMs": 0.4060000002384186,
+      "p50Ms": 0.4,
+      "p95Ms": 0.46136363595724106,
+      "p99Ms": 0.8416666661699613,
+      "bandMinMs": 0.39411764752631095,
+      "bandMaxMs": 0.4019999998807907,
       "runs": 5,
-      "opsPerBatch": 50,
+      "opsPerBatch": 51,
       "batchMs": 20.19999998807907,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -471,37 +471,37 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
         "allowed": ["0-7"],
         "keptFastest": true,
-        "fastCapMhz": 2704,
+        "fastCapMhz": 2802,
         "fastMaxMhz": 2850
       },
       "kind": "render",
       "name": "render.flush   1000 sprites / tint effect",
       "samples": 100,
-      "p50Ms": 0.38653846142383724,
-      "p95Ms": 0.4187499998758237,
-      "p99Ms": 0.8333333333333334,
-      "bandMinMs": 0.3792452834687143,
-      "bandMaxMs": 0.3960784311388053,
+      "p50Ms": 0.38461538461538464,
+      "p95Ms": 0.4297872337889164,
+      "p99Ms": 0.9809523806685493,
+      "bandMinMs": 0.37924528290640636,
+      "bandMaxMs": 0.39411764694195167,
       "runs": 5,
       "opsPerBatch": 52,
-      "batchMs": 20.100000023841858,
+      "batchMs": 20.099999994039536,
       "frameDeltaMs": 22.200000000000728
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -512,8 +512,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -525,24 +525,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / outline effect",
       "samples": 100,
-      "p50Ms": 2.2222222222222223,
-      "p95Ms": 2.288888888226615,
-      "p99Ms": 3.3833333353201547,
-      "bandMinMs": 2.2,
-      "bandMaxMs": 2.244444446431266,
+      "p50Ms": 2.2099999994039536,
+      "p95Ms": 2.2777777777777777,
+      "p99Ms": 3.399999996026357,
+      "bandMinMs": 2.1700000017881393,
+      "bandMaxMs": 2.2222222222222223,
       "runs": 5,
-      "opsPerBatch": 9,
+      "opsPerBatch": 10,
       "batchMs": 21.69999998807907,
-      "frameDeltaMs": 22.299999999995634
+      "frameDeltaMs": 22.200000000004366
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -553,8 +553,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -566,24 +566,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / stretch path",
       "samples": 100,
-      "p50Ms": 2.4888888895511627,
-      "p95Ms": 2.625,
-      "p99Ms": 4.240000003576279,
+      "p50Ms": 2.4333333339956074,
+      "p95Ms": 2.637499999254942,
+      "p99Ms": 4.060000002384186,
       "bandMinMs": 2.4333333339956074,
-      "bandMaxMs": 2.524999998509884,
+      "bandMaxMs": 2.4777777757909565,
       "runs": 5,
       "opsPerBatch": 9,
-      "batchMs": 20.900000005960464,
-      "frameDeltaMs": 22.299999999995634
+      "batchMs": 21.80000001192093,
+      "frameDeltaMs": 22.200000000004366
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -594,8 +594,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -607,24 +607,24 @@
       "kind": "render",
       "name": "render.flush   1000 sprites / zone-bg path",
       "samples": 100,
-      "p50Ms": 2.1,
-      "p95Ms": 2.244444446431266,
-      "p99Ms": 3.6333333353201547,
-      "bandMinMs": 2.060000002384186,
-      "bandMaxMs": 2.1400000005960464,
+      "p50Ms": 2.0799999982118607,
+      "p95Ms": 2.180000001192093,
+      "p99Ms": 3.2571428545883725,
+      "bandMinMs": 2.0599999994039537,
+      "bandMaxMs": 2.0900000005960466,
       "runs": 5,
       "opsPerBatch": 10,
-      "batchMs": 21.19999998807907,
+      "batchMs": 20.599999994039536,
       "frameDeltaMs": 22.200000000004366
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -635,8 +635,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -648,24 +648,24 @@
       "kind": "render",
       "name": "render.sort     500 items (0 swaps)",
       "samples": 100,
-      "p50Ms": 0.0018653236336504384,
-      "p95Ms": 0.0028413126864611452,
-      "p99Ms": 0.008598452278589854,
-      "bandMinMs": 0.0018620240201098594,
-      "bandMaxMs": 0.0018782870022539444,
+      "p50Ms": 0.0018712574850299401,
+      "p95Ms": 0.0023180343069077423,
+      "p99Ms": 0.004462293618920125,
+      "bandMinMs": 0.0018641066268990586,
+      "bandMaxMs": 0.0018751171948246765,
       "runs": 5,
-      "opsPerBatch": 10722,
+      "opsPerBatch": 10685,
       "batchMs": 20,
       "frameDeltaMs": 22.19999999999709
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -676,8 +676,8 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
@@ -689,24 +689,24 @@
       "kind": "render",
       "name": "render.sort     500 items (5 swaps)",
       "samples": 100,
-      "p50Ms": 0.00620347394540943,
-      "p95Ms": 0.02564102564102564,
-      "p99Ms": 0.08547008547008547,
-      "bandMinMs": 0.006121824303642486,
-      "bandMaxMs": 0.006234413965087282,
+      "p50Ms": 0.006180469715698393,
+      "p95Ms": 0.014357501794687724,
+      "p99Ms": 0.07142857142857142,
+      "bandMinMs": 0.006114338122898196,
+      "bandMaxMs": 0.006195786864931847,
       "runs": 5,
-      "opsPerBatch": 3224,
+      "opsPerBatch": 3234,
       "batchMs": 20,
       "frameDeltaMs": 22.200000000004366
     },
     {
-      "commit": "7f40518c161e",
+      "commit": "5b58d0ddc76d",
       "host": "android Pixel 7 (panther, GS201, Android 17)",
       "runtime": "web-android-gpu",
-      "appVersion": "0.5.0",
+      "appVersion": "0.5.1",
       "browserName": "chrome-android",
       "browserVersion": "159.0.8154.112",
-      "capturedAt": "2026-12-22T07:42:05.186Z",
+      "capturedAt": "2026-12-23T12:39:10.744Z",
       "rendererString": "ANGLE (ARM, Mali-G710, OpenGL ES 3.2)",
       "device": {
         "model": "Pixel 7",
@@ -717,28 +717,28 @@
       "thermal": {
         "statusBefore": 0,
         "statusAfter": 0,
-        "batteryTempCBefore": 25.7,
-        "batteryTempCAfter": 25.7
+        "batteryTempCBefore": 23.5,
+        "batteryTempCAfter": 23.5
       },
       "unit": "ms",
       "cores": {
         "allowed": ["0-7"],
         "keptFastest": true,
-        "fastCapMhz": 2802,
+        "fastCapMhz": 2850,
         "fastMaxMhz": 2850
       },
       "kind": "render",
       "name": "render.sort    1000 items (10 swaps)",
       "samples": 100,
-      "p50Ms": 0.024271844660194174,
-      "p95Ms": 0.06666666666666667,
-      "p99Ms": 0.36363636363636365,
-      "bandMinMs": 0.024242424242424242,
-      "bandMaxMs": 0.024390243902439025,
+      "p50Ms": 0.024213075060532687,
+      "p95Ms": 0.08771929824561403,
+      "p99Ms": 0.2767123286038229,
+      "bandMinMs": 0.023980815347721823,
+      "bandMaxMs": 0.024271844660194174,
       "runs": 5,
-      "opsPerBatch": 824,
+      "opsPerBatch": 826,
       "batchMs": 20,
-      "frameDeltaMs": 22.299999999995634
+      "frameDeltaMs": 22.200000000004366
     }
   ]
 }

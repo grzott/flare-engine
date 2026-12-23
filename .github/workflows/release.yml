@@ -68,6 +68,7 @@ jobs:
       # `id-token: write` permission above. changesets/action v1 writes no
       # .npmrc token when NPM_TOKEN is unset and an OIDC token is available.
       - name: Create release PR or publish to npm
+        id: changesets
         uses: changesets/action@v1
         with:
           publish: bun run release
@@ -81,3 +82,20 @@ jobs:
           # fallback until the bot secret exists.
           GITHUB_TOKEN: ${{ secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
+
+      # Each package gets its own GitHub release, created in publish order, so GitHub marks whichever
+      # came last as Latest. Point Latest at the engine release and give it the root CHANGELOG entry.
+      # Only after a publish: the outputs are unset on a run that opened or updated the version PR.
+      - name: Mark the engine release as latest
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./packages/engine/package.json').version")
+          tag="@flare-engine/engine@${version}"
+          awk -v v="## ${version}" '$0 == v {on=1; next} on && /^## / {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            gh release edit "$tag" --latest --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release edit "$tag" --latest
+          fi

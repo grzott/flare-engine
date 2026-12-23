@@ -24,15 +24,9 @@ export interface VirtualButtonProps {
  * VirtualButton — an on-screen button overlay component.
  *
  * Uses raw `onTouchStart`/`onTouchEnd`, so press and release fire regardless
- * of which ancestor holds the RN responder. In a browser, where each touch goes
- * to the element under it, that lets it be pressed while a `<VirtualJoystick>`
- * is held.
- *
- * On Android it cannot be: React Native sends every finger of a gesture to the
- * view under the first one. While another finger holds the stick or the
- * canvas, a press on the button is not reported. While the button is held, a
- * finger that lands on the stick or the canvas presses it again, and lifting
- * either finger releases it.
+ * of which ancestor holds the RN responder. In a browser it can be pressed while
+ * a `<VirtualJoystick>` is held. On Android it cannot: React Native sends every
+ * finger of a gesture to the view under the first one.
  */
 export function VirtualButton({
   onStateChange,

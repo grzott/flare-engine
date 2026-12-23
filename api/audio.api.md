@@ -34,6 +34,7 @@ export interface AudioContextLike {
     createBufferSource(): AudioBufferSourceNodeLike | PromiseLike<AudioBufferSourceNodeLike>;
     createGain(): GainNodeLike;
     readonly currentTime: number;
+    decodeAudioData?(data: ArrayBuffer): PromiseLike<AudioBufferLike>;
     readonly destination: AudioDestinationNodeLike;
     resume(): Promise<void>;
     readonly state: 'suspended' | 'running' | 'closed';
@@ -69,6 +70,14 @@ export interface AudioParamLike {
 export type AudioState = 'uninitialized' | 'running' | 'suspended' | 'closed';
 
 // @public
+export function canDecode<Input = ArrayBuffer>(ctx: AudioContextLike): ctx is DecodingContext<Input>;
+
+// @public
+export interface ChainHandle {
+    release(): void;
+}
+
+// @public
 export interface Channel {
     readonly name: string;
     readonly node: GainNodeLike;
@@ -82,6 +91,20 @@ export type ChannelName = 'master' | 'sfx' | 'music';
 export function createChannels(ctx: AudioContextLike): Map<ChannelName, Channel>;
 
 // @public
+export interface DecodedSounds<K extends string = string> {
+    buffers: Map<K, AudioBufferLike>;
+    failures: Map<K, unknown>;
+}
+
+// @public
+export function decodeSounds<K extends string, Input = ArrayBuffer>(ctx: DecodingContext<Input>, sources: Readonly<Record<K, SoundSource<NoInfer<Input>>>>): Promise<DecodedSounds<K>>;
+
+// @public
+export interface DecodingContext<Input = ArrayBuffer> extends AudioContextLike {
+    decodeAudioData(data: Input | ArrayBuffer): PromiseLike<AudioBufferLike>;
+}
+
+// @public
 export function fillPCMBuffer(buffer: PCMBufferLike, pcm: Float32Array): void;
 
 // @public
@@ -89,6 +112,12 @@ export interface GainNodeLike {
     connect(dest: AudioDestinationNodeLike | GainNodeLike): void;
     disconnect(): void;
     readonly gain: AudioParamLike;
+}
+
+// @public
+export interface GestureTargetLike {
+    addEventListener(type: string, listener: () => void): void;
+    removeEventListener(type: string, listener: () => void): void;
 }
 
 // @public
@@ -110,6 +139,14 @@ export interface PCMBufferLike extends AudioBufferLike {
 }
 
 // @public
+export function playChain(pool: SFXPool, chain: SoundChain, startDuration?: number, opts?: PlayChainOptions): ChainHandle | null;
+
+// @public
+export interface PlayChainOptions {
+    volume?: number;
+}
+
+// @public
 export interface PlaySFXOptions {
     delay?: number;
     loop?: boolean;
@@ -120,6 +157,9 @@ export interface PlaySFXOptions {
 
 // @public
 export function renderSynth(sound: SynthSound, sampleRate: number, out: Float32Array): number;
+
+// @public
+export function resumeOnFirstGesture(ctx: AudioContextLike, target: GestureTargetLike): () => void;
 
 // @public
 export interface SFXHandle {
@@ -140,6 +180,16 @@ export class SFXPool {
     stopAll(): void;
     unregister(name: string): void;
 }
+
+// @public
+export interface SoundChain {
+    loop: string;
+    start?: string;
+    stop?: string;
+}
+
+// @public
+export type SoundSource<Input = ArrayBuffer> = Input | ArrayBuffer | PromiseLike<Input | ArrayBuffer>;
 
 // @public
 export interface SynthEnvelope {

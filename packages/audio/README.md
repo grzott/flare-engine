@@ -41,6 +41,123 @@ sfx.play('hit', { delay: 0.35 }); // start 350 ms from now on the audio clock
 sfx.play('shoot', { offset: 0.1 }); // skip the first 100 ms of the buffer
 ```
 
+## Loading sound files
+
+`decodeSounds` decodes the bytes of named sound files into buffers of the same names, which `SFXPool.register` and `Music.register` take. It needs a context with `decodeAudioData`; that member is optional on `AudioContextLike`, and `canDecode` checks for it.
+
+```ts
+import { canDecode, decodeSounds, SFXPool } from '@flare-engine/audio';
+import type { AudioContextLike, GainNodeLike } from '@flare-engine/audio';
+
+declare const ctx: AudioContextLike;
+declare const output: GainNodeLike;
+
+const sfx = new SFXPool(8);
+sfx.connect(ctx, output);
+
+// Reading the bytes is the app's part. This is the web's way.
+async function read(url: string): Promise<ArrayBuffer> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  return response.arrayBuffer();
+}
+
+if (canDecode(ctx)) {
+  const { buffers, failures } = await decodeSounds(ctx, {
+    jump: read('/sounds/jump.opus'),
+    land: read('/sounds/land.opus'),
+  });
+  for (const [name, buffer] of buffers) sfx.register(name, buffer);
+  for (const [name, reason] of failures) console.warn(`sound ${name} did not load`, reason);
+
+  sfx.play('jump');
+}
+```
+
+- A source is an `ArrayBuffer`, another input the context's decoder takes (see below), or a promise of either. All sources are decoded at the same time.
+- The promise `decodeSounds` returns never rejects. A source whose own promise rejects, or which the decoder refuses, is listed in `failures` with the reason and is absent from `buffers`; the others still decode.
+- `buffers` and `failures` are `Map`s in the order the sources were given.
+
+### Bundled files on Android and iOS
+
+A `react-native-audio-api` context decodes a bundled asset by the module id that `require` returns, and a file by its path or URL, so the app reads no bytes itself. Name those inputs in `canDecode`:
+
+```ts
+import { canDecode, decodeSounds } from '@flare-engine/audio';
+import type { AudioContextLike } from '@flare-engine/audio';
+
+declare const ctx: AudioContextLike; // a react-native-audio-api context
+declare const jump: number; // require('./sounds/jump.opus')
+
+if (canDecode<number | string>(ctx)) {
+  const { buffers, failures } = await decodeSounds(ctx, { jump });
+}
+```
+
+`canDecode` checks that the decoder exists, not what it takes: a browser's own context takes an `ArrayBuffer` only, and any other source lands in `failures`. Metro bundles a sound file only when its extension is in `resolver.assetExts`.
+
+### Formats
+
+The context decodes the file, so the formats are those of the context, not of this package.
+
+- **Native.** As measured in an app on `react-native-audio-api` 0.11.7: Ogg Opus decodes on Android and on iOS without FFmpeg, and AAC needs the library's FFmpeg build. Other versions and formats were not measured.
+- **Web.** Ask the browser, with `canPlayType`, before choosing which file to fetch:
+
+```ts
+const playsOpus = new Audio().canPlayType('audio/ogg; codecs="opus"') !== '';
+const url = playsOpus ? '/sounds/jump.opus' : '/sounds/jump.m4a';
+```
+
+## Start, loop and stop
+
+`playChain` plays a start sound once and a loop that takes over when the start ends, until `release` plays a stop sound. The loop is scheduled on the audio clock, through the `delay` option of `SFXPool.play`, so it begins at the start's last sample.
+
+```ts
+import { playChain } from '@flare-engine/audio';
+import type { AudioBufferLike, SFXPool } from '@flare-engine/audio';
+
+declare const sfx: SFXPool;
+declare const buffers: Map<string, AudioBufferLike>; // from decodeSounds
+
+const startBuffer = buffers.get('drill-start');
+if (startBuffer) {
+  const drill = playChain(
+    sfx,
+    { start: 'drill-start', loop: 'drill-loop', stop: 'drill-stop' },
+    startBuffer.duration,
+    { volume: 0.8 },
+  );
+
+  // Later, when the button is let go:
+  drill?.release();
+}
+```
+
+- The names are sounds registered in the pool, and only `loop` is required. The third argument is the length of the start sound in seconds, the `duration` of its buffer; a chain without a start ignores it.
+- `playChain` returns `null`, with nothing left playing, when the start or the loop cannot be played: a name that is not registered, or a pool that is not connected.
+- `release` stops the start and the loop and plays the stop sound once. A second `release` does nothing. A stop name that is not registered makes `release` only stop the chain.
+- The sounds are voices of the pool: they count toward its polyphony, so in a full pool the loop can cut off the start, and `stopAll` stops them.
+
+## The first gesture on the web
+
+A browser keeps an `AudioContext` suspended until the visitor clicks, taps or presses a key. `resumeOnFirstGesture` resumes the context on the first of those.
+
+```ts
+import { resumeOnFirstGesture } from '@flare-engine/audio';
+import type { AudioContextLike } from '@flare-engine/audio';
+
+declare const ctx: AudioContextLike;
+
+const stopListening = resumeOnFirstGesture(ctx, document);
+
+// When the game is torn down:
+stopListening();
+```
+
+- The second argument is where it listens: `document`, `window`, an element, or any object with `addEventListener` and `removeEventListener`. The package itself refers to no DOM global, so it loads where there is none.
+- On a context that is not suspended it adds no listener, and the function it returns does nothing.
+- It listens for `pointerdown`, `pointerup`, `touchend`, `keydown` and `click`, and removes its listeners once the context is running. A gesture that leaves the context suspended keeps them for the next one.
+
 ## Resuming a music track
 
 `Music.play` takes a start offset in seconds, and `Music.position` reports how far into its buffer the current track is. Read `playing` and `position` before `stop`: both reset when the track stops.

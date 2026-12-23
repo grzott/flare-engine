@@ -167,9 +167,9 @@
       "measuredAt": "2026-12-23"
     },
     "@flare-engine/audio": {
-      "ceiling": 46285,
-      "measured": 42077,
-      "measuredAt": "2026-12-17"
+      "ceiling": 60762,
+      "measured": 55238,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/cli": {
       "ceiling": 33059,
@@ -619,6 +619,10 @@
     {
       "date": "2026-12-23",
       "reason": "Issue #835: assets ceiling raised 24232 -> 26877 B (measured 24433 x1.1), pending the owner's approval of the PR. decodeImage falls back to Image.MakeFromEncoded and createProceduralAtlas to Surface.MakeRaster inside a try/catch, so both accept react-native-skia 3; dist/index.mjs is 12.06 kB raw and its source map 31.35 kB. The tarball is 201 B over the old ceiling, which dated from 2026-09-08 with at least six assets source commits since. Main was not packed in this tree: it passes check:perf-bytes, so it packs at or under 24232 B, and with only this change's two call sites reverted the tree packed at 24320 B. The size is not smooth here: a longer form of the same change (source maps 31.9 kB raw, about 0.5 kB more each) packed at 31886 B, measured twice, so a few hundred more raw bytes in this package can add about 7.5 kB to the tarball. The cause was not established. No counter changed. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "Issue #1064: audio ceiling raised 46285 -> 60762 B (measured 55238 x1.1), pending the owner's approval of the PR. The package gains three modules, TSDoc included: src/decode.ts (3171 B raw: canDecode, decodeSounds and their types), src/chain.ts (2496 B: playChain) and src/gesture-resume.ts (1991 B: resumeOnFirstGesture); AudioContextLike gains the optional decodeAudioData member; and README.md goes 6646 -> 12173 B with the loading, formats, chain and first-gesture sections. The tarball ships the sources in index.mjs, index.js and both source maps, and the TSDoc again in both declaration files. Main was not packed in this tree: the 13161 B of growth is against the 42077 B recorded on 2026-12-17, and commits since that one have touched packages/audio (#982, #1060, #1061 and two release commits), whose share is not measured here; main passes check:perf-bytes, so it packs at or under 46285 B and this change adds at least 8953 B. Each source map is now 53899 B raw, larger than the 32 KB back-reference window of the tarball's one gzip stream, the effect the 2026-12-16 entry measured; its share of this growth is not measured here. packages/audio is in no counter scenario and no counter changed. Added behaviour, not a regression."
     }
   ]
 }

@@ -83,6 +83,12 @@ export interface AudioContextLike {
    * keep type-checking.
    */
   createBuffer?(numberOfChannels: number, length: number, sampleRate: number): PCMBufferLike;
+  /**
+   * Decodes the bytes of a sound file into a buffer. Optional so hand-written contexts
+   * keep type-checking; `canDecode` tells whether a context has it. A decoder that
+   * takes more than an `ArrayBuffer` fits this member too.
+   */
+  decodeAudioData?(data: ArrayBuffer): PromiseLike<AudioBufferLike>;
   resume(): Promise<void>;
   suspend(): Promise<void>;
   close(): Promise<void>;

@@ -7,9 +7,9 @@
  *
  *   1. the classify-pr-risk verdict (scripts run from the PR's BASE commit, so a
  *      PR cannot weaken the rules that judge it);
- *   2. the agent reviewer's verdict, read only from a marker comment written by
- *      `github-actions[bot]` for the current head commit (the bot account cannot
- *      write as that user; deleting the comment only fails the gate);
+ *   2. the agent reviewer's verdict, read only from the marker that ends a comment
+ *      written by `github-actions[bot]` for the current head commit (the bot account
+ *      cannot write as that user; deleting the comment only fails the gate);
  *   3. the owner's approval of the current head commit.
  *
  * Auto PRs pass on a `pass` review; held PRs pass only on the owner's approval,
@@ -23,7 +23,9 @@ import { classifyPrRisk, collectInput } from './classify-pr-risk.mjs';
 
 const DEPENDENCY_BOT = 'dependabot[bot]';
 const REVIEW_AUTHOR = 'github-actions[bot]';
-const MARKER = /<!-- flare-review verdict=(pass|changes|held) sha=([0-9a-f]+) -->/;
+// Anchored to the end: the workflow writes its marker last, after the reviewer's own text, so a
+// marker quoted in the summary or the findings is never the one read.
+const MARKER = /<!-- flare-review verdict=(pass|changes|held) sha=([0-9a-f]+) -->\s*$/;
 
 export function parseReviewVerdict(comments, headSha) {
   let verdict = null;

@@ -4,6 +4,7 @@ import {
   TEMP_DRIFT_WARN_C,
   type WebPromoteRow,
   windowTempDriftC,
+  windowThermal,
 } from '../src/web-promote.js';
 
 /**
@@ -67,6 +68,64 @@ describe('windowTempDriftC', () => {
 
   it('reports cooling as a negative drift, not an absolute', () => {
     expect(windowTempDriftC(window(31.6, 29.4))).toBeCloseTo(-2.2, 5);
+  });
+});
+
+describe('windowThermal', () => {
+  /** Battery either side of the five android captures folded on 2026-12-23 at 5b58d0ddc76d. */
+  const RECORDED = [
+    [21.6, 21.6],
+    [21.9, 22.2],
+    [22.8, 22.9],
+    [23.1, 23.3],
+    [23.5, 23.5],
+  ] as const;
+  const recorded = (): WebPromoteRow[][] =>
+    RECORDED.map(([before, after], i) => [
+      row({ before, after, capturedAt: `2026-12-23T12:${28 + i * 3}:00.000Z` }),
+    ]);
+
+  it('covers every capture of the window, not the newest one', () => {
+    expect(windowThermal(recorded())).toEqual({
+      statusMax: 0,
+      batteryTempCMin: 21.6,
+      batteryTempCMax: 23.5,
+    });
+  });
+
+  it('is what the fold hands on, beside rows that keep the newest capture', () => {
+    const outcome = aggregateWebRuns(recorded());
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.thermal).toEqual({ statusMax: 0, batteryTempCMin: 21.6, batteryTempCMax: 23.5 });
+  });
+
+  it('takes the highest throttling status either side of any capture', () => {
+    const caps = recorded();
+    (caps[1] as WebPromoteRow[])[0] = row({
+      thermal: { statusBefore: 0, statusAfter: 2, batteryTempCBefore: 30, batteryTempCAfter: 31 },
+    });
+    expect(windowThermal(caps)?.statusMax).toBe(2);
+  });
+
+  it('reports a value one capture did not report as unreported for the window', () => {
+    const caps = recorded();
+    (caps[2] as WebPromoteRow[])[0] = row({ before: 22.8, after: null });
+    expect(windowThermal(caps)).toEqual({
+      statusMax: 0,
+      batteryTempCMin: null,
+      batteryTempCMax: null,
+    });
+  });
+
+  it('is null, and absent from the fold, on a window with no thermal record', () => {
+    const desktop = recorded().map((c) => c.map((r) => ({ ...r, thermal: undefined })));
+    expect(windowThermal(desktop)).toBeNull();
+    const outcome = aggregateWebRuns(
+      desktop.map((c) => c.map((r) => ({ ...r, device: undefined, cores: undefined }))),
+    );
+    expect(outcome.ok && 'thermal' in outcome).toBe(false);
+    expect(outcome.ok && outcome.warnings).toEqual([]);
   });
 });
 

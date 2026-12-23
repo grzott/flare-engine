@@ -15,7 +15,8 @@
  *   - a dependency is added or removed, or its range takes a major step (for
  *     `0.x`, a minor step), or a manifest field outside the dependency maps
  *     changes — these apply to the dependency bot too;
- *   - a changeset is above `patch`;
+ *   - a changeset is above `patch`, or its level cannot be read, or `.changeset/` gains
+ *     anything but a top-level `<name>.md`, its `README.md` or `config.json`;
  *   - the PR carries the `risk:held` label (an owner convenience only — the
  *     merge gate does not trust labels, which any collaborator can remove).
  *
@@ -46,6 +47,35 @@ export function isMajorBump(from, to) {
   if (!a || !b) return true;
   if (a.major !== b.major) return true;
   return a.major === 0 && a.minor !== b.minor;
+}
+
+const PLAIN_ENTRY = /^(?:'[\w@./-]+'|"[\w@./-]+"|[\w./-]+): +(patch|minor|major)[ \t]*$/;
+
+/**
+ * The levels a changeset names, plus every reason they cannot be trusted. Changesets reads the
+ * frontmatter as YAML, where a quoted level, a trailing comment, a flow mapping or an anchor is
+ * still a real bump, so this reads one form only and reports the rest instead of following YAML:
+ * the file starts with a `---` line, and each line up to the next `---` line is blank or
+ * `'name': patch|minor|major`. `check-bump-level.mjs` refuses on `unreadable`; here it is held.
+ */
+export function readChangesetFrontmatter(source) {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  if (lines[0] !== '---') return { levels: [], unreadable: ['does not start with a `---` line'] };
+  const levels = [];
+  const unreadable = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line === '---') return { levels, unreadable };
+    if (line.trim() === '') continue;
+    const entry = PLAIN_ENTRY.exec(line);
+    if (entry) levels.push(entry[1]);
+    else {
+      unreadable.push(
+        `has a frontmatter line that is not \`'name': patch|minor|major\`: ${JSON.stringify(line)}`,
+      );
+    }
+  }
+  return { levels, unreadable: ['has no closing `---` line'] };
 }
 
 export function classifyPrRisk(input, policy) {
@@ -96,7 +126,9 @@ function git(args) {
 function changedLines(base, head, path) {
   const added = [];
   const removed = [];
-  for (const line of git(['diff', '-U0', `${base}...${head}`, '--', path]).split('\n')) {
+  // `path` is a file name from the diff, so a `*` or `[` in it must not match as a pattern.
+  const diff = git(['--literal-pathspecs', 'diff', '-U0', `${base}...${head}`, '--', path]);
+  for (const line of diff.split('\n')) {
     if (line.startsWith('+++') || line.startsWith('---')) continue;
     if (line.startsWith('+')) added.push(line.slice(1));
     else if (line.startsWith('-')) removed.push(line.slice(1));
@@ -124,11 +156,15 @@ export function collectInput(base, head, labels, author) {
   const depChanges = [];
   const manifestFieldChanges = [];
 
-  for (const row of git(['diff', '--name-status', '-M', `${base}...${head}`]).split('\n')) {
-    if (!row.trim()) continue;
-    const [code, first, second] = row.split('\t');
-    const status = code[0];
+  // `-z` gives each name as it is. Without it git prints a name that has a non-ASCII byte, a
+  // quote or a backslash quoted and escaped, and that string matches no glob below. The fields
+  // are NUL-ended: a status, a path, and for a rename the new path as well.
+  const fields = git(['diff', '--name-status', '-M', '-z', `${base}...${head}`]).split('\0');
+  for (let i = 0; i + 1 < fields.length; ) {
+    const status = fields[i++][0];
+    const first = fields[i++];
     if (status === 'R') {
+      const second = fields[i++];
       files.push({ path: first, status: 'R', added: [], removed: [] });
       files.push({ path: second, status: 'A', ...changedLines(base, head, second) });
       continue;
@@ -143,12 +179,16 @@ export function collectInput(base, head, labels, author) {
       ...changedLines(base, head, first),
     });
 
-    if (/^\.changeset\/[^/]+\.md$/.test(first) && !first.endsWith('README.md')) {
-      const body = git(['show', `${head}:${first}`]);
-      const front = /^---\n([\s\S]*?)\n---/.exec(body.replace(/\r\n/g, '\n'));
-      for (const m of (front?.[1] ?? '').matchAll(/:\s*(patch|minor|major)\s*$/gm)) {
-        changesetLevels.push(m[1]);
+    if (/^\.changeset\/[^/]+\.md$/.test(first)) {
+      if (first !== '.changeset/README.md') {
+        const { levels, unreadable } = readChangesetFrontmatter(git(['show', `${head}:${first}`]));
+        changesetLevels.push(...levels);
+        if (unreadable.length > 0) changesetLevels.push('unknown');
       }
+    } else if (first.startsWith('.changeset/') && first !== '.changeset/config.json') {
+      // Changesets applies a directory here as a version-1 changeset and takes its levels from
+      // `changes.json`, which is not read here. Nothing else belongs in this folder either.
+      changesetLevels.push('unknown');
     }
 
     if (first.endsWith('package.json') && status === 'M') {

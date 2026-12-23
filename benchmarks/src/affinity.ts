@@ -88,9 +88,26 @@ export function isHybrid(a: Affinity): boolean {
   return a.logical > a.physical && a.logical < a.physical * 2;
 }
 
+/**
+ * The mask that pins a hybrid host to its performance cores, as bare hex: the form
+ * `start /affinity` takes. Same derivation as `scripts/bench-pinned.mjs`: P-cores are the logical
+ * processors that come in pairs and enumerate first, so there are `2 x (logical - physical)` of
+ * them. 24 cores / 32 logical gives 16, mask `ffff`.
+ */
+export function performanceCoreMask(a: Pick<Affinity, 'logical' | 'physical'>): string {
+  return ((1n << BigInt(2 * (a.logical - a.physical))) - 1n).toString(16);
+}
+
 export type AffinityVerdict =
   | { readonly kind: 'ok' }
-  | { readonly kind: 'refuse'; readonly message: string };
+  | {
+      readonly kind: 'refuse';
+      readonly message: string;
+      /** What was wrong, on one line and without a remedy, for a list of reasons. The remedy
+       *  differs by caller (`message` names the node lane's), and the first line of `message`
+       *  alone ends at "Capture pinned instead:". */
+      readonly summary: string;
+    };
 
 /** Judges an affinity. Only "hybrid host, no pinning" is refused, because only it was measured. */
 export function judgeAffinity(a: Affinity | null): AffinityVerdict {
@@ -106,5 +123,8 @@ export function judgeAffinity(a: Affinity | null): AffinityVerdict {
       'between two states run to run. Capture pinned instead:\n' +
       '  bun run bench:pinned\n' +
       'then re-run the capture.',
+    summary:
+      `unpinned on a hybrid CPU (${a.physical} cores / ${a.logical} logical, mask ${a.mask}), ` +
+      'where the scheduler picks the core class run to run',
   };
 }

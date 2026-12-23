@@ -112,7 +112,8 @@ export function createCpuRasterTarget(kit: CanvasKit): RenderTarget {
   return {
     canvas: surface.getCanvas(),
     present: () => {},
-    dispose: () => surface.delete(),
+    // `dispose`, not `delete`: only it frees the pixel buffer `MakeSurface` malloc'd.
+    dispose: () => surface.dispose(),
   };
 }
 
@@ -177,7 +178,7 @@ function buildEffect(key: RenderEffectKey | undefined): AnySpriteEffect | undefi
 }
 
 /** A flat-colored 256x256 CanvasKit image — the web analog of `skia-stub.ts`'s `makeStubImage`. */
-function makeSolidImage(kit: CanvasKit, w: number, h: number, index: number): CKImage {
+export function makeSolidImage(kit: CanvasKit, w: number, h: number, index: number): CKImage {
   const surface = kit.MakeSurface(w, h);
   if (surface === null) {
     throw new Error(`bench-web: CanvasKit.MakeSurface(${w}, ${h}) returned null`);
@@ -198,7 +199,8 @@ function makeSolidImage(kit: CanvasKit, w: number, h: number, index: number): CK
   const [r, g, b] = hues[index % hues.length] as [number, number, number];
   surface.getCanvas().clear(kit.Color4f(r, g, b, 1));
   const image = surface.makeImageSnapshot();
-  surface.delete();
+  // The snapshot of a `MakeSurface` surface is a copy, so the buffer can go with the surface.
+  surface.dispose();
   return image;
 }
 

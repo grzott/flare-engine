@@ -270,7 +270,7 @@ async function runAndroidMode(
 
   validateScenarioNames(render.results.map((r) => r.name));
 
-  const { commit } = collectHostAndCommit();
+  const { commit, gitDirty } = collectHostAndCommit();
   const appVersion = await readAppVersion();
   const capturedAt = new Date().toISOString();
   const { device } = render;
@@ -287,6 +287,7 @@ async function runAndroidMode(
     rendererString: render.rendererString ?? undefined,
     device,
     thermal: render.thermal,
+    ...(gitDirty === undefined ? {} : { gitDirty }),
   });
 
   const capture = buildWebAndroidCapture({

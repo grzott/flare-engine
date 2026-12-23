@@ -11,9 +11,29 @@ import {
 import { fmtBytes, fmtMs } from '../lib/units';
 
 /**
+ * A lane's capture date, coloured by its own age. Each lane has its own capture file, so the
+ * freshness banner at the top of the page, which reads `web.json`, says nothing about this one.
+ */
+function CapturedOn({ generated }: { generated: string }) {
+  const { level, ageDays } = freshnessOf(generated);
+  const days = Math.max(0, Math.floor(ageDays));
+  const tone = level === 'stale' ? 'text-red-300' : level === 'warn' ? 'text-amber-300' : undefined;
+  return (
+    <span className={tone}>
+      captured {generated.slice(0, 10)}
+      {level === 'stale'
+        ? ` — stale, ${days} days ago (limit ${STALE_FAIL_DAYS})`
+        : level === 'warn'
+          ? ` — ageing, ${days} days ago`
+          : ''}
+    </span>
+  );
+}
+
+/**
  * The web (CanvasKit) lane — deliberately its own page, not folded into `/micro`, so the
- * CPU-raster banner below is the first thing a reader sees before any number. These are
- * CPU-raster figures — CanvasKit's `MakeSurface` is a CPU-backed offscreen surface by
+ * CPU-raster banner below is the first thing a reader sees before any number. The first lane's
+ * numbers are CPU-raster figures — CanvasKit's `MakeSurface` is a CPU-backed offscreen surface by
  * construction, not GPU-backed frame costs; see `runtime: "web-cpu-raster"` on every record.
  * Valid for relative comparison (scaling curves, batching strategy, effect cost) — not for
  * predicting real-device fps.
@@ -28,7 +48,10 @@ export default function WebPage() {
   const report = getWebReport();
   const gpu = getWebGpuReport();
   const android = getWebAndroidReport();
+  // Three capture files, three ages: a fresh `web.json` says nothing about the other two.
   assertPublishable(report);
+  assertPublishable(gpu);
+  assertPublishable(android);
   const { render, payload, coldStart } = report;
   const provenance = render[0] ?? payload[0] ?? coldStart[0];
   const dev = android.render[0]?.device;
@@ -67,13 +90,15 @@ export default function WebPage() {
       <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 space-y-1">
         <p className="text-sm font-semibold text-amber-200">CPU-raster, not GPU-backed</p>
         <p className="text-xs text-amber-200/80">
-          Every number on this page renders through <code>CanvasKit.MakeSurface</code>, an offscreen
-          surface that is CPU-backed by construction (not merely software rendering forced by a
-          launch flag) — the reproducible, driver-independent baseline, not a real-world frame cost.
-          Valid for relative comparison (scaling curves, clustered vs. interleaved batching, effect
-          cost); not valid for &quot;what fps will a user see&quot;. A real GPU-backed lane exists (
-          <code>apps/bench-web</code>&apos;s <code>?mode=gpu</code>, written to{' '}
-          <code>web-gpu.json</code>) but is not yet wired into this dashboard.
+          The cold start and the first render suite below render through{' '}
+          <code>CanvasKit.MakeSurface</code>, an offscreen surface that is CPU-backed by
+          construction (not merely software rendering forced by a launch flag) — the reproducible,
+          driver-independent baseline, not a real-world frame cost. Valid for relative comparison
+          (scaling curves, clustered vs. interleaved batching, effect cost); not valid for
+          &quot;what fps will a user see&quot;. The two render suites after it, desktop GPU and
+          Android device, run the on-screen WebGL path instead (<code>web-gpu.json</code> and{' '}
+          <code>web-android.json</code>) and say so in their headings; they time CPU-side
+          submission, not GPU execution.
         </p>
       </div>
 
@@ -228,8 +253,8 @@ export default function WebPage() {
           Render suite — desktop GPU ({gpu.render.length} scenarios)
         </h2>
         <p className="text-xs text-slate-500">
-          {gpu.render[0]?.rendererString ?? 'renderer not recorded'} · captured{' '}
-          {gpu.generated.slice(0, 10)}
+          {gpu.render[0]?.rendererString ?? 'renderer not recorded'} ·{' '}
+          <CapturedOn generated={gpu.generated} />
         </p>
         <WebRenderTable rows={gpu.render} />
         <p className="text-xs text-slate-500">
@@ -245,8 +270,8 @@ export default function WebPage() {
           Render suite — Android device ({android.render.length} scenarios)
         </h2>
         <p className="text-xs text-slate-500">
-          {androidLabel} · {android.render[0]?.rendererString ?? 'renderer not recorded'} · captured{' '}
-          {android.generated.slice(0, 10)}
+          {androidLabel} · {android.render[0]?.rendererString ?? 'renderer not recorded'} ·{' '}
+          <CapturedOn generated={android.generated} />
         </p>
         <WebRenderTable rows={android.render} />
         <p className="text-xs text-slate-500">

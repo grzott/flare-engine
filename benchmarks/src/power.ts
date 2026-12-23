@@ -52,7 +52,13 @@ export function readPowerScheme(): PowerScheme | null {
 export type PowerVerdict =
   | { readonly kind: 'ok' }
   | { readonly kind: 'warn'; readonly message: string }
-  | { readonly kind: 'refuse'; readonly message: string };
+  | {
+      readonly kind: 'refuse';
+      readonly message: string;
+      /** The refusal and its remedy on one line, for a list of reasons. `message` puts the command
+       *  on a line of its own, so its first line alone ends at "Switch with:". */
+      readonly summary: string;
+    };
 
 /** Judges a scheme. Only Power saver is refused, because only Power saver has been measured. */
 export function judgePowerScheme(scheme: PowerScheme | null): PowerVerdict {
@@ -67,6 +73,10 @@ export function judgePowerScheme(scheme: PowerScheme | null): PowerVerdict {
         'Numbers captured under it describe the CPU governor, not the engine. Switch with:\n' +
         `  powercfg /setactive ${HIGH_PERFORMANCE}   # High performance\n` +
         'then re-run the capture.',
+      summary:
+        'the Windows "Power saver" plan, measured on this hardware to make every scenario ~2.5x ' +
+        `slower. Switch to High performance (\`powercfg /setactive ${HIGH_PERFORMANCE}\`) and ` +
+        're-capture',
     };
   }
   if (g === HIGH_PERFORMANCE || g === ULTIMATE) return { kind: 'ok' };

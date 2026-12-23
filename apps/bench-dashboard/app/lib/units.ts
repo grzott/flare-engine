@@ -10,6 +10,25 @@ export function fmtTime(ns: number | undefined): ScaledTime {
   return { value: (ns / 1_000_000).toFixed(3), unit: 'ms' };
 }
 
+/**
+ * A spread band with both ends in the unit of the larger one, to `fmtTime`'s precision for that
+ * unit. `fmtTime` picks a unit per value, so the two ends of a band that straddles 1 µs or 1 ms
+ * come out in different units, and a caller that prints both under one label misstates the low end
+ * a thousandfold.
+ */
+export function fmtBand(
+  minNs: number,
+  maxNs: number,
+): { min: string; max: string; unit: 'ns' | 'µs' | 'ms' } {
+  const unit = maxNs < 1_000 ? 'ns' : maxNs < 1_000_000 ? 'µs' : 'ms';
+  const digits = unit === 'ns' ? 1 : unit === 'µs' ? 2 : 3;
+  return {
+    min: nsToUnit(minNs, unit).toFixed(digits),
+    max: nsToUnit(maxNs, unit).toFixed(digits),
+    unit,
+  };
+}
+
 export function fmtOps(ops: number): string {
   if (ops >= 1_000_000_000) return `${(ops / 1_000_000_000).toFixed(2)}G/s`;
   if (ops >= 1_000_000) return `${(ops / 1_000_000).toFixed(2)}M/s`;

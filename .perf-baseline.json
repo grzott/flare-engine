@@ -162,8 +162,8 @@
       "measuredAt": "2026-11-12"
     },
     "@flare-engine/assets": {
-      "ceiling": 26877,
-      "measured": 24433,
+      "ceiling": 35192,
+      "measured": 31993,
       "measuredAt": "2026-12-23"
     },
     "@flare-engine/audio": {
@@ -172,19 +172,19 @@
       "measuredAt": "2026-12-17"
     },
     "@flare-engine/cli": {
-      "ceiling": 23521,
-      "measured": 21383,
-      "measuredAt": "2026-11-03"
+      "ceiling": 33059,
+      "measured": 30054,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/core": {
-      "ceiling": 41170,
-      "measured": 37427,
-      "measuredAt": "2026-12-10"
+      "ceiling": 46834,
+      "measured": 42576,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/create": {
-      "ceiling": 41280,
-      "measured": 37527,
-      "measuredAt": "2026-11-16"
+      "ceiling": 45791,
+      "measured": 41628,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/debug": {
       "ceiling": 32580,
@@ -197,14 +197,14 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/devtools": {
-      "ceiling": 18917,
-      "measured": 17147,
-      "measuredAt": "2026-09-08"
+      "ceiling": 25485,
+      "measured": 23168,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/dialogue": {
-      "ceiling": 16807,
-      "measured": 15279,
-      "measuredAt": "2026-09-08"
+      "ceiling": 20090,
+      "measured": 18264,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/ecs": {
       "ceiling": 56449,
@@ -212,14 +212,14 @@
       "measuredAt": "2026-12-03"
     },
     "@flare-engine/engine": {
-      "ceiling": 14832,
-      "measured": 13937,
-      "measuredAt": "2026-09-08"
+      "ceiling": 16817,
+      "measured": 15288,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/errors": {
-      "ceiling": 21904,
-      "measured": 19913,
-      "measuredAt": "2026-11-07"
+      "ceiling": 25462,
+      "measured": 23147,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/events": {
       "ceiling": 12138,
@@ -237,14 +237,14 @@
       "measuredAt": "2026-11-26"
     },
     "@flare-engine/iap-revenuecat": {
-      "ceiling": 12459,
-      "measured": 11772,
-      "measuredAt": "2026-09-08"
+      "ceiling": 14655,
+      "measured": 13323,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/input": {
-      "ceiling": 56986,
-      "measured": 51805,
-      "measuredAt": "2026-09-08"
+      "ceiling": 63289,
+      "measured": 57535,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/leaderboards": {
       "ceiling": 12284,
@@ -252,9 +252,9 @@
       "measuredAt": "2026-11-26"
     },
     "@flare-engine/localization": {
-      "ceiling": 16320,
-      "measured": 14836,
-      "measuredAt": "2026-09-08"
+      "ceiling": 19041,
+      "measured": 17310,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/math": {
       "ceiling": 84754,
@@ -272,9 +272,9 @@
       "measuredAt": "2026-11-09"
     },
     "@flare-engine/physics": {
-      "ceiling": 99678,
-      "measured": 90616,
-      "measuredAt": "2026-11-26"
+      "ceiling": 113065,
+      "measured": 102786,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/postfx": {
       "ceiling": 59875,
@@ -302,14 +302,14 @@
       "measuredAt": "2026-12-22"
     },
     "@flare-engine/scene": {
-      "ceiling": 20074,
-      "measured": 18249,
-      "measuredAt": "2026-12-09"
+      "ceiling": 22483,
+      "measured": 20439,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/shapes": {
-      "ceiling": 56550,
-      "measured": 51409,
-      "measuredAt": "2026-11-16"
+      "ceiling": 67812,
+      "measured": 61647,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/share": {
       "ceiling": 19795,
@@ -322,19 +322,19 @@
       "measuredAt": "2026-09-08"
     },
     "@flare-engine/storage": {
-      "ceiling": 45991,
-      "measured": 41810,
-      "measuredAt": "2026-11-07"
+      "ceiling": 65436,
+      "measured": 59487,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/testing": {
-      "ceiling": 27407,
-      "measured": 24915,
+      "ceiling": 31632,
+      "measured": 28756,
       "measuredAt": "2026-12-23"
     },
     "@flare-engine/tilemap": {
-      "ceiling": 51095,
-      "measured": 46450,
-      "measuredAt": "2026-11-06"
+      "ceiling": 70799,
+      "measured": 64363,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/ui": {
       "ceiling": 52631,
@@ -611,6 +611,10 @@
     {
       "date": "2026-12-23",
       "reason": "Issue #750: testing ceiling raised 18303 -> 27407 B (measured 24915 x1.1), pending the owner's approval of the PR. The package gains a second entry, @flare-engine/testing/alloc, with one export, countAllocations: new src/alloc.ts (5140 B raw, most of it the TSDoc that states the helper's limits) and 34 README lines. The tarball ships the entry as alloc.mjs, alloc.js, two source maps with sourcesContent and two declaration files that repeat the TSDoc; those eight new dist files are 28808 B raw. The package root (dist/index.*) imports nothing from the new entry. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 18303 B and this change adds at least 6612 B to the tarball; the last recorded measurement is 16639 B (2026-11-07). No counter changed. packages/testing/src is in the source closure of the node bench suites, so check:perf-freshness reports them stale until the next owner recapture. The 24915 B predates the per-type count that Bun 1.4 needs, which added 854 B to src/alloc.ts; the package was not measured again, and check:perf-bytes passes under the same ceiling. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "Fixes from the review of every package before 0.5.2: 17 ceilings raised to measured x1.1, pending the owner's approval of the PR. In bytes: assets 26877 -> 35192 (measured 31993, code +20); cli 23521 -> 33059 (measured 30054, code +864); core 41170 -> 46834 (measured 42576, code +89); create 41280 -> 45791 (measured 41628, code +118); devtools 18917 -> 25485 (measured 23168, code +301); dialogue 16807 -> 20090 (measured 18264, code +114); engine 14832 -> 16817 (measured 15288, code +126); errors 21904 -> 25462 (measured 23147, code +217); iap-revenuecat 12459 -> 14655 (measured 13323, code +155); input 56986 -> 63289 (measured 57535, code +21); localization 16320 -> 19041 (measured 17310, code +151); physics 99678 -> 113065 (measured 102786, code +416); scene 20074 -> 22483 (measured 20439, code +196); shapes 56550 -> 67812 (measured 61647, code +416); storage 45991 -> 65436 (measured 59487, code +863); testing 27407 -> 31632 (measured 28756, code +225); tilemap 51095 -> 70799 (measured 64363, code +1144). 'code' is the growth of the package's src bundled and minified with its dependencies external, then gzipped, against main at bcc87304: it is what an app downloads. The rest of a tarball's growth is README text, declaration comments and source maps with sourcesContent. The previous packed sizes were not measured: main passes check:perf-bytes, so each package packs at or under its old ceiling there. No counter changed. Bug fixes and documentation, not a regression."
     },
     {
       "date": "2026-12-23",

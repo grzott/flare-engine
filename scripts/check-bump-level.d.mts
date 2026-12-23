@@ -6,12 +6,14 @@
 export type BumpLevel = 'patch' | 'minor' | 'major';
 
 export interface PendingBump {
-  /** File name inside `.changeset/`. */
+  /** File name inside `.changeset/`, or a directory name there for a `readPendingDirs` entry. */
   name: string;
-  /** Highest level its frontmatter names, or null when it names none. */
+  /** Highest level its frontmatter names in the plain form, or null when it names none. */
   level: BumpLevel | null;
   /** Four-digit ADR ids cited anywhere in the file, in order, duplicates kept. */
   adrs: string[];
+  /** Why the level cannot be trusted, as `readChangesetFrontmatter` reports it; usually empty. */
+  unreadable: string[];
 }
 
 export interface BumpJudgement {
@@ -19,7 +21,7 @@ export interface BumpJudgement {
   highest: BumpLevel | null;
   /** The changesets above `patch`; empty when `highest` is `patch` or null. */
   raised: PendingBump[];
-  /** One line per unauthorised citation; empty when allowed. */
+  /** One line per unreadable frontmatter and per unauthorised citation; empty when allowed. */
   problems: string[];
 }
 
@@ -37,6 +39,9 @@ export declare function readPending(
   changesetDir: string,
   entries: readonly string[],
 ): PendingBump[];
+
+/** One entry per directory in `changesetDir`, each with `level: null` and one `unreadable` reason. */
+export declare function readPendingDirs(changesetDir: string): PendingBump[];
 
 export declare function raisedAbovePatch(pending: readonly PendingBump[]): PendingBump[];
 

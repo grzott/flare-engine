@@ -160,6 +160,8 @@ const rendered = outcome.rows.map((row, i) => ({
 const out = {
   schemaVersion: 1 as const,
   generated: head.capturedAt,
+  // Each row above keeps the newest capture's `thermal`; this is every capture's.
+  ...(outcome.thermal === undefined ? {} : { thermalWindow: outcome.thermal }),
   render: rendered,
   ...(payload === undefined ? {} : { payload }),
   ...(coldStart === undefined ? {} : { coldStart }),

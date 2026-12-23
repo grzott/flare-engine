@@ -32,7 +32,8 @@ import { pathfindingBenches } from './pathfinding.bench.js';
 import { physicsBenches } from './physics.bench.js';
 import { postfxBenches } from './postfx.bench.js';
 import { judgePowerScheme, readPowerScheme } from './power.js';
-import { aggregateRuns } from './promote.js';
+import { heapProbeCommand, heapProbeWarmupFlags } from './probe-command.js';
+import { aggregateRuns, judgeBaselineWrite } from './promote.js';
 import {
   buildPublicExport,
   deviationCaveat,
@@ -134,11 +135,10 @@ function runAll(): { groups: Group[]; childCpuMs: number } {
  * ~90 s of other suites' garbage into every reading, and the sign of a delta
  * then said more about GC scheduling than about the frame being measured.
  */
-function runHeapProbes(): HeapProbeResult[] {
-  const probe = resolve(srcDir(), 'heap-probe.ts');
+function runHeapProbes(warmupFlags: readonly string[]): HeapProbeResult[] {
   const out: HeapProbeResult[] = [];
   for (const entities of HEAP_SCENARIO_ENTITIES) {
-    const proc = Bun.spawnSync(['bun', 'run', probe, '--entities', String(entities)], {
+    const proc = Bun.spawnSync(heapProbeCommand(entities, warmupFlags), {
       cwd: benchmarksDir(),
       stdout: 'pipe',
       stderr: 'inherit',
@@ -762,7 +762,14 @@ if (args.has('--markdown')) {
     for (const h of unconverged) {
       console.error(`  - ${h.name}: ${h.warmupFrames} warm-up frames, still climbing`);
     }
-    console.error('Re-capture with a larger warm-up budget: bun run bench --warmup-ms <ms>.');
+    // Both limits, because the warm-up ends at whichever comes first. From `benchmarks/`, because
+    // the root scripts go through turbo and a flag given there never reaches this script.
+    console.error(
+      'Re-capture with larger warm-up limits. The warm-up ends at whichever of the two comes ' +
+        'first, so raise both. Build, then run the capture from benchmarks/, where the flags ' +
+        'reach it (bench where bench:pinned does not apply):\n' +
+        '  bun run bench:pinned --warmup-ms <ms> --max-warmup-blocks <blocks>',
+    );
     process.exit(1);
   }
 
@@ -794,6 +801,15 @@ if (args.has('--markdown')) {
   process.exit(0);
 }
 
+// Read before the suites run, so a mistyped limit stops the capture now and not after them.
+let heapWarmupFlags: string[];
+try {
+  heapWarmupFlags = heapProbeWarmupFlags(argv);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
+
 // Pinned before the first measurement: an undeclared __DEV__ turns every
 // guarded counter site into a ~270 ns unresolvable-global lookup (see
 // dev-flag.ts), which this suite would then report as engine cost.
@@ -811,7 +827,7 @@ const load = measureLoad(cpuBefore, sampleCpu(), childCpuMs);
 // __DEV__ (which turns on the pool's debug live-set) and the heap probes fork
 // processes, neither of which may touch a timing measurement.
 const alloc = allocRows();
-const heap = runHeapProbes();
+const heap = runHeapProbes(heapWarmupFlags);
 const report = buildReport(groups, heap, alloc, load);
 
 const powerVerdict = judgePowerScheme(readPowerScheme());
@@ -853,14 +869,13 @@ const gateFailures = alloc.filter((r) => r.problems.length > 0);
 // run is evidence), but the protected baseline is only overwritten once the
 // gate has passed. Writing first and exiting 1 afterwards would leave the
 // comparison reference replaced by the very run that failed it.
+let baselineRefused = false;
 if (args.has('--write-baseline')) {
-  if (gateFailures.length > 0) {
-    console.error('Allocation gate failed — refusing to overwrite the baseline.');
-  } else if (load.foreignPercent > MAX_FOREIGN_LOAD_PERCENT) {
-    console.error(
-      `Machine was ${load.foreignPercent.toFixed(1)}% busy with other processes — refusing to ` +
-        'overwrite the baseline with a contended capture.',
-    );
+  const refusals = judgeBaselineWrite(report);
+  if (refusals.length > 0) {
+    baselineRefused = true;
+    console.error('Refusing to overwrite the baseline:');
+    for (const refusal of refusals) console.error(`  - ${refusal}`);
   } else {
     console.error(`Wrote baseline ${writeMicrobenchJson(report)}`);
   }
@@ -870,3 +885,7 @@ if (gateFailures.length > 0) {
   console.error(`\n${gateFailures.length} allocation gate(s) FAILED — see the section above.`);
   process.exit(1);
 }
+
+// A refusal is a failure of the command: exiting 0 let `bench:baseline && bench:md` go on to
+// re-render the old baseline as though the capture had replaced it.
+if (baselineRefused) process.exit(1);

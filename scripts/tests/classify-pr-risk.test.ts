@@ -3,8 +3,19 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ChangedFile, ClassifyInput, RiskPolicy, RiskVerdict } from '../classify-pr-risk.mjs';
-import { classifyPrRisk, collectInput, isMajorBump } from '../classify-pr-risk.mjs';
+import type {
+  ChangedFile,
+  ChangesetLevel,
+  ClassifyInput,
+  RiskPolicy,
+  RiskVerdict,
+} from '../classify-pr-risk.mjs';
+import {
+  classifyPrRisk,
+  collectInput,
+  isMajorBump,
+  readChangesetFrontmatter,
+} from '../classify-pr-risk.mjs';
 
 const livePolicy: RiskPolicy = JSON.parse(
   readFileSync(join(import.meta.dir, '..', '..', '.github', 'risk-policy.json'), 'utf8'),
@@ -174,6 +185,13 @@ describe('classifyPrRisk', () => {
     expect(verdict.reasons).toContain('changeset level minor');
   });
 
+  it('held for a changeset whose level could not be read', () => {
+    expect(classifyPrRisk(input({ changesetLevels: ['patch', 'unknown'] }), policy)).toEqual({
+      risk: 'held',
+      reasons: ['changeset level unknown'],
+    });
+  });
+
   it('held for a major dependency bump', () => {
     const verdict = classifyPrRisk(
       input({
@@ -278,16 +296,45 @@ describe('collectInput — a real diff between two commits', () => {
   write('.changeset/lf.md', "---\n'a': minor\n---\n\nnot frontmatter: major\n");
   write('.changeset/crlf.md', "---\r\n'a': minor\r\n'b': patch\r\n---\r\n\r\nbody\r\n");
   write('.changeset/README.md', "---\n'a': major\n---\n");
+  write('.changeset/quoted.md', '---\n\'a\': "patch"\n---\n\nbody\n');
+  // Names git prints quoted and escaped unless asked for them raw.
+  write('.changeset/été.md', "---\n'a': major\n---\n\nbody\n");
+  write('.claude/agents/révision.md', 'rules\n');
+  // As a pathspec `[ab].md` is also a pattern, one that matches `a.md`.
+  write('notes/[ab].md', 'bracket\n');
+  write('notes/a.md', 'plain\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'head');
   const head = git('rev-parse', 'HEAD');
+
+  // What Changesets 2 still applies as a version-1 changeset: a directory with these two files.
+  write(
+    '.changeset/legacy/changes.json',
+    `${JSON.stringify({ releases: [{ name: 'a', type: 'major' }], dependents: [] })}\n`,
+  );
+  write('.changeset/legacy/changes.md', 'A fix.\n');
+  write('.changeset/config.json', '{}\n');
+  write('.changeset/README.md', "---\n'a': major\n---\n\nedited\n");
+  git('add', '-A');
+  git('commit', '-q', '-m', 'version-1 directory');
+  const withDirectory = git('rev-parse', 'HEAD');
+
+  // Changesets leaves out a file named exactly `README.md`, not one whose name ends that way.
+  write('.changeset/x-README.md', "---\n'a': major\n---\n\nbody\n");
+  git('add', '-A');
+  git('commit', '-q', '-m', 'a name that ends in README.md');
+  const withReadmeSuffix = git('rev-parse', 'HEAD');
 
   // collectInput reads the repository in the working directory, as it does in CI.
   const cwd = process.cwd();
   process.chdir(repo);
   let collected: ClassifyInput;
+  let directoryOnly: ClassifyInput;
+  let readmeSuffixOnly: ClassifyInput;
   try {
     collected = collectInput(base, head, ['risk:auto'], undefined);
+    directoryOnly = collectInput(head, withDirectory, [], 'flare-bot');
+    readmeSuffixOnly = collectInput(withDirectory, withReadmeSuffix, [], 'flare-bot');
   } finally {
     process.chdir(cwd);
   }
@@ -321,6 +368,11 @@ describe('collectInput — a real diff between two commits', () => {
       'A .changeset/README.md',
       'A .changeset/crlf.md',
       'A .changeset/lf.md',
+      'A .changeset/quoted.md',
+      'A .changeset/été.md',
+      'A .claude/agents/révision.md',
+      'A notes/[ab].md',
+      'A notes/a.md',
       'A packages/a/src/new.ts',
       'D packages/a/src/gone.ts',
       'M packages/a/package.json',
@@ -331,7 +383,63 @@ describe('collectInput — a real diff between two commits', () => {
   });
 
   it('reads changeset levels from LF and CRLF frontmatter only, skipping the README', () => {
-    expect([...collected.changesetLevels].sort()).toEqual(['minor', 'minor', 'patch']);
+    const levels = (path: string) =>
+      readChangesetFrontmatter(readFileSync(join(repo, path), 'utf8'));
+    expect(levels('.changeset/lf.md')).toEqual({ levels: ['minor'], unreadable: [] });
+    expect(levels('.changeset/crlf.md')).toEqual({ levels: ['minor', 'patch'], unreadable: [] });
+    expect([...collected.changesetLevels].sort()).toEqual([
+      'major',
+      'minor',
+      'minor',
+      'patch',
+      'unknown',
+    ]);
+  });
+
+  it('reads a path with a non-ASCII name as it is, so the held globs and the level apply', () => {
+    expect(fileAt('.claude/agents/révision.md')).toEqual([
+      { path: '.claude/agents/révision.md', status: 'A', added: ['rules'], removed: [] },
+    ]);
+    expect(collected.changesetLevels).toContain('major');
+    expect(classifyPrRisk(collected, policy).reasons).toEqual(
+      expect.arrayContaining([
+        'held path .claude/agents/révision.md',
+        'changeset level major',
+        'changeset level unknown',
+      ]),
+    );
+  });
+
+  it('counts each file of a version-1 changeset directory as a level it cannot read', () => {
+    expect(directoryOnly.files.map((f) => `${f.status} ${f.path}`).sort()).toEqual([
+      'A .changeset/config.json',
+      'A .changeset/legacy/changes.json',
+      'A .changeset/legacy/changes.md',
+      'M .changeset/README.md',
+    ]);
+    // One for each file under `legacy/`; none for the config or for the README's `major`.
+    expect(directoryOnly.changesetLevels).toEqual(['unknown', 'unknown']);
+    expect(classifyPrRisk(directoryOnly, policy)).toEqual({
+      risk: 'held',
+      reasons: ['changeset level unknown'],
+    });
+  });
+
+  it('reads the level of a changeset whose name only ends in README.md', () => {
+    expect(readmeSuffixOnly.files.map((f) => `${f.status} ${f.path}`)).toEqual([
+      'A .changeset/x-README.md',
+    ]);
+    expect(readmeSuffixOnly.changesetLevels).toEqual(['major']);
+    expect(classifyPrRisk(readmeSuffixOnly, policy)).toEqual({
+      risk: 'held',
+      reasons: ['changeset level major'],
+    });
+  });
+
+  it('takes a path literally when it reads its lines, never as a pattern', () => {
+    expect(fileAt('notes/[ab].md')).toEqual([
+      { path: 'notes/[ab].md', status: 'A', added: ['bracket'], removed: [] },
+    ]);
   });
 
   it('diffs each dependency map: an addition, a bump and a removal', () => {
@@ -369,6 +477,82 @@ describe('collectInput — a real diff between two commits', () => {
         'manifest fields changed in packages/a/package.json',
       ]),
     );
+  });
+});
+
+describe('readChangesetFrontmatter — only the plain form is read', () => {
+  const entry = "'@flare-engine/math'";
+
+  it.each<[name: string, source: string, levels: ChangesetLevel[]]>([
+    ['one entry', `---\n${entry}: minor\n---\n\nbody\n`, ['minor']],
+    [
+      'several entries',
+      `---\n${entry}: patch\n"@flare-engine/ecs": major\n---\n`,
+      ['patch', 'major'],
+    ],
+    ['an unquoted unscoped name', '---\ncreate-thing: patch\n---\n', ['patch']],
+    ['CRLF line ends', `---\r\n${entry}: minor\r\n---\r\n\r\nbody\r\n`, ['minor']],
+    ['a blank line and trailing spaces', `---\n\n${entry}: patch  \n---\n`, ['patch']],
+    ['an empty changeset', '---\n---\n', []],
+    ['an empty changeset with no final newline', '---\n---', []],
+  ])('reads %s', (_name, source, levels) => {
+    expect(readChangesetFrontmatter(source)).toEqual({ levels, unreadable: [] });
+  });
+
+  it('never reads a level from the body', () => {
+    const source = `---\n${entry}: patch\n---\n\n${entry}: major\n---\n`;
+    expect(readChangesetFrontmatter(source)).toEqual({ levels: ['patch'], unreadable: [] });
+  });
+
+  // Each of these is a real bump to Changesets, which reads the frontmatter as YAML.
+  it.each([
+    ['a double-quoted level', `${entry}: "minor"`],
+    ['a single-quoted level', `${entry}: 'major'`],
+    ['a trailing comment', `${entry}: minor # note`],
+    ['a flow mapping', `{ ${entry}: major }`],
+    ['an anchor', `${entry}: &level major`],
+    ['a tag', `${entry}: !!str major`],
+    ['an indented entry', `  ${entry}: major`],
+    ['no space after the colon', `${entry}:major`],
+    ['a comment line', '# major'],
+    ['a level outside the three', `${entry}: none`],
+  ])('reports %s as a line it cannot read', (_name, line) => {
+    expect(readChangesetFrontmatter(`---\n${entry}: patch\n${line}\n---\n\nbody\n`)).toEqual({
+      levels: ['patch'],
+      unreadable: [
+        `has a frontmatter line that is not \`'name': patch|minor|major\`: ${JSON.stringify(line)}`,
+      ],
+    });
+  });
+
+  it('reports both lines of a block scalar', () => {
+    const { levels, unreadable } = readChangesetFrontmatter(`---\n${entry}: >-\n  major\n---\n`);
+    expect(levels).toEqual([]);
+    expect(unreadable).toHaveLength(2);
+  });
+
+  it.each([
+    ['a blank line first', `\n---\n${entry}: major\n---\n`],
+    ['a byte-order mark first', `\uFEFF---\n${entry}: major\n---\n`],
+    ['prose first', `note\n---\n${entry}: major\n---\n`],
+    ['an indented opening fence', `  ---\n${entry}: major\n---\n`],
+    ['no frontmatter', 'Just prose: major\n'],
+    ['an empty file', ''],
+  ])('reports %s as a file that does not start with the fence', (_name, source) => {
+    expect(readChangesetFrontmatter(source)).toEqual({
+      levels: [],
+      unreadable: ['does not start with a `---` line'],
+    });
+  });
+
+  it.each([
+    ['an indented closing fence', `---\n${entry}: major\n  ---\n\nbody\n`],
+    ['a closing fence with text after it', `---\n${entry}: major\n--- x\n`],
+  ])('reports %s', (_name, source) => {
+    expect(readChangesetFrontmatter(source)).toEqual({
+      levels: ['major'],
+      unreadable: ['has no closing `---` line'],
+    });
   });
 });
 

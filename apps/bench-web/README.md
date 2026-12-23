@@ -45,6 +45,13 @@ fastest ones, or its clock cap fell more than 10% below their top clock. If it r
 clock, the phone was too warm: let it cool and capture a new window. Do not switch Chrome's feature
 off to get the fast cores: players have it on.
 
+**The window's thermal range is published, not the last capture's.** A folded row keeps the newest
+capture's own `thermal` reading. Beside the rows, the fold writes `thermalWindow` to
+`web-android.json`: the highest throttling status and the lowest and highest battery temperature
+either side of every folded capture. That is what `bun run bench:md` publishes for the lane. A
+baseline folded before this was recorded has no `thermalWindow`, and for it the published range is
+still the newest capture's.
+
 **Provenance comes from the hardware.** `ro.product.model` / `ro.product.device` / `ro.soc.model` /
 `ro.build.version.release` are read via `getprop` at capture time and recorded on every row, so a
 capture names the phone it actually ran on. The driver also refuses to write a result whose
@@ -57,6 +64,38 @@ is common on the long-lived CPU-raster lane and rare elsewhere, not the one-off 
 like. It is a Bun bug by its own crash message, and it cannot cost a capture (the writes precede
 teardown). Check for the written result files rather than trusting `$?`; a wrapper that gates on
 exit status alone will report false failures on the CPU-raster lane most of the time.
+
+## What a capture records about its conditions
+
+Every capture, on all three lanes, records the commit and whether the tree was dirty (`gitDirty`):
+uncommitted edits under `packages`, this app's `src` and `scripts`, or the three
+`benchmarks/src` files the page imports. The two desktop lanes also record the Windows power plan,
+the capture's CPU affinity mask and the host's physical and logical core counts.
+
+`bun run bench:web:promote` refuses a window that holds:
+
+- a capture taken from a dirty tree, since it names a commit that does not contain the code it ran,
+- a desktop capture taken under the Power saver plan,
+- a desktop capture that ran unpinned on a CPU with performance and efficiency cores,
+- captures whose `host` differs: two machines, or a phone whose Android version changed.
+
+So capture from a clean tree, and on such a CPU pin the capture to the performance cores.
+`bun run bench:pinned` pins the node lane only; a web capture is pinned by the shell that starts
+it, and the child processes inherit the mask:
+
+```
+cmd /c "start /affinity ffff /b /wait bun run bench:web"
+```
+
+In Git Bash write `cmd //c`. `ffff` is the mask for 8 performance cores with two threads each: one
+bit per performance-core thread, `2 x (logical processors - cores)` of them, the derivation
+`benchmarks/scripts/bench-pinned.mjs` uses. The same line with `bench:web:gpu` pins the GPU lane.
+
+The fold is the first place that refuses, and by then the window is captured. So the capture
+warns of the first three conditions itself, before it starts and again when it ends, and prints
+the pin command with the mask worked out for the host. It warns and goes on: a capture nobody
+means to fold may run from a dirty tree. What a capture did not record is not judged: captures
+older than these fields still fold.
 
 ## TestingBot probe
 

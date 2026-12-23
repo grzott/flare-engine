@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   window.__COLDSTART_MS__ = performance.now();
   window.__COLDSTART_DONE__ = true;
   paint.delete();
-  surface.delete();
+  surface.dispose();
 }
 
 main().catch((err: unknown) => {

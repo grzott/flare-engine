@@ -57,6 +57,7 @@ import {
   enabledRun,
   postfxBenches,
 } from '../src/postfx.bench.js';
+import { heapProbeCommand } from '../src/probe-command.js';
 import { renderBenches } from '../src/render.bench.js';
 import {
   buildRenderSystemState,
@@ -495,15 +496,10 @@ describe('isolated heap probe', () => {
   });
 
   test('the CLI form runs in a real subprocess and emits one JSON line', () => {
+    // The command the capture itself spawns, with the warm-up limit it would hand on.
     const proc = Bun.spawnSync(
       [
-        'bun',
-        'run',
-        resolve(srcDir(), 'heap-probe.ts'),
-        '--entities',
-        '100',
-        '--warmup-ms',
-        '1',
+        ...heapProbeCommand(100, ['--warmup-ms', '1']),
         '--block-frames',
         '2',
         '--blocks',

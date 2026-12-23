@@ -19,11 +19,24 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import {
+  type Affinity,
+  judgeAffinity,
+  performanceCoreMask,
+  readAffinity,
+} from '@flare-engine/benchmarks/affinity';
+import {
+  judgePowerScheme,
+  type PowerScheme,
+  readPowerScheme,
+} from '@flare-engine/benchmarks/power';
+import {
   androidHistoryFilePath,
   androidWebBaselineFilePath,
   gpuHistoryFilePath,
   gpuWebBaselineFilePath,
   historyFilePath,
+  readGitDirty,
+  WEB_MEASURED_PATHS,
   type WebRuntimeLabel,
   webBaselineFilePath,
 } from './history.js';
@@ -373,6 +386,57 @@ function freshP50(appended: readonly string[]): Map<string, number> {
 /** Divergence past this is called out. Wide enough that ordinary run-to-run noise stays quiet. */
 const BASELINE_TOLERANCE_PCT = 25;
 
+const LANE_SCRIPT: Record<CaptureMode, string> = {
+  'cpu-raster': 'bench:web',
+  gpu: 'bench:web:gpu',
+  android: 'bench:web:android',
+};
+
+/**
+ * What `bench:web:promote` will refuse this capture for, said at the capture instead of at the
+ * fold: the fold is the first place that judges these, and by then the whole window has been
+ * captured. Warnings, not refusals, because a capture nobody means to fold is a fair use of a
+ * dirty tree. The power plan and the affinity are judged on the two desktop lanes only, as at the
+ * fold: on the android lane the phone is what is measured.
+ */
+export function foldRefusalWarnings(
+  mode: CaptureMode,
+  conditions: {
+    readonly gitDirty: boolean | undefined;
+    readonly scheme: PowerScheme | null;
+    readonly affinity: Affinity | null;
+  },
+): string[] {
+  const warnings: string[] = [];
+  if (conditions.gitDirty === true) {
+    warnings.push(
+      'the tree has uncommitted edits to what this capture measures ' +
+        `(${WEB_MEASURED_PATHS.join(', ')}). Commit first`,
+    );
+  }
+  if (mode === 'android') return warnings;
+  const power = judgePowerScheme(conditions.scheme);
+  if (power.kind === 'refuse') warnings.push(`the host is on ${power.summary}`);
+  const affinity = judgeAffinity(conditions.affinity);
+  if (affinity.kind === 'refuse' && conditions.affinity !== null) {
+    warnings.push(
+      `this capture is ${affinity.summary}. Start it pinned to the performance cores instead: ` +
+        `cmd /c "start /affinity ${performanceCoreMask(conditions.affinity)} /b /wait ` +
+        `bun run ${LANE_SCRIPT[mode]}"`,
+    );
+  }
+  return warnings;
+}
+
+function warnOfFoldRefusals(warnings: readonly string[]): void {
+  for (const warning of warnings) {
+    console.warn(
+      `bench-web: WARNING — ${warning}.\n` +
+        '  `bench:web:promote` refuses a window that holds this capture.',
+    );
+  }
+}
+
 async function main(): Promise<void> {
   const mode = parseMode();
   const gap = androidGapRefusal(mode, { historyPath: LANE_HISTORY[mode](), now: Date.now });
@@ -397,6 +461,14 @@ async function main(): Promise<void> {
       `bench-web: WARNING — ${load.reason}; treat the resulting numbers with suspicion.`,
     );
   }
+
+  // After the load sample, so the PowerShell child that reads the affinity is not in it.
+  const foldRefusals = foldRefusalWarnings(mode, {
+    gitDirty: readGitDirty(),
+    scheme: mode === 'android' ? null : readPowerScheme(),
+    affinity: mode === 'android' ? null : readAffinity(),
+  });
+  warnOfFoldRefusals(foldRefusals);
 
   const historyPath = LANE_HISTORY[mode]();
   const before = readLines(historyPath).length;
@@ -440,6 +512,8 @@ async function main(): Promise<void> {
   // cpu-raster lane exits non-zero on nearly every capture — so the two most useful notices were
   // invisible in normal use.
   reportBaselineDrift(mode, baselineBefore, after.slice(after.length - verdict.appended));
+  // Said again here, where the operator is reading: the first time scrolled away with the capture.
+  warnOfFoldRefusals(foldRefusals);
   noteCaptureIsNotPublished(mode);
 }
 

@@ -1,6 +1,6 @@
 import { CaptureBanner } from '../components/CaptureBanner';
 import { assertPublishable, getMicrobenchReport } from '../lib/data';
-import { fmtOps, fmtTime } from '../lib/units';
+import { fmtBand, fmtOps, fmtTime } from '../lib/units';
 
 export default function IntegrationPage() {
   const report = getMicrobenchReport();
@@ -37,10 +37,12 @@ export default function IntegrationPage() {
                 {suite.results.map((r) => {
                   const median = fmtTime(r.medianNs);
                   const p99 = fmtTime(r.p99Ns);
-                  const band =
+                  const spread =
                     r.bandMinNs === undefined || r.bandMaxNs === undefined
-                      ? '—'
-                      : `${fmtTime(r.bandMinNs).value} – ${fmtTime(r.bandMaxNs).value} ${fmtTime(r.bandMaxNs).unit}`;
+                      ? undefined
+                      : fmtBand(r.bandMinNs, r.bandMaxNs);
+                  const band =
+                    spread === undefined ? '—' : `${spread.min} – ${spread.max} ${spread.unit}`;
                   return (
                     <tr
                       key={r.scenario}

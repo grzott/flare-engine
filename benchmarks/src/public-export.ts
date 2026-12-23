@@ -460,7 +460,20 @@ function reduceNullable(
   return pick(...known);
 }
 
-function webThermal(rows: readonly WebRenderRow[]): PublicThermal | null {
+/**
+ * The window's readings as the fold recorded them. A baseline folded before the fold recorded them
+ * has only its rows to go by, and every folded row carries the newest capture's reading, so for
+ * such a file the range is that one capture's.
+ */
+function webThermal(capture: WebCaptureFile, rows: readonly WebRenderRow[]): PublicThermal | null {
+  const window = capture.thermalWindow;
+  if (window !== undefined) {
+    return {
+      statusMax: window.statusMax,
+      batteryTempCMin: window.batteryTempCMin,
+      batteryTempCMax: window.batteryTempCMax,
+    };
+  }
   const readings = rows.flatMap((r) => (r.thermal === undefined ? [] : [r.thermal]));
   if (readings.length === 0) return null;
   const status = readings.flatMap((t) => [t.statusBefore, t.statusAfter]);
@@ -523,7 +536,7 @@ function webLane(id: LaneId, capture: WebCaptureFile | null): PublicLane {
       device: d === undefined ? null : `${d.model} (${d.codename})`,
       browser,
       refreshRateHz: null,
-      thermal: webThermal(rows),
+      thermal: webThermal(capture, rows),
     },
     note: null,
     rows: rows.map((r) => ({

@@ -6,7 +6,7 @@ import {
   type VirtualButtonState,
 } from '@flare-engine/input';
 import type React from 'react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
@@ -45,6 +45,23 @@ export function VirtualButton({
     releaseButton(stateRef.current);
     onStateChange?.(stateRef.current);
   }, [onStateChange]);
+
+  const onStateChangeRef = useRef(onStateChange);
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  // No touch end reaches a view removed while it is pressed.
+  useEffect(
+    () => () => {
+      const state = stateRef.current;
+      if (!state.isPressed) return;
+      resetButtonFrame(state);
+      releaseButton(state);
+      onStateChangeRef.current?.(state);
+    },
+    [],
+  );
 
   return (
     <View

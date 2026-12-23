@@ -4,7 +4,16 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { EntitlementStore, IAPProvider, PurchaseResult } from '@flare-engine/iap';
 import { createEntitlementStore, createProductCatalog } from '@flare-engine/iap';
 
-import { installShopMocks, jsxLog, resetHooks, seedState, setters } from './support/mock-react.js';
+import {
+  beginRender,
+  flushEffects,
+  installShopMocks,
+  jsxLog,
+  resetHooks,
+  seedState,
+  setters,
+  unmount,
+} from './support/mock-react.js';
 import { makeProvider } from './support/provider.js';
 import { waitFor } from './support/wait-for.js';
 
@@ -23,6 +32,7 @@ const { PaywallModal } = await import('../src/PaywallModal.js');
 // unlocks both, not just one key.
 const catalog = createProductCatalog([
   { productId: 'game.full', grants: ['full_game', 'bonus_pass'] },
+  { productId: 'game.cosmetic', grants: ['palette.alt'] },
 ]);
 
 const strings = {
@@ -64,6 +74,49 @@ async function pressCta(props: {
   (ctaBtn.props.onPress as () => void)();
   // Every path through handlePurchase ends by setting purchasing back to false.
   await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+}
+
+/** A promise settled by hand, for a purchase still pending when the modal moves on. */
+function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const purchased: PurchaseResult = {
+  status: 'purchased',
+  transaction: { id: 'tx1', productId: 'game.full', purchasedAt: 1 },
+};
+
+/** Danger Labels of the last render. */
+const dangerLabels = () => jsxLog.filter((e) => e.type === 'Label' && e.props.tone === 'danger');
+
+/**
+ * One mounted paywall. `show` and `hide` re-render it and run the effects of that render,
+ * as a commit does; `pressCta` presses the CTA of the last render without waiting.
+ */
+function mountPaywall(callbacks: {
+  entitlementStore: EntitlementStore;
+  onDismiss?: () => void;
+  onPurchased?: (result: PurchaseResult) => void;
+  onError?: (error: Error) => void;
+}): { show(productId?: string): void; hide(): void; pressCta(): void } {
+  const render = (visible: boolean, productId: string): void => {
+    beginRender();
+    PaywallModal({ visible, productId, strings, localize, onDismiss: () => {}, ...callbacks });
+    flushEffects();
+  };
+  return {
+    show: (productId = 'game.full') => render(true, productId),
+    hide: () => render(false, 'game.full'),
+    pressCta() {
+      const ctaBtn = jsxLog.find((e) => e.type === 'Button' && e.props.variant === 'primary');
+      if (ctaBtn === undefined) throw new Error('CTA Button was not rendered');
+      (ctaBtn.props.onPress as () => void)();
+    },
+  };
 }
 
 describe('PaywallModal', () => {
@@ -379,5 +432,175 @@ describe('PaywallModal', () => {
     const ctaBtn = jsxLog.find((e) => e.type === 'Button' && e.props.variant === 'primary');
     expect(ctaBtn?.props.label).toBe('paywall.cta');
     expect(ctaBtn?.props.disabled).toBe(false);
+  });
+
+  describe('a purchase error belongs to the showing it happened in', () => {
+    const declined = new Error('card declined');
+
+    test('hiding the modal clears the error, so it reopens clean', async () => {
+      const store = createEntitlementStore(catalog);
+      activeProvider = makeProvider({
+        purchase: async () => ({ status: 'failed', error: declined }),
+      });
+      const paywall = mountPaywall({ entitlementStore: store });
+      paywall.show();
+      paywall.pressCta();
+      await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+      paywall.show();
+      expect(dangerLabels()).toHaveLength(1);
+
+      paywall.hide();
+      paywall.show();
+
+      expect(dangerLabels()).toHaveLength(0);
+    });
+
+    test('another productId clears the error while the modal stays visible', () => {
+      const store = createEntitlementStore(catalog);
+      seedPaywall({ purchasing: false, purchaseError: declined });
+      const paywall = mountPaywall({ entitlementStore: store });
+      paywall.show('game.full');
+      expect(dangerLabels()).toHaveLength(1);
+
+      // The first render for the new product resets the state; React runs it again at once.
+      paywall.show('game.cosmetic');
+      paywall.show('game.cosmetic');
+
+      expect(dangerLabels()).toHaveLength(0);
+    });
+
+    test('a purchase that fails after the modal was hidden reports it and leaves no error behind', async () => {
+      const store = createEntitlementStore(catalog);
+      const onError = mock((_e: Error) => {});
+      const purchase = deferred<PurchaseResult>();
+      activeProvider = makeProvider({ purchase: () => purchase.promise });
+      const paywall = mountPaywall({ entitlementStore: store, onError });
+      paywall.show();
+      paywall.pressCta();
+      paywall.hide();
+
+      purchase.resolve({ status: 'failed', error: declined });
+      await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+
+      expect(onError.mock.calls).toEqual([[declined]]);
+      paywall.show();
+      expect(dangerLabels()).toHaveLength(0);
+    });
+
+    test('a purchase that fails after the productId changed reports it and shows no error', async () => {
+      const store = createEntitlementStore(catalog);
+      const onError = mock((_e: Error) => {});
+      const purchase = deferred<PurchaseResult>();
+      activeProvider = makeProvider({ purchase: () => purchase.promise });
+      const paywall = mountPaywall({ entitlementStore: store, onError });
+      paywall.show('game.full');
+      paywall.pressCta();
+      paywall.show('game.cosmetic');
+
+      purchase.resolve({ status: 'failed', error: declined });
+      await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+
+      expect(onError.mock.calls).toEqual([[declined]]);
+      paywall.show('game.cosmetic');
+      expect(dangerLabels()).toHaveLength(0);
+    });
+
+    test('a purchase that rejects after the modal was hidden reports it and leaves no error behind', async () => {
+      const store = createEntitlementStore(catalog);
+      const onError = mock((_e: Error) => {});
+      let reject: (reason: unknown) => void = () => {};
+      activeProvider = makeProvider({
+        purchase: () =>
+          new Promise<PurchaseResult>((_res, rej) => {
+            reject = rej;
+          }),
+      });
+      const paywall = mountPaywall({ entitlementStore: store, onError });
+      paywall.show();
+      paywall.pressCta();
+      paywall.hide();
+
+      reject(declined);
+      await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+
+      expect(onError.mock.calls).toEqual([[declined]]);
+      paywall.show();
+      expect(dangerLabels()).toHaveLength(0);
+    });
+  });
+
+  describe('a purchase that succeeds after its showing ended', () => {
+    /** Presses the CTA with a pending purchase, runs `leave`, then lets the purchase succeed. */
+    async function succeedAfter(leave: (paywall: ReturnType<typeof mountPaywall>) => void) {
+      const store = createEntitlementStore(catalog);
+      const onDismiss = mock(() => {});
+      const onPurchased = mock((_r: PurchaseResult) => {});
+      const purchase = deferred<PurchaseResult>();
+      activeProvider = makeProvider({ purchase: () => purchase.promise });
+      const paywall = mountPaywall({ entitlementStore: store, onDismiss, onPurchased });
+      paywall.show();
+      paywall.pressCta();
+
+      leave(paywall);
+      purchase.resolve(purchased);
+      await waitFor(() => setters[PURCHASING]?.mock.calls.length === 2);
+
+      return { store, onDismiss, onPurchased };
+    }
+
+    test('still shown: grants, calls onPurchased and onDismiss', async () => {
+      const { store, onDismiss, onPurchased } = await succeedAfter(() => {});
+
+      expect(store.isEntitled('full_game')).toBe(true);
+      expect(onPurchased.mock.calls).toEqual([[purchased]]);
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    test('re-rendered for the same product without hiding: onDismiss still fires', async () => {
+      const { onDismiss } = await succeedAfter((paywall) => {
+        paywall.show();
+        paywall.show();
+      });
+
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
+
+    test('hidden by the parent: grants and calls onPurchased, not onDismiss', async () => {
+      const { store, onDismiss, onPurchased } = await succeedAfter((paywall) => paywall.hide());
+
+      expect(store.isEntitled('full_game')).toBe(true);
+      expect(store.isEntitled('bonus_pass')).toBe(true);
+      expect(onPurchased.mock.calls).toEqual([[purchased]]);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    test('unmounted: grants and calls onPurchased, not onDismiss', async () => {
+      const { store, onDismiss, onPurchased } = await succeedAfter(() => unmount());
+
+      expect(store.isEntitled('full_game')).toBe(true);
+      expect(onPurchased.mock.calls).toEqual([[purchased]]);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    test('hidden and shown again for the same product: onDismiss does not close the new showing', async () => {
+      const { onDismiss, onPurchased } = await succeedAfter((paywall) => {
+        paywall.hide();
+        paywall.show();
+      });
+
+      expect(onPurchased).toHaveBeenCalledTimes(1);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    test('switched to another product: grants the product that was bought, no onDismiss', async () => {
+      const { store, onDismiss, onPurchased } = await succeedAfter((paywall) =>
+        paywall.show('game.cosmetic'),
+      );
+
+      expect(store.isEntitled('full_game')).toBe(true);
+      expect(store.isEntitled('palette.alt')).toBe(false);
+      expect(onPurchased).toHaveBeenCalledTimes(1);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
   });
 });

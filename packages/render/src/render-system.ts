@@ -61,7 +61,8 @@ export interface SpriteData {
   blend?: 'normal' | 'additive';
   /** Mirror the sprite horizontally. Default false.
    *  Routes through the `drawImageRect` path — per-sprite draw call trade-off.
-   *  Unsupported with rotation; combine only with `rotation = 0`. */
+   *  `rotation` is honoured: the sprite is mirrored about its centre and then
+   *  turned about its anchor point, the pivot an unflipped sprite turns about. */
   flipX?: boolean;
   /** Mirror the sprite vertically. Default false. Same trade-offs as flipX. */
   flipY?: boolean;

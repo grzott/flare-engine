@@ -1161,7 +1161,10 @@ export function createFrameRenderer(Skia: FrameRendererModule): FrameRenderer {
 
       if (effect?.type === 'outline') {
         if (blendAdditive) {
-          outlinePaint?.setBlendMode?.(BLEND_PLUS);
+          // drawOutlined would otherwise be the first to make this paint, after
+          // the blend it is drawn with was set on nothing.
+          if (outlinePaint === null) outlinePaint = Skia.Paint();
+          outlinePaint.setBlendMode?.(BLEND_PLUS);
           defaultPaint.setBlendMode?.(BLEND_PLUS);
         }
         drawOutlined(current, image, commands, n, effect, alpha, sampling, atlasColors);

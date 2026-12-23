@@ -70,8 +70,8 @@ export interface SpriteDrawCommand {
    * Participates in the batch key. Flipped sprites are drawn via
    * `drawImageRect` with a canvas scale(-1, 1) transform — one draw call
    * per sprite (per-sprite draw call trade-off, documented).
-   * `rotation` is honoured: the renderer rotates about the anchor point (as
-   * the atlas path does) and then mirrors about the sprite centre.
+   * `rotation` is honoured: the sprite is mirrored about its centre and then
+   * turned about the anchor point, the pivot the atlas path rotates about.
    */
   flipX: boolean;
   /**

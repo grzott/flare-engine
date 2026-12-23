@@ -191,6 +191,349 @@ describe('bakeShapeAtlas — cells', () => {
   });
 });
 
+interface PaintedCircle {
+  /** Index of the distinct spec whose cell was being drawn. */
+  readonly cell: number;
+  /** Atlas-pixel extents of the circle, its stroke included. */
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/**
+ * Replays a bake's recorded calls into the atlas-pixel extents of every
+ * `drawCircle`. A rotation is ignored: `drawShape` only ever draws a circle
+ * about the pivot it rotates on.
+ */
+function paintedCircles(calls: readonly Call[]): PaintedCircle[] {
+  const circles: PaintedCircle[] = [];
+  const stack: { tx: number; ty: number; s: number }[] = [];
+  let tx = 0;
+  let ty = 0;
+  let s = 1;
+  let stroked = false;
+  let strokeWidth = 0;
+  let cell = -1;
+  for (const { method, args } of calls) {
+    const a = args[0] ?? 0;
+    const b = args[1] ?? 0;
+    if (method === 'save') {
+      if (stack.length === 0) cell++;
+      stack.push({ tx, ty, s });
+    } else if (method === 'restore') {
+      const top = stack.pop();
+      if (top !== undefined) ({ tx, ty, s } = top);
+    } else if (method === 'translate') {
+      tx += a * s;
+      ty += b * s;
+    } else if (method === 'scale') {
+      s *= a;
+    } else if (method === 'paint.setStyle') {
+      stroked = a === 1;
+    } else if (method === 'paint.setStrokeWidth') {
+      strokeWidth = a;
+    } else if (method === 'drawCircle') {
+      const reach = ((args[2] ?? 0) + (stroked ? strokeWidth / 2 : 0)) * s;
+      const cx = tx + a * s;
+      const cy = ty + b * s;
+      circles.push({
+        cell,
+        minX: cx - reach,
+        minY: cy - reach,
+        maxX: cx + reach,
+        maxY: cy + reach,
+      });
+    }
+  }
+  return circles;
+}
+
+describe('bakeShapeAtlas — a cell holds its whole glow ring', () => {
+  const GLOW = { color: 0xffff0000, width: 4 };
+  const SMALL: ShapeSpec = { kind: 'circle', r: 3, fill: 0xff00ff00 };
+
+  test('a glowing triangle gets a cell as wide and tall as its ring, not its body', () => {
+    const { Skia } = createStubSkia();
+    const hull: ShapeSpec = {
+      kind: 'triangle',
+      size: 28,
+      fill: 0xff0000ff,
+      glow: { color: 0xffff0000, width: 3 },
+    };
+    // The ring is a circle about the origin: 28 + 2.5 + 3 out, plus the 2-unit margin.
+    const cell = bakeShapeAtlas(Skia, [hull, SMALL], 1).cells[0]!;
+    expect(cell).toMatchObject({
+      frame: { w: 71, h: 71 },
+      width: 71,
+      height: 71,
+      anchorX: 0.5,
+      anchorY: 0.5,
+    });
+    // The hitbox helper still reports the body's own extents.
+    const box = shapeBoundsBox([hull]);
+    expect(box.maxX - box.minX).toBeCloseTo(48.6, 10);
+    expect(box.maxY - box.minY).toBeCloseTo(54.2, 10);
+  });
+
+  test('a glowing bar gets a square cell around its ring', () => {
+    const { Skia } = createStubSkia();
+    const bar: ShapeSpec = { kind: 'rect', w: 100, h: 10, fill: 0xff0000ff, glow: GLOW };
+    // singleShapeRadius is 60: 60 + 2.5 + 4 + 2 each way.
+    expect(bakeShapeAtlas(Skia, [bar], 1).cells[0]).toMatchObject({
+      frame: { w: 137, h: 137 },
+      anchorX: 0.5,
+      anchorY: 0.5,
+    });
+  });
+
+  test('a round kind keeps the cell it had', () => {
+    const { Skia } = createStubSkia();
+    const disc: ShapeSpec = { kind: 'circle', r: 10.1, fill: 0xff0000ff, glow: GLOW, ox: 3 };
+    const box = shapeBoundsBox([disc]);
+    const cell = bakeShapeAtlas(Skia, [disc], 3).cells[0]!;
+    expect(cell.frame.w).toBe(Math.ceil((box.maxX - box.minX) * 3));
+    expect(cell.frame.h).toBe(Math.ceil((box.maxY - box.minY) * 3));
+    expect(cell.anchorX * cell.width).toBeCloseTo(-box.minX, 9);
+  });
+
+  const ship: ShapeSpec = {
+    kind: 'ship',
+    hull: { kind: 'triangle', size: 20, fill: 0xffffffff, oy: -10, glow: GLOW },
+    weapons: [{ kind: 'rect', w: 6, h: 30, fill: 0xffffffff, ox: 30, oy: 5, glow: GLOW }],
+    engine: { kind: 'square', size: 12, fill: 0xffffffff, oy: 22, glow: GLOW },
+  };
+  const glowing: readonly { name: string; spec: ShapeSpec }[] = [
+    { name: 'rect', spec: { kind: 'rect', w: 100, h: 10, fill: 0xffffffff, glow: GLOW } },
+    { name: 'offset rect', spec: { kind: 'rect', w: 8, h: 60, ox: -9, oy: 4, glow: GLOW } },
+    {
+      name: 'gradient-rect',
+      spec: { kind: 'gradient-rect', w: 50, h: 6, colorA: 0, colorB: 0, axis: 0, glow: GLOW },
+    },
+    { name: 'triangle', spec: { kind: 'triangle', size: 28, fill: 0xffffffff, glow: GLOW } },
+    { name: 'rotated triangle', spec: { kind: 'triangle', size: 28, rot: 0.7, glow: GLOW } },
+    { name: 'ngon', spec: { kind: 'ngon', n: 3, r: 12, fill: 0xffffffff, glow: GLOW } },
+    { name: 'star', spec: { kind: 'star', points: 5, rOuter: 12, rInner: 5, glow: GLOW } },
+    { name: 'polyline', spec: { kind: 'polyline', points: [0, 0, 40, 0], glow: GLOW } },
+    { name: 'trapezoid', spec: { kind: 'trapezoid', topW: 4, botW: 60, h: 8, glow: GLOW } },
+    { name: 'circle', spec: { kind: 'circle', r: 9, fill: 0xffffffff, glow: GLOW } },
+    { name: 'arc', spec: { kind: 'arc', r: 9, startAngle: 0, endAngle: 1, glow: GLOW } },
+    { name: 'ship with glowing parts', spec: ship },
+    { name: 'ship with a glow of its own', spec: { ...ship, ox: 4, glow: GLOW } },
+  ];
+
+  test.each(glowing)('$name: every ring is 2 units clear of its own cell edge', ({ spec }) => {
+    const { Skia, calls } = createStubSkia();
+    const scale = 1.5;
+    const atlas = bakeShapeAtlas(Skia, [SMALL, spec, SMALL], scale, { maxWidth: 4096 });
+    const frame = atlas.cells[1]!.frame;
+    const rings = paintedCircles(calls).filter((c) => c.cell === 1);
+    expect(rings.length).toBeGreaterThan(0);
+    const clear = 2 * scale - 1e-9;
+    for (const ring of rings) {
+      expect(ring.minX - frame.x).toBeGreaterThanOrEqual(clear);
+      expect(ring.minY - frame.y).toBeGreaterThanOrEqual(clear);
+      expect(frame.x + frame.w - ring.maxX).toBeGreaterThanOrEqual(clear);
+      expect(frame.y + frame.h - ring.maxY).toBeGreaterThanOrEqual(clear);
+    }
+  });
+
+  test('a glow whose width paints no ring adds nothing to the cell', () => {
+    const { Skia } = createStubSkia();
+    const plain: ShapeSpec = { kind: 'rect', w: 100, h: 10, fill: 0xffffffff };
+    const unpainted: ShapeSpec = { ...plain, glow: { color: 0xffff0000, width: Number.NaN } };
+    const [a, b] = bakeShapeAtlas(Skia, [plain, unpainted], 1).cells;
+    expect(b!.frame.w).toBe(a!.frame.w);
+    expect(b!.frame.h).toBe(a!.frame.h);
+  });
+});
+
+describe('bakeShapeAtlas — a cell holds the mitered corners of a stroke', () => {
+  const STROKE = 0xffff0000;
+
+  /** How far the cell reaches above and to the left of the spec origin, in spec units. */
+  function reach(spec: ShapeSpec): { up: number; left: number } {
+    const { Skia } = createStubSkia();
+    const cell = bakeShapeAtlas(Skia, [spec], 1).cells[0]!;
+    return { up: cell.anchorY * cell.height, left: cell.anchorX * cell.width };
+  }
+
+  /** The cell reaches exactly as far as `shapeBoundsBox` does: nothing was added for a miter. */
+  function expectBodyCell(spec: ShapeSpec): void {
+    const box = shapeBoundsBox([spec]);
+    expect(reach(spec).up).toBeCloseTo(-box.minY, 9);
+    expect(reach(spec).left).toBeCloseTo(-box.minX, 9);
+  }
+
+  test('triangle: the apex miter of a thick stroke is inside, 2 units clear', () => {
+    const spec: ShapeSpec = { kind: 'triangle', size: 20, stroke: STROKE, strokeWidth: 10 };
+    // The apex half-angle is atan(0.6 / 1.4), so the tip is 5 / sin of it past the vertex.
+    const tip = 20 + 5 / Math.sin(Math.atan(0.6 / 1.4));
+    expect(tip).toBeCloseTo(32.69, 2);
+    expect(reach(spec).up).toBeGreaterThanOrEqual(tip + 2 - 1e-9);
+    expect(reach(spec).up).toBeLessThan(tip + 3);
+    // shapeBoundsBox keeps its value, which stops short of the tip.
+    expect(shapeBoundsBox([spec]).minY).toBe(-27);
+  });
+
+  test('star: a sharp point of a thick stroke is inside', () => {
+    const spec: ShapeSpec = {
+      kind: 'star',
+      points: 5,
+      rOuter: 20,
+      rInner: 8,
+      stroke: STROKE,
+      strokeWidth: 6,
+    };
+    const step = Math.PI / 5;
+    const half = Math.atan2(8 * Math.sin(step), 20 - 8 * Math.cos(step));
+    const tip = 20 + 3 / Math.sin(half);
+    expect(tip).toBeCloseTo(29.14, 2);
+    expect(reach(spec).up).toBeGreaterThanOrEqual(tip + 2);
+  });
+
+  test('ngon: the reach follows the corner angle, so a hexagon barely grows and a 3-gon does', () => {
+    const hexagon: ShapeSpec = { kind: 'ngon', n: 6, r: 10, stroke: STROKE, strokeWidth: 6 };
+    // Tip 3 / cos(30°) past the vertex, plus the 2-unit margin.
+    expect(reach(hexagon).up).toBeCloseTo(10 + 3 / Math.cos(Math.PI / 6) + 2, 9);
+    const threeGon: ShapeSpec = { kind: 'ngon', n: 3, r: 10, stroke: STROKE, strokeWidth: 6 };
+    expect(reach(threeGon).up).toBeCloseTo(10 + 6 + 2, 9);
+  });
+
+  test.each<ShapeSpec>([
+    { kind: 'trapezoid', topW: 0, botW: 30, h: 20, stroke: STROKE, strokeWidth: 6 },
+    { kind: 'path', d: 'M 0 -10 L 3 10 L -3 10 Z', boundsR: 11, stroke: STROKE, strokeWidth: 6 },
+  ])('$kind: the cell allows for the longest miter, twice the stroke width', (spec) => {
+    const body = { ...spec, stroke: undefined };
+    expect(reach(spec).up).toBeCloseTo(reach(body).up + 12, 9);
+    expect(reach(spec).left).toBeCloseTo(reach(body).left + 12, 9);
+  });
+
+  test('polyline: a sharp bend of a thick stroke is inside', () => {
+    const spec: ShapeSpec = {
+      kind: 'polyline',
+      points: [-3, 10, 0, -10, 3, 10],
+      stroke: STROKE,
+      strokeWidth: 6,
+    };
+    // The bend at (0, -10) can throw its miter twice the stroke width past the vertex.
+    expect(reach(spec).up).toBeCloseTo(10 + 12 + 2, 9);
+  });
+
+  test('polyline: two points have no corner, so a thick stroke adds nothing', () => {
+    expectBodyCell({ kind: 'polyline', points: [-20, 0, 20, 0], stroke: STROKE, strokeWidth: 6 });
+    expectBodyCell({ kind: 'polyline', points: [-20, -7, 20, 9], strokeWidth: 12, rot: 0.7 });
+    // A fifth number is a third point, at y 0: drawShape draws the bend.
+    const bent: ShapeSpec = { kind: 'polyline', points: [-3, 10, 0, -10, 3], strokeWidth: 6 };
+    expect(reach(bent).up).toBeCloseTo(10 + 12 + 2, 9);
+  });
+
+  test('trapezoid: with four real sides, the reach follows their slant', () => {
+    // Sides 45° off the base. The tip of a lower corner is 5 / tan(22.5°) past it sideways.
+    const spec: ShapeSpec = {
+      kind: 'trapezoid',
+      topW: 10,
+      botW: 50,
+      h: 20,
+      stroke: STROKE,
+      strokeWidth: 10,
+    };
+    // A rectangle: its miters are square, and the per-axis box already holds them.
+    expectBodyCell({ ...spec, topW: 30, botW: 30, strokeWidth: 4 });
+    expect(reach(spec).left).toBeCloseTo(25 + 5 / Math.tan(Math.PI / 8) + 2, 9);
+    expect(reach({ ...spec, topW: 50, botW: 10 }).left).toBeCloseTo(reach(spec).left, 9);
+    // Turned, the cell is radial, and the tip is 5 / sin(22.5°) from its vertex.
+    expect(reach({ ...spec, rot: 1 }).left).toBeCloseTo(37.5 + 5 / Math.sin(Math.PI / 8) + 2, 9);
+    // A slant sharper than the miter limit is bevelled; the cell keeps the limit's bound.
+    const flat: ShapeSpec = { ...spec, topW: 4, botW: 60, h: 8, strokeWidth: 6 };
+    expect(reach(flat).left).toBeCloseTo(30 + 12 + 2, 9);
+  });
+
+  test('trapezoid: a side under a unit long counts as an apex of any angle', () => {
+    const spec: ShapeSpec = {
+      kind: 'trapezoid',
+      topW: 0.5,
+      botW: 30,
+      h: 40,
+      stroke: STROKE,
+      strokeWidth: 8,
+    };
+    expect(reach(spec).up).toBeCloseTo(20 + 16 + 2, 9);
+    expect(reach({ ...spec, topW: 30, botW: -4 }).up).toBeCloseTo(20 + 16 + 2, 9);
+  });
+
+  test('rect: turned, the corner of a stroke wider than the rect is inside', () => {
+    const spec: ShapeSpec = {
+      kind: 'rect',
+      w: 20,
+      h: 20,
+      stroke: STROKE,
+      strokeWidth: 30,
+      rot: Math.PI / 4,
+    };
+    // The outer corner of the stroke is that of a 50 by 50 square.
+    const corner = Math.hypot(25, 25);
+    expect(reach(spec).up).toBeCloseTo(corner + 2, 9);
+    expect(shapeBoundsBox([spec]).minY).toBe(-32);
+    // A stroke the radial cell already holds adds nothing.
+    expectBodyCell({ ...spec, strokeWidth: 4 });
+    expectBodyCell({ ...spec, w: 30, h: 8, strokeWidth: 20, rot: 0.3 });
+  });
+
+  test('ship: a turned engine holds the corner of a stroke wider than it is', () => {
+    const corner = Math.hypot(25, 25);
+    const engine = { kind: 'square', size: 20, stroke: STROKE, strokeWidth: 30 } as const;
+    const hull = { kind: 'circle', r: 2 } as const;
+    const own: ShapeSpec = { kind: 'ship', hull, weapons: [], engine: { ...engine, rot: 1 } };
+    const whole: ShapeSpec = { kind: 'ship', hull, weapons: [], engine, rot: 1 };
+    expect(reach(own).up).toBeGreaterThanOrEqual(corner + 2);
+    expect(reach(whole).up).toBeCloseTo(reach(own).up, 9);
+    // Unturned, the engine's own box holds its square corners.
+    expectBodyCell({ kind: 'ship', hull, weapons: [], engine });
+  });
+
+  test('arc: a stroked sector holds the miter at its centre and the corners at the ends of its arc', () => {
+    const base = { kind: 'arc', r: 5, startAngle: 0.3, sector: true, stroke: STROKE } as const;
+    // A 40° wedge: the centre's miter tip is 5 / sin(20°) from the centre, past the arc.
+    const wedge: ShapeSpec = { ...base, endAngle: 0.3 + (40 * Math.PI) / 180, strokeWidth: 10 };
+    const tip = 5 / Math.sin((20 * Math.PI) / 180);
+    expect(tip).toBeCloseTo(14.62, 2);
+    expect(reach(wedge).up).toBeCloseTo(tip + 2, 9);
+    expect(reach({ ...wedge, startAngle: wedge.endAngle, endAngle: 0.3 }).up).toBeCloseTo(
+      tip + 2,
+      9,
+    );
+    // A half disc: each end of the arc is a square corner, 13 out and 8 along.
+    const half: ShapeSpec = { ...base, endAngle: 0.3 + Math.PI, strokeWidth: 16 };
+    expect(reach(half).up).toBeCloseTo(Math.hypot(13, 8) + 2, 9);
+    // Without `sector` nothing joins, and a full turn has no corner.
+    expectBodyCell({ ...wedge, sector: false });
+    expectBodyCell({ ...wedge, startAngle: 0, endAngle: Math.PI * 2 });
+    // A thin stroke stays inside the margin it already had.
+    expectBodyCell({ ...wedge, strokeWidth: 2 });
+  });
+
+  test('a stroke of 1 changes no cell', () => {
+    const specs: readonly ShapeSpec[] = [
+      { kind: 'triangle', size: 20, stroke: STROKE },
+      { kind: 'star', points: 5, rOuter: 20, rInner: 8, stroke: STROKE },
+      { kind: 'ngon', n: 6, r: 10, stroke: STROKE },
+      { kind: 'polyline', points: [-3, 10, 0, -10, 3, 10], stroke: STROKE },
+      { kind: 'trapezoid', topW: 0, botW: 30, h: 20, stroke: STROKE },
+    ];
+    for (const spec of specs) expectBodyCell(spec);
+  });
+
+  test('a corner that is not stroked, or is square, adds nothing', () => {
+    const specs: readonly ShapeSpec[] = [
+      { kind: 'triangle', size: 20, fill: STROKE, strokeWidth: 10 },
+      { kind: 'rect', w: 20, h: 10, stroke: STROKE, strokeWidth: 10 },
+      { kind: 'circle', r: 10, stroke: STROKE, strokeWidth: 10 },
+    ];
+    for (const spec of specs) expectBodyCell(spec);
+  });
+});
+
 describe('bakeShapeAtlas — drawing', () => {
   test('clears to transparent, then draws each spec at its cell origin under the raster scale', () => {
     const { Skia, calls } = createStubSkia();
@@ -651,8 +994,8 @@ describe('bakeShapeAtlas — builder-only handle (react-native-skia 2.14+)', () 
       'lineTo',
       'close',
       'detach',
-      'moveTo',
       'addArc',
+      'lineTo',
       'close',
       'detach',
     ]);

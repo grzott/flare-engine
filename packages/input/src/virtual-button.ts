@@ -17,7 +17,7 @@ export function createButtonState(): VirtualButtonState {
   };
 }
 
-/** Call at the start of each frame to reset per-frame flags. */
+/** Call once per frame, after game logic has read the flags, to reset them. */
 export function resetButtonFrame(state: VirtualButtonState): void {
   state.justPressed = false;
   state.justReleased = false;

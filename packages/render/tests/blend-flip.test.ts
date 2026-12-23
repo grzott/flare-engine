@@ -334,6 +334,62 @@ describe('frame-renderer — additive blend', () => {
     expect(srcOver?.paint).toBe(draw?.paint);
     expect(draw?.paintState?.blend).toBe(12);
   });
+
+  it('an additive outlined run draws its halo with Plus (12) when it is the first outline a renderer draws', () => {
+    const outline = { type: 'outline', color: { r: 1, g: 0, b: 0, a: 1 }, width: 2 } as const;
+    const { module, rec } = makeRecordingSkia();
+    const renderer = createFrameRenderer(module);
+    for (let frameIndex = 0; frameIndex < 2; frameIndex++) {
+      rec.calls.length = 0;
+      renderer.beginFrame(128, 128);
+      renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline, blend: 'additive' })]);
+      renderer.endFrame();
+      // Eight silhouette passes and the sprite itself.
+      const blends = callsOf(rec, 'drawAtlas').map((call) => call.paintState?.blend);
+      expect(blends).toEqual([12, 12, 12, 12, 12, 12, 12, 12, 12]);
+    }
+
+    // Both paints are back on SrcOver for the run that follows.
+    rec.calls.length = 0;
+    renderer.beginFrame(128, 128);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline })]);
+    renderer.endFrame();
+    expect(callsOf(rec, 'drawAtlas').map((call) => call.paintState?.blend)).toEqual([
+      3, 3, 3, 3, 3, 3, 3, 3, 3,
+    ]);
+  });
+
+  it('a flipped outlined run, which draws no outline, does not stand in for that first outline', () => {
+    const outline = { type: 'outline', color: { r: 1, g: 0, b: 0, a: 1 }, width: 2 } as const;
+    const { module, rec } = makeRecordingSkia();
+    const renderer = createFrameRenderer(module);
+    renderer.beginFrame(128, 128);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline, flipX: true })]);
+    // One plain drawImageRect: the flip path drops the outline.
+    expect(callsOf(rec, 'drawAtlas', 'drawImageRect').map((call) => call.method)).toEqual([
+      'drawImageRect',
+    ]);
+    rec.calls.length = 0;
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline, blend: 'additive' })]);
+    renderer.endFrame();
+    expect(callsOf(rec, 'drawAtlas').map((call) => call.paintState?.blend)).toEqual([
+      12, 12, 12, 12, 12, 12, 12, 12, 12,
+    ]);
+  });
+
+  it('an additive outlined run after a normal outlined one draws its halo with Plus (12)', () => {
+    const outline = { type: 'outline', color: { r: 1, g: 0, b: 0, a: 1 }, width: 2 } as const;
+    const { module, rec } = makeRecordingSkia();
+    const renderer = createFrameRenderer(module);
+    renderer.beginFrame(128, 128);
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline })]);
+    rec.calls.length = 0;
+    renderer.drawAtlas({} as SkImageLike, [makeCommand({ effect: outline, blend: 'additive' })]);
+    renderer.endFrame();
+    expect(callsOf(rec, 'drawAtlas').map((call) => call.paintState?.blend)).toEqual([
+      12, 12, 12, 12, 12, 12, 12, 12, 12,
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------

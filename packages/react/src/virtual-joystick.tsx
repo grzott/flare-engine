@@ -6,7 +6,7 @@ import {
   type VirtualJoystickState,
 } from '@flare-engine/input';
 import type React from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
@@ -39,6 +39,17 @@ interface Finger {
  * Renders a base circle and a knob that follows the user's touch.
  * Claims the React Native touch responder so children of a parent that
  * also claims the responder (e.g. `<GameView>`) still receive move/end events.
+ *
+ * The stick and the canvas of a parent `<GameView>` share one responder, so
+ * they do not take touches at the same time. While the stick holds the
+ * responder, a touch that starts on the canvas is not delivered to
+ * `ctx.input`. While a finger is held on the canvas, a touch that starts on
+ * the stick does not move it and is delivered to `ctx.input` instead.
+ *
+ * On native, going by React Native 0.83's responder code (not yet confirmed
+ * on a device), the stick loses the responder when any other finger lifts: it
+ * reports `active: false` until its own finger next moves, when it takes the
+ * responder back.
  */
 export function VirtualJoystick({
   config,
@@ -97,10 +108,29 @@ export function VirtualJoystick({
   );
 
   const handleRelease = useCallback(() => {
+    const wasActive = stateRef.current.active;
     releaseJoystick(stateRef.current);
-    onStateChange?.(stateRef.current);
+    if (wasActive) onStateChange?.(stateRef.current);
     setKnob((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
   }, [onStateChange]);
+
+  const onStateChangeRef = useRef(onStateChange);
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  // React Native sends no release or terminate to a responder removed
+  // mid-gesture. react-native-web does terminate it, after this cleanup;
+  // handleRelease then finds the stick released and reports nothing more.
+  useEffect(
+    () => () => {
+      const state = stateRef.current;
+      if (!state.active) return;
+      releaseJoystick(state);
+      onStateChangeRef.current?.(state);
+    },
+    [],
+  );
 
   const maxRadius = config?.maxRadius ?? 50;
 

@@ -8,6 +8,7 @@
  * runtime via the capture-scene workflow described in the plan.
  */
 
+import { heapStats } from 'bun:jsc';
 import { describe, expect, test } from 'bun:test';
 import type { ShapeAtlasCanvas, ShapeAtlasPaint, ShapeDrawSkia } from '../src/atlas.js';
 import {
@@ -447,21 +448,58 @@ describe('drawShape — ring / polyline / gradient-rect', () => {
 });
 
 describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
-  test('arc as sector emits moveTo(0,0) + addArc + close', () => {
+  /** The path-building calls for `spec`, in order, without the oval `addArc` is given. */
+  function pathSteps(spec: ShapeSpec): unknown[][] {
+    return record(spec)
+      .calls.filter((c) => c.method.startsWith('path.'))
+      .map((c) => (c.method === 'path.addArc' ? [c.method] : [c.method, ...c.args]));
+  }
+
+  // `addArc` starts a contour of its own, so a `moveTo(0, 0)` before it is dropped and
+  // `close` joins the arc's ends with a chord. The centre has to follow the arc.
+  test.each([
+    { name: 'a quarter', startAngle: 0, endAngle: Math.PI / 2 },
+    { name: 'a half', startAngle: 0, endAngle: Math.PI },
+    { name: 'an eighth across +X', startAngle: -Math.PI / 8, endAngle: Math.PI / 8 },
+    { name: 'three quarters, swept backwards', startAngle: Math.PI * 1.5, endAngle: 0 },
+  ])('arc as sector of $name builds the arc, then a line to the centre, then closes', (angles) => {
+    expect(pathSteps({ kind: 'arc', r: 20, ...angles, sector: true, fill: 0xffff0000 })).toEqual([
+      ['path.addArc'],
+      ['path.lineTo', 0, 0],
+      ['path.close'],
+    ]);
+  });
+
+  test.each([
+    { name: 'a full turn', endAngle: Math.PI * 2 },
+    { name: 'more than a full turn', endAngle: Math.PI * 3 },
+    { name: 'a full turn backwards', endAngle: -Math.PI * 2 },
+  ])('arc as sector of $name gets no line to the centre', ({ endAngle }) => {
+    expect(
+      pathSteps({ kind: 'arc', r: 20, startAngle: 0, endAngle, sector: true, stroke: BLACK }),
+    ).toEqual([['path.addArc'], ['path.close']]);
+  });
+
+  test('a full turn whose sweep is just under 360°, and 360° as the float Skia reads, gets no line', () => {
+    const startAngle = 5.266934914885;
+    const endAngle = startAngle + Math.PI * 2;
+    const { calls } = record({ kind: 'arc', r: 20, startAngle, endAngle, sector: true, fill: RED });
+    const sweepDeg = calls.find((c) => c.method === 'path.addArc')?.args[2];
+    expect(sweepDeg).toBeLessThan(360);
+    expect(sweepDeg).toBeCloseTo(360, 9);
+    expect(callsOf(calls, 'path.lineTo')).toHaveLength(0);
+  });
+
+  test('a sector just short of a full turn still gets its line to the centre', () => {
     const { calls } = record({
       kind: 'arc',
       r: 20,
       startAngle: 0,
-      endAngle: Math.PI,
+      endAngle: (359.9 * Math.PI) / 180,
       sector: true,
-      fill: 0xffff0000,
+      fill: RED,
     });
-    const c = methodCounts(calls);
-    expect(c['path.moveTo']).toBe(1);
-    expect(c['path.addArc']).toBe(1);
-    expect(c['path.close']).toBe(1);
-    const moveTo = calls.find((cc) => cc.method === 'path.moveTo');
-    expect(moveTo?.args).toEqual([0, 0]);
+    expect(callsOf(calls, 'path.lineTo').map((c) => c.args)).toEqual([[0, 0]]);
   });
 
   test('arc as open arc has no moveTo or close', () => {
@@ -677,6 +715,88 @@ describe('drawShape — ship composite', () => {
     });
     expect(callsOf(calls, 'canvas.drawRect')).toHaveLength(1);
     expect(callsOf(calls, 'canvas.drawCircle')).toHaveLength(1);
+  });
+
+  test('ship engine draws exactly what a rect of its size, offset, turn, paint and glow draws', () => {
+    const paintAndPlace = {
+      fill: RED,
+      stroke: BLUE,
+      strokeWidth: 3,
+      ox: 4,
+      oy: -9,
+      rot: 0.4,
+      glow: { color: GREEN, width: 2 },
+    } as const;
+    const asEngine = record(
+      {
+        kind: 'ship',
+        hull: { kind: 'circle', r: 14 },
+        weapons: [],
+        engine: { kind: 'square', size: 12, ...paintAndPlace },
+      },
+      0.3,
+      5,
+      7,
+    );
+    const asRect = record({ kind: 'rect', w: 12, h: 12, ...paintAndPlace }, 0.3, 5, 7);
+    expect(asRect.timeline.length).toBeGreaterThan(10);
+    expect(asEngine.timeline).toEqual(asRect.timeline);
+  });
+
+  test('a ship draw creates no object of its own', () => {
+    // Stubs that allocate nothing, so every cell counted below is drawShape's.
+    const rect = {};
+    const path = {};
+    const Skia: ShapeDrawSkia = {
+      Path: { Make: () => path, MakeFromSVGString: () => path },
+      XYWHRect: () => rect,
+    };
+    const canvas: ShapeAtlasCanvas = {
+      save() {},
+      restore() {},
+      translate() {},
+      scale() {},
+      rotate() {},
+      clear() {},
+      drawCircle() {},
+      drawRect() {},
+      drawPath() {},
+    };
+    const paint: ShapeAtlasPaint = { setColor() {}, setStyle() {}, setStrokeWidth() {} };
+    const ship: ShapeSpec = {
+      kind: 'ship',
+      hull: { kind: 'circle', r: 14, fill: 0xff336699 },
+      weapons: [{ kind: 'rect', w: 4, h: 8, fill: 0xff993300, ox: -8 }],
+      engine: {
+        kind: 'square',
+        size: 20,
+        fill: 0xff000000,
+        stroke: 0xffffffff,
+        oy: 12,
+        glow: { color: friendlyGlowArgb(), width: 3 },
+      },
+    };
+    let x = 0;
+    const draw = (): void => drawShape(Skia, canvas, paint, ship, x++, 0, 0.1);
+    for (let i = 0; i < 20_000; i++) draw();
+
+    // Live JS cells of every type, read with no collection in between, so a cell
+    // made by a call is still counted when nothing references it.
+    const liveCells = (): number => {
+      let total = 0;
+      for (const count of Object.values(heapStats().objectTypeCounts)) total += count;
+      return total;
+    };
+    const CALLS = 2_000;
+    let fewest = Number.POSITIVE_INFINITY;
+    for (let window = 0; window < 5; window++) {
+      Bun.gc(true);
+      const before = liveCells();
+      for (let i = 0; i < CALLS; i++) draw();
+      fewest = Math.min(fewest, liveCells() - before);
+    }
+    // One object per draw would be 2000; the two readings cost about 100 themselves.
+    expect(fewest).toBeLessThan(CALLS / 4);
   });
 });
 

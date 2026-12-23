@@ -70,7 +70,12 @@ export function singleShapeRadius(spec: ShapeSpec): number {
  * shapes, including their `ox`/`oy` offsets, a stroke-width margin added on
  * top of the base `+2` where a stroke is actually painted, and the extent of
  * a glow ring when `glow` is set (+5.5 friendly, +2.25 hazard, +2.5 + `width`
- * for a `GlowSpec`) — enough to fully contain what `drawShape` paints.
+ * for a `GlowSpec`) — enough to fully contain what `drawShape` paints, with
+ * one exception. The stroke margin allows for half the stroke width, and a
+ * stroked corner is mitered: on a sharp one (a `triangle` apex, a `star`
+ * point, a bend in a `polyline` or `path`) the tip is up to twice the stroke
+ * width beyond its vertex, so a stroke wider than 2 units can reach past the
+ * radius there.
  */
 export function shapeBoundsRadius(specs: readonly ShapeSpec[]): number {
   let max = 0;
@@ -96,10 +101,35 @@ export function shapeBoundsBox(specs: readonly ShapeSpec[]): ShapeBoundsBox {
  * and engine); a spec with a non-zero `rot` falls back to its radial reach,
  * so the box never exceeds the radius on any axis. Empty `specs` give all
  * zeros — no 4-unit atlas floor. Writes `out` and returns it; allocates nothing.
+ *
+ * The margins widen the body's own extents. A glow ring is a circle about the
+ * spec's centre, so on an unrotated kind that is not round (a `rect`, a
+ * `triangle`) the ring reaches past the box. So can the mitered tip of a
+ * thick stroke on a sharp corner: see `shapeBoundsRadius`.
  */
 export function shapeBoundsBoxInto(
   specs: readonly ShapeSpec[],
   out: ShapeBoundsBox,
+): ShapeBoundsBox {
+  return unionInto(specs, out, false);
+}
+
+/**
+ * The box `bakeShapeAtlas` sizes a cell from: `shapeBoundsBoxInto` grown to
+ * hold, 2 units clear, the whole glow ring and the mitered corners of a
+ * stroke. Not exported from the package: a hitbox wants neither.
+ */
+export function shapePaintBoxInto(
+  specs: readonly ShapeSpec[],
+  out: ShapeBoundsBox,
+): ShapeBoundsBox {
+  return unionInto(specs, out, true);
+}
+
+function unionInto(
+  specs: readonly ShapeSpec[],
+  out: ShapeBoundsBox,
+  paint: boolean,
 ): ShapeBoundsBox {
   out.minX = Infinity;
   out.minY = Infinity;
@@ -107,7 +137,7 @@ export function shapeBoundsBoxInto(
   out.maxY = -Infinity;
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
-    if (s !== undefined) expand(out, s, 0, 0, 0, false);
+    if (s !== undefined) expand(out, s, 0, 0, 0, false, paint);
   }
   if (out.minX === Infinity) {
     out.minX = 0;
@@ -118,7 +148,10 @@ export function shapeBoundsBoxInto(
   return out;
 }
 
-/** Union `out` with `spec` centred at (dx + ox, dy + oy), padded by `pad` plus its own margin. */
+/**
+ * Union `out` with `spec` centred at (dx + ox, dy + oy), padded by `pad` plus
+ * its own margin. With `paint`, also with its glow ring and miter reach.
+ */
 function expand(
   out: ShapeBoundsBox,
   spec: Part,
@@ -126,19 +159,26 @@ function expand(
   dy: number,
   pad: number,
   rotated: boolean,
+  paint: boolean,
 ): void {
   const cx = dx + (spec.ox ?? 0);
   const cy = dy + (spec.oy ?? 0);
-  const m = pad + 2 + strokeMargin(spec) + glowMargin(spec);
   const rot = rotated || (spec.rot ?? 0) !== 0;
+  const glow = glowMargin(spec);
+  const m = pad + 2 + strokeMargin(spec) + glow + (paint ? miterMargin(spec, rot) : 0);
+  if (paint && glow > 0) {
+    // drawShape's ring: a circle about the centre, whatever the kind and its rotation
+    const r = spec.kind === 'square' ? spec.size * 0.6 : singleShapeRadius(spec);
+    include(out, cx, cy, 2 + glow, -r, -r, r, r);
+  }
   if (spec.kind === 'ship') {
     // drawShape never rotates a part's offset; a rotated ship spins each part about its own centre
-    expand(out, spec.hull, cx, cy, m, rot);
+    expand(out, spec.hull, cx, cy, m, rot, paint);
     for (let i = 0; i < spec.weapons.length; i++) {
       const w = spec.weapons[i];
-      if (w !== undefined) expand(out, w, cx, cy, m, rot);
+      if (w !== undefined) expand(out, w, cx, cy, m, rot, paint);
     }
-    expand(out, spec.engine, cx, cy, m, rot);
+    expand(out, spec.engine, cx, cy, m, rot, paint);
     return;
   }
   if (!rot) {
@@ -235,6 +275,64 @@ function strokeMargin(spec: Part): number {
         ? false
         : spec.stroke !== undefined;
   return painted ? Math.max(2, (spec.strokeWidth ?? 1) / 2) : 0;
+}
+
+// Skia's default: a miter longer than this many half stroke widths is bevelled.
+const MITER_LIMIT = 4;
+// The same ratio at the triangle's apex, its sharpest corner.
+const TRIANGLE_MITER = Math.hypot(0.6, 1.4) / 0.6;
+
+/**
+ * How much further than `strokeMargin` the mitered corners of a painted
+ * stroke reach, else 0: exact where the kind fixes the corner's angle, the
+ * miter-limit bound where it can be any angle.
+ */
+function miterMargin(spec: Part, rotated: boolean): number {
+  const covered = strokeMargin(spec);
+  if (covered === 0) return 0;
+  const half = (spec.strokeWidth ?? 1) / 2;
+  let ratio = MITER_LIMIT;
+  switch (spec.kind) {
+    case 'rect':
+    case 'square': {
+      // square corners fit the per-axis box; the radial one stops at 0.75 of the longer side
+      if (!rotated) return 0;
+      const w = spec.kind === 'rect' ? spec.w : spec.size;
+      const h = spec.kind === 'rect' ? spec.h : spec.size;
+      return Math.max(0, Math.hypot(w / 2 + half, h / 2 + half) - boundsR(spec) - covered);
+    }
+    case 'arc': {
+      // a sector has a corner at the centre and a square one at each end of the arc
+      const sweep = Math.abs(spec.endAngle - spec.startAngle);
+      if (spec.sector !== true || !(sweep < Math.PI * 2)) return 0;
+      const centre = half * Math.min(MITER_LIMIT, 1 / Math.sin(sweep / 2));
+      return Math.max(0, Math.max(centre, Math.hypot(spec.r + half, half)) - spec.r - covered);
+    }
+    case 'triangle':
+      ratio = TRIANGLE_MITER;
+      break;
+    case 'ngon':
+      if (Number.isInteger(spec.n) && spec.n >= 3) ratio = 1 / Math.cos(Math.PI / spec.n);
+      break;
+    case 'trapezoid':
+      // a side under a unit long can be dropped by the stroker, leaving an apex of any angle
+      if (Math.min(spec.topW, spec.botW) >= 1) {
+        const a = Math.atan2(Math.abs(spec.h), Math.abs(spec.botW - spec.topW) / 2) / 2;
+        // per axis the tip of the sharper corner is cot(a) past its vertex, radially 1 / sin(a)
+        const exact = 1 / (rotated ? Math.sin(a) : Math.tan(a));
+        if (exact < MITER_LIMIT) ratio = exact;
+      }
+      break;
+    case 'polyline':
+      // two points have no corner; the box is already padded by one stroke width
+      return spec.points.length <= 4 ? 0 : Math.max(0, half * (ratio - 2) - covered);
+    case 'star':
+    case 'path':
+      break;
+    default:
+      return 0;
+  }
+  return Math.max(0, half * ratio - covered);
 }
 
 /**

@@ -10,7 +10,13 @@ export type CallRecord = {
   rect?: number[];
 };
 
-export type FailStage = 'none' | 'context' | 'grcontext' | 'surface' | 'offscreen';
+export type FailStage =
+  | 'none'
+  | 'context'
+  | 'grcontext'
+  | 'surface'
+  | 'offscreen'
+  | 'offscreen-null';
 
 export interface MockKitOptions {
   /** When true, RuntimeEffect.Make returns a working fake so multi-pass blit runs. */
@@ -48,7 +54,9 @@ export interface MockKit {
    * Make every build or resize from now on fail at a chosen stage, until set back to
    * `none`. `context` fails `GetWebGLContext`, `grcontext` fails `MakeWebGLContext`,
    * `surface` fails the on-screen surface; `offscreen` lets it succeed and fails the
-   * surfaces made from it.
+   * surfaces made from it by throwing, as `Surface.makeSurface` of canvaskit-wasm 0.42
+   * does: its glue writes a field on the result without checking it for null.
+   * `offscreen-null` fails them with the `null` the typings describe.
    */
   failAt: (stage: FailStage) => void;
 }
@@ -112,7 +120,10 @@ export function makeMockKit(opts: MockKitOptions = {}): MockKit {
         return snapshot;
       },
       makeSurface: (info: { width: number; height: number }) => {
-        if (failStage === 'offscreen') return null;
+        if (failStage === 'offscreen') {
+          throw new TypeError("Cannot set properties of null (setting 'Gd')");
+        }
+        if (failStage === 'offscreen-null') return null;
         offscreenSizes.push([info.width, info.height]);
         return makeSurface();
       },

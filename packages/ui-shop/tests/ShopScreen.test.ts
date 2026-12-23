@@ -27,14 +27,31 @@ const ENTITLEMENT_TICK = 3;
 function seedShop(state: {
   products: readonly unknown[] | null;
   loadError?: Error;
-  inFlight?: string;
+  inFlight?: readonly string[];
 }): void {
   const slots: unknown[] = [];
   slots[PRODUCTS] = state.products;
   slots[LOAD_ERROR] = state.loadError ?? null;
-  slots[IN_FLIGHT] = state.inFlight ?? null;
+  slots[IN_FLIGHT] = new Set(state.inFlight ?? []);
   slots[ENTITLEMENT_TICK] = 0;
   seedState(slots);
+}
+
+/**
+ * The in-flight set after each call of its setter, oldest first. The setter takes
+ * updaters, so the recorded calls are replayed from the empty set a mount starts with.
+ */
+function inFlightHistory(): string[][] {
+  let current: ReadonlySet<string> = new Set();
+  return (setters[IN_FLIGHT]?.mock.calls ?? []).map(([update]) => {
+    current = (update as (prev: ReadonlySet<string>) => ReadonlySet<string>)(current);
+    return [...current];
+  });
+}
+
+/** Label and disabled flag of every Button of the last render, in order. */
+function buttonStates(): unknown[][] {
+  return jsxLog.filter((e) => e.type === 'Button').map((e) => [e.props.label, e.props.disabled]);
 }
 
 const getProductsMock = mock(async (_ids: readonly string[]) => [
@@ -386,6 +403,83 @@ describe('ShopScreen', () => {
     expect(availBtns[0]?.props.label).toBe('cta.cos');
   });
 
+  describe('products that share an entitlement', () => {
+    const bundleCatalog = createProductCatalog([
+      { productId: 'game.full', grants: ['full_game'] },
+      { productId: 'game.bundle', grants: ['full_game', 'bonus_pass'] },
+    ]);
+    const bundleProducts = [
+      { id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' },
+      { id: 'game.bundle', title: 'Bundle', priceDisplay: '$6.99' },
+    ];
+
+    test('a product stays available while one of its entitlements is still missing', () => {
+      const store = createEntitlementStore(bundleCatalog, { initial: ['full_game'] });
+      seedShop({ products: bundleProducts });
+      ShopScreen({
+        catalog: bundleCatalog,
+        entitlementStore: store,
+        copy: {},
+        strings,
+        localize,
+      });
+
+      expect(store.isEntitled('bonus_pass')).toBe(false);
+      const buttons = jsxLog.filter((e) => e.type === 'Button');
+      expect(buttons.map((e) => [e.props.variant, e.props.label, e.props.disabled])).toEqual([
+        ['ghost', 'shop.owned', true],
+        ['primary', '$6.99', false],
+      ]);
+    });
+
+    test('it moves to the owned section once every entitlement it grants is held', () => {
+      const store = createEntitlementStore(bundleCatalog, {
+        initial: ['full_game', 'bonus_pass'],
+      });
+      seedShop({ products: bundleProducts });
+      ShopScreen({
+        catalog: bundleCatalog,
+        entitlementStore: store,
+        copy: {},
+        strings,
+        localize,
+      });
+
+      const buttons = jsxLog.filter((e) => e.type === 'Button');
+      expect(buttons.map((e) => [e.props.variant, e.props.disabled])).toEqual([
+        ['ghost', true],
+        ['ghost', true],
+      ]);
+    });
+  });
+
+  test('a product that grants no entitlement is never owned', () => {
+    const consumableCatalog = createProductCatalog([
+      { productId: 'game.full', grants: ['full_game'] },
+      { productId: 'coins.100', grants: [], type: 'consumable' },
+    ]);
+    const store = createEntitlementStore(consumableCatalog, { initial: ['full_game'] });
+    seedShop({
+      products: [
+        { id: 'game.full', title: 'Full Game', priceDisplay: '$4.99' },
+        { id: 'coins.100', title: '100 Coins', priceDisplay: '$0.99' },
+      ],
+    });
+    ShopScreen({
+      catalog: consumableCatalog,
+      entitlementStore: store,
+      copy: {},
+      strings,
+      localize,
+    });
+
+    const buttons = jsxLog.filter((e) => e.type === 'Button');
+    expect(buttons.map((e) => [e.props.variant, e.props.label, e.props.disabled])).toEqual([
+      ['ghost', 'shop.owned', true],
+      ['primary', '$0.99', false],
+    ]);
+  });
+
   test('CTA onPress: purchase → grantProduct on purchased status', async () => {
     const store = createEntitlementStore(catalog);
     const grantSpy = mock((id: string) => store.grantProduct(id));
@@ -400,7 +494,7 @@ describe('ShopScreen', () => {
 
     (cosBtn!.props.onPress as () => void)();
 
-    // handlePurchase ends by clearing the in-flight product, after setting it at the start.
+    // handlePurchase ends by removing the product from the in-flight set it joined at the start.
     await waitFor(() => setters[IN_FLIGHT]?.mock.calls.length === 2);
 
     expect(purchaseMock).toHaveBeenCalledWith('game.cosmetic');
@@ -428,8 +522,8 @@ describe('ShopScreen', () => {
       ],
     ]);
     expect(onError).not.toHaveBeenCalled();
-    // Set to the product for the attempt, then cleared.
-    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    // Holds the product for the attempt, then nothing.
+    expect(inFlightHistory()).toEqual([['game.cosmetic'], []]);
   });
 
   test('a cancelled purchase grants nothing and still reports the result to onPurchase', async () => {
@@ -458,7 +552,7 @@ describe('ShopScreen', () => {
     expect(store.isEntitled('palette.alt')).toBe(false);
     expect(onPurchase.mock.calls).toEqual([['game.cosmetic', { status: 'cancelled' }]]);
     expect(onError).not.toHaveBeenCalled();
-    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    expect(inFlightHistory()).toEqual([['game.cosmetic'], []]);
   });
 
   test('a failed purchase grants nothing and reports the failed result to onPurchase', async () => {
@@ -510,7 +604,7 @@ describe('ShopScreen', () => {
     expect(onError.mock.calls).toEqual([[offline]]);
     expect(onPurchase).not.toHaveBeenCalled();
     expect(grantSpy).not.toHaveBeenCalled();
-    expect(setters[IN_FLIGHT]?.mock.calls).toEqual([['game.cosmetic'], [null]]);
+    expect(inFlightHistory()).toEqual([['game.cosmetic'], []]);
   });
 
   test('a non-Error purchase rejection is wrapped in an Error for onError', async () => {
@@ -530,14 +624,67 @@ describe('ShopScreen', () => {
 
   test('the in-flight product Button is disabled with the loading label; the other stays live', () => {
     const store = createEntitlementStore(catalog);
-    seedShop({ products: fakeProducts, inFlight: 'game.cosmetic' });
+    seedShop({ products: fakeProducts, inFlight: ['game.cosmetic'] });
     ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
 
-    const buttons = jsxLog.filter((e) => e.type === 'Button');
-    expect(buttons.map((e) => [e.props.label, e.props.disabled])).toEqual([
+    expect(buttonStates()).toEqual([
       ['cta.full', false],
       ['shop.loading', true],
     ]);
+  });
+
+  test('a second purchase leaves the first Button disabled until its own purchase settles', async () => {
+    const store = createEntitlementStore(catalog);
+    const full = deferred<PurchaseResult>();
+    const cosmetic = deferred<PurchaseResult>();
+    purchaseMock.mockImplementation((id: string) =>
+      id === 'game.full' ? full.promise : cosmetic.promise,
+    );
+    const render = (): void => {
+      beginRender();
+      ShopScreen({ catalog, entitlementStore: store, copy, strings, localize });
+    };
+    seedShop({ products: fakeProducts });
+    render();
+
+    try {
+      pressBuy('cta.full');
+      render();
+      expect(buttonStates()).toEqual([
+        ['shop.loading', true],
+        ['cta.cos', false],
+      ]);
+
+      pressBuy('cta.cos');
+      render();
+      expect(buttonStates()).toEqual([
+        ['shop.loading', true],
+        ['shop.loading', true],
+      ]);
+
+      // The later purchase settles first: only its own Button comes back.
+      cosmetic.resolve({ status: 'cancelled' });
+      await flush();
+      render();
+      expect(buttonStates()).toEqual([
+        ['shop.loading', true],
+        ['cta.cos', false],
+      ]);
+
+      full.resolve({ status: 'cancelled' });
+      await flush();
+      render();
+      expect(buttonStates()).toEqual([
+        ['cta.full', false],
+        ['cta.cos', false],
+      ]);
+      expect(purchaseMock.mock.calls).toEqual([['game.full'], ['game.cosmetic']]);
+    } finally {
+      purchaseMock.mockImplementation(async (id: string) => ({
+        status: 'purchased',
+        transaction: { id: 'tx1', productId: id, purchasedAt: 1 },
+      }));
+    }
   });
 
   test('products without copy fall back to the store title and price', () => {

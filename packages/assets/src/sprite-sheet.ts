@@ -144,7 +144,11 @@ interface AsepriteJSON {
   };
 }
 
-/** Parse Aseprite JSON export. */
+/**
+ * Parse Aseprite JSON export. Each frame tag becomes a looping animation in
+ * its direction: `forward`, `reverse`, `pingpong` or `pingpong_reverse`. Any
+ * other value plays forward.
+ */
 export function parseAseprite(json: unknown): SpriteSheet {
   const data = json as AsepriteJSON;
   const sheet = createSpriteSheet();
@@ -179,6 +183,13 @@ export function parseAseprite(json: unknown): SpriteSheet {
           indices.push(i);
         }
         for (let i = tag.to - 1; i > tag.from; i--) {
+          indices.push(i);
+        }
+      } else if (tag.direction === 'pingpong_reverse') {
+        for (let i = tag.to; i >= tag.from; i--) {
+          indices.push(i);
+        }
+        for (let i = tag.from + 1; i < tag.to; i++) {
           indices.push(i);
         }
       } else {

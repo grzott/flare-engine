@@ -4,8 +4,9 @@
  * by (rot + spec.rot).
  *
  * The dispatcher is allocation-free per call except where Skia itself
- * allocates path objects. Glow ring is emitted before the shape body so it
- * renders behind the geometry.
+ * allocates: the path objects, and whatever `XYWHRect` returns for a rect or
+ * an arc's oval. Glow ring is emitted before the shape body so it renders
+ * behind the geometry.
  */
 
 import { argbToFloat4Into } from '@flare-engine/math';
@@ -18,7 +19,6 @@ import type {
   NgonSpec,
   PathSpec,
   PolylineSpec,
-  RectSpec,
   ShapeSpec,
   ShipSpec,
   SquareSpec,
@@ -190,7 +190,19 @@ export function drawShape(
       return;
     }
     case 'rect':
-      drawRect(Skia, canvas, paint, spec, cx, cy, r);
+      drawRect(
+        Skia,
+        canvas,
+        paint,
+        spec.w,
+        spec.h,
+        spec.fill,
+        spec.stroke,
+        spec.strokeWidth,
+        cx,
+        cy,
+        r,
+      );
       return;
     case 'triangle':
       drawTriangle(Skia, canvas, paint, spec, cx, cy, r);
@@ -227,11 +239,16 @@ export function drawShape(
 
 // ---- Per-primitive renderers -----------------------------------------------
 
+/** The body of a `rect` and of a ship's engine, from fields so the engine needs no spec. */
 function drawRect(
   Skia: ShapeDrawSkia,
   canvas: ShapeAtlasCanvas,
   paint: ShapeAtlasPaint,
-  spec: RectSpec,
+  w: number,
+  h: number,
+  fill: number | undefined,
+  stroke: number | undefined,
+  strokeWidth: number | undefined,
   cx: number,
   cy: number,
   rot: number,
@@ -239,13 +256,13 @@ function drawRect(
   canvas.save();
   canvas.translate(cx, cy);
   if (rot !== 0) canvas.rotate((rot * 180) / Math.PI, 0, 0);
-  const rect = Skia.XYWHRect(-spec.w / 2, -spec.h / 2, spec.w, spec.h);
-  if (spec.fill !== undefined) {
-    applyFill(paint, spec.fill);
+  const rect = Skia.XYWHRect(-w / 2, -h / 2, w, h);
+  if (fill !== undefined) {
+    applyFill(paint, fill);
     canvas.drawRect(rect, paint);
   }
-  if (spec.stroke !== undefined) {
-    applyStroke(paint, spec.stroke, spec.strokeWidth ?? 1);
+  if (stroke !== undefined) {
+    applyStroke(paint, stroke, strokeWidth ?? 1);
     canvas.drawRect(rect, paint);
   }
   canvas.restore();
@@ -377,9 +394,8 @@ function drawGradientRect(
   canvas.restore();
 }
 
-// Skia uses degrees, 0° at +X, increasing clockwise. We accept radians (math
-// convention CCW positive) and convert; visual result matches expectations
-// when rotated through the canvas transform.
+// Skia takes degrees, 0° at +X, increasing clockwise on its y-down canvas.
+// Spec angles are radians in the same sense, so only the unit changes.
 function radToDeg(rad: number): number {
   return (rad * 180) / Math.PI;
 }
@@ -397,12 +413,15 @@ function drawArc(
   const oval = Skia.XYWHRect(-spec.r, -spec.r, spec.r * 2, spec.r * 2);
   const startDeg = radToDeg(spec.startAngle);
   const sweepDeg = radToDeg(spec.endAngle - spec.startAngle);
+  sink.addArc(oval, startDeg, sweepDeg);
   if (spec.sector === true) {
-    sink.moveTo(0, 0);
-    sink.addArc(oval, startDeg, sweepDeg);
+    // The centre has to follow the arc: addArc starts a contour of its own, so a
+    // moveTo before it is dropped and close() joins the arc's ends with a chord.
+    // At a full turn or more there is no wedge: from a quarter-turn start Skia
+    // adds the whole oval, and a line would only add a spoke to it.
+    // Skia reads the sweep as a 32-bit float, so that is the value compared.
+    if (Math.abs(Math.fround(sweepDeg)) < 360) sink.lineTo(0, 0);
     sink.close();
-  } else {
-    sink.addArc(oval, startDeg, sweepDeg);
   }
   canvas.save();
   canvas.translate(cx, cy);
@@ -494,36 +513,45 @@ function drawPath(
   canvas.restore();
 }
 
+/**
+ * A ship's engine: a `rect` of side `size` with the spec's own `ox`/`oy`/`rot`
+ * and glow (F016), drawn without building that rect spec.
+ */
 function drawSquare(
   Skia: ShapeDrawSkia,
   canvas: ShapeAtlasCanvas,
   paint: ShapeAtlasPaint,
   spec: SquareSpec,
-  cx: number,
-  cy: number,
+  x: number,
+  y: number,
   rot: number,
 ): void {
-  const rectSpec: RectSpec = {
-    kind: 'rect',
-    w: spec.size,
-    h: spec.size,
-    fill: spec.fill,
-    stroke: spec.stroke,
-    strokeWidth: spec.strokeWidth,
-    ox: spec.ox,
-    oy: spec.oy,
-    rot: spec.rot,
-    glow: spec.glow,
-  };
-  // Route through the dispatcher (not drawRect) so ox/oy/rot and glow — which
-  // drawRect never reads — are actually applied. See F016.
-  drawShape(Skia, canvas, paint, rectSpec, cx, cy, rot);
+  const cx = x + (spec.ox ?? 0);
+  const cy = y + (spec.oy ?? 0);
+  if (spec.glow !== undefined) {
+    // 0.6 is the rect face factor of singleShapeRadius
+    applyGlow(canvas, paint, cx, cy, spec.size * 0.6, spec.glow.color, spec.glow.width);
+  }
+  const r = rot + (spec.rot ?? 0);
+  drawRect(
+    Skia,
+    canvas,
+    paint,
+    spec.size,
+    spec.size,
+    spec.fill,
+    spec.stroke,
+    spec.strokeWidth,
+    cx,
+    cy,
+    r,
+  );
 }
 
 /**
  * Draw a ShipSpec by painting engine → hull → weapons (engine deepest,
- * weapons foremost — painter's algorithm). Zero allocation in the weapons
- * loop: classic indexed for-loop over the readonly array.
+ * weapons foremost — painter's algorithm). Builds no object of its own:
+ * the weapons loop is indexed and the engine is drawn from its fields.
  */
 function drawShip(
   Skia: ShapeDrawSkia,

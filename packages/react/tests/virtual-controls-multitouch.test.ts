@@ -34,6 +34,24 @@ mock.module('react/jsx-dev-runtime', () => ({
 const refStore: Array<{ current: unknown }> = [];
 let refCallCount = 0;
 
+// Effects run during the render call, each in its own slot, and again only when
+// their deps change; unmount() runs the cleanups they returned.
+interface EffectSlot {
+  deps: readonly unknown[] | undefined;
+  cleanup: (() => void) | undefined;
+}
+const effectStore: EffectSlot[] = [];
+let effectCallCount = 0;
+
+function sameDeps(a: readonly unknown[] | undefined, b: readonly unknown[] | undefined): boolean {
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  return a.every((value, i) => Object.is(value, b[i]));
+}
+
+function unmount(): void {
+  for (const slot of effectStore.splice(0)) slot.cleanup?.();
+}
+
 mock.module('react', () => ({
   useRef(init: unknown) {
     const idx = refCallCount++;
@@ -46,7 +64,14 @@ mock.module('react', () => ({
   },
   useCallback: (fn: unknown) => fn,
   useMemo: (fn: () => unknown) => fn(),
-  useEffect: () => {},
+  useEffect(fn: () => undefined | (() => void), deps?: readonly unknown[]) {
+    const idx = effectCallCount++;
+    const slot = effectStore[idx];
+    if (slot !== undefined && sameDeps(slot.deps, deps)) return;
+    slot?.cleanup?.();
+    const cleanup = fn();
+    effectStore[idx] = { deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined };
+  },
 }));
 
 mock.module('react-native', () => ({
@@ -99,6 +124,8 @@ function renderJoystick(props: Parameters<typeof VirtualJoystick>[0] = {}): void
   jsxCalls.length = 0;
   refCallCount = 0;
   refStore.length = 0;
+  effectCallCount = 0;
+  effectStore.length = 0;
   joystickStates.length = 0;
   VirtualJoystick({ onStateChange: recordJoystick, ...props });
 }
@@ -107,8 +134,18 @@ function renderButton(props: Parameters<typeof VirtualButton>[0] = {}): void {
   jsxCalls.length = 0;
   refCallCount = 0;
   refStore.length = 0;
+  effectCallCount = 0;
+  effectStore.length = 0;
   buttonStates.length = 0;
   VirtualButton({ onStateChange: recordButton, ...props });
+}
+
+/** Render the mounted button again with new props: refs and effects are kept. */
+function rerenderButton(props: Parameters<typeof VirtualButton>[0]): void {
+  jsxCalls.length = 0;
+  refCallCount = 0;
+  effectCallCount = 0;
+  VirtualButton(props);
 }
 
 function layout(width: number, height: number): void {
@@ -254,5 +291,90 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 
     expect(buttonStates).toHaveLength(3);
     expect(buttonStates[2]).toEqual({ isPressed: true, justPressed: true, justReleased: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unmounted while held: no touch end or responder release reaches a removed
+// view, so the control reports the release itself.
+// ---------------------------------------------------------------------------
+
+describe('VirtualButton — unmounted while pressed', () => {
+  it('reports the release', () => {
+    renderButton();
+    handler<() => void>('onTouchStart')();
+
+    unmount();
+
+    expect(buttonStates).toHaveLength(2);
+    expect(buttonStates[1]).toEqual({ isPressed: false, justPressed: false, justReleased: true });
+  });
+
+  it('reports it to the callback of the latest render', () => {
+    const first: VirtualButtonState[] = [];
+    const latest: VirtualButtonState[] = [];
+    renderButton({ onStateChange: (s) => first.push({ ...s }) });
+    handler<() => void>('onTouchStart')();
+    rerenderButton({ onStateChange: (s) => latest.push({ ...s }) });
+
+    unmount();
+
+    expect(first).toEqual([{ isPressed: true, justPressed: true, justReleased: false }]);
+    expect(latest).toEqual([{ isPressed: false, justPressed: false, justReleased: true }]);
+  });
+
+  it('reports nothing when it was not pressed', () => {
+    renderButton();
+    handler<() => void>('onTouchStart')();
+    handler<() => void>('onTouchEnd')();
+
+    unmount();
+
+    expect(buttonStates).toHaveLength(2);
+  });
+});
+
+describe('VirtualJoystick — unmounted while held', () => {
+  const RELEASED = {
+    active: false,
+    magnitude: 0,
+    direction: { x: 0, y: 0 },
+    offset: { x: 0, y: 0 },
+  };
+
+  it('reports the release', () => {
+    renderJoystick();
+    layout(100, 100);
+    handler<(e: unknown) => void>('onResponderGrant')(touchAt(80, 50));
+
+    unmount();
+
+    expect(joystickStates).toHaveLength(2);
+    expect(joystickStates[1]).toEqual(RELEASED);
+  });
+
+  it('reports the release once when the platform also terminates the removed responder', () => {
+    renderJoystick();
+    layout(100, 100);
+    handler<(e: unknown) => void>('onResponderGrant')(touchAt(80, 50));
+    const terminate = handler<() => void>('onResponderTerminate');
+
+    // react-native-web terminates the responder when its node is removed.
+    unmount();
+    terminate();
+
+    expect(joystickStates).toHaveLength(2);
+    expect(joystickStates[1]).toEqual(RELEASED);
+  });
+
+  it('reports nothing when it was not held', () => {
+    renderJoystick();
+    layout(100, 100);
+    handler<(e: unknown) => void>('onResponderGrant')(touchAt(80, 50));
+    handler<() => void>('onResponderRelease')();
+
+    unmount();
+
+    expect(joystickStates).toHaveLength(2);
   });
 });

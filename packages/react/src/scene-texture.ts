@@ -44,12 +44,21 @@ export interface SceneSurfaceCache<TImage = SkImageLike> {
  */
 const DISPOSE = (Symbol as unknown as { dispose?: symbol }).dispose;
 
-/** Release an RN-Skia wrapper through its `Symbol.dispose`; a no-op for null or non-disposable values. */
+/**
+ * Release an RN-Skia wrapper through its `Symbol.dispose` method, or through its plain `dispose()`
+ * when the runtime or the object has no such method; a no-op for null or non-disposable values.
+ */
 export function releaseSkiaObject(target: unknown): void {
-  if (DISPOSE === undefined || target === null || target === undefined) return;
-  const disposer = (target as Record<symbol, unknown>)[DISPOSE];
-  if (typeof disposer === 'function') {
-    (disposer as () => void).call(target);
+  if (target === null || target === undefined) return;
+  const bySymbol = DISPOSE === undefined ? undefined : (target as Record<symbol, unknown>)[DISPOSE];
+  if (typeof bySymbol === 'function') {
+    (bySymbol as () => void).call(target);
+    return;
+  }
+  // RN-Skia's web wrappers keep a working dispose() in a browser without Symbol.dispose.
+  const byName = (target as { dispose?: unknown }).dispose;
+  if (typeof byName === 'function') {
+    (byName as () => void).call(target);
   }
 }
 

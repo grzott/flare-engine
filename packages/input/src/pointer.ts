@@ -39,8 +39,9 @@ export function createPointer(): Pointer {
 }
 
 /**
- * Update pointer state for a new frame.
- * Call this at the start of each frame to clear per-frame flags.
+ * Clear the pointer's per-frame flags and `delta`.
+ * Call this once per frame, after game logic has read them: events arrive between frames, so a
+ * reset at the start of the frame clears them unread.
  */
 export function resetPointerFrame(pointer: Pointer): void {
   pointer.delta.x = 0;

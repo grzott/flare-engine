@@ -213,6 +213,30 @@ describe('SpriteSheet', () => {
       expect(bounce.frameIndices).toEqual([0, 1, 2, 1]);
     });
 
+    it('handles pingpong_reverse direction tag: pingpong started from the last frame', () => {
+      const frame = (i: number) => ({
+        filename: `f${i}`,
+        frame: { x: i * 8, y: 0, w: 8, h: 8 },
+        duration: 50,
+      });
+      const sheet = parseAseprite({
+        frames: [0, 1, 2, 3, 4].map(frame),
+        meta: {
+          frameTags: [
+            { name: 'three', from: 0, to: 2, direction: 'pingpong_reverse' },
+            { name: 'offset', from: 1, to: 4, direction: 'pingpong_reverse' },
+            { name: 'two', from: 3, to: 4, direction: 'pingpong_reverse' },
+            { name: 'one', from: 2, to: 2, direction: 'pingpong_reverse' },
+          ],
+        },
+      });
+      // Down to the first frame, then back up, excluding both endpoints of the return.
+      expect(sheet.animations.get('three')!.frameIndices).toEqual([2, 1, 0, 1]);
+      expect(sheet.animations.get('offset')!.frameIndices).toEqual([4, 3, 2, 1, 2, 3]);
+      expect(sheet.animations.get('two')!.frameIndices).toEqual([4, 3]);
+      expect(sheet.animations.get('one')!.frameIndices).toEqual([2]);
+    });
+
     it('anchors each tag at its own from index and reads its own duration', () => {
       const json = {
         frames: [

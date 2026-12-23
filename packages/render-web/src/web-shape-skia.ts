@@ -160,7 +160,10 @@ export function createWebShapeSkia(kit: CanvasKit): WebShapeSkia {
             >;
           },
           dispose() {
-            surface.delete();
+            // `MakeSurface` allocates the pixels itself and only CanvasKit's
+            // `dispose()` frees them; `delete()` alone leaves the buffer behind.
+            if (typeof surface.dispose === 'function') surface.dispose();
+            else surface.delete();
             for (const object of live) object.delete();
             live.length = 0;
           },

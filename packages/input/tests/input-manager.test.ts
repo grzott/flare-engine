@@ -286,5 +286,65 @@ describe('InputManager', () => {
       expect(pad.buttons[0]?.justReleased).toBe(false);
       expect(pad.buttons[0]?.pressed).toBe(false);
     });
+
+    it('a pad whose slot is gone from a shorter poll disconnects with a release edge', () => {
+      const input = new InputManager();
+      input.pollGamepads(padSource([true], [1, 0]));
+      const pad = input.gamepad(0);
+      expect(pad.connected).toBe(true);
+      expect(pad.buttons[0]?.pressed).toBe(true);
+      expect(pad.axes[0]).toBe(1);
+      input.update();
+
+      // The host dropped the slot instead of reporting it as null.
+      input.pollGamepads({ poll: () => [] });
+
+      expect(pad.connected).toBe(false);
+      expect(pad.buttons[0]?.pressed).toBe(false);
+      expect(pad.buttons[0]?.justReleased).toBe(true);
+      expect(pad.axes[0]).toBe(0);
+    });
+
+    it('a dropped slot reads the same as a slot reported as null', () => {
+      const dropped = new InputManager();
+      const nulled = new InputManager();
+      for (const input of [dropped, nulled]) {
+        input.pollGamepads(padSource([true, false], [0.8, -0.6]));
+        input.update();
+      }
+
+      dropped.pollGamepads({ poll: () => [] });
+      nulled.pollGamepads({ poll: () => [null] });
+      expect(dropped.gamepad(0)).toEqual(nulled.gamepad(0));
+
+      // The release edge lasts one poll, as it does for a null slot.
+      dropped.pollGamepads({ poll: () => [] });
+      nulled.pollGamepads({ poll: () => [null] });
+      expect(dropped.gamepad(0).buttons[0]?.justReleased).toBe(false);
+      expect(dropped.gamepad(0)).toEqual(nulled.gamepad(0));
+    });
+
+    it('a shorter poll disconnects only the pads past its end, skipping unused slots', () => {
+      const input = new InputManager();
+      const snapshot = (index: number) => ({
+        id: `pad${index}`,
+        index,
+        timestamp: 1,
+        buttons: [{ pressed: true, value: 1 }],
+        axes: [1],
+      });
+      input.pollGamepads({ poll: () => [snapshot(0), null, snapshot(2)] });
+      // Slots 3 and 4 are never reported or read, so the manager holds no state for them.
+      input.gamepad(5);
+      input.update();
+
+      input.pollGamepads({ poll: () => [snapshot(0)] });
+
+      expect(input.gamepad(0).connected).toBe(true);
+      expect(input.gamepad(0).buttons[0]?.pressed).toBe(true);
+      expect(input.gamepad(2).connected).toBe(false);
+      expect(input.gamepad(2).buttons[0]?.justReleased).toBe(true);
+      expect(input.gamepad(2).axes[0]).toBe(0);
+    });
   });
 });

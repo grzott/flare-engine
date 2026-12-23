@@ -61,10 +61,11 @@ float fbm(float2 p) {
 
 half4 main(float2 coord) {
   float2 uv = coord / max(resolution, float2(1.0));
-  float2 np = float2(uv.x * 4.0, uv.y * 6.0 - time * speed * 2.0);
+  float v = 1.0 - uv.y;
+  float2 np = float2(uv.x * 4.0, v * 6.0 - time * speed * 2.0);
   float n = fbm(np);
-  float flameMask = smoothstep(0.0, intensity, n * (1.0 - uv.y));
-  float3 fireRgb = mix(color, tipColor, uv.y);
+  float flameMask = smoothstep(0.0, intensity, n * (1.0 - v));
+  float3 fireRgb = mix(color, tipColor, v) * flameMask;
   return half4(fireRgb.r, fireRgb.g, fireRgb.b, flameMask);
 }
 `;
@@ -107,7 +108,8 @@ half4 main(float2 coord) {
   float2 uv = coord / max(resolution, float2(1.0));
   float2 drift = float2(time * speed, 0.3 * time * speed);
   float n = clamp(fbm(uv * scale + drift), 0.0, 1.0);
-  return half4(color.r, color.g, color.b, clamp(density * n, 0.0, 1.0));
+  float a = clamp(density * n, 0.0, 1.0);
+  return half4(color.r * a, color.g * a, color.b * a, a);
 }
 `;
 

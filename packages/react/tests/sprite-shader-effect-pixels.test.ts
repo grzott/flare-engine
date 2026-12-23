@@ -334,7 +334,7 @@ describe('shader sprite effect pixels (react-native-skia API over a CanvasKit CP
     expect(maxA - minA).toBeGreaterThan(16);
   });
 
-  it('fire(): runs from the base colour at the top row toward the tip colour at the bottom row', () => {
+  it('fire(): stands on the bottom row in the base colour and thins toward the tip colour at the top', () => {
     const r = render([
       {
         effect: fire({
@@ -351,17 +351,17 @@ describe('shader sprite effect pixels (react-native-skia API over a CanvasKit CP
     expect(r).not.toBeNull();
     if (!r) return;
 
-    // The shader mixes color → tipColor by uv.y and fades the mask out as uv.y reaches 1.
-    let topRed = 0;
-    let topCount = 0;
+    // The shader mixes color → tipColor from the bottom edge up and fades the mask out toward the top.
+    let baseRed = 0;
+    let baseCount = 0;
     let midBlue = 0;
     let midCount = 0;
     for (let x = 8; x < 24; x++) {
-      const top = at(r, x, 0);
-      if (top[3]! >= 64) {
-        topRed += top[0]!;
-        topCount++;
-        expect(top[1]!).toBeLessThanOrEqual(8);
+      const base = at(r, x, H - 1);
+      if (base[3]! >= 64) {
+        baseRed += base[0]!;
+        baseCount++;
+        expect(base[1]!).toBeLessThanOrEqual(8);
       }
       const mid = at(r, x, 8);
       if (mid[3]! >= 64) {
@@ -369,10 +369,10 @@ describe('shader sprite effect pixels (react-native-skia API over a CanvasKit CP
         midCount++;
       }
     }
-    expect(topCount).toBeGreaterThan(0);
+    expect(baseCount).toBeGreaterThan(0);
     expect(midCount).toBeGreaterThan(0);
-    expect(topRed / topCount).toBeGreaterThan(230);
-    expect(midBlue / midCount).toBeGreaterThan(110);
-    expect(midBlue / midCount).toBeLessThan(160);
+    expect(baseRed / baseCount).toBeGreaterThan(230);
+    expect(midBlue / midCount).toBeGreaterThan(100);
+    expect(midBlue / midCount).toBeLessThan(150);
   });
 });

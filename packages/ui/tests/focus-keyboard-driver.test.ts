@@ -310,4 +310,124 @@ describe('createFocusKeyboardDriver', () => {
       expect(activated).toEqual([]);
     });
   });
+
+  describe('Shift+Tab', () => {
+    let held: Set<string>;
+    const modifierKeys = {
+      wasPressed: (c: string) => pressed.has(c),
+      isDown: (c: string) => held.has(c),
+    };
+
+    beforeEach(() => {
+      held = new Set<string>();
+    });
+
+    /** Nodes a, b, c with focus on b. */
+    function threeNodes() {
+      const mgr = createFocusManager();
+      mgr.register({ id: 'a', tabIndex: 0 });
+      mgr.register({ id: 'b', tabIndex: 1 });
+      mgr.register({ id: 'c', tabIndex: 2 });
+      mgr.focus('b');
+      return mgr;
+    }
+
+    test.each(['ShiftLeft', 'ShiftRight'])(
+      'Tab pressed while %s is held moves to the previous node',
+      (shift) => {
+        const mgr = threeNodes();
+        const driver = createFocusKeyboardDriver(mgr, modifierKeys);
+
+        held.add(shift);
+        pressed.add('Tab');
+        driver.update();
+
+        expect(mgr.getFocused()).toBe('a');
+      },
+    );
+
+    test('Tab with no Shift held still moves to the next node', () => {
+      const mgr = threeNodes();
+      const driver = createFocusKeyboardDriver(mgr, modifierKeys);
+
+      pressed.add('Tab');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('c');
+    });
+
+    test('Shift+Tab moves exactly one step and does not activate', () => {
+      const mgr = createFocusManager();
+      const activated: string[] = [];
+      for (const id of ['a', 'b', 'c']) {
+        mgr.register({ id, tabIndex: 0, onActivate: () => activated.push(id) });
+      }
+      mgr.focus('c');
+      const driver = createFocusKeyboardDriver(mgr, modifierKeys);
+      let moves = 0;
+      mgr.subscribe(() => {
+        moves++;
+      });
+
+      held.add('ShiftLeft');
+      pressed.add('Tab');
+      pressed.add('Enter');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('b');
+      expect(moves).toBe(1);
+      expect(activated).toEqual([]);
+    });
+
+    test('Shift does not reverse the other next keys', () => {
+      for (const code of ['ArrowDown', 'ArrowRight']) {
+        const mgr = threeNodes();
+        const driver = createFocusKeyboardDriver(mgr, modifierKeys);
+
+        held.add('ShiftLeft');
+        pressed.clear();
+        pressed.add(code);
+        driver.update();
+
+        expect(mgr.getFocused()).toBe('c');
+      }
+    });
+
+    test('a key source without isDown keeps Tab moving to the next node', () => {
+      const mgr = threeNodes();
+      const driver = createFocusKeyboardDriver(mgr, keys);
+
+      pressed.add('ShiftLeft');
+      pressed.add('Tab');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('c');
+    });
+
+    test('a custom next list: Shift reverses Tab only, not the other codes in it', () => {
+      const mgr = threeNodes();
+      const driver = createFocusKeyboardDriver(mgr, modifierKeys, { next: ['KeyS', 'Tab'] });
+
+      held.add('ShiftRight');
+      pressed.add('KeyS');
+      driver.update();
+      expect(mgr.getFocused()).toBe('c');
+
+      pressed.clear();
+      pressed.add('Tab');
+      driver.update();
+      expect(mgr.getFocused()).toBe('b');
+    });
+
+    test('a custom next list without Tab: Shift+Tab does nothing', () => {
+      const mgr = threeNodes();
+      const driver = createFocusKeyboardDriver(mgr, modifierKeys, { next: ['KeyS'] });
+
+      held.add('ShiftLeft');
+      pressed.add('Tab');
+      driver.update();
+
+      expect(mgr.getFocused()).toBe('b');
+    });
+  });
 });

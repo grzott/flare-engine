@@ -161,6 +161,72 @@ describe('Camera2D', () => {
       expect(b.width).toBeCloseTo(400);
       expect(b.height).toBeCloseTo(300);
     });
+
+    it('covers every corner of the screen when the camera is rotated', () => {
+      for (const rotation of [Math.PI / 4, -Math.PI / 6, 2.5, Math.PI / 2]) {
+        const cam = new Camera2D();
+        cam.setViewport(800, 600);
+        cam.x = 120;
+        cam.y = -40;
+        cam.zoom = 2;
+        cam.rotation = rotation;
+        const b = cam.getBounds();
+
+        let minX = Number.POSITIVE_INFINITY;
+        let minY = Number.POSITIVE_INFINITY;
+        let maxX = Number.NEGATIVE_INFINITY;
+        let maxY = Number.NEGATIVE_INFINITY;
+        for (const [sx, sy] of [
+          [0, 0],
+          [800, 0],
+          [0, 600],
+          [800, 600],
+        ] as const) {
+          const world = cam.screenToWorld(sx, sy);
+          minX = Math.min(minX, world.x);
+          minY = Math.min(minY, world.y);
+          maxX = Math.max(maxX, world.x);
+          maxY = Math.max(maxY, world.y);
+        }
+        // The bounding box of the four corners, and no larger.
+        expect(b.x).toBeCloseTo(minX, 6);
+        expect(b.y).toBeCloseTo(minY, 6);
+        expect(b.x + b.width).toBeCloseTo(maxX, 6);
+        expect(b.y + b.height).toBeCloseTo(maxY, 6);
+      }
+    });
+
+    it('a quarter-turn swaps the visible width and height', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.rotation = Math.PI / 2;
+      const b = cam.getBounds();
+      expect(b.width).toBeCloseTo(600, 6);
+      expect(b.height).toBeCloseTo(800, 6);
+    });
+
+    it('getBoundsInto under rotation writes the same rect as getBounds', () => {
+      const cam = new Camera2D();
+      cam.setViewport(800, 600);
+      cam.rotation = 0.7;
+      const out = { x: 0, y: 0, width: 0, height: 0 };
+      expect(cam.getBoundsInto(out)).toEqual(cam.getBounds());
+      expect(out.width).toBeGreaterThan(800);
+    });
+
+    it('an unrotated camera gets exactly the viewport over the zoom', () => {
+      const cam = new Camera2D();
+      cam.setViewport(801, 603);
+      cam.x = 0.1;
+      cam.y = 0.2;
+      cam.zoom = 3;
+      expect(cam.getBounds()).toEqual({
+        x: 0.1 - 801 / 6,
+        y: 0.2 - 603 / 6,
+        width: (801 / 6) * 2,
+        height: (603 / 6) * 2,
+      });
+    });
   });
 
   describe('follow', () => {

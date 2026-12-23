@@ -292,6 +292,45 @@ describe('createPostFxRuntime', () => {
       expect(passes.map((p) => p.kind)).toEqual(['vignette', 'crt']);
     });
 
+    test.each([
+      ['returns null', (): null => null],
+      [
+        'throws',
+        (): never => {
+          throw new Error('the SkSL did not compile');
+        },
+      ],
+    ])('a kind whose compile %s is not compiled again until reset()', (_mode, fail) => {
+      const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
+      const made: string[] = [];
+      let bloomCompiles = false;
+      const skia: SkiaPostFxModuleLike = {
+        RuntimeEffect: {
+          Make(sksl: string) {
+            made.push(sksl === BLOOM_SKSL ? 'bloom' : 'other');
+            return sksl === BLOOM_SKSL && !bloomCompiles ? fail() : fake;
+          },
+        },
+      };
+      const rt = createPostFxRuntime(skia);
+      const chain = new EffectChain();
+      chain.add(createVignette('v'));
+      chain.add(createBloom('b'));
+
+      for (let frame = 0; frame < 60; frame++) {
+        expect(rt.buildPass(chain, 800, 600).map((p) => p.id)).toEqual(['v']);
+      }
+      expect(rt.compile('bloom')).toBeNull();
+      // One attempt for the kind that fails, as for the one that compiles.
+      expect(made).toEqual(['other', 'bloom']);
+
+      // reset() forgets the failure with the compiled shaders, so both are tried again.
+      bloomCompiles = true;
+      rt.reset();
+      expect(rt.buildPass(chain, 800, 600).map((p) => p.id)).toEqual(['v', 'b']);
+      expect(made).toEqual(['other', 'bloom', 'other', 'bloom']);
+    });
+
     test('logs info once when compile succeeds and getUniformFloatCount is available (verbose:true)', () => {
       const stubEffect: SkiaRuntimeEffectLike = {
         makeShaderWithChildren: () => ({}),

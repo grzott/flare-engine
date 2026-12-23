@@ -76,4 +76,4 @@ With `{ platform: 'android' }` and a module that has `performAndroidHapticsAsync
 
 ## Other backends
 
-Any SDK works through injection — the same pattern the Expo and Web providers use. Wrap its calls in the `impact` / `notification` / `selection` shape and hand them to the shared gate, so your adapter never re-implements the enabled logic. For a native `Vibration` (from `react-native`) or a Core Haptics bridge, mirror `createExpoHapticsProvider`: accept the module, forward the cues, start enabled.
+Any SDK works through injection — the same pattern the Expo and Web providers use. A custom provider is an object that implements the whole `HapticsProvider` interface: wrap the SDK's calls in the `impact` / `notification` / `selection` shape, and implement `isEnabled()` / `setEnabled(enabled)` yourself, with each cue method returning without calling the SDK while disabled. The gate helper the shipped providers are built on is internal and not exported. For a native `Vibration` (from `react-native`) or a Core Haptics bridge, mirror `createExpoHapticsProvider`: accept the module, forward the cues, start enabled.

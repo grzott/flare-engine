@@ -40,8 +40,11 @@ function sizeRemapScratch(scratch: GamepadSnapshot, table: RemapTable): void {
 /**
  * InputManager provides a polling-based input model.
  *
- * Call `update()` once per frame (before game logic) to snapshot input state.
  * Feed events from the platform (RN touch/gesture handlers) via the on* methods.
+ * Call `update()` once per frame, after game logic has read the input: it
+ * clears the per-frame flags (`justPressed`, `justReleased`, `delta`, keyboard
+ * and gamepad edges). Events arrive between frames, so an `update()` at the
+ * start of the frame clears them before the logic sees them.
  */
 export class InputManager {
   /**
@@ -71,7 +74,7 @@ export class InputManager {
   private _gamepadDeadZone = 0.15;
   private _gamepadRemaps = new Map<number, RemapSlot>();
 
-  /** Call once per frame to reset per-frame flags. */
+  /** Call once per frame, after game logic has read the input, to reset per-frame flags. */
   update(): void {
     resetPointerFrame(this.pointer);
     this.keyboard.reset();
@@ -151,7 +154,15 @@ export class InputManager {
     sizeRemapScratch(slot.scratch, table);
   }
 
-  /** Poll all gamepads from the given source, applying remap + dead zones. */
+  /**
+   * Poll all gamepads from the given source, applying remap + dead zones. A pad whose slot is
+   * past the end of the polled array reads as disconnected, the same as a `null` slot.
+   *
+   * Each call describes every slot, so poll one source per `InputManager` per frame. A second
+   * source polled in the same frame disconnects the pads it reports as `null` or that lie past
+   * the end of its array, and a held button on a pad the other source reconnects then reads
+   * `justPressed` on every frame.
+   */
   pollGamepads(source: GamepadSource): void {
     const snapshots = source.poll();
     for (let i = 0; i < snapshots.length; i++) {
@@ -161,6 +172,11 @@ export class InputManager {
       const remapped =
         snap !== null && slot ? applyRemapInto(snap, slot.table, slot.scratch) : snap;
       updateGamepadFromSnapshot(pad, remapped, this._gamepadDeadZone);
+    }
+    // A source may drop a disconnected pad's slot instead of reporting it as null.
+    for (let i = snapshots.length; i < this._gamepads.length; i++) {
+      const pad = this._gamepads[i];
+      if (pad) updateGamepadFromSnapshot(pad, null, this._gamepadDeadZone);
     }
   }
 

@@ -212,6 +212,42 @@ describe('createWebShapeSkia — baking on a real CanvasKit surface', () => {
     }
     (atlas.image as unknown as CKImage).delete();
   });
+
+  it('a disposed surface gives its pixel buffer back to the WASM heap', () => {
+    const skia = createWebShapeSkia(kit);
+    // 1024 × 1024 RGBA is 4 MiB a surface. The first one sizes the heap.
+    const bakeOnce = (): void => {
+      const surface = skia.Surface.Make(1024, 1024);
+      if (surface === null) throw new Error('CanvasKit could not make the surface');
+      (surface.makeImageSnapshot() as unknown as CKImage).delete();
+      surface.dispose();
+    };
+    // Emscripten's view of the whole WASM heap, which the CanvasKit typings leave out.
+    const heapBytes = (): number => (kit as unknown as { HEAPU8: Uint8Array }).HEAPU8.length;
+    bakeOnce();
+    const heapBefore = heapBytes();
+    for (let i = 0; i < 32; i++) bakeOnce();
+    // 32 buffers kept would be 128 MiB; freed ones are reused, so the heap has not grown.
+    expect(heapBytes()).toBe(heapBefore);
+  });
+
+  it('the atlas image outlives the disposed surface', () => {
+    const atlas = bakeShapeAtlas(
+      createWebShapeSkia(kit),
+      [{ kind: 'circle', r: 10, fill: 0xffff0000 }],
+      2,
+    );
+    // A second bake of the same size takes the buffer the first surface gave back.
+    const other = bakeShapeAtlas(
+      createWebShapeSkia(kit),
+      [{ kind: 'circle', r: 10, fill: 0xff00ff00 }],
+      2,
+    );
+    expect(cellPixel(atlas, readRgba(atlas.image as unknown as CKImage), 0, 0, 0)).toEqual(RED);
+    expect(cellPixel(other, readRgba(other.image as unknown as CKImage), 0, 0, 0)).toEqual(GREEN);
+    (atlas.image as unknown as CKImage).delete();
+    (other.image as unknown as CKImage).delete();
+  });
 });
 
 describe('createWebShapeSkia — baked instances through the CanvasKit frame renderer', () => {
@@ -292,7 +328,8 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
     log: string[];
   }
 
-  function makeMock(withBuilder: boolean, surfaceIsNull = false): Mock {
+  /** `surfaceHasDispose: false` is a kit whose `Surface` has only `delete`. */
+  function makeMock(withBuilder: boolean, surfaceIsNull = false, surfaceHasDispose = true): Mock {
     const log: string[] = [];
     let id = 0;
     const verbs = (name: string) => ({
@@ -359,6 +396,8 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
                 return { image: true };
               },
               delete: () => log.push('surface.delete'),
+              // CanvasKit's own: frees the pixel buffer `MakeSurface` allocated, then deletes.
+              ...(surfaceHasDispose ? { dispose: () => log.push('surface.dispose') } : {}),
             },
       Paint,
       Path,
@@ -410,7 +449,7 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
       'builder4.snap.delete',
       'surface.flush',
       'surface.snapshot',
-      'surface.delete',
+      'surface.dispose',
       'paint1.delete',
       'builder2.delete',
       'builder4.delete',
@@ -432,7 +471,7 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
       'drawPath(svg3)',
       'surface.flush',
       'surface.snapshot',
-      'surface.delete',
+      'surface.dispose',
       'paint1.delete',
       'path2.delete',
       'svg3.delete',
@@ -445,6 +484,12 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
     exercise(skia);
     log.length = 0;
     skia.Surface.Make(4, 4)?.dispose();
+    expect(log).toEqual(['surface.dispose']);
+  });
+
+  it('a kit whose Surface has no dispose is freed with delete', () => {
+    const { kit: mock, log } = makeMock(true, false, false);
+    createWebShapeSkia(mock).Surface.Make(4, 4)?.dispose();
     expect(log).toEqual(['surface.delete']);
   });
 
@@ -466,7 +511,7 @@ describe('createWebShapeSkia — object lifetimes (mock kit)', () => {
     // Snapshot first, then the surface, the bake's paint and the triangle's path builder.
     expect(log.slice(log.indexOf('surface.snapshot'))).toEqual([
       'surface.snapshot',
-      'surface.delete',
+      'surface.dispose',
       'paint1.delete',
       'builder2.delete',
     ]);

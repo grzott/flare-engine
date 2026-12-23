@@ -1,0 +1,15 @@
+---
+'@flare-engine/render': patch
+---
+
+Four fixes to what the frame renderer and the camera give back. The first two change what a `fog()` or `fire()` sprite looks like.
+
+- **`fog()` and `fire()` now blend with what is drawn under them.** Their shaders returned straight colour with a coverage alpha, where a Skia runtime shader has to return premultiplied colour, so the whole colour was added to the background and only the background was scaled by the coverage. White fog at density 0.3 over mid grey came out solid white, and a fire sprite over anything opaque was a filled rectangle. Both shaders now multiply their colour by the coverage. On CanvasKit's CPU backend that white fog over grey 128 now reads 132 to 155, green fog at density 0.3 over black reads 8 to 54 in green, and a fire sprite leaves the background untouched where the flame is absent. With `blend: 'additive'` the colour that is added is scaled by the coverage too. `FOG_SKSL` and `FIRE_SKSL` have new text.
+- **`fire()` burns upward, as its documentation says.** The flame was densest along the top edge of the sprite, faded to nothing at the bottom, and its pattern travelled down the screen. It now stands on the bottom edge in `color`, thins out toward `tipColor` at the top, and its pattern travels up. A fire sprite that was turned over with `flipY` to compensate is now upside down: remove the `flipY`.
+- **`Camera2D.getBounds()` and `getBoundsInto()` take `rotation` into account.** They returned the unrotated viewport rect, which leaves out the corners of the screen once the camera is turned, and `TilemapRenderer` culls with that rect. Under a non-zero `rotation` the rect is now the axis-aligned box around the turned viewport: for an 800 by 600 viewport at a quarter of pi it is 989.95 wide and high, where it was 800 by 600. Its `width` and `height` are therefore no longer the viewport over the zoom while the camera is rotated. With `rotation` at 0 the result is unchanged.
+- **An additive outlined sprite has an additive halo even when it is the first outline a renderer draws.** A sprite with `outline()` and `blend: 'additive'` drew its eight silhouette passes with normal blending when it was the first run that renderer drew an outline for, because the blend was set before the outline paint existed. Any outlined run after that, additive or not, was already right, so a renderer that had drawn a normal outlined sprite first never showed it. A stretched or flipped sprite draws no outline and did not count as that first run.
+
+The TSDoc of `SpriteData.flipX` no longer says a flipped sprite cannot be rotated. It can: the sprite is mirrored about its centre and then turned about its anchor, and the TSDoc of `SpriteDrawCommand.flipX` now gives the two steps in that order. The TSDoc of `CustomShaderEffect` now says a `custom()` shader has to return premultiplied colour, and those of `FireEffect`, `RoofsCityEffect`, `RiverWaveEffect` and `MountainHillsEffect` say which way up the pattern is.
+
+Widens: render: const FIRE_SKSL
+Widens: render: const FOG_SKSL

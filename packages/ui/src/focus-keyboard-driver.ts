@@ -3,6 +3,12 @@ import type { FocusManager } from './focus-manager.js';
 /** Structural key source — createKeyboard() from @flare-engine/input is assignable; no hard dep. */
 export interface FocusKeySource {
   wasPressed(code: string): boolean;
+  /**
+   * True while the key is held. Optional: a source that has it lets the driver see
+   * Shift, so a `Tab` press with `ShiftLeft` or `ShiftRight` held moves to the
+   * previous node. Without it `Tab` always moves to the next one.
+   */
+  isDown?(code: string): boolean;
 }
 
 export interface FocusKeyboardDriver {
@@ -11,6 +17,7 @@ export interface FocusKeyboardDriver {
 }
 
 export interface FocusKeyboardDriverOptions {
+  /** Codes that move to the next node. Shift reverses `Tab` only, wherever it is listed here. */
   next?: readonly string[];
   prev?: readonly string[];
   activate?: readonly string[];
@@ -32,8 +39,13 @@ export function createFocusKeyboardDriver(
   return {
     update(): void {
       for (let i = 0; i < nextCodes.length; i++) {
-        if (keys.wasPressed(nextCodes[i]!)) {
-          manager.next();
+        const code = nextCodes[i]!;
+        if (keys.wasPressed(code)) {
+          const shiftTab =
+            code === 'Tab' &&
+            (keys.isDown?.('ShiftLeft') === true || keys.isDown?.('ShiftRight') === true);
+          if (shiftTab) manager.prev();
+          else manager.next();
           return;
         }
       }

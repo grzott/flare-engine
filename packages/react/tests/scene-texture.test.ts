@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { FrameRendererCompiledPass } from '@flare-engine/render';
 import type { SceneSurfaceLike, SceneSurfaceModuleLike } from '../src/scene-texture.js';
-import { createSceneCapture, createSceneSurfaceCache } from '../src/scene-texture.js';
+import {
+  createSceneCapture,
+  createSceneSurfaceCache,
+  releaseSkiaObject,
+} from '../src/scene-texture.js';
 import type { WebPostFxCompositor } from '../src/web-postfx.js';
 
 /**
@@ -570,5 +574,62 @@ describe('createSceneCapture', () => {
     expect(cpu[0]?.disposed).toBe(true);
     expect(cpu[1]?.disposed).toBe(false);
     expect(cpu[2]?.disposed).toBe(false);
+  });
+});
+
+describe('releaseSkiaObject', () => {
+  it('releases through dispose() an object that has no Symbol.dispose method', () => {
+    // RN-Skia's web host objects in a runtime without Symbol.dispose: the
+    // symbol-keyed method is unreachable, the plain dispose() still works.
+    let released = 0;
+    const target = {
+      dispose(): void {
+        released++;
+      },
+    };
+
+    releaseSkiaObject(target);
+
+    expect(released).toBe(1);
+  });
+
+  it('releases once, through Symbol.dispose, an object that has both', () => {
+    if (DISPOSE === undefined) throw new Error('this runtime has no Symbol.dispose');
+    const calls: string[] = [];
+    const target: Record<string | symbol, unknown> = {
+      dispose(): void {
+        calls.push('dispose');
+      },
+    };
+    target[DISPOSE] = (): void => {
+      calls.push('symbol');
+    };
+
+    releaseSkiaObject(target);
+
+    expect(calls).toEqual(['symbol']);
+  });
+
+  it('calls the releasing method on the object itself', () => {
+    const target = {
+      ref: 'live',
+      dispose(): void {
+        this.ref = 'deleted';
+      },
+    };
+
+    releaseSkiaObject(target);
+
+    expect(target.ref).toBe('deleted');
+  });
+
+  it('ignores null, undefined and values with nothing to release', () => {
+    expect(() => {
+      releaseSkiaObject(null);
+      releaseSkiaObject(undefined);
+      releaseSkiaObject({});
+      releaseSkiaObject({ dispose: 'not a function' });
+      releaseSkiaObject(7);
+    }).not.toThrow();
   });
 });

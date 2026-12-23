@@ -132,6 +132,20 @@ describe('composite / dispose behavior (mock, empty chain)', () => {
     // The fade and fx paints, by identity: one paint deleted twice does not pass.
     expect([...deletedPaints].sort()).toEqual(['paint-1', 'paint-2']);
   });
+
+  it('a second dispose frees nothing again', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+    surface.dispose();
+    surface.dispose();
+
+    // CanvasKit throws on deleting an object twice, so each is deleted once.
+    expect([...m.deletedPaints].sort()).toEqual(['paint-1', 'paint-2']);
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3]);
+    expect(m.deletedGrContexts).toEqual([1]);
+    expect(m.deletedContexts).toEqual([1]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -621,6 +635,117 @@ describe('explicit WebGL context lifecycle', () => {
     expect(m.deletedSurfaces).toEqual([1]);
     expect(m.deletedGrContexts).toEqual([1]);
     expect(m.deletedContexts).toEqual([1]);
+  });
+
+  // A kit whose makeSurface returns null where canvaskit-wasm 0.42 throws.
+  it('treats a null offscreen surface as it treats a thrown one, at creation and on resize', () => {
+    const m = makeMockKit();
+    m.failAt('offscreen-null');
+    expect(createPostFxSurface(m.kit, makeEventfulCanvas(), new EffectChain())).toBeNull();
+    expect(m.deletedSurfaces).toEqual([1]);
+    expect(m.deletedContexts).toEqual([1]);
+
+    m.failAt('none');
+    const surface = createPostFxSurface(m.kit, makeEventfulCanvas(), new EffectChain())!;
+    m.failAt('offscreen-null');
+    surface.resize(200, 150);
+
+    expect(surface.isLost()).toBe(true);
+    expect(surface.sceneCanvas()).toBeNull();
+    // Surfaces 2 to 4 are the second creation; 5 is the on-screen surface the resize made.
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    expect(m.deletedContexts).toEqual([1, 2]);
+  });
+
+  for (const stage of ['surface', 'offscreen'] as const) {
+    it(`a resize that works rebuilds after one that could not allocate (${stage})`, () => {
+      const m = makeMockKit();
+      const canvas = makeEventfulCanvas();
+      const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+      surface.clear([0.25, 0.5, 0.75]);
+
+      m.failAt(stage);
+      surface.resize(20000, 20000);
+      expect(surface.isLost()).toBe(true);
+      const builtBefore = m.onscreenCount();
+      const clearsBefore = m.calls.filter((c) => c.method === 'clear').length;
+
+      // No context was lost, so no restore event is coming: the resize has to rebuild.
+      m.failAt('none');
+      surface.resize(800, 600);
+
+      expect(surface.isLost()).toBe(false);
+      expect(surface.sceneCanvas()).not.toBeNull();
+      expect(surface.onscreenCanvas()).not.toBeNull();
+      expect(m.onscreenCount()).toBe(builtBefore + 1);
+      expect(m.onscreenSizes.at(-1)).toEqual([800, 600]);
+      expect(m.offscreenSizes.slice(-2)).toEqual([
+        [800, 600],
+        [800, 600],
+      ]);
+      // The scene is cleared to the last background, as it is after a restore.
+      const clears = m.calls.filter((c) => c.method === 'clear');
+      expect(clears.length).toBe(clearsBefore + 1);
+      expect(Array.from(clears.at(-1)!.args![0] as Float32Array)).toEqual([0.25, 0.5, 0.75, 1]);
+    });
+  }
+
+  it('stays lost, and holds nothing, while every resize still fails to allocate', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    m.failAt('offscreen');
+    surface.resize(20000, 20000);
+    surface.resize(30000, 30000);
+
+    expect(surface.isLost()).toBe(true);
+    expect(surface.sceneCanvas()).toBeNull();
+    // Creation made surfaces 1 to 3; each failed resize made one on-screen surface and freed it.
+    expect([...m.deletedSurfaces].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    // Every context handle the kit gave out has been released.
+    expect(m.deletedContexts).toEqual([1, 2]);
+    expect(m.deletedGrContexts).toEqual([1, 2]);
+
+    surface.dispose();
+    expect(m.deletedContexts).toEqual([1, 2]);
+  });
+
+  it('a resize does not rebuild while the browser has the context lost, even after a failed allocation', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    m.failAt('offscreen');
+    surface.resize(20000, 20000);
+    m.failAt('none');
+    canvas.fire('webglcontextlost');
+    const builtBefore = m.onscreenCount();
+
+    surface.resize(800, 600);
+    expect(surface.isLost()).toBe(true);
+    expect(m.onscreenCount()).toBe(builtBefore);
+
+    canvas.fire('webglcontextrestored');
+    expect(surface.isLost()).toBe(false);
+    expect(m.onscreenSizes.at(-1)).toEqual([800, 600]);
+  });
+
+  it('a resize rebuilds after a restore that could not allocate', () => {
+    const m = makeMockKit();
+    const canvas = makeEventfulCanvas();
+    const surface = createPostFxSurface(m.kit, canvas, new EffectChain())!;
+
+    canvas.fire('webglcontextlost');
+    surface.resize(20000, 20000);
+    m.failAt('offscreen');
+    canvas.fire('webglcontextrestored');
+    expect(surface.isLost()).toBe(true);
+
+    m.failAt('none');
+    surface.resize(800, 600);
+    expect(surface.isLost()).toBe(false);
+    expect(m.onscreenSizes.at(-1)).toEqual([800, 600]);
   });
 });
 

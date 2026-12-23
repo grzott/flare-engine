@@ -24,6 +24,7 @@ export interface FocusKeyboardDriverOptions {
 
 // @public
 export interface FocusKeySource {
+    isDown?(code: string): boolean;
     wasPressed(code: string): boolean;
 }
 

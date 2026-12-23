@@ -11,7 +11,7 @@ import {
   type SpriteFrame,
   type SpriteSheet,
 } from '@flare-engine/assets';
-import { type ShapeBoundsBox, shapeBoundsBoxInto } from './bounds.js';
+import { type ShapeBoundsBox, shapePaintBoxInto } from './bounds.js';
 import { drawShape } from './draw.js';
 import type { ShapeSpec } from './types.js';
 
@@ -196,10 +196,11 @@ function makeRasterSurface(
  * camera zoom times the usual instance scale).
  *
  * Each distinct spec object is drawn once by `drawShape`, with its own fill,
- * stroke and glow colours, into a cell sized from `shapeBoundsBoxInto`. A cell
- * whose longer side would exceed `SHAPE_ATLAS_MAX_CELL` is rasterized at a
- * lower scale of its own so that side is exactly the cap; it still draws at
- * the same size, only softer.
+ * stroke and glow colours, into a cell sized to hold all of it: the box
+ * `shapeBoundsBoxInto` gives, grown where the spec's glow ring or the mitered
+ * corners of its stroke reach further. A cell whose longer side would exceed
+ * `SHAPE_ATLAS_MAX_CELL` is rasterized at a lower scale of its own so that
+ * side is exactly the cap; it still draws at the same size, only softer.
  *
  * Not for per-frame use: a spec whose parameters animate belongs on
  * `drawShape`. Throws if `scale` is not a positive finite number or the
@@ -230,7 +231,7 @@ export function bakeShapeAtlas(
     let cell = bySpec.get(spec);
     if (cell === undefined) {
       single[0] = spec;
-      shapeBoundsBoxInto(single, BOX);
+      shapePaintBoxInto(single, BOX);
       const boxW = BOX.maxX - BOX.minX;
       const boxH = BOX.maxY - BOX.minY;
       const cellScale = Math.min(scale, SHAPE_ATLAS_MAX_CELL / Math.max(boxW, boxH));
@@ -312,10 +313,11 @@ export function shapeAtlasNeedsRebake(atlas: ShapeAtlas, scale: number): boolean
  * `shapeAtlasNeedsRebake`), allocating nothing; otherwise bake the same specs
  * with the same options at `scale` and return the new atlas. Cell indices
  * carry over exactly, and so do each spec's origin and drawn size
- * (`anchorX * width` is always `-minX`), so instance draws need no change. A
- * cell's `width`/`height` and fractional anchors can differ by the rounding
- * margin of either bake, because each cell is rounded up to whole pixels. The old
- * image is not released: that is the caller's to drop.
+ * (`anchorX * width`, the distance from the cell's left edge to the origin, is
+ * the same in every bake), so instance draws need no change. A cell's
+ * `width`/`height` and fractional anchors can differ by the rounding margin of
+ * either bake, because each cell is rounded up to whole pixels. The old image
+ * is not released: that is the caller's to drop.
  */
 export function rebakeShapeAtlas(
   Skia: ShapeAtlasSkia,

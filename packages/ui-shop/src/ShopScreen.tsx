@@ -40,7 +40,9 @@ export function ShopScreen({
   const provider = useIAP();
   const [products, setProducts] = useState<readonly Product[] | null>(null);
   const [loadError, setLoadError] = useState<Error | null>(null);
-  const [inFlight, setInFlight] = useState<ProductId | null>(null);
+  // Every product with a purchase pending: two can overlap, and each Buy button
+  // stays disabled until its own purchase settles.
+  const [inFlight, setInFlight] = useState<ReadonlySet<ProductId>>(() => new Set());
   // Bumped on every EntitlementStore change to trigger re-render.
   const [entitlementTick, setEntitlementTick] = useState(0);
   // Latest-ref for onError so a fresh inline callback identity cannot re-trigger
@@ -82,7 +84,7 @@ export function ShopScreen({
   void entitlementTick;
 
   async function handlePurchase(id: ProductId): Promise<void> {
-    setInFlight(id);
+    setInFlight((prev) => new Set(prev).add(id));
     try {
       const result = await provider.purchase(id);
       if (result.status === 'purchased') {
@@ -93,7 +95,11 @@ export function ShopScreen({
       const e = err instanceof Error ? err : new Error(String(err));
       onError?.(e);
     } finally {
-      setInFlight(null);
+      setInFlight((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   }
 
@@ -123,7 +129,10 @@ export function ShopScreen({
 
   const owned: readonly Product[] = products.filter((p) => {
     const entry = catalog.entries.find((e) => e.productId === p.id);
-    return entry?.grants.some((k) => entitlementStore.isEntitled(k)) ?? false;
+    // Owned means nothing is left to buy: a product that shares one key with another
+    // stays available until every key it grants is held. No grants (a consumable) is never owned.
+    if (entry === undefined || entry.grants.length === 0) return false;
+    return entry.grants.every((k) => entitlementStore.isEntitled(k));
   });
   const available: readonly Product[] = products.filter((p) => !owned.includes(p));
 
@@ -164,7 +173,7 @@ export function ShopScreen({
           </Label>
           {available.map((p) => {
             const itemCopy = copy[p.id];
-            const purchasing = inFlight === p.id;
+            const purchasing = inFlight.has(p.id);
             return (
               <View key={p.id}>
                 <Label variant="md">{itemCopy ? localize(itemCopy.titleKey) : p.title}</Label>

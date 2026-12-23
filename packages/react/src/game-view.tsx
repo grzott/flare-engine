@@ -397,7 +397,14 @@ export function GameView({
     [ctx],
   );
 
-  const onGrant = useCallback(
+  // Downs come from onResponderStart and ups from onResponderEnd: those are the
+  // only callbacks every finger gets while the container holds the responder.
+  // onResponderGrant fires for the first finger down only, and React Native
+  // also calls it for a claim that the current responder (a held
+  // VirtualJoystick) then refuses, with no release to follow.
+  // onResponderRelease names one finger and can arrive while others are still
+  // down, so it lifts nothing by itself (see onResponderGone).
+  const onStart = useCallback(
     (e: GestureResponderEvent): void => {
       const { changedTouches, identifier, locationX, locationY } = e.nativeEvent;
       if (changedTouches.length === 0) {
@@ -427,7 +434,7 @@ export function GameView({
     },
     [ctx],
   );
-  const onRelease = useCallback(
+  const onEnd = useCallback(
     (e: GestureResponderEvent): void => {
       const { changedTouches, identifier, locationX, locationY } = e.nativeEvent;
       if (changedTouches.length === 0) {
@@ -442,6 +449,24 @@ export function GameView({
     },
     [ctx],
   );
+  // Once the responder is gone nothing further arrives for a touch still held.
+  // The terminating event names only the touch that caused it (the one an
+  // ancestor took the responder on) or no real touch at all (the window losing
+  // focus on web). A release can leave fingers down too: on react-native-web
+  // one that sits outside the container, and on native any of them, because
+  // React Native 0.83's Fabric renderer releases the responder when any finger
+  // lifts (a native touch's `target` is a view tag, which its "is a touch still
+  // inside the responder" test never matches). React Native 0.88 waits for the
+  // last finger (seen on a Pixel 7). Each is lifted where it was last
+  // seen. Backwards, because onPointerUp removes the entry.
+  const onResponderGone = useCallback((): void => {
+    const touches = ctx.input.touches;
+    for (let i = touches.length - 1; i >= 0; i--) {
+      const t = touches[i];
+      if (t === undefined) continue;
+      ctx.input.onPointerUp(t.id, t.position.x, t.position.y);
+    }
+  }, [ctx]);
 
   const containerStyle = useMemo(() => [styles.container, style], [style]);
   // RN-Skia's <RuntimeShader> image filter binds the implicit source only
@@ -521,10 +546,11 @@ export function GameView({
           style={containerStyle}
           onLayout={handleLayout}
           onStartShouldSetResponder={returnTrue}
-          onResponderGrant={onGrant}
+          onResponderStart={onStart}
           onResponderMove={onMove}
-          onResponderRelease={onRelease}
-          onResponderTerminate={onRelease}
+          onResponderEnd={onEnd}
+          onResponderRelease={onResponderGone}
+          onResponderTerminate={onResponderGone}
         >
           <Canvas
             key={canvasEpoch}

@@ -63,6 +63,8 @@ function demo(skia: Skia, canvas: SkCanvas, paint: SkPaint): void {
 | `path` | `d`, `boundsR` | **Escape hatch** — any SVG path string |
 | `ship` | `hull`, `weapons[]`, `engine` | Composite (3-element rule) |
 
+Angles (`startAngle`, `endAngle`, `rot`) are radians from the +X axis and increase clockwise on screen, where y points down. An `arc` runs from `startAngle` to `endAngle` without wrapping, so a quarter in the upper right is `startAngle: Math.PI * 1.5, endAngle: Math.PI * 2`. With `sector: true` it is a wedge closed through the centre; without, the arc alone. Keep the sweep under a full turn and use a `circle` for a whole disc: a full turn or more is the whole disc only from a `startAngle` that is a multiple of a quarter turn.
+
 ## Composing entities
 
 ```ts
@@ -101,7 +103,9 @@ declare const playerShip: ShapeSpec;
 // For atlas tile sizing — max half-extent across a composition. Includes each
 // shape's ox/oy offset, a stroke-width margin where a stroke is actually
 // painted, and the full extent of a glow ring (+2.5 + width), so a tile sized
-// from this fully contains what `drawShape` paints.
+// from this fully contains what `drawShape` paints. The one exception is a
+// stroke wider than 2 units on a sharp corner (a triangle apex, a star point):
+// its mitered tip is up to twice the stroke width beyond the vertex.
 const tileRadius = shapeBoundsRadius([playerShip]);
 
 // For hitboxes — per-axis extents with the same margins, so an asymmetric
@@ -157,7 +161,7 @@ function frame(): void {
 }
 ```
 
-`atlas.image` and `atlas.sheet` are the pair `SpriteBatch` draws, and `atlas.cells[i]` describes the cell baked from `specs[i]`. A spec object listed twice is baked once.
+`atlas.image` and `atlas.sheet` are the pair `SpriteBatch` draws, and `atlas.cells[i]` describes the cell baked from `specs[i]`. A spec object listed twice is baked once. A cell holds everything its spec paints, so it can be larger than the spec's `shapeBoundsBox`: it grows to the whole glow ring, which is a circle about the spec's centre whatever the kind, and to the mitered corners of a thick stroke.
 
 **The raster scale is explicit.** The bake cannot see the device scale, so you pass it: the number of screen pixels one spec unit covers, which is pixel density times camera zoom times the instance scale you mostly draw at. Baking at 1 on a 3× display draws blurry shapes.
 
@@ -203,7 +207,7 @@ const brandGlow: GlowSpec = { color: 0x40c9a24a, width: 4 };
 const relic: ShapeSpec = { kind: 'star', points: 5, rOuter: 12, rInner: 5, fill: 0xffc9a24a, glow: brandGlow };
 ```
 
-The bounds helpers widen by `2.5 + width`, so an atlas tile or hitbox grows with the ring. A non-finite or negative `width` paints no ring and adds no reach. `applyGlow(canvas, paint, cx, cy, r, color, width)` draws the same ring directly for custom compositing.
+The bounds helpers widen by `2.5 + width`, so a hitbox grows with the ring. The ring is a circle of radius `singleShapeRadius(spec) + 2.5 + width` about the spec's centre, so on an unrotated kind that is not round, such as a `rect` or a `triangle`, it reaches past `shapeBoundsBox`. `bakeShapeAtlas` sizes each cell to hold the whole ring. A non-finite or negative `width` paints no ring and adds no reach. `applyGlow(canvas, paint, cx, cy, r, color, width)` draws the same ring directly for custom compositing.
 
 Two ready-made colours are exported: `friendlyGlowArgb()` (safe-green `#6FA66B` at α≈0.25) and `hazardGlowArgb()` (hazard-orange `#E84B2A` at α≈0.6). `applyFriendlyGlow` and `applyHazardGlow` draw their rings imperatively: one 3 px ring centred at `r + 4`, and two 0.5 px rings at `r + 1` and `r + 2`.
 

@@ -215,6 +215,10 @@ declare function showStaticFallback(): void;
 if (surface.isLost()) showStaticFallback();
 ```
 
+`isLost()` is also `true` after a `resize()` to a size the GPU cannot allocate, such as a backing store larger than its largest render target. No restore event follows that one: the surface holds no GPU objects until a later `resize()` to a size the GPU can allocate, which rebuilds them and re-clears to the last background. `createPostFxSurface` returns `null` when the size it is created at cannot be allocated.
+
+`dispose()` frees the GPU objects and removes the context listeners; a second call does nothing.
+
 ## Sizing
 
 The caller owns the canvas size. Nothing in this package watches `devicePixelRatio` or the element's size.

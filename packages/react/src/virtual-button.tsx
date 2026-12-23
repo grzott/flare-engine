@@ -6,7 +6,7 @@ import {
   type VirtualButtonState,
 } from '@flare-engine/input';
 import type React from 'react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
@@ -23,9 +23,10 @@ export interface VirtualButtonProps {
 /**
  * VirtualButton — an on-screen button overlay component.
  *
- * Uses raw `onTouchStart`/`onTouchEnd` so press and release fire regardless
- * of which ancestor holds the RN responder — enabling simultaneous use with
- * `<VirtualJoystick>` without responder conflicts.
+ * Uses raw `onTouchStart`/`onTouchEnd`, so press and release fire regardless
+ * of which ancestor holds the RN responder. In a browser it can be pressed while
+ * a `<VirtualJoystick>` is held. On Android it cannot: React Native sends every
+ * finger of a gesture to the view under the first one.
  */
 export function VirtualButton({
   onStateChange,
@@ -45,6 +46,23 @@ export function VirtualButton({
     releaseButton(stateRef.current);
     onStateChange?.(stateRef.current);
   }, [onStateChange]);
+
+  const onStateChangeRef = useRef(onStateChange);
+  useEffect(() => {
+    onStateChangeRef.current = onStateChange;
+  }, [onStateChange]);
+
+  // No touch end reaches a view removed while it is pressed.
+  useEffect(
+    () => () => {
+      const state = stateRef.current;
+      if (!state.isPressed) return;
+      resetButtonFrame(state);
+      releaseButton(state);
+      onStateChangeRef.current?.(state);
+    },
+    [],
+  );
 
   return (
     <View

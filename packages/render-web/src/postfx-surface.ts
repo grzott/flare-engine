@@ -47,17 +47,24 @@ export interface PostFxSurface {
   composite(globalIntensity?: number): void;
   /** Flush the on-screen surface (after drawing crisp overlays). */
   flush(): void;
-  /** Resize the canvas backing store + offscreen surfaces (does NOT clear — call clear() after). */
+  /**
+   * Resize the canvas backing store + offscreen surfaces (does NOT clear — call clear() after).
+   * When the GPU cannot allocate the new size, `isLost()` turns true and the surface holds no
+   * GPU objects; the next `resize()` to a size it can allocate rebuilds them and clears the
+   * scene to the last `clear()` colour.
+   */
   resize(width: number, height: number): void;
   /** True while the WebGL context is lost or GPU surfaces could not be allocated. */
   isLost(): boolean;
+  /** Frees the GPU objects and removes the context listeners. A second call does nothing. */
   dispose(): void;
 }
 
 /**
  * Create a `PostFxSurface` backed by a WebGL CanvasKit context.
  *
- * Returns `null` when WebGL is unavailable.
+ * Returns `null` when WebGL is unavailable, or when the GPU cannot allocate
+ * the surfaces at the canvas's size.
  *
  * Sizing is the caller's: the surface takes its size from `canvas.width` and
  * `canvas.height` (the backing store, in device pixels) at creation, and
@@ -102,6 +109,21 @@ export function createPostFxSurface(
   let scene: Surface | null = null;
   let pong: Surface | null = null;
   let lost = false;
+  // The browser has taken the context and owes a `webglcontextrestored`. An
+  // allocation that fails sets `lost` without it: no event follows that one.
+  let contextLost = false;
+  let disposed = false;
+
+  // `Surface.makeSurface` of canvaskit-wasm 0.42 throws where its typings say
+  // null: the glue writes a field on the result without checking it.
+  const makeOffscreen = (from: Surface | null): Surface | null => {
+    if (!from) return null;
+    try {
+      return from.makeSurface(info()) ?? null;
+    } catch {
+      return null;
+    }
+  };
 
   // Frees every GPU object. Null-safe: runs on partial construction and on every restore.
   const disposeGpu = (): void => {
@@ -128,8 +150,8 @@ export function createPostFxSurface(
       return false;
     }
     onscreen = kit.MakeOnScreenGLSurface(grContext, w, h, kit.ColorSpace.SRGB);
-    scene = onscreen?.makeSurface(info()) ?? null;
-    pong = onscreen?.makeSurface(info()) ?? null;
+    scene = makeOffscreen(onscreen);
+    pong = makeOffscreen(onscreen);
     if (!onscreen || !scene || !pong) {
       disposeGpu();
       return false;
@@ -161,8 +183,10 @@ export function createPostFxSurface(
   const onContextLost = (e: Event): void => {
     e.preventDefault();
     lost = true;
+    contextLost = true;
   };
   const onContextRestored = (): void => {
+    contextLost = false;
     disposeGpu();
     lost = !buildGpu();
     if (!lost) clearScene(lastBg);
@@ -304,13 +328,23 @@ export function createPostFxSurface(
       h = clampDim(nextH);
       canvas.width = w;
       canvas.height = h;
-      if (lost || !grContext) return; // a pending restore rebuilds at the new size
+      if (contextLost || disposed) return; // a pending restore rebuilds at the new size
+      if (!grContext) {
+        // Released by an allocation that failed, so nothing but a resize can rebuild.
+        lost = !buildGpu();
+        if (!lost) clearScene(lastBg);
+        return;
+      }
       scene?.delete();
       pong?.delete();
       onscreen?.delete();
+      // Dropped at once, so nothing that throws below leaves a deleted handle held.
+      scene = null;
+      pong = null;
+      onscreen = null;
       onscreen = kit.MakeOnScreenGLSurface(grContext, w, h, kit.ColorSpace.SRGB);
-      scene = onscreen?.makeSurface(info()) ?? null;
-      pong = onscreen?.makeSurface(info()) ?? null;
+      scene = makeOffscreen(onscreen);
+      pong = makeOffscreen(onscreen);
       if (!onscreen || !scene || !pong) {
         disposeGpu();
         lost = true;
@@ -318,6 +352,8 @@ export function createPostFxSurface(
     },
     isLost: () => lost,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       canvas.removeEventListener('webglcontextlost', onContextLost, false);
       canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
       fade.delete();

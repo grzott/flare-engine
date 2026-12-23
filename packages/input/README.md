@@ -27,9 +27,19 @@ gestures.onSwipe.add((e) => console.log(e.direction));
 // Web: attach turnkey keyboard listener (mobile/RN: call input.keyboard.keyDown/keyUp directly)
 attachKeyboardListeners(input.keyboard, window);
 
-input.pollGamepads(createWebGamepadSource(navigator));
-input.update(); // resets all per-frame edge flags including keyboard
+const gamepads = createWebGamepadSource(navigator);
+
+// Once per frame: poll, let game logic read, then reset.
+function frame(): void {
+  input.pollGamepads(gamepads);
+  if (input.pointer.justPressed || input.keyboard.wasPressed('Space')) {
+    // game logic reads input here
+  }
+  input.update(); // last: resets every per-frame edge flag, keyboard and gamepad included
+}
 ```
+
+`update()` goes at the end of the frame. Events arrive between frames, so calling it before game logic clears `justPressed`, `wasPressed` and the gamepad edges before anything reads them. `<GameView>` and `createHeadlessContext` already call it after the frame's updates.
 
 ### Platform coverage
 

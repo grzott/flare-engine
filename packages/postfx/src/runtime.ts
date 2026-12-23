@@ -56,7 +56,11 @@ export interface CompiledShader {
 export interface PostFxRuntime {
   /** True when the underlying Skia module reported a working RuntimeEffect. */
   readonly supported: boolean;
-  /** Lazily compile (and cache) the shader for a given effect. Returns null on unsupported. */
+  /**
+   * Lazily compile (and cache) the shader for a given effect. Returns null on
+   * unsupported, and when the shader does not compile. A failure is remembered
+   * like a success: the kind is not compiled again until `reset()`.
+   */
   compile(kind: EffectKind): CompiledShader | null;
   /** Pack an effect's uniforms into a Float32Array in the order the shader declares. */
   packUniforms(effect: Effect, width: number, height: number): Float32Array;
@@ -70,7 +74,7 @@ export interface PostFxRuntime {
    * `children` array is replaced, never written into, when its contents change.
    */
   buildPass(chain: EffectChain, width: number, height: number): CompiledPass[];
-  /** Drop all cached compiled shaders. */
+  /** Drop all cached compiled shaders, and the record of the kinds that failed to compile. */
   reset(): void;
 }
 
@@ -119,6 +123,7 @@ export function createPostFxRuntime(
   opts?: { verbose?: boolean },
 ): PostFxRuntime {
   const cache = new Map<EffectKind, CompiledShader>();
+  const failed = new Set<EffectKind>();
   const _loggedCompileFailures = new Set<EffectKind>();
   const _loggedCompileSuccesses = new Set<EffectKind>();
   const supported = skia !== null && typeof skia.RuntimeEffect?.Make === 'function';
@@ -131,6 +136,7 @@ export function createPostFxRuntime(
       if (!supported || !skia) return null;
       const cached = cache.get(kind);
       if (cached) return cached;
+      if (failed.has(kind)) return null;
       // A failed compile returns null on CanvasKit and throws on native react-native-skia.
       let effect: SkiaRuntimeEffectLike | null;
       try {
@@ -139,6 +145,7 @@ export function createPostFxRuntime(
         effect = null;
       }
       if (!effect) {
+        failed.add(kind);
         if (!_loggedCompileFailures.has(kind)) {
           _loggedCompileFailures.add(kind);
           console.warn(
@@ -209,6 +216,7 @@ export function createPostFxRuntime(
     },
     reset() {
       cache.clear();
+      failed.clear();
     },
   };
 }

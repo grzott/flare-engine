@@ -94,11 +94,14 @@ export interface GradientRectSpec extends BaseSpec {
 }
 
 /**
- * Sector or arc. Angles in radians, 0 = +X axis, increasing CCW.
+ * Sector or arc. Angles in radians, 0 = +X axis, increasing clockwise on
+ * screen (y points down), the same sense as `rot`. The arc runs from
+ * `startAngle` to `endAngle` without wrapping: its sweep is
+ * `endAngle - startAngle`, and is negative when `endAngle` is the smaller.
  *
  * Use cases:
  *   - half-circle:  startAngle: 0,            endAngle: Math.PI,           sector: true
- *   - 1/4-moon:     startAngle: Math.PI*1.5,  endAngle: 0,                 sector: true
+ *   - 1/4-moon:     startAngle: Math.PI*1.5,  endAngle: Math.PI*2,         sector: true
  *   - 1/8-moon:     startAngle: -Math.PI/8,   endAngle: Math.PI/8,         sector: true
  */
 export interface ArcSpec extends BaseSpec {
@@ -106,7 +109,16 @@ export interface ArcSpec extends BaseSpec {
   readonly r: number;
   readonly startAngle: number;
   readonly endAngle: number;
-  /** Closed wedge (true) or open arc stroke (false). Default false. */
+  /**
+   * Wedge closed through the centre (true), or the arc alone (false): stroked
+   * open and, when filled, cut off by its chord. Default false.
+   *
+   * Keep the sweep under a full turn, and use a `circle` for a whole disc. A
+   * sweep of a full turn or more is the whole disc only when `startAngle` is a
+   * multiple of a quarter turn. From any other start Skia takes the whole
+   * turns off the sweep, and an exact full turn can draw nothing; `sector`
+   * changes neither.
+   */
   readonly sector?: boolean;
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import type { EmitterShape } from '../src/emitter-shape.js';
 import { createShapeSample, hasRadialNormal, sampleEmitterShape } from '../src/emitter-shape.js';
 import { ParticleEmitter } from '../src/particle-emitter.js';
@@ -209,14 +210,32 @@ describe('sampleEmitterShape — determinism and allocation', () => {
     expect(counts.get('cone')).toBe(2);
   });
 
-  test('sampling writes into the caller buffer and allocates nothing', () => {
+  test('sampling returns the caller buffer', () => {
     const rand = lcg();
     const out = createShapeSample();
     for (let i = 0; i < 100; i++) {
-      const returned = sampleEmitterShape({ kind: 'circle', radius: 3 }, rand, out);
-      // Same object every time — no per-sample allocation.
-      expect(returned).toBe(out);
+      expect(sampleEmitterShape({ kind: 'circle', radius: 3 }, rand, out)).toBe(out);
     }
+  });
+
+  const sampled: readonly EmitterShape[] = [
+    { kind: 'point' },
+    { kind: 'circle', radius: 3 },
+    { kind: 'ring', radius: 3, thickness: 1 },
+    { kind: 'rect', width: 4, height: 2 },
+    { kind: 'cone', radius: 3, angle: 1 },
+  ];
+
+  test.each(sampled)('sampling a $kind allocates nothing', (shape) => {
+    const rand = lcg();
+    const out = createShapeSample();
+    let rotation = 0;
+    const sample = (): void => {
+      rotation += 0.01;
+      sampleEmitterShape(shape, rand, out, rotation);
+    };
+    for (let i = 0; i < 2_000; i++) sample();
+    expect(countAllocations(sample)).toBe(0);
   });
 });
 

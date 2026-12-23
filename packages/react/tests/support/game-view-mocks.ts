@@ -155,7 +155,7 @@ export class MockInput {
   pointerDownCalls: Array<{ id: number; x: number; y: number }> = [];
   pointerMoveCalls: Array<{ id: number; x: number; y: number }> = [];
   pointerUpCalls: Array<{ id: number; x: number; y: number }> = [];
-  touches: Array<{ id: number }> = [];
+  touches: Array<{ id: number; position: { x: number; y: number } }> = [];
 
   update(): void {
     this.updateCalls++;
@@ -163,15 +163,21 @@ export class MockInput {
 
   onPointerDown(id: number, x: number, y: number): void {
     this.pointerDownCalls.push({ id, x, y });
-    if (!this.touches.some((t) => t.id === id)) {
-      this.touches.push({ id });
-    }
+    this.track(id, x, y);
   }
 
   onPointerMove(id: number, x: number, y: number): void {
     this.pointerMoveCalls.push({ id, x, y });
-    if (!this.touches.some((t) => t.id === id)) {
-      this.touches.push({ id });
+    this.track(id, x, y);
+  }
+
+  private track(id: number, x: number, y: number): void {
+    const touch = this.touches.find((t) => t.id === id);
+    if (touch === undefined) {
+      this.touches.push({ id, position: { x, y } });
+    } else {
+      touch.position.x = x;
+      touch.position.y = y;
     }
   }
 

@@ -337,15 +337,28 @@ export class Camera2D {
     return out;
   }
 
-  /** Get the visible world-space bounding rect (allocates a fresh Rect). */
+  /**
+   * Get the visible world-space bounding rect (allocates a fresh Rect).
+   *
+   * Under a non-zero `rotation` this is the axis-aligned box around the turned
+   * viewport, so it is larger than the viewport over the zoom and takes in
+   * world space outside the screen's corners.
+   */
   getBounds(): Rect {
     return this.getBoundsInto({ x: 0, y: 0, width: 0, height: 0 });
   }
 
   /** Zero-alloc variant — writes the visible bounds into `out`. */
   getBoundsInto(out: Rect): Rect {
-    const halfW = this.viewportWidth / (2 * this.zoom);
-    const halfH = this.viewportHeight / (2 * this.zoom);
+    let halfW = this.viewportWidth / (2 * this.zoom);
+    let halfH = this.viewportHeight / (2 * this.zoom);
+    if (this.rotation !== 0) {
+      const cos = Math.abs(Math.cos(this.rotation));
+      const sin = Math.abs(Math.sin(this.rotation));
+      const unturnedHalfW = halfW;
+      halfW = cos * halfW + sin * halfH;
+      halfH = sin * unturnedHalfW + cos * halfH;
+    }
     out.x = this.effectiveX - halfW;
     out.y = this.effectiveY - halfH;
     out.width = halfW * 2;

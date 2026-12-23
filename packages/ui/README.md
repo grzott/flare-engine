@@ -38,14 +38,16 @@ function PauseMenu({ onResume }: { onResume: () => void }) {
 
 ```ts
 import { createFocusManager, createFocusKeyboardDriver, type FocusKeySource } from '@flare-engine/ui/focus';
-// keys is any { wasPressed(code: string): boolean } — createKeyboard() from
-// @flare-engine/input is structurally assignable, no hard dependency required.
+// keys is any { wasPressed(code: string): boolean; isDown?(code: string): boolean } —
+// createKeyboard() from @flare-engine/input is structurally assignable, no hard dependency required.
 declare const keys: FocusKeySource;
 const manager = createFocusManager();
 const driver = createFocusKeyboardDriver(manager, keys);
 // per-frame game loop:
 driver.update(); // ArrowDown/ArrowRight/Tab → next, ArrowUp/ArrowLeft → prev, Enter/Space → activate
 ```
+
+Shift+Tab moves to the previous node when `keys` has `isDown`: the driver asks it for `ShiftLeft` and `ShiftRight` when `Tab` is pressed. A source with `wasPressed` only cannot report a held key, so there `Tab` always moves to the next node. Shift changes `Tab` only, not the arrow keys or other codes passed in `next`.
 
 See [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineui).
 

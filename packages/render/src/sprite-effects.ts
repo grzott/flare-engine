@@ -67,6 +67,10 @@ export type ShaderUniforms = Record<string, number | readonly number[]>;
  * together, so the pattern turns and mirrors with the sprite. The size is not
  * passed to a custom shader: one that needs normalized coordinates declares
  * its own uniform and is given the size in `uniforms`.
+ *
+ * **Colour.** `main` must return premultiplied colour, `half4(rgb * a, a)`,
+ * as any Skia runtime shader must. Straight colour with a coverage alpha is
+ * added to what is already drawn at full strength wherever `a` is below 1.
  */
 export interface CustomShaderEffect extends SpriteEffect {
   readonly type: 'custom';
@@ -92,7 +96,11 @@ export interface FogEffect extends SpriteEffect {
   readonly scale: number;
 }
 
-/** Fire / flame effect — value-noise FBM flame rising upward from a sprite. */
+/**
+ * Fire / flame effect — value-noise FBM flame rising upward from a sprite.
+ * The flame stands on the bottom edge of the sprite's rect, where it is densest
+ * and drawn in `color`, and thins out toward `tipColor` at the top edge.
+ */
 export interface FireEffect extends SpriteEffect {
   readonly type: 'fire';
   readonly color: SpriteColor;
@@ -123,7 +131,10 @@ export interface DropShadowEffect extends SpriteEffect {
 // Zone background effects — procedural-silhouette SkSL bg layers
 // ---------------------------------------------------------------------------
 
-/** Rooftop city skyline — AABB silhouettes via SDF hash fields. */
+/**
+ * Rooftop city skyline — AABB silhouettes via SDF hash fields. The roofs hang
+ * from the top of the pattern (`y = 0`), with the sky below them.
+ */
 export interface RoofsCityEffect extends SpriteEffect {
   readonly type: 'roofs-city';
   readonly skyColor: SpriteColor;
@@ -147,7 +158,10 @@ export interface ForestCanopyEffect extends SpriteEffect {
   readonly resolutionH: number;
 }
 
-/** River surface — 1D height-field wave with foam crests. */
+/**
+ * River surface — 1D height-field wave with foam crests. The water is the
+ * upper half of the pattern, above the wave line.
+ */
 export interface RiverWaveEffect extends SpriteEffect {
   readonly type: 'river-wave';
   readonly waterColor: SpriteColor;
@@ -180,7 +194,10 @@ export interface CaveInteriorEffect extends SpriteEffect {
   readonly resolutionH: number;
 }
 
-/** Mountain / hill ridge — FBM height-field silhouette. */
+/**
+ * Mountain / hill ridge — FBM height-field silhouette. The hills fill the
+ * pattern from its top (`y = 0`) down to the ridge line, with the sky below it.
+ */
 export interface MountainHillsEffect extends SpriteEffect {
   readonly type: 'mountain-hills';
   readonly skyColor: SpriteColor;

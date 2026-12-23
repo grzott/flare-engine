@@ -32,7 +32,9 @@ const keyOfKeyed = <T,>(keyed: Keyed<T>): string => keyed.key;
  * called for it with the item it last had. It counts as a row until then, so the `index` given
  * to `renderItem`, `getItemLayout` and the rest includes it. A live exit releases the row when it
  * ends, a snapshot exit at handoff, while its overlay still plays. A key that comes back before
- * the release keeps its row; one that comes back after is a new row, which enters.
+ * the release keeps its row; one that comes back after is a new row, which enters. A row the
+ * list does not have mounted when its key leaves, as one outside the render window, plays no exit
+ * and leaves in that commit.
  *
  * On native the list is Reanimated's `Animated.FlatList` with `LinearTransition` as its
  * `itemLayoutAnimation`, which moves the other rows into the gap. That works in a single column

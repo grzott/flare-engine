@@ -54,13 +54,25 @@ interface Mounted {
 
 const runtimes: (FxRuntime & { dispose(): void })[] = [];
 
+/** The box a canvas is laid out in, in layout pixels. The test DOM lays nothing out: 0 by 0. */
+interface Box {
+  width: number;
+  height: number;
+}
+
+function layOut(canvas: HTMLCanvasElement, box: Box): void {
+  Object.defineProperty(canvas, 'clientWidth', { configurable: true, get: () => box.width });
+  Object.defineProperty(canvas, 'clientHeight', { configurable: true, get: () => box.height });
+}
+
 function mount(
   effects: WebEffects | WebEffect = spriteEffect(),
-  o: { kit?: () => Promise<CanvasKit> } = {},
+  o: { kit?: () => Promise<CanvasKit>; box?: Box } = {},
 ): Mounted {
   const mk = makeMockKit();
   const kit = mock(o.kit ?? (() => Promise.resolve(mk.kit)));
   const canvas = document.createElement('canvas');
+  if (o.box !== undefined) layOut(canvas, o.box);
   document.body.appendChild(canvas);
   const table: WebEffects = typeof effects === 'function' ? effects : () => effects;
   const fx = createWebFxRuntime({ kit, canvas, effects: table });
@@ -98,6 +110,21 @@ describe('an idle runtime', () => {
     // CanvasKit loads on the first snapshot effect, not before.
     expect(kit).not.toHaveBeenCalled();
     expect(mk.surfaces).toHaveLength(0);
+  });
+
+  test('sizes the canvas to its own box, which a scrollbar makes narrower than the window', () => {
+    // A window 400 wide whose page scrolls: the fixed canvas ends where the scrollbar begins.
+    const { canvas } = mount(spriteEffect(), { box: { width: 385, height: 300 } });
+
+    expect(canvas.width).toBe(770);
+    expect(canvas.height).toBe(600);
+  });
+
+  test('a canvas that is not laid out is sized to the window', () => {
+    const { canvas } = mount(spriteEffect(), { box: { width: 0, height: 0 } });
+
+    expect(canvas.width).toBe(800);
+    expect(canvas.height).toBe(600);
   });
 
   test('schedules no frame once its only run has ended, and leaves the canvas clear', async () => {
@@ -314,6 +341,24 @@ describe('a run', () => {
     // The old surface took its context with it: the canvas holds the new one only.
     expect(mk.liveContexts).toBe(1);
     expect(mk.liveGrContexts).toBe(1);
+    expect(mk.callsOf('drawAtlas')).toHaveLength(2);
+  });
+
+  test('the canvas follows its box: a scrollbar that appears makes a new surface at the new size', async () => {
+    const box = { width: 400, height: 300 };
+    const { fx, mk, canvas } = mount(spriteEffect(), { box });
+    start(fx, shatter());
+    await settle();
+    await flushFrames(1);
+    expect([canvas.width, canvas.height]).toEqual([800, 600]);
+
+    // The page grew taller than the window, which stays as wide as it was.
+    box.width = 385;
+    await flushFrames(1);
+
+    expect([canvas.width, canvas.height]).toEqual([770, 600]);
+    expect(mk.surfaces).toHaveLength(2);
+    expect(mk.deletedSurfaces).toBe(1);
     expect(mk.callsOf('drawAtlas')).toHaveLength(2);
   });
 });

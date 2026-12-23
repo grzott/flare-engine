@@ -697,7 +697,84 @@ describe('validation', () => {
     type Slide = Parameters<typeof slide>[0];
     type Emerge = Parameters<typeof emerge>[0];
     type Fade = Parameters<typeof fade>[0];
+    type Flip = Parameters<typeof flip>[0];
+    type Dust = Parameters<typeof dust>[0];
     const parsed = <T>(json: string): T => JSON.parse(json) as T;
+
+    test('an origin word other than center and press names the field', () => {
+      const origin = (name: string, field: string, got: string) =>
+        `${name}: ${field} must be 'center', 'press' or { x, y }, got ${got}`;
+      expect(messageOf(() => flip(parsed<Flip>('{"origin":"top-left"}')))).toBe(
+        origin('flip', 'origin', 'top-left'),
+      );
+      expect(messageOf(() => shatter(parsed<Shatter>('{"fragment":{"focus":"top"}}')))).toBe(
+        origin('shatter', 'fragment.focus', 'top'),
+      );
+      expect(messageOf(() => shatter(parsed<Shatter>('{"forces":[{"origin":"top"}]}')))).toBe(
+        origin('shatter', 'forces[0].origin', 'top'),
+      );
+      expect(messageOf(() => disintegrate(parsed<Shatter>('{"forces":[{},{"origin":""}]}')))).toBe(
+        origin('disintegrate', 'forces[1].origin', ''),
+      );
+    });
+
+    test('the two origin words still pass', () => {
+      expect(flip({ origin: 'press' }).origin).toBe('press');
+      expect(flip({ origin: 'center' }).origin).toBe('center');
+      const p = shatter({ fragment: { focus: 'center' }, forces: [{ origin: 'center' }] });
+      expect(p.fragment.focus).toBe('center');
+      expect(p.forces[0]!.origin).toBe('center');
+    });
+
+    test('a colour that is not a string names the field', () => {
+      expect(messageOf(() => dust(parsed<Dust>('{"edgeColor":16777215}')))).toBe(
+        'dust: edgeColor must be a string, got 16777215',
+      );
+      expect(messageOf(() => emerge(parsed<Emerge>('{"shadow":{"color":null}}')))).toBe(
+        'emerge: shadow.color must be a string, got null',
+      );
+      expect(
+        messageOf(() =>
+          emerge(
+            parsed<Emerge>('{"variant":"shader","sheen":{"width":0.2,"intensity":1,"delay":0}}'),
+          ),
+        ),
+      ).toBe('emerge: sheen.color must be a string, got undefined');
+      expect(
+        messageOf(() =>
+          emerge(parsed<Emerge>('{"sheen":{"width":0.2,"intensity":1,"delay":0,"color":[1,1,1]}}')),
+        ),
+      ).toBe('emerge: sheen.color must be a string, got an array of 3');
+    });
+
+    test('an easing that is not one is rejected when the preset is built', () => {
+      expect(messageOf(() => fade(parsed<Fade>('{"easing":"bogus"}')))).toBe(
+        'fade: unknown easing "bogus"',
+      );
+      const shape = (got: string) =>
+        `fade: easing must be an easing name or { cubicBezier: [x1, y1, x2, y2] }, got ${got}`;
+      expect(messageOf(() => fade(parsed<Fade>('{"easing":{}}')))).toBe(shape('an object'));
+      expect(messageOf(() => fade(parsed<Fade>('{"easing":5}')))).toBe(shape('5'));
+      expect(messageOf(() => fade(parsed<Fade>('{"easing":{"cubicBezier":0.5}}')))).toBe(
+        shape('an object'),
+      );
+      expect(messageOf(() => slide({ easing: { cubicBezier: [1.5, 0, 1, 1] } }))).toBe(
+        'slide: cubicBezier needs x1 and x2 in 0..1 and finite y1 and y2, got [1.5, 0, 1, 1]',
+      );
+      expect(messageOf(() => slide(parsed<Slide>('{"easing":{"cubicBezier":[0.2,0,1]}}')))).toBe(
+        'slide: cubicBezier needs x1 and x2 in 0..1 and finite y1 and y2, got [0.2, 0, 1, undefined]',
+      );
+    });
+
+    test('an easing name, a cubic bezier and a null easing still pass', () => {
+      expect(fade({ easing: 'easeInOutBack' }).easing).toBe('easeInOutBack');
+      expect(fade({ easing: { cubicBezier: [0.3, 1.6, 0.6, 1] } }).easing).toEqual({
+        cubicBezier: [0.3, 1.6, 0.6, 1],
+      });
+      // compileTiming reads a null easing as none given, so it is not an error here either.
+      expect(() => fade(parsed<Fade>('{"easing":null}'))).not.toThrow();
+      expect(slide(parsed<Slide>('{"easing":null}')).easing).toBe('easeOutCubic');
+    });
 
     describe('a null where an object belongs names the field', () => {
       const object = (field: string) => `shatter: ${field} must be an object, got null`;

@@ -76,6 +76,8 @@ function hexColorInto(color: string, out: Float32Array, o: number): void {
   out[o + 1] = 1;
   out[o + 2] = 1;
   out[o + 3] = 1;
+  // The type rules it out, but a preset written by hand or loaded from JSON can carry one.
+  if (typeof color !== 'string') return;
   const digits = color.length - 1;
   if (color.charCodeAt(0) !== 35 || (digits !== 3 && digits !== 4 && digits !== 6 && digits !== 8))
     return;

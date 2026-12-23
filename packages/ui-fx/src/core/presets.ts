@@ -1,6 +1,6 @@
 import type { Edge, OriginSpec } from './conventions';
 import type { CustomLivePreset, CustomShaderPreset } from './custom';
-import { resolveSpring, springSettleTime, type TimingInput } from './timing';
+import { checkEasing, resolveSpring, springSettleTime, type TimingInput } from './timing';
 
 /**
  * A motion path in element pixels: `cubic` is groups of 8 numbers (p0, c1, c2, p3), `points` is
@@ -72,6 +72,11 @@ export interface FlipPreset {
 
 export interface FragmentSpec {
   pattern: 'grid' | 'jittered-grid' | 'triangles' | 'radial-glass' | 'cells';
+  /**
+   * The number of pieces asked for, read by every pattern but `'cells'`. A pattern gives at most
+   * this many, with two floors: `'radial-glass'` can give 8 pieces for any count below 8, and
+   * `'triangles'` gives 2 for a count of 1.
+   */
   count: number;
   cell: number;
   distribution: 'uniform' | 'normal' | 'inverse-normal' | 'exponential';
@@ -138,7 +143,9 @@ export interface ShatterPreset {
   life: LifeSpec;
   reverse: FragmentReverse;
   /**
-   * The piece budget: the runtime keeps at most this many pieces. It is not compared with
+   * The piece budget: the runtime keeps at most this many pieces, but for two patterns that have
+   * a floor. `'radial-glass'` breaks along at least 8 rays, so a budget below 8 can still give 8
+   * pieces, and `'triangles'` gives 2 pieces for a budget of 1. It is not compared with
    * `fragment.count`, so a count above it is not an error.
    */
   maxFragments: number;
@@ -153,7 +160,9 @@ export interface DisintegratePreset {
   life: LifeSpec;
   reverse: FragmentReverse;
   /**
-   * The piece budget: the runtime keeps at most this many pieces. It is not compared with
+   * The piece budget: the runtime keeps at most this many pieces, but for two patterns that have
+   * a floor. `'radial-glass'` breaks along at least 8 rays, so a budget below 8 can still give 8
+   * pieces, and `'triangles'` gives 2 pieces for a budget of 1. It is not compared with
    * `fragment.count`, so a count above it is not an error.
    */
   maxFragments: number;
@@ -319,8 +328,13 @@ function checkPair(name: string, field: string, value: unknown): void {
   throw new RangeError(`${name}: ${field} must be an array of 2 numbers, got ${shown(value)}`);
 }
 
+function checkString(name: string, field: string, value: unknown): void {
+  if (typeof value === 'string') return;
+  throw new RangeError(`${name}: ${field} must be a string, got ${shown(value)}`);
+}
+
 function checkOrigin(name: string, field: string, origin: OriginSpec): void {
-  if (typeof origin === 'string') return;
+  if (origin === 'center' || origin === 'press') return;
   if (!isPlainObject(origin)) {
     throw new RangeError(
       `${name}: ${field} must be 'center', 'press' or { x, y }, got ${shown(origin)}`,
@@ -402,6 +416,8 @@ export function commonOf(
     easing ??= defaultEasing;
   }
   if (duration !== undefined) checkMin0(name, 'duration', duration);
+  // A null easing is left alone: `compileTiming` reads it as none given.
+  if (easing != null) checkEasing(name, easing);
   if (delay !== undefined) checkMin0(name, 'delay', delay);
   if (fallback !== undefined) {
     if (!isPlainObject(fallback)) {
@@ -477,7 +493,11 @@ export function slide(opts: PresetOptions<SlidePreset> = {}): SlidePreset & Pres
   });
 }
 
-/** The pressed-in pose. Defaults: `scale 0.96`, `opacity 1`, `brightness 1`, `duration 0.12`. */
+/**
+ * The pressed-in pose. Defaults: `scale 0.96`, `opacity 1`, `brightness 1`, `duration 0.12`.
+ * On native `brightness` is not drawn: a `brightness` shows there only in a play that has a live
+ * `emerge` in it.
+ */
 export function press(opts: PresetOptions<PressPreset> = {}): PressPreset & PresetCommon {
   const scale = opts.scale ?? 0.96;
   const opacity = opts.opacity ?? 1;
@@ -524,6 +544,7 @@ export function emerge(opts: PresetOptions<EmergePreset> = {}): EmergePreset & P
   checkFinite('emerge', 'angle', angle);
   checkUnit('emerge', 'softness', softness);
   checkMin0('emerge', 'distance', distance);
+  checkString('emerge', 'shadow.color', shadow.color);
   checkUnit('emerge', 'shadow.opacity', shadow.opacity);
   checkUnit('emerge', 'shadow.lag', shadow.lag);
   checkMin0('emerge', 'shadow.blur', shadow.blur);
@@ -531,6 +552,7 @@ export function emerge(opts: PresetOptions<EmergePreset> = {}): EmergePreset & P
   if (sheen !== null) {
     checkMin0('emerge', 'sheen.width', sheen.width);
     checkMin0('emerge', 'sheen.intensity', sheen.intensity);
+    checkString('emerge', 'sheen.color', sheen.color);
     checkMin0('emerge', 'sheen.delay', sheen.delay);
   }
 
@@ -755,7 +777,8 @@ export function shatter(
  * `maxFragments` and `fragment.count` each accept up to 3000, but a run makes at most
  * `maxFragments` pieces, so asking for more than 1,000 needs a higher `maxFragments` too. Without
  * it a `cell` that would give more grows a pixel at a time until the grid fits, and a `count`
- * above it (read by every pattern but `'cells'`) is lowered to it.
+ * above it (read by every pattern but `'cells'`) is lowered to it. A `'radial-glass'` or
+ * `'triangles'` pattern keeps its floor: see {@link DisintegratePreset.maxFragments}.
  */
 export function disintegrate(
   opts: FragmentPresetOptions<DisintegratePreset> = {},
@@ -779,6 +802,7 @@ export function dust(opts: PresetOptions<DustPreset> = {}): DustPreset & PresetC
   const edgeWidth = opts.edgeWidth ?? 0.04;
   const spread = opts.spread ?? 48;
   const grainsAtFront = opts.grainsAtFront ?? 0;
+  const edgeColor = opts.edgeColor ?? '#ffffff';
   const seed = opts.seed ?? 1;
 
   checkFinite('dust', 'sweepAngle', sweepAngle);
@@ -786,6 +810,7 @@ export function dust(opts: PresetOptions<DustPreset> = {}): DustPreset & PresetC
   checkUnit('dust', 'noiseAmount', noiseAmount);
   checkUnit('dust', 'softness', softness);
   checkUnit('dust', 'edgeWidth', edgeWidth);
+  checkString('dust', 'edgeColor', edgeColor);
   checkMin0('dust', 'spread', spread);
   checkMin0('dust', 'grainsAtFront', grainsAtFront);
   check('dust', 'seed', seed, 0, 0xffffffff, true);
@@ -797,7 +822,7 @@ export function dust(opts: PresetOptions<DustPreset> = {}): DustPreset & PresetC
     noiseAmount,
     softness,
     edgeWidth,
-    edgeColor: opts.edgeColor ?? '#ffffff',
+    edgeColor,
     spread,
     grainsAtFront,
     seed,
@@ -820,6 +845,7 @@ export function iris(opts: PresetOptions<IrisPreset> = {}): IrisPreset & PresetC
   if (ring !== null) {
     checkObject('iris', 'ring', ring);
     checkMin0('iris', 'ring.width', ring.width);
+    checkString('iris', 'ring.color', ring.color);
   }
   return frozenCopy({
     kind: 'iris',

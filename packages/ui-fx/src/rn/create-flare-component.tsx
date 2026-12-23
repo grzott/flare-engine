@@ -19,6 +19,7 @@ import {
   Image,
   type LayoutChangeEvent,
   Platform,
+  type PointerEvent,
   type StyleProp,
   StyleSheet,
   Text,
@@ -70,6 +71,8 @@ type PressSource = 'touch' | 'press';
 
 type TouchHandler = (event: GestureResponderEvent) => void;
 
+type PointerHandler = (event: PointerEvent) => void;
+
 /** The host props the wrapper reads, sets or wraps. Everything else passes through untouched. */
 interface HostProps {
   ref?: Ref<unknown>;
@@ -83,6 +86,10 @@ interface HostProps {
   onPressIn?: TouchHandler;
   onPressOut?: TouchHandler;
   onPress?: TouchHandler;
+  onPointerDown?: PointerHandler;
+  onPointerUp?: PointerHandler;
+  onPointerCancel?: PointerHandler;
+  onPointerLeave?: PointerHandler;
 }
 
 interface Size {
@@ -106,6 +113,57 @@ function measuredSize(host: unknown): Size | null {
   const rect = host.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
 }
+
+/** (`x`, `y`) as a press point, or `null` unless both are finite numbers. */
+const pointOf = (x: number, y: number): Vec2Out | null =>
+  Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+
+/** The box of `view`, or `null` when it cannot be measured or has no size. */
+function boxOf(view: unknown): ReturnType<Measurable['getBoundingClientRect']> | null {
+  if (!isMeasurable(view)) return null;
+  const rect = view.getBoundingClientRect();
+  // What a view that is not mounted answers, and a node that has no layout of its own.
+  return rect.width === 0 && rect.height === 0 ? null : rect;
+}
+
+/**
+ * react-native-web: the viewport point (`x`, `y`) in the pixels of `host`'s own box, or `null`
+ * when `host` has no box to measure.
+ */
+function pointIn(host: unknown, x: number, y: number): Vec2Out | null {
+  const rect = boxOf(host);
+  return rect === null ? null : pointOf(x - rect.left, y - rect.top);
+}
+
+/**
+ * Native: the point (`x`, `y`) of a touch, which React Native measures from `target`, the view
+ * the touch landed on, in the pixels of `host`'s own box. `target` is `host` or a view inside it.
+ *
+ * Only the difference of the two boxes is used. What `getBoundingClientRect()` adds to both alike
+ * drops out: on Android that is the offset of the root view in the window, which the `pageX` and
+ * `pageY` of a touch do not have, so those are not measured against a box here. Without both
+ * boxes the point is left as it is.
+ */
+function pointFrom(target: unknown, host: unknown, x: number, y: number): Vec2Out | null {
+  if (target === host) return pointOf(x, y);
+  const inner = boxOf(target);
+  const outer = inner === null ? null : boxOf(host);
+  if (inner === null || outer === null) return pointOf(x, y);
+  return pointOf(x + inner.left - outer.left, y + inner.top - outer.top) ?? pointOf(x, y);
+}
+
+interface ClientPoint {
+  clientX: number;
+  clientY: number;
+}
+
+const isClientPoint = (touch: unknown): touch is ClientPoint =>
+  typeof touch === 'object' &&
+  touch !== null &&
+  'clientX' in touch &&
+  'clientY' in touch &&
+  typeof touch.clientX === 'number' &&
+  typeof touch.clientY === 'number';
 
 interface WindowMeasurable {
   measureInWindow(done: (x: number, y: number, width: number, height: number) => void): void;
@@ -555,6 +613,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     const host = useRef<unknown>(null);
     const captureRoot = useRef<ComponentRef<typeof View>>(null);
     const pressPoint = useRef<Vec2Out | null>(null);
+    // react-native-web: a pointer went down on the host and has not been released.
+    const pointerHeld = useRef(false);
+    // react-native-web: a touch that no pointer came before started a press, not yet released.
+    const touchHeld = useRef(false);
     const [origin, setOrigin] = useState<string | null>(null);
     const [shadow, setShadow] = useState<LiveShadow | null>(null);
     const webLive = useRef<WebLiveDriver | null>(null);
@@ -637,6 +699,8 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
     );
     const { play, prepare, swap } = handle;
     const exiting = handle.phase === 'exiting';
+    // A held placeholder is still hidden when its key has come back, so it stays inert.
+    const inert = exiting || handle.holdSpace;
 
     // An exit that starts while the owner still renders the element was started by its own press.
     const exitingByPress = exiting && isPresent;
@@ -687,11 +751,20 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
 
     if (handle.phase === 'released') return null;
 
-    const pressIn: TouchHandler = (event) => {
-      const point = { x: event.nativeEvent.locationX, y: event.nativeEvent.locationY };
+    const pressAt = (point: Vec2Out | null): void => {
       pressPoint.current = point;
       if (tracksPress) setPressed(true);
       handle.onPressIn(point);
+    };
+    const pressIn: TouchHandler = (event) => {
+      const { locationX, locationY } = event.nativeEvent;
+      // React Native measures `locationX` and `locationY` from the view the touch landed on,
+      // which may be a child of the host. react-native-web measures them from the pressable.
+      pressAt(
+        web
+          ? pointOf(locationX, locationY)
+          : pointFrom(event.target, host.current, locationX, locationY),
+      );
       (source === 'touch' ? onTouchStart : onPressIn)?.(event);
     };
     const pressOut =
@@ -701,22 +774,72 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
         handle.onPressOut();
         own?.(event);
       };
-    const handlers: HostProps =
-      source === 'touch'
-        ? {
-            onTouchStart: pressIn,
-            onTouchEnd: pressOut(onTouchEnd),
-            onTouchCancel: pressOut(onTouchCancel),
-            onPressIn,
-            onPressOut,
+    const pointerOut =
+      (own: PointerHandler | undefined): PointerHandler =>
+      (event) => {
+        // A pointer that only passes over the host leaves it too, with nothing to release.
+        if (pointerHeld.current) {
+          pointerHeld.current = false;
+          handle.onPressOut();
+        }
+        own?.(event);
+      };
+    const touchOut =
+      (own: TouchHandler | undefined): TouchHandler =>
+      (event) => {
+        if (touchHeld.current) {
+          touchHeld.current = false;
+          handle.onPressOut();
+        }
+        own?.(event);
+      };
+    let handlers: HostProps;
+    if (source === 'press') {
+      handlers = {
+        onTouchStart,
+        onTouchEnd,
+        onTouchCancel,
+        onPressIn: pressIn,
+        onPressOut: pressOut(onPressOut),
+      };
+    } else if (web) {
+      // A mouse sends no touches, so the press is read from the pointer. A browser sends a
+      // finger's `pointerdown` before its `touchstart`: a touch starts a press only on a host
+      // that heard no pointer, which is a `C` that passes on the touch handlers alone.
+      // react-native-web passes a touch on as the DOM event, which has no `locationX`.
+      handlers = {
+        onTouchStart(event) {
+          if (!pointerHeld.current) {
+            touchHeld.current = true;
+            const first: unknown = event.nativeEvent.changedTouches?.[0];
+            pressAt(
+              isClientPoint(first) ? pointIn(host.current, first.clientX, first.clientY) : null,
+            );
           }
-        : {
-            onTouchStart,
-            onTouchEnd,
-            onTouchCancel,
-            onPressIn: pressIn,
-            onPressOut: pressOut(onPressOut),
-          };
+          onTouchStart?.(event);
+        },
+        onTouchEnd: touchOut(onTouchEnd),
+        onTouchCancel: touchOut(onTouchCancel),
+        onPressIn,
+        onPressOut,
+        onPointerDown(event) {
+          pointerHeld.current = true;
+          pressAt(pointIn(host.current, event.nativeEvent.clientX, event.nativeEvent.clientY));
+          rest.onPointerDown?.(event);
+        },
+        onPointerUp: pointerOut(rest.onPointerUp),
+        onPointerCancel: pointerOut(rest.onPointerCancel),
+        onPointerLeave: pointerOut(rest.onPointerLeave),
+      };
+    } else {
+      handlers = {
+        onTouchStart: pressIn,
+        onTouchEnd: pressOut(onTouchEnd),
+        onTouchCancel: pressOut(onTouchCancel),
+        onPressIn,
+        onPressOut,
+      };
+    }
     // A host that is not pressable gets no `onPress` it did not ask for: on a Text it would make
     // the text take touches.
     if (onPress !== undefined || exitOn === 'press') {
@@ -747,10 +870,10 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
       <Host
         {...rest}
         {...handlers}
-        {...exitA11yProps(exiting)}
+        {...exitA11yProps(inert)}
         ref={attach}
         style={animated === undefined ? laidOut : [laidOut, animated]}
-        pointerEvents={exiting ? 'none' : pointerEvents}
+        pointerEvents={inert ? 'none' : pointerEvents}
         onLayout={(event) => {
           layout.current ??= { w: 0, h: 0 };
           layout.current.w = event.nativeEvent.layout.width;
@@ -830,7 +953,8 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  *
  * `C` must pass its `ref` and the host props it is given (`style`, `pointerEvents`, `onLayout`,
  * the touch handlers and the accessibility props) on to one host view. The animated style comes
- * last in `style` and owns `opacity` and `transform`.
+ * last in `style` and owns `opacity` and `transform`. On react-native-web a `C` that also passes
+ * on the pointer handlers is pressed by a mouse too.
  *
  * A `style` that is a function, as a pressable takes, is supported. On native the wrapper calls
  * it, with `{ pressed }`: `true` from the press-in the press point is read from until the
@@ -937,9 +1061,29 @@ function createFlareHost<C extends JSXElementConstructor<never>>(
  * wrapper the second was 40 high. In the row of a recycling list nothing is moved: the outer and
  * the inner view fill the view the list renders the row in.
  *
- * The press point is read from `onTouchStart`. `exitOn: 'press'` needs a `C` that calls `onPress`.
- * While the element exits it takes no touches and is hidden from the accessibility tree; once a
- * press exit has ended it renders nothing.
+ * On native the press is read from `onTouchStart`, `onTouchEnd` and `onTouchCancel`. Its point is
+ * the touch's `locationX` and `locationY`, which React Native measures from the view the touch
+ * landed on: the event's `target`, which may be a child of `C`. For a touch on a child the point
+ * is moved by where `getBoundingClientRect()` puts that child inside the `ref` of `C`, so it is in
+ * the pixels of the element's own box, as it is for a touch on `C` itself. The two boxes are the
+ * views as they are drawn, so for a touch on a child the point is off by as much as a preset has
+ * scaled the element when it is touched. When either box cannot be read (a `ref` or a `target`
+ * with no `getBoundingClientRect()`, or with a box of no size), the point is `locationX` and
+ * `locationY` as they are.
+ *
+ * On react-native-web the press is read from `onPointerDown`, `onPointerUp`, `onPointerCancel`
+ * and `onPointerLeave`, which a mouse sends too. A touch that no pointer event came before, as on
+ * a `C` that passes on the touch handlers alone, is read from `onTouchStart`, `onTouchEnd` and
+ * `onTouchCancel`. The point is the `clientX` and `clientY` of the pointer or of the touch, less
+ * where `getBoundingClientRect()` puts the node. A press whose point cannot be read, on either
+ * platform, has none, and an origin of `'press'` is then the centre.
+ *
+ * On native a `brightness` shows only in a play that has a live `emerge` in it: the `brightness`
+ * of a `press`, and of a custom live preset played without one, darkens nothing there. On
+ * react-native-web both do.
+ *
+ * `exitOn: 'press'` needs a `C` that calls `onPress`. While the element exits it takes no touches
+ * and is hidden from the accessibility tree; once a press exit has ended it renders nothing.
  */
 export function createFlareComponent<C extends JSXElementConstructor<never>>(
   component: C,
@@ -947,7 +1091,11 @@ export function createFlareComponent<C extends JSXElementConstructor<never>>(
   return createFlareHost(component, 'touch');
 }
 
-/** `createFlareComponent` for a pressable: the press point is read from `onPressIn` instead. */
+/**
+ * `createFlareComponent` for a pressable: the press is read from `onPressIn` and `onPressOut`
+ * instead, on react-native-web too. There the point is the `locationX` and `locationY` of the
+ * press-in, which react-native-web measures from the pressable.
+ */
 export function createFlarePressable<C extends JSXElementConstructor<never>>(
   component: C,
 ): FlareComponent<C> {

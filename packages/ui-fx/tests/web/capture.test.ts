@@ -13,7 +13,7 @@ type DomToCanvasOptions = {
   scale: number;
   width: number;
   height: number;
-  style: { margin: string };
+  style: { margin: string; width: string; height: string; display?: string; lineHeight?: string };
 };
 
 /** A raster result: only its size is read before it reaches CanvasKit. */
@@ -29,6 +29,23 @@ mock.module('modern-screenshot', () => ({ domToCanvas }));
 function element(width: number, height: number): HTMLElement {
   const el = document.createElement('div');
   el.getBoundingClientRect = () => new DOMRect(10, 20, width, height);
+  return el;
+}
+
+/**
+ * A `span` in the page that is laid out inline, 4 px of border and 2 px of padding above and
+ * below its text, in `lines` line boxes.
+ */
+function inlineElement(width: number, height: number, lines = 1): HTMLElement {
+  const el = document.createElement('span');
+  // happy-dom computes no `display` for a `span` that sets none.
+  el.style.display = 'inline';
+  el.style.border = '4px solid';
+  el.style.padding = '2px 8px';
+  el.getBoundingClientRect = () => new DOMRect(10, 20, width, height);
+  el.getClientRects = () =>
+    Array.from({ length: lines }, () => new DOMRect()) as unknown as DOMRectList;
+  document.body.appendChild(el);
   return el;
 }
 
@@ -48,6 +65,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   setWebRasterizer(null);
+  document.body.replaceChildren();
 });
 
 test('with no rasterizer set it resolves null, and warns once however often it is asked', async () => {
@@ -314,12 +332,71 @@ test('the modern-screenshot adapter captures the element with its padding on eve
     scale: 2,
     width: 148,
     height: 88,
-    style: { margin: '24px' },
+    // modern-screenshot lays the clone out at `width` by `height`, the padded size, unless its
+    // `style` gives the element's own box back.
+    style: { margin: '24px', width: '100px', height: '40px' },
   });
   expect(image?.padding).toBe(24);
   expect(image?.width).toBe(296);
   expect(image?.height).toBe(176);
   expect(image?.pixelRatio).toBe(2);
+});
+
+test('the modern-screenshot adapter keeps a fractional box as it is measured', async () => {
+  setWebRasterizer(await modernScreenshotRasterizer());
+
+  await captureView(element(170.33, 31.5), 2048);
+
+  // Rounded down, the text of an inline-block 170.33 px wide wraps onto a second line.
+  expect(domToCanvas.mock.calls[0]?.[1].style).toEqual({
+    margin: '24px',
+    width: '170.33px',
+    height: '31.5px',
+  });
+});
+
+test('the modern-screenshot adapter captures an inline element as an inline-block', async () => {
+  setWebRasterizer(await modernScreenshotRasterizer());
+
+  await captureView(inlineElement(66.8, 28), 2048);
+
+  // An inline box takes no top margin, width or height: left inline, the clone stands at the top
+  // of the image with no padding above it. The line is as tall as the text of the inline box,
+  // 28 less the borders and the padding, where the line height of a block would move the text.
+  expect(domToCanvas.mock.calls[0]?.[1].style).toEqual({
+    margin: '24px',
+    width: '66.8px',
+    height: '28px',
+    display: 'inline-block',
+    lineHeight: '16px',
+  });
+});
+
+test('an inline element that wraps over lines keeps its line height', async () => {
+  setWebRasterizer(await modernScreenshotRasterizer());
+
+  await captureView(inlineElement(120, 43, 2), 2048);
+
+  // Its height is that of two lines, which is no measure of one.
+  expect(domToCanvas.mock.calls[0]?.[1].style).toEqual({
+    margin: '24px',
+    width: '120px',
+    height: '43px',
+    display: 'inline-block',
+  });
+});
+
+test('an inline element with no room for text keeps its line height', async () => {
+  setWebRasterizer(await modernScreenshotRasterizer());
+
+  await captureView(inlineElement(120, 12), 2048);
+
+  expect(domToCanvas.mock.calls[0]?.[1].style).toEqual({
+    margin: '24px',
+    width: '120px',
+    height: '12px',
+    display: 'inline-block',
+  });
 });
 
 test('the padding counts towards the 2048 px cap', async () => {

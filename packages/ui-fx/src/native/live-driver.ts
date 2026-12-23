@@ -90,6 +90,10 @@ interface DrivenRow {
  * off from the first emerge on, at `brightness: 1` and at `filter: []` too. `shadowStyle` is then
  * the opacity of the shadow alone, 0 when no emerge plays, for a view in the shadow colour.
  *
+ * Only a play with a live emerge in it darkens: the `brightness` of any other pose is not shown,
+ * with or without `overlaid`, as that of a custom live preset played alone. Nor is the
+ * `brightness` of a `press`, of which the style takes the `scale` and the `opacity` alone.
+ *
  * `overlaid` is read by the render: a driver that has set `filter` and is then rendered with
  * `overlaid` drops the key, and Reanimated leaves the view the value it last had. The same holds
  * for the `backgroundColor` of `shadowStyle` when a render stops passing `overlaid`.

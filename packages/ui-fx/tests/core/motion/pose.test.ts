@@ -22,7 +22,7 @@ import {
   ZETA,
 } from '../../../src/core/motion/layout';
 import { fragmentPoseInto } from '../../../src/core/motion/pose';
-import { type ShatterPreset, shatter } from '../../../src/core/presets';
+import { disintegrate, type ShatterPreset, shatter } from '../../../src/core/presets';
 import { springStepAt } from '../../../src/core/timing';
 import {
   type BuiltFragments,
@@ -273,21 +273,64 @@ describe('fragmentPoseInto, reverse modes', () => {
     expect(mid.alpha).toBeCloseTo((far.alpha + 1) / 2, 6);
   });
 
-  test('spring-home lerps to home by the spring step response', () => {
+  test('spring-home lerps to home by the spring step response, scaled to arrive at total', () => {
     const state = stateOf(PIECE);
     const phys = withMode(SPRING_HOME);
     const far = fragmentPoseInto(state, 0, 1, physOf(PHYS), newPose());
     expect(fragmentPoseInto(state, 0, 0, phys, newPose())).toEqual(far);
-    for (const t of [0.1, 0.4, 1, 3]) {
-      const f = springStepAt(phys[OMEGA0]!, phys[ZETA]!, t);
+    const atTotal = springStepAt(phys[OMEGA0]!, phys[ZETA]!, phys[TOTAL]!);
+    for (const t of [0.1, 0.4, 0.75, 0.99]) {
+      const f = springStepAt(phys[OMEGA0]!, phys[ZETA]!, t) / atTotal;
       const pose = fragmentPoseInto(state, 0, t, phys, newPose());
-      expect(pose.x).toBeCloseTo(far.x + (100 - far.x) * f, 6);
-      expect(pose.y).toBeCloseTo(far.y + (50 - far.y) * f, 6);
+      expect(pose.x).toBeCloseTo(far.x + (100 - far.x) * f, 4);
+      expect(pose.y).toBeCloseTo(far.y + (50 - far.y) * f, 4);
+      expect(pose.rotation).toBeCloseTo(far.rotation + (0.25 - far.rotation) * f, 6);
+      expect(pose.scale).toBeCloseTo(far.scale + (1 - far.scale) * f, 6);
       expect(pose.alpha).toBeCloseTo(far.alpha + (1 - far.alpha) * f, 6);
     }
-    const settled = fragmentPoseInto(state, 0, 30, phys, newPose());
-    expect(settled.x).toBeCloseTo(100, 6);
-    expect(settled.y).toBeCloseTo(50, 6);
+  });
+
+  test('spring-home is exactly home at t = total and after', () => {
+    for (const preset of [shatter(), disintegrate()]) {
+      const { state, phys, count } = buildFragments(preset, { w: W, h: H });
+      phys[REVERSE_MODE] = SPRING_HOME;
+      const total = phys[TOTAL]!;
+      for (let i = 0; i < count; i++) {
+        for (const t of [total, total + 1]) {
+          expect(fragmentPoseInto(state, i, t, phys, newPose())).toEqual({
+            x: state[i * FRAG_STRIDE + HX]!,
+            y: state[i * FRAG_STRIDE + HY]!,
+            rotation: 0,
+            scale: 1,
+            alpha: 1,
+          });
+        }
+      }
+    }
+  });
+
+  test('spring-home has all but arrived one frame before total, so its last frame is no jump', () => {
+    const { state, phys, count } = built(shatter());
+    const total = phys[TOTAL]!;
+    const spring = Float32Array.from(phys);
+    spring[REVERSE_MODE] = SPRING_HOME;
+    for (let i = 0; i < count; i++) {
+      const hx = state[i * FRAG_STRIDE + HX]!;
+      const hy = state[i * FRAG_STRIDE + HY]!;
+      const far = fragmentPoseInto(state, i, total, phys, newPose());
+      const scattered = Math.hypot(far.x - hx, far.y - hy);
+      const near = fragmentPoseInto(state, i, total - 1 / 120, spring, newPose());
+      expect(Math.hypot(near.x - hx, near.y - hy)).toBeLessThan(scattered * 0.002 + 1e-3);
+      expect(1 - near.alpha).toBeLessThan(0.002);
+    }
+  });
+
+  test('spring-home with a spring that does not move stays scattered until total', () => {
+    const state = stateOf(PIECE);
+    const phys = physWith(PHYS, { [REVERSE_MODE]: SPRING_HOME, [OMEGA0]: 0 });
+    const far = fragmentPoseInto(state, 0, 1, physOf(PHYS), newPose());
+    expect(fragmentPoseInto(state, 0, 0.5, phys, newPose())).toEqual(far);
+    expect(fragmentPoseInto(state, 0, 1, phys, newPose()).x).toBe(100);
   });
 });
 

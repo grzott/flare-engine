@@ -28,10 +28,17 @@ const Z_INDEX = 2147483647;
 // `dom.css` holds the same rule, under `[data-flare-tooltip-anchor]`.
 const ANCHOR_STYLE: CSSProperties = { display: 'inline-block' };
 
+// Where a fixed element shows. The width is the window's less a vertical scrollbar that takes
+// room in it, which `innerWidth` counts: the client width of the scrolling element, which is the
+// root, or the body of a page in quirks mode. A page without one is taken at the window's width.
+//
+// The height stays the window's. The root's client height does not follow the address bar of a
+// phone's browser as it hides, which a fixed element and `innerHeight` do, so it would be short
+// by the height of the bar. A horizontal scrollbar is therefore still counted as window.
 function windowInto(out: RectLike): boolean {
   out.x = 0;
   out.y = 0;
-  out.width = window.innerWidth;
+  out.width = document.scrollingElement?.clientWidth || window.innerWidth;
   out.height = window.innerHeight;
   return true;
 }

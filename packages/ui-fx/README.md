@@ -501,7 +501,9 @@ export function LegendRows({ rows }: { rows: readonly Row[] }): ReactNode {
 
 All three take the list's own props plus `enter`, `exit`, `stagger` and `animateInitial`, and a
 `keyExtractor` that is required and returns a string. A row whose key left `data` stays in the list
-while it plays `exit`. They differ in how the other rows close the gap:
+while it plays `exit`. A row the list does not have mounted when its key leaves, as one outside the
+render window, plays no exit and leaves in that commit. They differ in how the other rows close the
+gap:
 
 | | Peer | How the gap closes |
 |---|---|---|

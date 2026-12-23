@@ -103,6 +103,16 @@ describe('iris', () => {
       'iris: origin.x must be a finite number, got NaN',
     ],
     [
+      'an origin word other than center and press',
+      JSON.parse('{"origin":"top-left"}') as Parameters<typeof iris>[0],
+      "iris: origin must be 'center', 'press' or { x, y }, got top-left",
+    ],
+    [
+      'a ring without a colour',
+      JSON.parse('{"ring":{"width":2}}') as Parameters<typeof iris>[0],
+      'iris: ring.color must be a string, got undefined',
+    ],
+    [
       'a negative duration',
       { duration: -1 },
       'iris: duration must be a finite number >= 0, got -1',
@@ -226,6 +236,19 @@ describe('packIrisUniformsInto', () => {
     expect(
       changed(pack(iris({ ring: { width: 2, color: '#000000' } }), { progress: 0.5 })),
     ).toEqual(['u_ringWidth', 'u_ringColor']);
+  });
+
+  test('a hand-written preset whose ring has no colour packs it as white', () => {
+    const preset = { ...iris(), ring: { width: 2 } } as unknown as IrisPreset;
+    const packed = pack(preset, { progress: 0.5 });
+    expect(uniformOf(packed, 'u_ringWidth')).toEqual([2]);
+    expect(uniformOf(packed, 'u_ringColor')).toEqual([1, 1, 1, 1]);
+  });
+
+  test('a hand-written preset with an origin word other than center and press opens from the centre', () => {
+    const preset = { ...iris(), origin: 'top-left' } as unknown as IrisPreset;
+    const packed = pack(preset, { progress: 0.5, press: { x: 5, y: 5 } });
+    expect([...packed]).toEqual([...pack(iris({ origin: 'center' }), { progress: 0.5 })]);
   });
 
   test('no ring packs a zero width and a clear colour', () => {

@@ -95,7 +95,9 @@ function forwardPoseInto(
  * - 1, rewind: the forward run backwards, so the pose at `t` is the forward pose at `total − t`.
  * - 2, home: from the forward pose at `total`, in a straight line to home, arriving at
  *   `t = total`.
- * - 3, spring-home: the same line, travelled by the step response of the (ω0, ζ) spring.
+ * - 3, spring-home: the same line, travelled by the step response of the (ω0, ζ) spring. The
+ *   response is divided by its value at `total`, so the piece is at home at `t = total` and stays
+ *   there.
  *
  * With `phys[COLLIDE]` set by `initCollisionInto`, the position and rotation come from fixed
  * steps kept in `state`, which this then writes to. Any `t` in any order still gives the same
@@ -122,7 +124,12 @@ export function fragmentPoseInto(
   let f = 1;
   if (total > 0) {
     if (mode === 2) f = t <= 0 ? 0 : t >= total ? 1 : t / total;
-    else f = springStepAt(phys[OMEGA0]!, phys[ZETA]!, t);
+    else if (t < total) {
+      // The step response has not reached 1 at `total`, so it is scaled to arrive there.
+      const end = springStepAt(phys[OMEGA0]!, phys[ZETA]!, total);
+      f = springStepAt(phys[OMEGA0]!, phys[ZETA]!, t);
+      if (end > 0) f /= end;
+    }
   }
   forwardPoseInto(state, i, total, phys, out);
   // Weighted sum rather than a + (b − a)·f: at f = 1 it gives the home value to the last bit.

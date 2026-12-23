@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   directionInto,
+  type OriginSpec,
   resolveEdge,
   resolveOriginInto,
   type Vec2Out,
@@ -52,6 +53,11 @@ describe('resolveOriginInto', () => {
 
   test("'press' with no press point resolves to the centre", () => {
     expect(resolveOriginInto('press', 200, 80, null, out())).toEqual({ x: 100, y: 40 });
+  });
+
+  test('any other word resolves to the centre, as a hand-written preset can carry one', () => {
+    const word = 'top-left' as unknown as OriginSpec;
+    expect(resolveOriginInto(word, 200, 80, { x: 12, y: 34 }, out())).toEqual({ x: 100, y: 40 });
   });
 
   test('a press point is ignored unless the origin asks for it', () => {

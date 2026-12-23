@@ -20,6 +20,7 @@ import {
   timingAt,
   timingToCssLinear,
 } from '../../src/core/timing';
+import { rangeErrorMessageOf as messageOf } from '../support/core-helpers';
 
 const PENNER_NAMES: EasingName[] = [
   'linear',
@@ -221,10 +222,36 @@ describe('springStepAt', () => {
 });
 
 describe('springSettleTime', () => {
-  test('underdamped: the envelope reaches epsilon', () => {
-    const s = { omega0: 10, zeta: 0.5 };
-    expect(springSettleTime(s)).toBeCloseTo(-Math.log(1e-3) / 5, 12);
-    expect(springSettleTime(s, 1e-2)).toBeCloseTo(-Math.log(1e-2) / 5, 12);
+  test('underdamped: the decay envelope, e^(−ζω0·t)/√(1−ζ²), reaches epsilon', () => {
+    for (const [zeta, epsilon] of [
+      [0.5, 1e-3],
+      [0.5, 1e-2],
+      [0.1, 1e-3],
+      [0.98, 1e-3],
+      [0.9999, 1e-3],
+    ] as const) {
+      const settle = springSettleTime({ omega0: 10, zeta }, epsilon);
+      const envelope = Math.exp(-zeta * 10 * settle) / Math.sqrt(1 - zeta * zeta);
+      expect(envelope / epsilon).toBeCloseTo(1, 9);
+    }
+  });
+
+  test('underdamped: the response stays within epsilon of 1 from the settle time on', () => {
+    for (const bounce of [0.001, 0.02, 0.1, 0.3, 0.7, 0.95]) {
+      const { omega0, zeta } = resolveSpring({ duration: 0.4, bounce });
+      const settle = springSettleTime({ omega0, zeta });
+      let worst = 0;
+      for (let k = 0; k <= 4000; k++) {
+        worst = Math.max(worst, Math.abs(1 - springStepAt(omega0, zeta, settle + k * 0.00025)));
+      }
+      expect(worst).toBeLessThanOrEqual(1e-3);
+    }
+  });
+
+  test('a ζ that springStepAt solves as critical settles as the critical spring does', () => {
+    const critical = springSettleTime({ omega0: 10, zeta: 1 });
+    expect(springSettleTime({ omega0: 10, zeta: 1 - 5e-7 })).toBe(critical);
+    expect(springSettleTime({ omega0: 10, zeta: 1 + 5e-7 })).toBe(critical);
   });
 
   test('critical and overdamped: within epsilon at the settle time, not one scan step earlier', () => {
@@ -402,6 +429,34 @@ describe('compileTiming and timingAt', () => {
         2,
       );
     }
+  });
+
+  test('a barely underdamped spring table reaches its last sample without a jump', () => {
+    for (const bounce of [0.001, 0.02, 0.3]) {
+      const spec = { duration: 0.4, bounce };
+      const { omega0, zeta } = resolveSpring(spec);
+      const { samples, duration } = compileTiming({ spring: spec }, 9);
+      const last = samples.length - 1;
+      // The sample before the last is one interval short of the settle time, where the envelope
+      // is that much wider than epsilon.
+      const envelope = 1e-3 * Math.exp((zeta * omega0 * duration) / last);
+      expect(Math.abs(samples[last]! - samples[last - 1]!)).toBeLessThanOrEqual(envelope);
+      expect(envelope).toBeLessThan(1.2e-3);
+    }
+  });
+
+  test('an easing that is neither a name nor a cubic bezier is a RangeError', () => {
+    const shape = (got: string) =>
+      `compileTiming: easing must be an easing name or { cubicBezier: [x1, y1, x2, y2] }, got ${got}`;
+    const compile = (easing: unknown) => () =>
+      compileTiming({ easing } as Parameters<typeof compileTiming>[0], 1);
+    expect(messageOf(compile({}))).toBe(shape('an object'));
+    expect(messageOf(compile(5))).toBe(shape('5'));
+    expect(messageOf(compile({ cubicBezier: null }))).toBe(shape('an object'));
+    expect(messageOf(compile('bogus'))).toBe('compileTiming: unknown easing "bogus"');
+    expect(messageOf(compile({ cubicBezier: [0, 0, 2, 1] }))).toBe(
+      'compileTiming: cubicBezier needs x1 and x2 in 0..1 and finite y1 and y2, got [0, 0, 2, 1]',
+    );
   });
 
   test('rejects a negative or non-finite duration, delay or sample rate', () => {

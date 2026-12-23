@@ -7,7 +7,10 @@ import {
   type FlareComponent,
 } from './create-flare-component';
 
-/** A `View` with the Flare element options. It reads the press point from `onTouchStart`. */
+/**
+ * A `View` with the Flare element options. It reads the press point from `onTouchStart`, and on
+ * react-native-web from `onPointerDown`.
+ */
 export const FlareView: FlareComponent<typeof View> = /* @__PURE__ */ createFlareComponent(View);
 
 /** A `Text` with the Flare element options. */

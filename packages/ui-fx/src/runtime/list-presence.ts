@@ -27,6 +27,22 @@ interface Committed<T> {
   rows: readonly Row<T>[];
   entries: readonly PresenceEntry<T>[];
   mounted: boolean;
+  /** The rows by instance, made by the first release after the commit. */
+  byInstance: Map<object, Row<T>> | null;
+}
+
+/**
+ * The committed row of `instance`. A list can release every row but a few in one commit, so the
+ * rows are indexed once per commit and not searched once per release.
+ */
+function committedRow<T>(now: Committed<T>, instance: object): Row<T> | undefined {
+  let byInstance = now.byInstance;
+  if (byInstance === null) {
+    byInstance = new Map();
+    for (const row of now.rows) byInstance.set(row.instance, row);
+    now.byInstance = byInstance;
+  }
+  return byInstance.get(instance);
 }
 
 /**
@@ -47,7 +63,12 @@ export function useFlarePresenceList<T>(
   o?: { animateInitial?: boolean },
 ): readonly PresenceEntry<T>[] {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const committed = useRef<Committed<T>>({ rows: [], entries: [], mounted: false });
+  const committed = useRef<Committed<T>>({
+    rows: [],
+    entries: [],
+    mounted: false,
+    byInstance: null,
+  });
   const released = useRef<WeakSet<object> | null>(null);
   released.current ??= new WeakSet();
   const gone = released.current;
@@ -69,7 +90,7 @@ export function useFlarePresenceList<T>(
         release() {
           // Bound to the instance, not the key: a late release from an instance that is already
           // gone must not drop a newer row under the same key. Only a committed exit is released.
-          const row = committed.current.rows.find((r) => r.instance === instance);
+          const row = committedRow(committed.current, instance);
           if (row === undefined || row.entry.phase !== 'exit' || gone.has(instance)) return;
           gone.add(instance);
           rerender();
@@ -138,7 +159,7 @@ export function useFlarePresenceList<T>(
   // An insertion effect runs before every layout effect of the commit, so a row that asks for its
   // release from its own layout effect in this commit already sees this render's rows.
   useInsertionEffect(() => {
-    committed.current = { rows, entries, mounted: true };
+    committed.current = { rows, entries, mounted: true, byInstance: null };
   });
 
   return entries;

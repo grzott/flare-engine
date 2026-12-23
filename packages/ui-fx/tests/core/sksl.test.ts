@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { dust, type EmergePreset, emerge } from '../../src/core/presets';
+import { type DustPreset, dust, type EmergePreset, emerge } from '../../src/core/presets';
 import {
   DUST_SKSL,
   DUST_UNIFORM_FLOATS,
@@ -135,6 +135,16 @@ describe('packDustUniformsInto', () => {
       expect(
         uniformOf(packDustUniformsInto(dust({ edgeColor }), 0, 10, 10, out), 'u_edgeColor'),
       ).toEqual([1, 1, 1, 1]);
+    }
+  });
+
+  test('a hand-written preset whose colour is not a string packs it as white', () => {
+    const out = new Float32Array(DUST_UNIFORM_FLOATS);
+    for (const edgeColor of [0xff0000, null, undefined, ['#f00']]) {
+      const preset = { ...dust(), edgeColor } as unknown as DustPreset;
+      expect(uniformOf(packDustUniformsInto(preset, 0, 10, 10, out), 'u_edgeColor')).toEqual([
+        1, 1, 1, 1,
+      ]);
     }
   });
 
@@ -381,6 +391,17 @@ describe('packEmergeUniformsInto', () => {
     const shadow = emergeUniformOf(packed, 'u_shadowColor');
     expect(shadow.slice(0, 3)).toEqual([0, 0, 1]);
     expect(shadow[3]).toBeCloseTo(0x88 / 255, 6);
+    expect(emergeUniformOf(packed, 'u_sheenColor')).toEqual([1, 1, 1, 1]);
+  });
+
+  test('a hand-written preset whose shadow or sheen colour is not a string packs it as white', () => {
+    const preset = {
+      ...emerge(full),
+      shadow: { ...full.shadow, color: null },
+      sheen: { width: 0.25, intensity: 0.75, delay: 0 },
+    } as unknown as EmergePreset;
+    const packed = packEmerge(preset);
+    expect(emergeUniformOf(packed, 'u_shadowColor')).toEqual([1, 1, 1, 1]);
     expect(emergeUniformOf(packed, 'u_sheenColor')).toEqual([1, 1, 1, 1]);
   });
 

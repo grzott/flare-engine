@@ -327,9 +327,9 @@
       "measuredAt": "2026-11-07"
     },
     "@flare-engine/testing": {
-      "ceiling": 18303,
-      "measured": 16639,
-      "measuredAt": "2026-11-07"
+      "ceiling": 27407,
+      "measured": 24915,
+      "measuredAt": "2026-12-23"
     },
     "@flare-engine/tilemap": {
       "ceiling": 51095,
@@ -607,6 +607,10 @@
     {
       "date": "2026-12-23",
       "reason": "Issue #821, pending the owner's approval of the PR: freshness.suites gains \"Dynamics\" -> @flare-engine/dynamics and @flare-engine/testing, the two engine imports of the new benchmarks/src/dynamics.bench.ts suite (four rows: dynamics.step over a settled pile of 50, 100, 200 and 400 boxes). No counter and no ceiling changed, and no package source changed. The suite has no captured number: microbench.json predates it, it is listed in PENDING_FIRST_CAPTURE, and check:perf-freshness reports it as mapped but absent from the capture until the next recapture. That recapture is due anyway: the change is under benchmarks/src, the instrument path of every node suite."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "Issue #750: testing ceiling raised 18303 -> 27407 B (measured 24915 x1.1), pending the owner's approval of the PR. The package gains a second entry, @flare-engine/testing/alloc, with one export, countAllocations: new src/alloc.ts (5140 B raw, most of it the TSDoc that states the helper's limits) and 34 README lines. The tarball ships the entry as alloc.mjs, alloc.js, two source maps with sourcesContent and two declaration files that repeat the TSDoc; those eight new dist files are 28808 B raw. The package root (dist/index.*) imports nothing from the new entry. The growth is not measured against main or a published tarball here: main passes check:perf-bytes, so main packs at or under 18303 B and this change adds at least 6612 B to the tarball; the last recorded measurement is 16639 B (2026-11-07). No counter changed. packages/testing/src is in the source closure of the node bench suites, so check:perf-freshness reports them stale until the next owner recapture. The 24915 B predates the per-type count that Bun 1.4 needs, which added 854 B to src/alloc.ts; the package was not measured again, and check:perf-bytes passes under the same ceiling. Added behaviour, not a regression."
     }
   ]
 }

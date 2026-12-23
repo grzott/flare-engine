@@ -51,6 +51,9 @@
     "lint": "biome check src/",
     "typecheck": "tsc --noEmit"
   },
+  "devDependencies": {
+    "@flare-engine/testing": "^0.5.1"
+  },
   "engines": {
     "node": ">=20"
   },

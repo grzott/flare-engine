@@ -1,5 +1,6 @@
 import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import {
   createGameClock,
   type GameClockConfig,
@@ -483,5 +484,30 @@ describe('createGameClock — retained heap', () => {
     expect(objects).toBeLessThan(2_000);
     expect(bytes).toBeLessThan(256 * 1024);
     expect(clock.day).toBeGreaterThan(2);
+  });
+});
+
+// Counts the objects an update creates, collected or not.
+describe('createGameClock — allocation', () => {
+  it('update allocates nothing, across segment and phase changes', () => {
+    let segmentChanges = 0;
+    let phaseChanges = 0;
+    const clock = at(0, {
+      onSegmentChange: () => {
+        segmentChanges++;
+      },
+      onPhaseChange: () => {
+        phaseChanges++;
+      },
+    });
+    const update = (): void => clock.update(0.5);
+    for (let i = 0; i < 2_000; i++) update();
+    segmentChanges = 0;
+    phaseChanges = 0;
+
+    expect(countAllocations(update, 2_000)).toBe(0);
+    // The measured updates crossed both kinds of boundary, so the callbacks' paths were measured.
+    expect(segmentChanges).toBeGreaterThan(0);
+    expect(phaseChanges).toBeGreaterThan(0);
   });
 });

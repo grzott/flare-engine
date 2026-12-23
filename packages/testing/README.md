@@ -47,6 +47,40 @@ const tapCleared: boolean = ctx.input.pointer.justPressed === false;
 const frame = getFrame(ctx.sheet, 'any-name');
 ```
 
+## Counting allocations
+
+`countAllocations(fn, calls = 200)` returns how many heap objects `calls` consecutive calls of `fn` create: `0` for a path that allocates nothing, `calls` for one that allocates one object per call. Use it to test a hot path that is documented as zero-alloc.
+
+It is the separate `@flare-engine/testing/alloc` entry because it runs under Bun only: it reads JavaScriptCore's per-type object counts through `bun:jsc`. The package root does not import it, so the other helpers keep working in any runner. It is tested on Bun 1.3.11 and 1.4.5.
+
+```ts
+import { expect, test } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
+
+const out = new Float32Array(64);
+let frame = 0;
+const update = (): void => {
+  out[frame++ % out.length] = frame;
+};
+
+test('update allocates nothing', () => {
+  // Reach steady state first, so pools are full and the path is compiled.
+  for (let i = 0; i < 1000; i++) update();
+  expect(countAllocations(update)).toBe(0);
+});
+```
+
+How it counts: it forces a collection, reads the count of every object type, runs the window, and reads the counts again with no collection in between. An object a call created is still in the second reading even when nothing references it. The readings' own objects are subtracted type by type, and the shapes and compiled code the engine creates for itself are left out. It measures up to 20 windows, stopping at the first that reads 0, and returns the smallest count, so what the engine allocates for itself while it compiles the path is not reported.
+
+This is not a `heapUsed` delta. `process.memoryUsage().heapUsed` is the footprint of the heap's blocks: it moves when a collection runs, not when an object is created.
+
+Limits:
+
+- Keep the window short. Over a long one the garbage the calls leave can start a collection inside the window, and the count comes out too low.
+- An object that never leaves the function that created it may not be counted. The JIT removes such an allocation, so no object is created. Warm the path up before measuring, because that depends on the tier the code runs in.
+- An allocation that is not made in every window is not reported: a pool that grows once, a cache that fills. Measure in steady state.
+- Build the arguments outside `fn`. A closure or an object literal created inside `fn` can count as an allocation of the path.
+
 ## Bench harnesses
 
 `createBenchSession` is a test-runner primitive, not an app-side one. It replaces `Math.random` with a seeded RNG for the life of the session (until `end()` restores it), and its `whenDone` latch is a Promise for a test to `await` — not a synchronous flag a render loop can poll each frame. It is meant to wrap one deterministic scenario inside a test runner.

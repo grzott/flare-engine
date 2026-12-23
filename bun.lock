@@ -131,6 +131,9 @@
     "packages/audio": {
       "name": "@flare-engine/audio",
       "version": "0.5.1",
+      "devDependencies": {
+        "@flare-engine/testing": "^0.5.1",
+      },
       "peerDependencies": {
         "react-native-audio-api": ">=0.3.0",
       },
@@ -183,7 +186,10 @@
       "name": "@flare-engine/debug",
       "version": "0.5.1",
       "dependencies": {
-        "@flare-engine/core": "^0.4.19",
+        "@flare-engine/core": "^0.5.1",
+      },
+      "devDependencies": {
+        "@flare-engine/testing": "^0.5.1",
       },
     },
     "packages/deep-links": {
@@ -220,6 +226,9 @@
       "version": "0.5.1",
       "dependencies": {
         "@flare-engine/math": "^0.5.1",
+      },
+      "devDependencies": {
+        "@flare-engine/testing": "^0.5.1",
       },
     },
     "packages/ecs": {
@@ -353,6 +362,9 @@
         "@flare-engine/core": "^0.5.1",
         "@flare-engine/math": "^0.5.1",
       },
+      "devDependencies": {
+        "@flare-engine/testing": "^0.5.1",
+      },
     },
     "packages/pathfinding": {
       "name": "@flare-engine/pathfinding",
@@ -383,7 +395,10 @@
       "name": "@flare-engine/progression",
       "version": "0.5.1",
       "dependencies": {
-        "@flare-engine/math": "workspace:*",
+        "@flare-engine/math": "^0.5.1",
+      },
+      "devDependencies": {
+        "@flare-engine/testing": "^0.5.1",
       },
     },
     "packages/react": {

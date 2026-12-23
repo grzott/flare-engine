@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import type { PerfRecorderOpts } from '../src/index.js';
 import { emitPerfReport, PERF_BENCH_TAG } from '../src/perf-output.js';
 import { createPerfRecorder } from '../src/perf-recorder.js';
@@ -186,6 +187,28 @@ describe('createPerfRecorder — counter tracking', () => {
     const report = rec.flush();
     expect(report.frameCount).toBe(2);
     expect(report.counters.length).toBe(0);
+  });
+
+  test('recordFrame allocates nothing once its counters exist', () => {
+    const rec = createPerfRecorder({ label: 'test', ringSize: 10 });
+    // The caller reuses one counters object; a fresh literal per frame would be its own garbage.
+    const frame = { drawCalls: 0, particles: 0 };
+    const record = (): void => {
+      frame.drawCalls += 1;
+      frame.particles += 3;
+      rec.recordFrame(frame);
+    };
+    const recordBare = (): void => rec.recordFrame();
+    for (let i = 0; i < 200; i++) {
+      record();
+      recordBare();
+    }
+
+    expect(countAllocations(record)).toBe(0);
+    expect(countAllocations(recordBare)).toBe(0);
+    const report = rec.flush();
+    expect(report.frameCount).toBeGreaterThanOrEqual(800);
+    expect(report.counters.map((c) => c.name)).toEqual(['drawCalls', 'particles']);
   });
 });
 

@@ -1,7 +1,9 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: ['src/index.ts', 'src/alloc.ts'],
+  // A Bun built-in that `alloc` imports; there is nothing on disk to resolve.
+  deps: { neverBundle: ['bun:jsc'] },
   format: ['esm', 'cjs'],
   dts: true,
   clean: true,

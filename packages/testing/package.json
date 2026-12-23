@@ -27,6 +27,16 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       }
+    },
+    "./alloc": {
+      "import": {
+        "types": "./dist/alloc.d.mts",
+        "default": "./dist/alloc.mjs"
+      },
+      "require": {
+        "types": "./dist/alloc.d.ts",
+        "default": "./dist/alloc.js"
+      }
     }
   },
   "files": ["dist", "README.md", "LICENSE", "NOTICE"],

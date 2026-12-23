@@ -36,6 +36,9 @@
     "lint": "biome check src/",
     "typecheck": "tsc --noEmit"
   },
+  "devDependencies": {
+    "@flare-engine/testing": "^0.5.1"
+  },
   "peerDependencies": {
     "react-native-audio-api": ">=0.3.0"
   },

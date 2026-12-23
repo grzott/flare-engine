@@ -101,7 +101,7 @@ export const EXPECTED_SUITE_TITLES = [
  * the list in the same PR as that data. After it merges, capture one more node
  * window at the new `main` and open a data-only PR.
  */
-export const PENDING_FIRST_CAPTURE: readonly string[] = ['Dynamics'];
+export const PENDING_FIRST_CAPTURE: readonly string[] = [];
 
 export const EXPECTED_SCENARIOS: Readonly<Record<string, readonly string[]>> = {
   ECS: [

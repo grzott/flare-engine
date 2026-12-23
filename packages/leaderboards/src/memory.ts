@@ -54,8 +54,9 @@ function ranked(entries: readonly InternalEntry[]): ScoreEntry[] {
  *   entries so `getTopN` / `getPlayerRank` are meaningful without a backend.
  * - `submitScore` keeps the local player's BEST (max) score per board: the
  *   first submission inserts an entry; a later HIGHER score replaces both the
- *   score AND the meta; a lower-or-equal score is ignored. Each entry carries a
- *   monotonic insertion counter for stable tie-breaking.
+ *   score AND the meta; a lower-or-equal score is ignored, and so is a `NaN`
+ *   score. Each entry carries a monotonic insertion counter for stable
+ *   tie-breaking.
  * - `getTopN(id, n)` ranks the board DESCENDING by score, ties broken by
  *   insertion order (earlier submission ranks higher). Ranks are sequential
  *   1-based with no sharing. `n <= 0` and unknown boards return `[]`.
@@ -83,6 +84,8 @@ export function createMemoryLeaderboards(opts?: MemoryLeaderboardsOptions): Lead
 
   return {
     async submitScore(id, score, meta): Promise<void> {
+      // A stored NaN would never be replaced: every later `score > NaN` is false.
+      if (Number.isNaN(score)) return;
       let board = boards.get(id);
       if (board === undefined) {
         board = [];

@@ -53,7 +53,7 @@ await boards.getPlayerRank('daily'); // 2
 
 - Every `submitScore` records under one local identity (`playerId` default `'local'` / `displayName` default `'Player'`) — the interface carries no player id.
 - `seed` pre-populates competitor rows per board so queries are meaningful without a backend.
-- Best-score wins: a strictly higher submission replaces the local player's score and meta; a lower-or-equal one is ignored.
+- Best-score wins: a strictly higher submission replaces the local player's score and meta; a lower-or-equal one is ignored, and so is a `NaN` score.
 - Ranking is descending by score, ties broken by insertion order (earlier ranks higher), with sequential 1-based ranks. `getTopN` returns up to `n` rows (`n <= 0` or an unknown board → `[]`); `getPlayerRank` returns the local rank or `null` when the local player has no entry.
 - The board grows unbounded (no eviction) — it's for tests and local dev, not production storage.
 

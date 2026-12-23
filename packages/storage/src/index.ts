@@ -7,7 +7,7 @@ export type { MigrationStep } from './migration-chain.js';
 export { defineMigrationChain } from './migration-chain.js';
 export type { Migration } from './migrations.js';
 export { runMigrations } from './migrations.js';
-export type { MMKVLike } from './mmkv-adapter.js';
+export type { MMKVLike, MMKVLikeV4 } from './mmkv-adapter.js';
 export { createMmkvAdapter } from './mmkv-adapter.js';
 export type { Sanitizer } from './sanitize.js';
 export { san } from './sanitize.js';

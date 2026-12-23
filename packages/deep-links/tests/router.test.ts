@@ -15,6 +15,11 @@ describe('DeepLinkRouter', () => {
     expect(m?.params.id).toBe('42');
   });
 
+  test('a + in a path param stays a plus', () => {
+    const r = new DeepLinkRouter().register('/lang/:name', 'lang');
+    expect(r.match('myapp://lang/c++?q=a+b')?.params).toEqual({ name: 'c++', q: 'a b' });
+  });
+
   test('query params merged; path params win on conflict', () => {
     const r = new DeepLinkRouter().register('/shop/:id', 'shop');
     const m = r.match('/shop/sword?id=other&sort=price');

@@ -78,10 +78,11 @@ export function createMemoryAchievements(opts?: MemoryAchievementsOptions): Achi
       states.set(id, mergeAchievement(states.get(id) ?? defaultState(id), progress, now));
     },
     async getState(id: AchievementId): Promise<AchievementState> {
-      return states.get(id) ?? defaultState(id);
+      const state = states.get(id);
+      return state === undefined ? defaultState(id) : { ...state };
     },
     async getAll(): Promise<readonly AchievementState[]> {
-      return [...states.values()];
+      return Array.from(states.values(), (state) => ({ ...state }));
     },
   };
 }
@@ -149,11 +150,12 @@ export function createStorageAchievements(
     },
     async getState(id: AchievementId): Promise<AchievementState> {
       await hydrate();
-      return states.get(id) ?? defaultState(id);
+      const state = states.get(id);
+      return state === undefined ? defaultState(id) : { ...state };
     },
     async getAll(): Promise<readonly AchievementState[]> {
       await hydrate();
-      return [...states.values()];
+      return Array.from(states.values(), (state) => ({ ...state }));
     },
   };
 }

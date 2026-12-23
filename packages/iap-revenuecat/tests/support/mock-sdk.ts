@@ -6,19 +6,54 @@ import type { RevenueCatCustomerInfo, RevenueCatStoreProduct } from '../../src/i
 // `nonSubscriptionTransactions`) into the contract, so a `mockImplementationOnce` using any other
 // entitlement id, or any transaction at all, failed to typecheck.
 export const configureMock = mock(() => {});
+
+/**
+ * The `Platform` of the `react-native` mock; the provider reads nothing else from that module.
+ * Mutable so a test can pick the platform, and must put it back to android afterwards.
+ */
+export const platform = { OS: 'android' };
+
+/** What the fake store sells: one one-time product and one subscription. */
+export const storeProducts: readonly RevenueCatStoreProduct[] = [
+  {
+    identifier: 'x',
+    title: 'X Title',
+    description: 'X Desc',
+    priceString: '$0.99',
+    price: 0.99,
+    currencyCode: 'USD',
+    productCategory: 'NON_SUBSCRIPTION',
+    productType: 'CONSUMABLE',
+  },
+  {
+    identifier: 'sub',
+    title: 'Sub Title',
+    description: 'Sub Desc',
+    priceString: '$4.99',
+    price: 4.99,
+    currencyCode: 'USD',
+    productCategory: 'SUBSCRIPTION',
+    productType: 'AUTO_RENEWABLE_SUBSCRIPTION',
+  },
+];
+
+/**
+ * Lists the requested ids the way react-native-purchases does. Its `getProducts` defaults the
+ * type to SUBSCRIPTION, and the Android bridge then asks Play for that one product type:
+ * subscriptions for 'SUBSCRIPTION' or 'subs' in any case, one-time products for anything else.
+ * iOS ignores the type.
+ */
 export const getProductsMock = mock(
-  async (_ids: string[], _category?: string): Promise<RevenueCatStoreProduct[]> => [
-    {
-      identifier: 'x',
-      title: 'X Title',
-      description: 'X Desc',
-      priceString: '$0.99',
-      price: 0.99,
-      currencyCode: 'USD',
-      productCategory: 'NON_SUBSCRIPTION',
-      productType: 'CONSUMABLE',
-    },
-  ],
+  async (ids: string[], category?: string): Promise<RevenueCatStoreProduct[]> => {
+    const type = (category ?? 'SUBSCRIPTION').toLowerCase();
+    const wantsSubscriptions = type === 'subscription' || type === 'subs';
+    return storeProducts.filter(
+      (p) =>
+        ids.includes(p.identifier) &&
+        (platform.OS !== 'android' ||
+          (p.productCategory === 'SUBSCRIPTION') === wantsSubscriptions),
+    );
+  },
 );
 export const purchaseMock = mock(
   async (_product: unknown): Promise<{ customerInfo: RevenueCatCustomerInfo }> => ({
@@ -69,12 +104,6 @@ export const purchasesSdk = {
   addCustomerInfoUpdateListener: addListenerMock,
   removeCustomerInfoUpdateListener: removeListenerMock,
 };
-
-/**
- * The `Platform` of the `react-native` mock; the provider reads nothing else from that module.
- * Mutable so a test can pick the platform, and must put it back to android afterwards.
- */
-export const platform = { OS: 'android' };
 
 export function clearSdkMocks(): void {
   configureMock.mockClear();

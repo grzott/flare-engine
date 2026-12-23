@@ -75,6 +75,67 @@ describe('createFrameBudget', () => {
     expect(fired).toBe(1);
   });
 
+  test('a window of zero dt measures no time, so the watchdog does not fire and stays armed', () => {
+    let fired = 0;
+    const ringSize = 4;
+    const h = createFrameBudget({
+      limits: LIMITS,
+      ringSize,
+      fpsThreshold: 55,
+      onWatchdog: () => {
+        fired += 1;
+      },
+    });
+    // What a loop paused through timescale 0 hands its update listeners.
+    for (let i = 0; i < ringSize * 3; i++) h.recordFrame(0);
+    expect(h.getAvgFps()).toBe(0);
+    expect(fired).toBe(0);
+
+    // Still armed: real slow frames fire it.
+    for (let i = 0; i < ringSize; i++) h.recordFrame(1 / 30);
+    expect(h.getAvgFps()).toBeCloseTo(30, 3);
+    expect(fired).toBe(1);
+  });
+
+  test('pausing after uneven frames does not fire the watchdog at any point of the zero window', () => {
+    let fired = 0;
+    const ringSize = 8;
+    const h = createFrameBudget({
+      limits: LIMITS,
+      ringSize,
+      fpsThreshold: 55,
+      onWatchdog: () => {
+        fired += 1;
+      },
+    });
+    // Uneven but all faster than the threshold; values f32 cannot hold exactly.
+    for (let k = 0; k < ringSize * 5 + 3; k++) h.recordFrame(1 / 60 - (k % 7) * 1e-4);
+    expect(fired).toBe(0);
+
+    // The pause: zeros replace the window one frame at a time, across a wrap.
+    for (let k = 0; k < ringSize * 3; k++) h.recordFrame(0);
+    expect(fired).toBe(0);
+  });
+
+  test('a window holding a NaN dt does not fire the watchdog; it fires once real slow frames fill it', () => {
+    let fired = 0;
+    const ringSize = 4;
+    const h = createFrameBudget({
+      limits: LIMITS,
+      ringSize,
+      fpsThreshold: 55,
+      onWatchdog: () => {
+        fired += 1;
+      },
+    });
+    for (let i = 0; i < ringSize - 1; i++) h.recordFrame(1 / 60);
+    h.recordFrame(Number.NaN);
+    expect(fired).toBe(0);
+
+    for (let i = 0; i < ringSize * 2; i++) h.recordFrame(1 / 30);
+    expect(fired).toBe(1);
+  });
+
   test('watchdog does not fire when avg fps is above threshold', () => {
     let fired = 0;
     const ringSize = 4;

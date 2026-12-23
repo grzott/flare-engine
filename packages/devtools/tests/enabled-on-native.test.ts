@@ -10,12 +10,18 @@ import type { DevtoolsConfig, DevtoolsContextValue } from '../src/context.js';
 interface EffectSlot {
   deps: readonly unknown[] | undefined;
   cleanup: (() => void) | undefined;
+  run: () => void;
 }
 
 let slots: unknown[] = [];
 let cursor = 0;
 let pendingEffects: (() => void)[] = [];
 let currentCtx: DevtoolsContextValue | null = null;
+// How many times a component asked React to render again through a state setter.
+let renderRequests = 0;
+// The HUD or panel body renders after the provider; its hook slots start here so
+// that a repeated render of the body reads the slots of its previous render.
+const BODY_SLOTS = 100;
 
 function depsChanged(prev: readonly unknown[] | undefined, next: readonly unknown[] | undefined) {
   if (prev === undefined || next === undefined) return true;
@@ -31,7 +37,9 @@ mock.module('react', () => ({
     return [
       slots[i],
       (next: unknown) => {
-        slots[i] = next;
+        slots[i] =
+          typeof next === 'function' ? (next as (prev: unknown) => unknown)(slots[i]) : next;
+        renderRequests++;
       },
     ];
   },
@@ -52,12 +60,16 @@ mock.module('react', () => ({
     const i = cursor++;
     const prev = slots[i] as EffectSlot | undefined;
     if (prev && !depsChanged(prev.deps, deps)) return;
-    const slot: EffectSlot = { deps, cleanup: prev?.cleanup };
+    const slot: EffectSlot = {
+      deps,
+      cleanup: prev?.cleanup,
+      run: () => {
+        slot.cleanup?.();
+        slot.cleanup = effect() ?? undefined;
+      },
+    };
     slots[i] = slot;
-    pendingEffects.push(() => {
-      slot.cleanup?.();
-      slot.cleanup = effect() ?? undefined;
-    });
+    pendingEffects.push(slot.run);
   },
 }));
 
@@ -77,10 +89,45 @@ interface ComponentElement {
   type: () => unknown;
 }
 
+function flushEffects(): void {
+  for (const run of pendingEffects) run();
+  pendingEffects = [];
+}
+
+/** Renders a HUD or panel body in its own slot range and runs its effects. */
+function renderBody(body: ComponentElement): unknown {
+  cursor = BODY_SLOTS;
+  const output = body.type();
+  flushEffects();
+  return output;
+}
+
 /** Resolves `<DevtoolsHUD />` to its final output: `null`, or the host `View` element. */
 function renderHUD(): unknown {
   const outer = DevtoolsHUD() as unknown as ComponentElement | null;
-  return outer === null ? null : outer.type();
+  return outer === null ? null : renderBody(outer);
+}
+
+function effectSlots(): EffectSlot[] {
+  return Object.values(slots).filter(
+    (slot): slot is EffectSlot => typeof slot === 'object' && slot !== null && 'cleanup' in slot,
+  );
+}
+
+/** Runs the cleanup of every mounted effect, as React does when the tree unmounts. */
+function unmountAll(): void {
+  for (const slot of effectSlots()) slot.cleanup?.();
+  slots = [];
+}
+
+/** Cleans up and re-runs every mounted effect, as StrictMode does once after mount. */
+function rerunEffects(): void {
+  const mounted = effectSlots();
+  for (const slot of mounted) slot.cleanup?.();
+  for (const slot of mounted) {
+    slot.cleanup = undefined;
+    slot.run();
+  }
 }
 
 interface ProviderElement {
@@ -108,8 +155,7 @@ function renderProvider(
     restore: overrides.restore,
     config,
   }) as unknown as ProviderElement;
-  for (const run of pendingEffects) run();
-  pendingEffects = [];
+  flushEffects();
   currentCtx = element.props.value;
   return currentCtx;
 }
@@ -122,6 +168,7 @@ beforeEach(() => {
   slots = [];
   pendingEffects = [];
   currentCtx = null;
+  renderRequests = 0;
   loop = new GameLoop();
   platform.OS = 'ios';
 });
@@ -294,7 +341,7 @@ function textOf(element: HostElement): string {
 /** Resolves `<DevtoolsPanel />` on web to the elements of its body. */
 function renderPanel(): HostElement[] {
   const outer = DevtoolsPanel() as unknown as ComponentElement;
-  return collectElements(outer.type());
+  return collectElements(renderBody(outer));
 }
 
 function panelTexts(elements: HostElement[]): string[] {
@@ -317,7 +364,7 @@ describe('DevtoolsPanel', () => {
   test('web without a provider: throws the documented useDevtools error', () => {
     platform.OS = 'web';
     const outer = DevtoolsPanel() as unknown as ComponentElement;
-    expect(() => outer.type()).toThrow('useDevtools must be used inside a <DevtoolsProvider>');
+    expect(() => renderBody(outer)).toThrow('useDevtools must be used inside a <DevtoolsProvider>');
   });
 
   test('web: shows buffer depth, run state and the entity list', () => {
@@ -379,5 +426,323 @@ describe('DevtoolsPanel', () => {
       world.destroy(e1);
       world.destroy(e2);
     }
+  });
+});
+
+/** Steps the real loop, so a paused clock hands `onUpdate` a dt of 0 as it does in an app. */
+function stepLoop(times: number): void {
+  for (let i = 0; i < times; i++) loop.step(1 / 60);
+}
+
+describe('DevtoolsProvider while the loop is paused', () => {
+  test('captures nothing, so the rewind history survives a long pause', () => {
+    const restored: unknown[] = [];
+    const ctx = renderProvider(undefined, {
+      snapshot: countingSnapshot(),
+      restore: (s) => restored.push(s),
+    });
+
+    stepLoop(300);
+    expect(ctx.buffer.rewind(0)).toEqual({ frame: 300 });
+    expect(ctx.buffer.rewind(60)).toEqual({ frame: 240 });
+
+    ctx.scrubber.pause();
+    stepLoop(120);
+    expect(ctx.buffer.rewind(0)).toEqual({ frame: 300 });
+    expect(ctx.buffer.rewind(119)).toEqual({ frame: 181 });
+
+    expect(ctx.scrubber.rewind(60)).toEqual({ frame: 240 });
+    stepLoop(120);
+    // The same offset still points at the same frame after more paused frames.
+    expect(ctx.scrubber.rewind(60)).toEqual({ frame: 240 });
+    expect(restored).toEqual([{ frame: 240 }, { frame: 240 }]);
+
+    ctx.scrubber.resume();
+    stepLoop(1);
+    expect(ctx.buffer.rewind(0)).toEqual({ frame: 301 });
+  });
+
+  test('a pause the game made itself stops capture too', () => {
+    const ctx = renderProvider(undefined, { snapshot: countingSnapshot() });
+
+    stepLoop(2);
+    loop.clock.timescale = 0;
+    stepLoop(5);
+
+    expect(ctx.buffer.length).toBe(2);
+  });
+
+  test('paused updates do not count towards captureInterval', () => {
+    const ctx = renderProvider({ captureInterval: 2 }, { snapshot: countingSnapshot() });
+
+    stepLoop(1);
+    ctx.scrubber.pause();
+    stepLoop(3);
+    expect(ctx.buffer.length).toBe(0);
+
+    ctx.scrubber.resume();
+    stepLoop(1);
+    expect(ctx.buffer.length).toBe(1);
+  });
+});
+
+describe('DevtoolsProvider unmount', () => {
+  test('resumes a loop the scrubber paused, at its pre-pause speed', () => {
+    const ctx = renderProvider();
+    loop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+    expect(loop.clock.timescale).toBe(0);
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('resumes a loop that rewind() paused', () => {
+    const ctx = renderProvider();
+    tick(3);
+    ctx.scrubber.rewind(1);
+    expect(loop.clock.timescale).toBe(0);
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(1);
+  });
+
+  test('leaves a pause the game made itself', () => {
+    renderProvider();
+    loop.clock.timescale = 0;
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('leaves a running loop at its speed', () => {
+    const ctx = renderProvider();
+    ctx.scrubber.pause();
+    ctx.scrubber.resume();
+    loop.clock.timescale = 0.3;
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0.3);
+  });
+
+  test('a config change while paused keeps the loop paused', () => {
+    const ctx = renderProvider({ captureInterval: 1 });
+    ctx.scrubber.pause();
+
+    const next = renderProvider({ captureInterval: 2 });
+
+    expect(next.scrubber).toBe(ctx.scrubber);
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('leaves a game pause that follows a scrubber pause the game ended itself', () => {
+    const ctx = renderProvider();
+    ctx.scrubber.pause();
+    loop.clock.timescale = 1; // the game restarts the loop, not the scrubber
+    tick(1);
+    loop.clock.timescale = 0; // and later pauses on its own
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('the same holds on native with enabledOnNative false, where nothing is captured', () => {
+    const ctx = renderProvider({ enabledOnNative: false });
+    ctx.scrubber.pause();
+    loop.clock.timescale = 1;
+    tick(1);
+    loop.clock.timescale = 0;
+
+    unmountAll();
+
+    expect(ctx.buffer.length).toBe(0);
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('paused updates do not end the scrubber pause', () => {
+    const ctx = renderProvider();
+    loop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+    tick(30);
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('a ringSize change while paused keeps the loop paused and hands the pause to the new scrubber', () => {
+    const ctx = renderProvider({ ringSize: 120 });
+    loop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+
+    const next = renderProvider({ ringSize: 60 });
+
+    expect(next.scrubber).not.toBe(ctx.scrubber);
+    expect(loop.clock.timescale).toBe(0);
+    next.scrubber.resume();
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('unmount after a ringSize change while paused resumes at the pre-pause speed', () => {
+    const ctx = renderProvider({ ringSize: 120 });
+    loop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+    renderProvider({ ringSize: 60 });
+    tick(3);
+
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+
+  test('a ringSize change does not hand over a pause the game made', () => {
+    renderProvider({ ringSize: 120 });
+    loop.clock.timescale = 0;
+
+    renderProvider({ ringSize: 60 });
+    unmountAll();
+
+    expect(loop.clock.timescale).toBe(0);
+  });
+
+  test('a loop change while paused resumes the old loop and leaves the new one running', () => {
+    const ctx = renderProvider();
+    const oldLoop = loop;
+    oldLoop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+
+    loop = new GameLoop();
+    loop.clock.timescale = 0.25;
+    renderProvider();
+
+    expect(oldLoop.clock.timescale).toBe(0.5);
+    expect(loop.clock.timescale).toBe(0.25);
+
+    unmountAll();
+    expect(loop.clock.timescale).toBe(0.25);
+  });
+
+  test('stops capturing', () => {
+    const ctx = renderProvider();
+    tick(2);
+
+    unmountAll();
+    tick(3);
+
+    expect(ctx.buffer.length).toBe(2);
+  });
+
+  test('a StrictMode re-run of the mount effects leaves one capture listener and a working pause', () => {
+    const ctx = renderProvider();
+    renderHUD();
+    rerunEffects();
+
+    tick(15);
+    expect(ctx.buffer.length).toBe(15);
+    expect(renderRequests).toBe(1);
+
+    loop.clock.timescale = 0.5;
+    ctx.scrubber.pause();
+    rerunEffects();
+    // The re-run includes the cleanup that releases the scrubber's own pause.
+    expect(loop.clock.timescale).toBe(0.5);
+
+    ctx.scrubber.pause();
+    unmountAll();
+    expect(loop.clock.timescale).toBe(0.5);
+  });
+});
+
+describe('DevtoolsHUD and DevtoolsPanel refresh', () => {
+  test('web panel: asks for a render as the loop runs, and shows the new state when it gets one', () => {
+    platform.OS = 'web';
+    const e1 = world.spawn();
+    try {
+      renderProvider({ ringSize: 120 });
+      expect(panelTexts(renderPanel())).toContain('buffer 0/120');
+      expect(renderRequests).toBe(0);
+
+      tick(14);
+      expect(renderRequests).toBe(0);
+      tick(1);
+      expect(renderRequests).toBe(1);
+      tick(35);
+      expect(renderRequests).toBe(3);
+
+      const texts = panelTexts(renderPanel());
+      expect(texts).toContain('buffer 50/120');
+      expect(texts).toContain('entities (1)');
+    } finally {
+      world.destroy(e1);
+    }
+  });
+
+  test('web panel: each of Pause, Step and Resume asks for a render', () => {
+    platform.OS = 'web';
+    renderProvider();
+    const button = (label: string) => renderPanel().find((e) => e.props.label === label);
+
+    press(button('Pause'), 'Pause');
+    expect(renderRequests).toBe(1);
+    expect(loop.clock.timescale).toBe(0);
+
+    press(button('Step'), 'Step');
+    expect(renderRequests).toBe(2);
+
+    press(button('Resume'), 'Resume');
+    expect(renderRequests).toBe(3);
+    expect(loop.clock.timescale).toBe(1);
+  });
+
+  test('native HUD: asks for a render as the loop runs and after each button', () => {
+    const ctx = renderProvider();
+    const buttons = (): HostElement[] =>
+      collectElements(renderHUD()).filter((e) => typeof e.props.label === 'string');
+
+    tick(30);
+    expect(renderRequests).toBe(0);
+    expect(buttons().map((b) => b.props.label)).toEqual(['||', '>|', '>']);
+
+    tick(15);
+    expect(renderRequests).toBe(1);
+    expect(
+      collectElements(renderHUD())
+        .filter((e) => e.type === 'Text')
+        .map(textOf),
+    ).toContain('45/120');
+
+    press(buttons()[0], '||');
+    expect(renderRequests).toBe(2);
+    expect(loop.clock.timescale).toBe(0);
+    press(buttons()[1], '>|');
+    expect(renderRequests).toBe(3);
+    expect(ctx.scrubber.consumeStep()).toBe(true);
+    press(buttons()[2], '>');
+    expect(renderRequests).toBe(4);
+    expect(loop.clock.timescale).toBe(1);
+  });
+
+  test('the refresh listener is removed with the component', () => {
+    renderProvider();
+    renderHUD();
+
+    unmountAll();
+    tick(60);
+
+    expect(renderRequests).toBe(0);
+  });
+
+  test('native HUD with enabledOnNative false asks for no render', () => {
+    renderProvider({ enabledOnNative: false });
+    expect(renderHUD()).toBeNull();
+
+    tick(60);
+
+    expect(renderRequests).toBe(0);
   });
 });

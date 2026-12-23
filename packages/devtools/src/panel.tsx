@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useDevtools, useEntityInspector, useTimeScrub } from './hooks.js';
+import { useLoopRefresh } from './use-loop-refresh.js';
 
 /**
  * DevtoolsPanel — full web-side panel. Renders the entity tree, scrub
  * controls, and buffer depth. No-op on native (renders `null`).
+ *
+ * The display refreshes a few times per second while the loop runs, and after
+ * each button press. The Step button only raises the scrubber's step flag:
+ * the host advances the frame (see `TimeScrubber.consumeStep`).
  */
 export function DevtoolsPanel(): ReactNode {
   if (Platform.OS !== 'web') return null;
@@ -12,9 +17,14 @@ export function DevtoolsPanel(): ReactNode {
 }
 
 function PanelBody(): ReactNode {
-  const { buffer } = useDevtools();
+  const { buffer, loop } = useDevtools();
   const { entities, selected, select } = useEntityInspector();
   const scrub = useTimeScrub();
+  const refresh = useLoopRefresh(loop, true);
+  const thenRefresh = (action: () => void) => (): void => {
+    action();
+    refresh();
+  };
 
   return (
     <View
@@ -37,9 +47,9 @@ function PanelBody(): ReactNode {
         {scrub.scrubbing ? ' (scrub)' : ''}
       </Text>
       <View style={{ flexDirection: 'row', marginTop: 4 }}>
-        <DevButton label="Pause" onPress={scrub.pause} />
-        <DevButton label="Step" onPress={scrub.step} />
-        <DevButton label="Resume" onPress={scrub.resume} />
+        <DevButton label="Pause" onPress={thenRefresh(scrub.pause)} />
+        <DevButton label="Step" onPress={thenRefresh(scrub.step)} />
+        <DevButton label="Resume" onPress={thenRefresh(scrub.resume)} />
       </View>
       <View style={{ marginTop: 8 }}>
         <Text style={{ color: '#fff' }}>entities ({entities.length})</Text>

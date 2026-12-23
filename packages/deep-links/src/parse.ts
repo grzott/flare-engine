@@ -72,7 +72,7 @@ export function parseUrl(url: string): ParsedUrl | null {
   const segments = path
     .split('/')
     .filter((s) => s.length > 0)
-    .map(safeDecode);
+    .map((s) => safeDecode(s, false));
   // Null-prototype: query keys come straight from the URL, so an object literal
   // would answer `params.constructor` / `params.toString` with an inherited
   // value for a link that never carried that key.
@@ -83,18 +83,19 @@ export function parseUrl(url: string): ParsedUrl | null {
       const eq = pair.indexOf('=');
       const rawKey = eq === -1 ? pair : pair.slice(0, eq);
       const rawVal = eq === -1 ? '' : pair.slice(eq + 1);
-      const key = safeDecode(rawKey);
+      const key = safeDecode(rawKey, true);
       if (key.length === 0) continue;
-      query[key] = safeDecode(rawVal);
+      query[key] = safeDecode(rawVal, true);
     }
   }
 
   return { scheme, host, segments, query };
 }
 
-function safeDecode(s: string): string {
+// `+` means a space only in a query; in a path it is a literal plus.
+function safeDecode(s: string, plusIsSpace: boolean): string {
   try {
-    return decodeURIComponent(s.replace(/\+/g, '%20'));
+    return decodeURIComponent(plusIsSpace ? s.replace(/\+/g, '%20') : s);
   } catch {
     return s;
   }

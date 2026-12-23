@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { ParseResult, Schema } from '../src/schema.js';
 import { s } from '../src/schema.js';
 
 describe('schema primitives', () => {
@@ -104,5 +105,110 @@ describe('schema optional/array/object/union', () => {
     const r = nested.safeParse({ inner: { count: 'x' } });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toContain('inner.count');
+  });
+});
+
+describe('a hand-written Schema inside the combinators', () => {
+  const check = (input: unknown): ParseResult<number> =>
+    typeof input === 'number' && Number.isInteger(input) && input > 0
+      ? { ok: true, value: input }
+      : { ok: false, error: 'expected a positive integer' };
+  const positiveInt: Schema<number> = {
+    parse(input) {
+      const r = check(input);
+      if (!r.ok) throw new Error(r.error);
+      return r.value;
+    },
+    safeParse: check,
+  };
+
+  test('object uses it and reports its error under the field path', () => {
+    const schema = s.object({ level: positiveInt });
+    expect(schema.parse({ level: 3 })).toEqual({ level: 3 });
+    expect(schema.safeParse({ level: -1 })).toEqual({
+      ok: false,
+      error: 'level: expected a positive integer',
+    });
+    expect(() => schema.parse({ level: 0.5 })).toThrow(
+      'schema: level: expected a positive integer',
+    );
+  });
+
+  test('array uses it and reports the failing index', () => {
+    const schema = s.array(positiveInt);
+    expect(schema.parse([1, 2])).toEqual([1, 2]);
+    expect(schema.safeParse([1, 0])).toEqual({
+      ok: false,
+      error: '[1]: expected a positive integer',
+    });
+  });
+
+  test('optional uses it for a present value', () => {
+    const schema = s.optional(positiveInt);
+    expect(schema.parse(undefined)).toBeUndefined();
+    expect(schema.parse(7)).toBe(7);
+    expect(schema.safeParse(-7)).toEqual({ ok: false, error: 'expected a positive integer' });
+  });
+
+  test('union tries it as a variant', () => {
+    const schema = s.union(s.string(), positiveInt);
+    expect(schema.parse('x')).toBe('x');
+    expect(schema.parse(2)).toBe(2);
+    expect(schema.safeParse(-2)).toEqual({ ok: false, error: 'no union variant matched' });
+  });
+
+  test('a nested hand-written schema keeps the outer path', () => {
+    const schema = s.object({ party: s.array(s.object({ level: positiveInt })) });
+    expect(schema.safeParse({ party: [{ level: 1 }, { level: 0 }] })).toEqual({
+      ok: false,
+      error: 'party[1].level: expected a positive integer',
+    });
+  });
+
+  describe('made by spreading a schema of s and replacing safeParse', () => {
+    const base = s.number();
+    const positive: Schema<number> = {
+      ...base,
+      safeParse(input) {
+        const r = base.safeParse(input);
+        if (!r.ok) return r;
+        return r.value > 0 ? r : { ok: false, error: 'expected a positive number' };
+      },
+    };
+
+    test('the copy carries nothing but parse and safeParse', () => {
+      expect(Object.keys(base).sort()).toEqual(['parse', 'safeParse']);
+      expect(positive.safeParse(-1)).toEqual({ ok: false, error: 'expected a positive number' });
+    });
+
+    test('object runs the replaced safeParse, not the check of the schema it was spread from', () => {
+      const schema = s.object({ level: positive });
+      expect(schema.parse({ level: 2 })).toEqual({ level: 2 });
+      expect(schema.safeParse({ level: -1 })).toEqual({
+        ok: false,
+        error: 'level: expected a positive number',
+      });
+      expect(schema.safeParse({ level: 'x' })).toEqual({
+        ok: false,
+        error: 'level: expected number, got string',
+      });
+    });
+
+    test('array, optional and union run it too', () => {
+      expect(s.array(positive).safeParse([1, -1])).toEqual({
+        ok: false,
+        error: '[1]: expected a positive number',
+      });
+      expect(s.optional(positive).safeParse(-1)).toEqual({
+        ok: false,
+        error: 'expected a positive number',
+      });
+      expect(s.optional(positive).parse(undefined)).toBeUndefined();
+      expect(s.union(s.string(), positive).safeParse(-1)).toEqual({
+        ok: false,
+        error: 'no union variant matched',
+      });
+      expect(s.union(s.string(), positive).parse(3)).toBe(3);
+    });
   });
 });

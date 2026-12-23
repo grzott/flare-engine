@@ -7,9 +7,9 @@
 export type SnapshotSource<T> = () => T;
 
 /**
- * Pre-allocated snapshot ring buffer. Slots are allocated once at
- * construction and the `write` cursor walks in place — zero per-frame
- * allocation. `rewind(framesAgo)` returns the snapshot that was `framesAgo`
+ * Snapshot ring buffer. Its slots are allocated once at construction and each
+ * capture stores what `source` returns, by reference, so `source` must return
+ * a new value each time. `rewind(framesAgo)` returns the snapshot that was `framesAgo`
  * captures back (0 = latest), or `null` if the requested offset exceeds the
  * number of snapshots currently held.
  */

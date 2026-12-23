@@ -50,6 +50,7 @@ await achievements.getState('first_blood');    // { unlocked: true, progress: 1,
 - **`unlock(id)` fully unlocks** (target progress `1`).
 - **Latches:** reaching progress `1` sets `unlocked: true` and stamps `unlockedAt` once (via the injected `now`, default `Date.now`). Re-unlocking is a no-op — the original `unlockedAt` is kept.
 - **Untracked ids** report `{ unlocked: false, progress: 0 }`.
+- **Copies out:** `getState` and `getAll` return copies, so changing a returned state does not change the provider's.
 
 `AchievementsStore` is a structural `{ get(key): Promise<string | null>; set(key, value): Promise<void> }` — the `get`/`set` subset of `@flare-engine/storage`'s `StorageAdapter`, so the storage provider adds no dependency and works with any async KV (AsyncStorage, an MMKV wrapper, a `localStorage` shim, …). It hydrates lazily from `store.get(key)` (default key `'flare.achievements'`), persists after every mutation, and serializes writes so concurrent unlocks can't lose an update.
 

@@ -30,6 +30,11 @@ export type PerfReport = {
 
 export type PerfRecorderHandle = {
   beginSection(name: string): void;
+  /**
+   * Records the time since the matching `beginSection`. Without one it records
+   * nothing: a name never begun, a second `endSection` in a row, or an
+   * `endSection` whose `beginSection` came before a `reset()`.
+   */
   endSection(name: string): void;
   recordFrame(counters?: Record<string, number>): void;
   flush(): PerfReport;
@@ -43,6 +48,7 @@ type SectionState = {
   head: number;
   filled: number;
   startT: number;
+  open: boolean;
 };
 
 type CounterState = {
@@ -91,6 +97,7 @@ export function createPerfRecorder(opts: PerfRecorderOpts = {}): PerfRecorderHan
         head: 0,
         filled: 0,
         startT: 0,
+        open: false,
       };
       sections.set(name, s);
     }
@@ -109,11 +116,13 @@ export function createPerfRecorder(opts: PerfRecorderOpts = {}): PerfRecorderHan
   function beginSection(name: string): void {
     const s = getOrCreateSection(name);
     s.startT = nowMs();
+    s.open = true;
   }
 
   function endSection(name: string): void {
     const s = sections.get(name);
-    if (s === undefined) return;
+    if (s === undefined || !s.open) return;
+    s.open = false;
     const elapsed = nowMs() - s.startT;
     s.ring[s.head] = elapsed;
     s.head = (s.head + 1) % s.ringSize;
@@ -204,6 +213,7 @@ export function createPerfRecorder(opts: PerfRecorderOpts = {}): PerfRecorderHan
       s.head = 0;
       s.filled = 0;
       s.startT = 0;
+      s.open = false;
     }
     for (const c of counters.values()) {
       c.count = 0;

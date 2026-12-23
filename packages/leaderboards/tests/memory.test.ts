@@ -118,6 +118,31 @@ describe('createMemoryLeaderboards', () => {
     expect(top[0]?.displayName).toBe('Me');
   });
 
+  test('a NaN score is ignored, so a later real score is recorded', async () => {
+    const lb = seeded([{ playerId: 'a', displayName: 'A', score: 10 }]);
+
+    await lb.submitScore(BOARD, Number.NaN, { run: 'broken' });
+    expect(await lb.getPlayerRank(BOARD)).toBeNull();
+    expect((await lb.getTopN(BOARD, 10)).map((e) => e.score)).toEqual([10]);
+
+    await lb.submitScore(BOARD, 500, { run: 'real' });
+    await lb.submitScore(BOARD, Number.NaN);
+    const top = await lb.getTopN(BOARD, 10);
+    expect(top.map((e) => [e.playerId, e.score, e.rank])).toEqual([
+      ['local', 500, 1],
+      ['a', 10, 2],
+    ]);
+    expect(top[0]?.meta).toEqual({ run: 'real' });
+  });
+
+  test('a NaN score on a board nobody submitted to leaves it empty', async () => {
+    const lb = createMemoryLeaderboards();
+    await lb.submitScore('fresh', Number.NaN);
+
+    expect(await lb.getTopN('fresh', 10)).toEqual([]);
+    expect(await lb.getPlayerRank('fresh')).toBeNull();
+  });
+
   test('getTopN is empty for a board nobody submitted to', async () => {
     const lb = createMemoryLeaderboards();
 

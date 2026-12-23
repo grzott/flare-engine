@@ -72,6 +72,16 @@ describe('createMemoryAnalytics', () => {
     expect(events.map((e) => e.timestamp)).toEqual([2, 3]);
   });
 
+  test('a NaN capacity falls back to the default 256', async () => {
+    const mem = createMemoryAnalytics({ capacity: Number.NaN, now: counterNow() });
+    for (let i = 0; i < 300; i++) await mem.track('e');
+
+    const events = mem.getEvents();
+    expect(events).toHaveLength(256);
+    expect(events[0]?.timestamp).toBe(45);
+    expect(events[255]?.timestamp).toBe(300);
+  });
+
   test('capacity smaller than 1 is clamped to 1', async () => {
     const mem = createMemoryAnalytics({ capacity: 0, now: counterNow() });
     await mem.track('a');

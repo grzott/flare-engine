@@ -3,9 +3,13 @@ export interface RevenueCatConfig {
   apiKeyAndroid: string;
   appUserId?: string;
   /** Passed verbatim as the react-native-purchases getProducts category/type argument
-   *  (e.g. 'subs'/'inapp' or your SDK's PRODUCT_CATEGORY constant). Undefined → SDK default. */
+   *  (e.g. 'subs'/'inapp' or your SDK's PRODUCT_CATEGORY constant), which only Android reads.
+   *  Undefined: on Android, products are looked up as 'SUBSCRIPTION' and then as
+   *  'NON_SUBSCRIPTION', so a catalog can hold both; elsewhere the SDK default applies. */
   productCategory?: string;
-  /** Observe errors that getProducts/restore otherwise swallow into []. */
+  /** Observe errors that getProducts/restore otherwise swallow into []. On Android with no
+   *  `productCategory`, getProducts also reports a failed one-time lookup here and still returns
+   *  the subscriptions it found. */
   onError?: (err: unknown) => void;
 }
 

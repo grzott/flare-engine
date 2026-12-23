@@ -32,3 +32,19 @@ test('import failure is logged once, degrades to noop, and is not retried', asyn
     log.mockRestore();
   }
 });
+
+test('reports started together log the import failure once', async () => {
+  const log = spyOn(console, 'error').mockImplementation(() => {});
+
+  try {
+    const t = createSentryTransport({ dsn: 'https://key@sentry.io/43' });
+    const reports = [1, 2, 3].map((n) => t.report(createCrashPayload(new Error(`boot ${n}`))));
+
+    await expect(Promise.all(reports)).resolves.toEqual([undefined, undefined, undefined]);
+    expect(log.mock.calls).toEqual([
+      ['[@flare-engine/errors] Failed to load @sentry/react-native — degrading to noop'],
+    ]);
+  } finally {
+    log.mockRestore();
+  }
+});

@@ -207,9 +207,46 @@ describe('createMemoryAchievements', () => {
       { id: 'b', unlocked: false, progress: 0.3 },
     ]);
   });
+
+  test('mutating a state from getState or getAll leaves the provider unchanged', async () => {
+    const a = createMemoryAchievements();
+    await a.unlock('x', 0.2);
+
+    const one = await a.getState('x');
+    one.unlocked = true;
+    one.progress = 1;
+    for (const state of await a.getAll()) {
+      state.unlocked = true;
+      state.progress = 1;
+    }
+
+    expect(await a.getState('x')).toEqual({ id: 'x', unlocked: false, progress: 0.2 });
+    expect(await a.getAll()).toEqual([{ id: 'x', unlocked: false, progress: 0.2 }]);
+  });
 });
 
 describe('createStorageAchievements', () => {
+  test('mutating a state from getState or getAll is not persisted by a later unlock', async () => {
+    const store = makeStore();
+    const a = createStorageAchievements(store, { now: () => 1000 });
+    await a.unlock('x', 0.2);
+
+    const one = await a.getState('x');
+    one.unlocked = true;
+    one.progress = 1;
+    for (const state of await a.getAll()) {
+      state.unlocked = true;
+      state.progress = 1;
+    }
+    await a.unlock('y');
+
+    expect(await a.getState('x')).toEqual({ id: 'x', unlocked: false, progress: 0.2 });
+    expect(JSON.parse(store.map.get('flare.achievements') ?? '[]')).toEqual([
+      { id: 'x', unlocked: false, progress: 0.2 },
+      { id: 'y', unlocked: true, progress: 1, unlockedAt: 1000 },
+    ]);
+  });
+
   test('round-trips through the store and rehydrates in a new provider', async () => {
     const store = makeStore();
 

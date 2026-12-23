@@ -105,6 +105,218 @@ describe('DeepLinkManager', () => {
   });
 });
 
+describe('DeepLinkManager.start() while the initial URL is still being read', () => {
+  // A Linking fake whose getInitialURL settles only when the test says so, as the native call
+  // does a few milliseconds after start().
+  function makeSlowLinking() {
+    const reads: Array<{ resolve: (url: string | null) => void; reject: (err: Error) => void }> =
+      [];
+    const handlers = new Set<(e: { url: string }) => void>();
+    const linking = {
+      getInitialURL() {
+        return new Promise<string | null>((resolve, reject) => {
+          reads.push({ resolve, reject });
+        });
+      },
+      addEventListener(_type: 'url', handler: (e: { url: string }) => void) {
+        handlers.add(handler);
+        return { remove: () => handlers.delete(handler) };
+      },
+    };
+    const emit = (url: string): void => {
+      for (const h of [...handlers]) h({ url });
+    };
+    return { linking, reads, emit };
+  }
+
+  function makeManager(source: ConstructorParameters<typeof DeepLinkManager>[0]['source']) {
+    const router = new DeepLinkRouter().register('/zone/:id', 'play');
+    const mgr = new DeepLinkManager({ router, source });
+    const matched: string[] = [];
+    mgr.onMatch.add((m) => matched.push(m.url));
+    return { mgr, matched };
+  }
+
+  test('stop() before the read settles drops the initial URL', async () => {
+    const { linking, reads } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const started = mgr.start();
+    mgr.stop();
+    for (const read of reads) read.resolve('flare://zone/1');
+    await started;
+    expect(matched).toEqual([]);
+    expect(mgr.current).toBeNull();
+  });
+
+  test('start(), stop(), start() handles the initial URL once', async () => {
+    const { linking, reads } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const first = mgr.start();
+    mgr.stop();
+    const second = mgr.start();
+    for (const read of reads) read.resolve('flare://zone/1');
+    await Promise.all([first, second]);
+    expect(matched).toEqual(['flare://zone/1']);
+    expect(mgr.current?.params.id).toBe('1');
+  });
+
+  test('start(), stop(), start() handles the location of a web source once', async () => {
+    const win = {
+      location: { href: 'https://example.com/zone/1' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const { mgr, matched } = makeManager(createWebSource(win));
+    const first = mgr.start();
+    mgr.stop();
+    const second = mgr.start();
+    await Promise.all([first, second]);
+    expect(matched).toEqual(['https://example.com/zone/1']);
+  });
+
+  test('start(), stop(), start() still delivers the one-shot initial URL of a memory source', async () => {
+    const { mgr, matched } = makeManager(createMemorySource('/zone/1'));
+    const first = mgr.start();
+    mgr.stop();
+    const second = mgr.start();
+    await Promise.all([first, second]);
+    expect(matched).toEqual(['/zone/1']);
+  });
+
+  test('a link that arrives during the read wins over the initial URL', async () => {
+    const { linking, reads, emit } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const started = mgr.start();
+    emit('flare://zone/2');
+    for (const read of reads) read.resolve('flare://zone/1');
+    await started;
+    expect(matched).toEqual(['flare://zone/2']);
+    expect(mgr.current?.params.id).toBe('2');
+  });
+
+  test('a link the router does not match during the read leaves the initial URL to be handled', async () => {
+    const { linking, reads, emit } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const unmatched: string[] = [];
+    mgr.onUnmatched.add((u) => unmatched.push(u));
+    const started = mgr.start();
+    emit('flare://not-a-route');
+    for (const read of reads) read.resolve('flare://zone/1');
+    await started;
+    expect(unmatched).toEqual(['flare://not-a-route']);
+    expect(matched).toEqual(['flare://zone/1']);
+    expect(mgr.current?.params.id).toBe('1');
+  });
+
+  test('a handle() call during the read does not drop the initial URL', async () => {
+    const { linking, reads } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const started = mgr.start();
+    mgr.handle('flare://zone/2');
+    for (const read of reads) read.resolve('flare://zone/1');
+    await started;
+    expect(matched).toEqual(['flare://zone/2', 'flare://zone/1']);
+    expect(mgr.current?.params.id).toBe('1');
+  });
+
+  test('a rejected read rejects start() and keeps the subscription', async () => {
+    const { linking, reads, emit } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const started = mgr.start();
+    for (const read of reads) read.reject(new Error('no initial url'));
+    await expect(started).rejects.toThrow('no initial url');
+    emit('flare://zone/3');
+    expect(matched).toEqual(['flare://zone/3']);
+  });
+
+  test('a start() after the read has settled reads the initial URL again', async () => {
+    const { linking, reads } = makeSlowLinking();
+    const { mgr, matched } = makeManager(createNativeSource(linking));
+    const first = mgr.start();
+    reads[0]?.resolve('flare://zone/1');
+    await first;
+    mgr.stop();
+    const second = mgr.start();
+    expect(reads).toHaveLength(2);
+    reads[1]?.resolve('flare://zone/1');
+    await second;
+    expect(matched).toEqual(['flare://zone/1', 'flare://zone/1']);
+  });
+});
+
+describe('DeepLinkManager stopped while its source is delivering a URL', () => {
+  // Two managers on one source; the first one's onMatch stops the second, or restarts it.
+  function makePair(source: ConstructorParameters<typeof DeepLinkManager>[0]['source']) {
+    const router = new DeepLinkRouter().register('/zone/:id', 'play');
+    const first = new DeepLinkManager({ router, source });
+    const second = new DeepLinkManager({ router, source });
+    const log: string[] = [];
+    second.onMatch.add((m) => log.push(`second:${m.url}`));
+    return { first, second, log };
+  }
+
+  const win = (): WebWindowLike & { pop(): void } => {
+    const popstate = new Set<() => void>();
+    return {
+      location: { href: 'https://example.com/' },
+      addEventListener: (_type, listener) => {
+        popstate.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        popstate.delete(listener);
+      },
+      pop() {
+        for (const fn of [...popstate]) fn();
+      },
+    };
+  };
+
+  test('memory source: a manager stopped by an earlier handler of the same push stays silent', async () => {
+    const src = createMemorySource();
+    const { first, second, log } = makePair(src);
+    first.onMatch.add(() => second.stop());
+    await first.start();
+    await second.start();
+    src.push('/zone/1');
+    expect(log).toEqual([]);
+    expect(second.current).toBeNull();
+  });
+
+  test('web source: a manager stopped by an earlier handler of the same notify or popstate stays silent', async () => {
+    const w = win();
+    const src = createWebSource(w);
+    const { first, second, log } = makePair(src);
+    first.onMatch.add(() => second.stop());
+    await first.start();
+    await second.start();
+    src.notify('https://example.com/zone/1');
+    expect(log).toEqual([]);
+    await second.start();
+    w.location.href = 'https://example.com/zone/2';
+    w.pop();
+    expect(log).toEqual([]);
+    expect(second.current).toBeNull();
+  });
+
+  test('a manager restarted by an earlier handler of the same push does not get that push', async () => {
+    const src = createMemorySource();
+    const { first, second, log } = makePair(src);
+    let restarts = 0;
+    first.onMatch.add(() => {
+      if (restarts++ > 0) return;
+      second.stop();
+      void second.start();
+    });
+    await first.start();
+    await second.start();
+    src.push('/zone/1');
+    await Promise.resolve();
+    expect(log).toEqual([]);
+    src.push('/zone/2');
+    expect(log).toEqual(['second:/zone/2']);
+  });
+});
+
 describe('createWebSource', () => {
   test('accepts a window typed as the exported WebWindowLike', () => {
     const popstate = new Set<() => void>();
@@ -219,6 +431,44 @@ describe('createWebSource', () => {
     win.location.href = '/y';
     firePopstate();
     expect(seen).toEqual(['early:/x', 'early:/y', 'late:/y']);
+  });
+});
+
+describe('createMemorySource', () => {
+  test('a subscribe during push does not receive that push', () => {
+    const src = createMemorySource();
+    const seen: string[] = [];
+    let addedLate = false;
+    src.subscribe((u) => {
+      seen.push(`early:${u}`);
+      if (!addedLate) {
+        addedLate = true;
+        src.subscribe((u2) => seen.push(`late:${u2}`));
+      }
+    });
+
+    src.push('/x');
+    expect(seen).toEqual(['early:/x']);
+
+    src.push('/y');
+    expect(seen).toEqual(['early:/x', 'early:/y', 'late:/y']);
+  });
+
+  test('a manager restarted inside onMatch is not called again for the same push', async () => {
+    const router = new DeepLinkRouter().register('/a', 'a');
+    const src = createMemorySource();
+    const mgr = new DeepLinkManager({ router, source: src });
+    let hits = 0;
+    mgr.onMatch.add(() => {
+      hits++;
+      if (hits < 10) {
+        mgr.stop();
+        void mgr.start();
+      }
+    });
+    await mgr.start();
+    src.push('/a');
+    expect(hits).toBe(1);
   });
 });
 

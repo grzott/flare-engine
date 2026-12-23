@@ -15,9 +15,35 @@ export interface CrashPayload {
   context: Record<string, unknown>;
 }
 
+// Each conversion can throw on its own: JSON.stringify on a cycle or a throwing
+// `toJSON`, String() on a null-prototype object or a throwing `toString`, and
+// Object.prototype.toString on a throwing `Symbol.toStringTag` getter.
+function describeNonError(value: unknown): string {
+  try {
+    // Returns undefined, despite its type, for undefined, a function or a symbol.
+    const json: string | undefined = JSON.stringify(value);
+    if (json !== undefined) return json;
+  } catch {
+    // Fall through to String().
+  }
+  try {
+    return String(value);
+  } catch {
+    // Fall through to the object tag.
+  }
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return '[unserializable thrown value]';
+  }
+}
+
 /**
  * Capture an unknown thrown value as a serializable crash payload. Handles
- * `Error` instances, string throws, and arbitrary values.
+ * `Error` instances, string throws, and arbitrary values. A value that is
+ * neither gets the name `NonError` and, as its message, its JSON, else its
+ * `String()` form, else its `[object …]` tag, else a fixed text, so a value
+ * that cannot be converted still yields a payload.
  */
 export function createCrashPayload(
   error: unknown,
@@ -35,15 +61,13 @@ export function createCrashPayload(
   if (typeof error === 'string') {
     return { message: error, name: 'Error', stack: null, timestamp: Date.now(), context };
   }
-  let message: string;
-  try {
-    // Returns undefined, despite its type, for undefined, a function or a symbol.
-    const json: string | undefined = JSON.stringify(error);
-    message = json ?? String(error);
-  } catch {
-    message = String(error);
-  }
-  return { message, name: 'NonError', stack: null, timestamp: Date.now(), context };
+  return {
+    message: describeNonError(error),
+    name: 'NonError',
+    stack: null,
+    timestamp: Date.now(),
+    context,
+  };
 }
 
 /**

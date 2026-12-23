@@ -49,7 +49,11 @@ export interface Storage<T, H = unknown> {
   delete(key: string): Promise<void>;
 
   /**
-   * Save data into a named slot. Schema-validated before write. The optional
+   * Save data into a named slot. Schema-validated before write, as given and
+   * again as it reads back from JSON: data the schema accepts but JSON changes
+   * into something it rejects (an `undefined` array element is stored as
+   * `null`, a top-level `undefined` is dropped) rejects before anything is
+   * written, since `loadSlot` could not read it. The optional
    * `header` is stored in the envelope beside `data` for `listSlotHeaders`; it
    * must be JSON-serialisable, and one that is not (a BigInt, a cycle) rejects
    * before anything is written. Saving without a header drops the slot's
@@ -78,7 +82,15 @@ export interface Storage<T, H = unknown> {
 
   /** Serialize every stored key/value (including version + slots) to JSON. */
   exportJSON(): Promise<string>;
-  /** Clear storage and restore from a previously exported JSON payload. */
+  /**
+   * Replace the stored keys with those of a previously exported JSON payload.
+   * A payload that is not valid changes nothing. The entries are written
+   * first and the stored keys the payload does not have are deleted after, so
+   * a write that fails part-way rejects with nothing deleted: the keys written
+   * so far hold the imported values and every other key holds what it held.
+   * It is not atomic, and until the deletes run the adapter holds the old
+   * keys and the imported ones together.
+   */
   importJSON(json: string): Promise<void>;
 }
 
@@ -110,6 +122,15 @@ export function createStorage<T, H = unknown>(options: StorageOptions<T, H>): St
     }
   }
 
+  // What loadSlot will read is the JSON, not the value saveSlot was given.
+  function assertLoadsBack(name: string, json: string): void {
+    const stored: unknown = JSON.parse(json);
+    const refusal = `[@flare-engine/storage] slot "${name}" would not load back once written as JSON`;
+    if (!isVersionedEnvelope(stored)) throw new Error(`${refusal}: the data is dropped`);
+    const result = schema.safeParse(stored.data);
+    if (!result.ok) throw new Error(`${refusal}: ${result.error}`);
+  }
+
   return {
     get(key) {
       return adapter.get(key);
@@ -128,6 +149,7 @@ export function createStorage<T, H = unknown>(options: StorageOptions<T, H>): St
       const envelope: SlotEnvelope =
         header === undefined ? { version, data } : { version, data, header };
       const json = JSON.stringify(envelope);
+      assertLoadsBack(name, json);
       await adapter.set(SLOT_PREFIX + name, json);
     },
 
@@ -199,9 +221,16 @@ export function createStorage<T, H = unknown>(options: StorageOptions<T, H>): St
         if (typeof v !== 'string')
           throw new Error(`[@flare-engine/storage] import entry "${k}" is not a string`);
       }
-      await adapter.clear();
+      // Written before anything is deleted: a write that fails leaves the old keys in place.
+      const imported = new Set<string>();
       for (const [k, v] of Object.entries(entries)) {
         await adapter.set(k, v as string);
+        imported.add(k);
+      }
+      const stored = await adapter.keys();
+      for (let i = 0; i < stored.length; i++) {
+        const k = stored[i]!;
+        if (!imported.has(k)) await adapter.delete(k);
       }
     },
   };

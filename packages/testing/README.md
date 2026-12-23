@@ -11,20 +11,31 @@ bun add -d @flare-engine/testing
 ## Usage
 
 ```ts
-import { createTestWorld, MockInputManager, serializeScene } from '@flare-engine/testing';
+import { createTestWorld, serializeScene, snapshotsEqual } from '@flare-engine/testing';
 import { Position, Velocity } from '@flare-engine/ecs';
 
-const { world, step, stepFrames } = createTestWorld({ fixedDt: 1 / 60 });
+const { world, loop, stepFrames } = createTestWorld({ fixedDt: 1 / 60 });
 const e = world.spawn();
 world.add(e, Position, { x: 0, y: 0 });
-world.add(e, Velocity, { x: 1, y: 0 });
+world.add(e, Velocity, { x: 60, y: 0 });
 
+// The loop runs only what is added to it: here, one movement step per frame.
+loop.onUpdate.add((dt) => {
+  const pos = world.get(e, Position);
+  const vel = world.get(e, Velocity);
+  if (pos && vel) pos.x += vel.x * dt;
+});
+
+const before = serializeScene(world, [Position]);
 stepFrames(60, 1 / 60);
+const after = serializeScene(world, [Position]);
 
-const snap = serializeScene(world, [Position]);
 // components values are typed unknown; cast to the component shape to read fields
-const posX = (snap.entities[0]?.components['Position'] as { x: number } | undefined)?.x;
-const passed: boolean = posX === 60;
+const posX = (after.entities[0]?.components['Position'] as { x: number } | undefined)?.x ?? 0;
+// 60 units per second for one second; compare a sum of float steps with a tolerance
+const moved: boolean = Math.abs(posX - 60) < 1e-6;
+// a snapshot copies component data, so `before` still holds x = 0
+const changed: boolean = !snapshotsEqual(before, after);
 ```
 
 ## Headless context

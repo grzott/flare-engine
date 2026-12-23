@@ -1,4 +1,4 @@
-import { createCrashPayload } from './crash-payload.js';
+import { type CrashPayload, createCrashPayload } from './crash-payload.js';
 import { type CrashTransport, reportSafely } from './transport.js';
 
 /**
@@ -14,9 +14,10 @@ export interface ErrorUtilsLike {
  * What `installGlobalErrorCapture` needs from a global object.
  *
  * Both members are optional and independent, so one call handles either
- * platform: on web `globalThis` supplies `addEventListener`, on React Native it
- * supplies `ErrorUtils`, and in a test you pass a hand-built fake. Nothing here
- * references `window`, `document` or any RN type.
+ * platform: on web `globalThis` supplies `addEventListener` (the `error` and
+ * `unhandledrejection` events), on React Native it supplies `ErrorUtils`
+ * (uncaught errors only), and in a test you pass a hand-built fake. Nothing
+ * here references `window`, `document` or any RN type.
  */
 export interface GlobalErrorTarget {
   addEventListener?(type: string, listener: (event: unknown) => void): void;
@@ -48,7 +49,9 @@ export interface GlobalCaptureOptions {
 export interface GlobalCaptureHandle {
   /**
    * Detach every handler this call installed and restore whatever was there
-   * before. Safe to call more than once.
+   * before. Safe to call more than once. If another handler was set on
+   * `ErrorUtils` after this one, that handler stays in place and this
+   * capture's handler, still in its chain, only forwards from then on.
    */
   uninstall(): void;
   /** Attach or replace the transport, draining any buffered errors into it. */
@@ -59,26 +62,36 @@ export interface GlobalCaptureHandle {
 
 /** Pull the underlying error out of a structurally-typed DOM-ish event. */
 function unwrapEvent(event: unknown, key: 'error' | 'reason'): unknown {
-  if (typeof event === 'object' && event !== null && key in event) {
-    const value = (event as Record<string, unknown>)[key];
+  if (typeof event !== 'object' || event === null) return event;
+  const record = event as Record<string, unknown>;
+  if (key in record) {
+    const value = record[key];
     if (value !== undefined && value !== null) return value;
+    // `reject()` with no argument: there is no value to report, and the event
+    // object itself would serialize to something like `{"isTrusted":true}`.
+    if (key === 'reason') return `Promise rejected with ${String(value)}`;
   }
   // An ErrorEvent with no `.error` still carries a message worth reporting.
-  if (typeof event === 'object' && event !== null && 'message' in event) {
-    return (event as Record<string, unknown>).message;
-  }
+  if ('message' in record) return record.message;
   return event;
 }
 
 /**
- * Route uncaught errors and unhandled rejections into a `CrashTransport`.
+ * Route uncaught errors, and on web unhandled rejections, into a
+ * `CrashTransport`.
  *
  * `ErrorBoundary` only sees errors thrown during React's render phase. The
  * majority of a game's crashes are not there — they are in the update loop, in
  * an asset load, in a promise nobody awaited — and before this nothing carried
  * them to a transport.
  *
- * Both platforms are handled through the same call:
+ * What is captured depends on what the target offers. With `addEventListener`
+ * (web): the `error` and `unhandledrejection` events. With `ErrorUtils`
+ * (React Native): what reaches its global handler, which is uncaught errors.
+ * An unhandled promise rejection is not captured on React Native, because it
+ * does not go through that handler there.
+ *
+ * Both platforms are installed through the same call:
  *
  * ```ts
  * const capture = installGlobalErrorCapture(globalThis, { transport });
@@ -98,11 +111,19 @@ export function installGlobalErrorCapture(
   const bufferSize = Math.max(0, options?.bufferSize ?? 20);
   const context = options?.context ?? {};
   let transport: CrashTransport | null = options?.transport ?? null;
-  const pending: ReturnType<typeof createCrashPayload>[] = [];
+  const pending: CrashPayload[] = [];
   let installed = true;
 
   const emit = (error: unknown, extra?: Record<string, unknown>): void => {
-    const payload = createCrashPayload(error, extra ? { ...context, ...extra } : { ...context });
+    let payload: CrashPayload;
+    try {
+      payload = createCrashPayload(error, extra ? { ...context, ...extra } : { ...context });
+    } catch (err) {
+      // Reading the thrown value can itself throw (a revoked proxy, a throwing
+      // accessor). Letting that out would skip the chained platform handler.
+      console.error('[@flare-engine/errors] could not build a crash payload', err);
+      return;
+    }
     if (transport === null) {
       // Full (or disabled, at 0 or NaN): the new error is the one dropped.
       if (pending.length < bufferSize) pending.push(payload);
@@ -128,19 +149,18 @@ export function installGlobalErrorCapture(
 
   const errorUtils = target.ErrorUtils;
   const previousHandler = errorUtils?.getGlobalHandler?.();
-  if (errorUtils !== undefined) {
-    errorUtils.setGlobalHandler((error: unknown, isFatal?: boolean) => {
-      // Something may have re-captured a reference to this closure; after
-      // uninstall it must only forward, never report.
-      if (!installed) {
-        previousHandler?.(error, isFatal);
-        return;
-      }
-      emit(error, { source: 'errorUtils', isFatal: isFatal ?? false });
-      // Chain, so the platform's own reporting still happens.
+  const handler = (error: unknown, isFatal?: boolean): void => {
+    // Something may have re-captured a reference to this closure; after
+    // uninstall it must only forward, never report.
+    if (!installed) {
       previousHandler?.(error, isFatal);
-    });
-  }
+      return;
+    }
+    emit(error, { source: 'errorUtils', isFatal: isFatal ?? false });
+    // Chain, so the platform's own reporting still happens.
+    previousHandler?.(error, isFatal);
+  };
+  errorUtils?.setGlobalHandler(handler);
 
   return {
     uninstall(): void {
@@ -150,7 +170,13 @@ export function installGlobalErrorCapture(
         target.removeEventListener?.('error', onError);
         target.removeEventListener?.('unhandledrejection', onRejection);
       }
-      if (errorUtils !== undefined) {
+      // A handler set after this one chains to it. Restoring over that handler
+      // would drop it, so the chain is left alone and this closure only
+      // forwards. Without `getGlobalHandler` there is no way to tell.
+      if (
+        errorUtils !== undefined &&
+        (errorUtils.getGlobalHandler === undefined || errorUtils.getGlobalHandler() === handler)
+      ) {
         // With nothing to restore, leave a no-op rather than the dead closure.
         errorUtils.setGlobalHandler(previousHandler ?? (() => {}));
       }

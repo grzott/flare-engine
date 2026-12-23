@@ -42,19 +42,28 @@ await storage.saveSlot('slot1', { version: 2, zone: 4, inventory: ['key'] });
 const data = await storage.loadSlot('slot1');
 ```
 
-On native, swap in the persistent MMKV adapter. `react-native-mmkv` is a **structural** peer — you construct `MMKV` and pass it in; this package takes no dependency on it (`createMmkvAdapter` accepts the exported `MMKVLike` subset):
+On native, swap in the persistent MMKV adapter. `react-native-mmkv` is a **structural** peer — you construct the instance and pass it in; this package takes no dependency on it. `createMmkvAdapter` accepts either exported subset: `MMKVLikeV4` for an instance of version 4 (`createMMKV()`, which removes a key with `remove`), or `MMKVLike` for one of version 3 or earlier (`new MMKV()`, which has `delete`):
 
 ```ts no-check
-import { MMKV } from 'react-native-mmkv';
+import { createMMKV } from 'react-native-mmkv';
 import { createStorage, createMmkvAdapter } from '@flare-engine/storage';
 
 const storage = createStorage({
-  adapter: createMmkvAdapter(new MMKV()),
+  // react-native-mmkv 3 and earlier: import { MMKV } and pass new MMKV()
+  adapter: createMmkvAdapter(createMMKV()),
   schema: SaveSchema,
   version: 2,
   migrations,
 });
 ```
+
+On the web, `createIndexedDbAdapter(dbName?, storeName?)` keeps the keys in one object store of an IndexedDB database:
+
+- **The adapter owns the version of its database.** It opens the database at the version it has and, when its store is not there, raises the version by one to create it. Adapters with different store names can share a database, and a store name can be added to a database players already have. Do not open that database elsewhere with a fixed version.
+- **Adding a store name to an existing database cannot be undone by rolling back.** It leaves the database at version 2 or higher, and `@flare-engine/storage` 0.5.1 and earlier open it at version 1, which then fails with `VersionError` on every call: a rolled-back app, or an old bundle served from a cache, loses access to that database. The data stays intact for the newer build. A database with one store stays at version 1.
+- **Creating a store needs every other connection to the database closed.** An adapter closes its own when another asks and opens again on its next call. While a connection that does not close is open (another tab still running a build without this behaviour, or a connection other code opened), the calls of every adapter on that database that has no connection reject with an error that says the store is blocked, and work once it has closed and the store has been created. They reject when the browser reports the block, or after one second without an answer from it (Firefox does not always report it), so a call can take that second to reject. A connection that is closing but needs more than a second to finish a write causes the same rejection.
+- **A write resolves when it is committed.** `set`, `delete` and `clear` resolve when their transaction completes and reject when it aborts.
+- **A lost connection is replaced.** After the browser closes the connection, the next call opens a new one.
 
 Single-document store with lenient parser for a settings doc:
 

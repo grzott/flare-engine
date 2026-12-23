@@ -43,7 +43,7 @@ analytics.getEvents();
 //  { type: 'screen', name: 'hud', timestamp }]
 ```
 
-- Each call records the matching `AnalyticsEvent` variant. When the buffer is full (`capacity`, default `256`, clamped to `>= 1`) the oldest event is dropped.
+- Each call records the matching `AnalyticsEvent` variant. When the buffer is full (`capacity`, default `256`, also for `NaN`; clamped to `>= 1`) the oldest event is dropped.
 - `getEvents()` returns a defensive copy, oldest → newest; `clear()` empties it. Timestamps come from the injected `now` (default `Date.now`). `flush()` is a no-op.
 
 `createConsoleAnalytics(opts?)` logs each event to an injected sink (default `console.log`) as `log('[analytics]', event)` — a zero-setup provider for local runs.

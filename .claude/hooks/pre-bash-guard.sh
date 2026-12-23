@@ -88,6 +88,64 @@ GIT_OPT_BARE = {"-P", "--no-pager", "--paginate", "--bare", "--literal-pathspecs
                 "--no-replace-objects", "--no-optional-locks", "--icase-pathspecs",
                 "--glob-pathspecs", "--noglob-pathspecs"}
 
+# A listing option at the front does not make the rest a listing: `git remote -v set-url` and
+# `git branch --color -D x` both write. So past the shape check above, every token is judged.
+LISTING_SUBS = {"branch", "tag"}
+LISTING_OPTS = {"--list", "--all", "--remotes", "--verbose", "--show-current", "--sort", "--format",
+                "--color", "--no-color", "--column", "--no-column", "--abbrev", "--no-abbrev",
+                "--ignore-case", "--omit-empty", "--contains", "--no-contains", "--merged",
+                "--no-merged", "--points-at"}
+LISTING_SHORT = {"branch": re.compile(r"^-[arvi]+$"), "tag": re.compile(r"^-(l|i|n[0-9]*)$")}
+# Options whose value may be the next token; the filters among them also turn listing on.
+LISTING_FILTERS = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+LISTING_VALUE = LISTING_FILTERS | {"--sort", "--format"}
+CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
+# Prefixes, because git takes any unambiguous one: `--unse` is `--unset`.
+CONFIG_WRITE = ("--uns", "--rem", "--ren", "--rep", "--ad", "--ed")
+REDIRECT = re.compile(r"^[0-9]*[<>]")
+
+def without_redirects(tail):
+    out, skip = [], False
+    for a in tail:
+        if skip:
+            skip = False
+        elif REDIRECT.match(a):
+            skip = bool(re.match(r"^[0-9]*[<>]+$", a))
+        else:
+            out.append(a)
+    return out
+
+def hidden_write(sub, tail):
+    """The token that makes a listing-looking command write, or None."""
+    tail = without_redirects(tail)
+    pos = [a for a in tail if not a.startswith("-")]
+    if sub == "remote":
+        return pos[0] if pos and pos[0] not in ("show", "get-url") else None
+    if sub == "config":
+        for a in tail:
+            if a == "-e" or a.startswith(CONFIG_WRITE):
+                return a
+        if len(pos) > 1 and not any(a.split("=", 1)[0] in CONFIG_READ for a in tail):
+            return pos[1]
+        return None
+    if sub not in LISTING_SUBS:
+        return None
+    listing = any(a in ("--list", "-l") or a.split("=", 1)[0] in LISTING_FILTERS for a in tail)
+    takes_value = False
+    for i, a in enumerate(tail):
+        if i > 0 and tail[i - 1] in ("--sort", "--format"):
+            takes_value = False  # always its value, also when it starts with a dash
+        elif a.startswith("-"):
+            name = a.split("=", 1)[0]
+            if name not in LISTING_OPTS and not LISTING_SHORT[sub].match(a):
+                return a
+            takes_value = a in LISTING_VALUE
+        elif takes_value:
+            takes_value = False
+        elif not listing:
+            return a
+    return None
+
 FORBIDDEN_PM = {"npm", "npx", "yarn", "pnpm"}
 
 # Commands whose quoted payload is another command, and which therefore have to be
@@ -230,7 +288,7 @@ def is_main_sync(sub, tail):
 
 def check_add(tail):
     for a in tail:
-        if a.startswith("--fo") or (SHORT_FLAG_CLUSTER.match(a) and "f" in a[1:]):
+        if is_long_prefix(a, "--force", "--f") or (SHORT_FLAG_CLUSTER.match(a) and "f" in a[1:]):
             return "git add -f stages ignored files - private notes stay out of the repo"
     return None
 
@@ -323,8 +381,11 @@ def check_git(args, env_names=()):
     if sub in ("push", "commit"):
         if saw_config:
             return "git %s with -c or --config-env can re-point where it goes or skip hooks" % sub
-        if any(n.startswith("GIT_") for n in env_names):
+        names = list(env_names) + EXPORTED
+        if any(n.startswith("GIT_") for n in names):
             return "git %s with GIT_* environment overrides is not allowed" % sub
+        if "HUSKY" in names:
+            return "git %s with HUSKY set skips the hooks" % sub
     if sub == "add":
         return check_add(tail)
     if sub == "commit":
@@ -345,7 +406,10 @@ def check_git(args, env_names=()):
                 return "bare %r writes repo state" % ("git " + sub)
             return None
         if GIT_CONDITIONAL[sub].match(rest.strip()):
-            return None
+            hidden = hidden_write(sub, tail)
+            if hidden is None:
+                return None
+            return "git %s with %r writes repo state" % (sub, hidden)
         return "git %s %s writes repo state" % (sub, rest.strip().split()[0])
     return "git subcommand %r is not on the read-only allowlist" % sub
 
@@ -353,14 +417,43 @@ def check_git(args, env_names=()):
 # `if true; then git push` leaves the segment `then git push`.
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "{", "!"}
 
-def walk(seg, depth=0, suffixes=True):
+# Variables a command exports before a later git call. HUSKY=0 and GIT_CONFIG_* skip the hooks
+# from there exactly as they do from a VAR=value prefix.
+def exported_names(text, depth=0):
+    names, allexport = [], False
+    if depth > 6:
+        return names
+    for seg in split_segments(text):
+        tok = tokens(seg)
+        while tok and tok[0] in SHELL_KEYWORDS:
+            tok = tok[1:]
+        if not tok:
+            continue
+        head, args = basename(tok[0]), tok[1:]
+        if head == "set" and ("allexport" in args or any(re.match(r"^-[a-z]*a", a) for a in args)):
+            allexport = True
+        elif head == "export" or (
+            head in ("declare", "typeset") and any(re.match(r"^-[A-Za-z]*x", a) for a in args)
+        ):
+            names += [a.split("=", 1)[0] for a in args if not a.startswith("-")]
+        elif allexport and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0]):
+            names += [a.split("=", 1)[0] for a in tok if "=" in a]
+        elif head == "eval":
+            names += exported_names(" ".join(args), depth + 1)
+        elif head in WRAPPER_FLAG and head not in INTERPRETER:
+            for j, a in enumerate(args[:-1]):
+                if a in WRAPPER_FLAG[head]:
+                    names += exported_names(args[j + 1], depth + 1)
+    return names
+
+def walk(seg, depth=0, suffixes=True, outer_env=()):
     if depth > 6:
         return None
     tok = tokens(seg)
     if not tok:
         return None
     # Peel leading shell keywords and VAR=value assignments, remembering the names.
-    env_names = []
+    env_names = list(outer_env)
     while tok and (tok[0] in SHELL_KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok[0])):
         if tok[0] not in SHELL_KEYWORDS:
             env_names.append(tok[0].split("=", 1)[0])
@@ -374,17 +467,20 @@ def walk(seg, depth=0, suffixes=True):
         if not suffixes:
             # Reached as a suffix of an outer wrapper, whose own scan covers these arguments.
             return None
+        # A prefix in front of the wrapper reaches the command inside it. GIT_TERMINAL_PROMPT only
+        # turns the sign-in prompt off, which `timeout 90 git push` needs to fail and not hang.
+        inner = [n for n in env_names if n != "GIT_TERMINAL_PROMPT"]
         # Re-analyse everything that follows as a command in its own right.
         for a in args:
             for sub in split_segments(a):
-                r = walk(sub, depth + 1)
+                r = walk(sub, depth + 1, outer_env=inner)
                 if r:
                     return r
         # A wrapper takes options and values of its own (timeout 5, nice -n 10, xargs -n1)
         # before the command, and the guard keeps no per-wrapper option table. So every
         # suffix of the arguments is walked as a command: one of them starts at the real one.
         for k in range(len(args)):
-            r = walk(shlex.join(args[k:]), depth + 1, suffixes=False)
+            r = walk(shlex.join(args[k:]), depth + 1, suffixes=False, outer_env=inner)
             if r:
                 return r
         return None
@@ -395,7 +491,7 @@ def walk(seg, depth=0, suffixes=True):
             if a in flags and j + 1 < len(args):
                 payload = args[j + 1]
                 for sub in split_segments(payload):
-                    r = walk(sub, depth + 1)
+                    r = walk(sub, depth + 1, outer_env=env_names)
                     if r:
                         return r
                 # A shell payload can be parsed as shell. A python/node/perl payload
@@ -600,6 +696,7 @@ def attr_reason(cmd):
                         "link. Remove it and retry." % hit.group(0).strip())
     return None
 
+EXPORTED = exported_names(CMD)
 for segment in split_segments(CMD):
     reason = walk(segment)
     if reason:

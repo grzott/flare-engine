@@ -35,8 +35,11 @@ Flare is built with an **AI-directed agent workflow**. The implementation is wri
 agents; the architecture, the decisions, the verification and the review are the author's.
 
 - **Agents implement, under contract.** Scoped builder agents work from a written queue, each
-  restricted to a directory it may not leave. They cannot run `git add`, `git commit` or `git push` —
-  that is blocked in the harness itself, not by convention.
+  restricted to a directory it may not leave. They are instructed never to run `git add`,
+  `git commit` or `git push`: the coordinating session commits, after the gate. What the harness
+  itself enforces is where that work can go — a guard hook refuses an agent's push to anything but
+  a `claude/*` branch, and `main` takes changes only through pull requests whose `ci` and
+  `risk-gate` checks pass.
 - **Gates decide green, not the agent.** A gate that cannot be made to fail is not a gate, so each
   one is proven able to redden. The gate script is the authoritative list of what must pass.
 - **One source per fact.** No mirror rows, no duplicate changelogs. Where two documents disagree, one
@@ -70,7 +73,7 @@ agents; the architecture, the decisions, the verification and the review are the
 4. Write tests in `packages/<name>/tests/<module>.test.ts`. Cover edge cases.
 5. Run local verification:
    ```bash
-   bun test                 # or: cd packages/<name> && bun test
+   bun run test             # or: cd packages/<name> && bun run test
    bun run typecheck        # per-package, src only
    bun run lint
    bun run build
@@ -138,7 +141,7 @@ packages/<name>/
 | Hot paths     | Zero-alloc — no `new` inside `update()` / `render()`. Use plain objects + static methods.        |
 | Lint + Format | [Biome](https://biomejs.dev). Run `bun run lint:fix` to auto-fix. Never Prettier or ESLint.      |
 | Commits       | Conventional Commits, ≤72 chars, no emoji. Example: `feat(ecs): cache archetype bitmask`.        |
-| Tests         | `bun test`. One test file per source file. Cover `NaN`, `Infinity`, zero, negative, edge inputs. |
+| Tests         | `bun run test` (not bare `bun test`: some packages run one process per test file). One test file per source file. Cover `NaN`, `Infinity`, zero, negative, edge inputs. |
 | Versioning    | Changesets (lockstep — one shared version across every `@flare-engine/*` package).               |
 
 Longer versions live in [AGENTS.md](AGENTS.md).
@@ -164,7 +167,7 @@ Commits by the maintainer and the project bot are exempt; they follow the repo's
 - [ ] Tests cover the new behavior and edge cases
 - [ ] `bun run typecheck` clean
 - [ ] `bun run lint` clean
-- [ ] `bun test` green
+- [ ] `bun run test` green
 - [ ] `bun run build` green (verifies the full dep chain)
 - [ ] `bun run typecheck:tests` clean (type-checks `tests/`, which `typecheck` does not)
 - [ ] Changeset added for user-facing changes

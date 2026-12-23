@@ -45,7 +45,7 @@ Layout:
 packages/<name>/
   package.json
   tsconfig.json
-  tsup.config.ts
+  tsdown.config.ts
   src/
     index.ts          # Barrel, named exports only
     <module>.ts       # One file per concept
@@ -61,7 +61,7 @@ Rules:
 
 ## Testing
 
-- `bun test` in each package directory.
+- `bun run test` in each package directory (or at the root for every package). Not bare `bun test`: some packages set their `test` script to `scripts/test-isolated.mjs`, which runs one process per test file because bun's `mock.module` is process-global; a single-process run there lets one file's mocks leak into the next.
 - Edge cases: NaN, Infinity, zero, negative, very large values.
 - Deterministic concerns only (math, FSMs, save migrations, ICU plurals). Skip visual/audio/timing — those are device-verified.
 - No `toBeDefined`-style tautological assertions, no import-only tests, no shallow snapshots. Tests verify behavior, not coverage percentage.

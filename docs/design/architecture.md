@@ -395,4 +395,4 @@ Base (`tsconfig.base.json`) — `strict`, `target: ES2022`, `module: ESNext`, `m
 
 ### Changesets
 
-**Restricted** npm access (public at the October 2026 flip), main branch, patch-bump consumers on internal dep change, **lockstep (`fixed`) versioning** across every `@flare-engine/*` package — never a single-package bump — and the built-in `@changesets/cli/changelog` format.
+**Public** npm access (restricted until the 2026-10-26 flip), main branch, patch-bump consumers on internal dep change, **lockstep (`fixed`) versioning** across every `@flare-engine/*` package — never a single-package bump — and the built-in `@changesets/cli/changelog` format.

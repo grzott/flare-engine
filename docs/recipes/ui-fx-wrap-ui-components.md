@@ -8,7 +8,7 @@ How to give a `@flare-engine/ui` `Button` or `Panel` an enter, a press pose and 
 
 `createFlareComponent(C)` needs `C` to pass its `ref` **and** the host props it is given on to one host view: `style`, `pointerEvents`, `onLayout`, the touch handlers and the accessibility props. The `@flare-engine/ui` components take a `ref`, but they pass on only the props they declare, so the factory's `onTouchStart`, `onLayout` and exit props would be dropped.
 
-A `FlareView` around the component has none of those limits. It is the host view: it reads the press point from its own `onTouchStart`, which fires for touches on its children too, and it is what a snapshot effect captures.
+A `FlareView` around the component has none of those limits. It is the host view: it reads the press point from its own `onTouchStart` (on react-native-web from `onPointerDown`), which fires for touches on its children too, and it is what a snapshot effect captures.
 
 ---
 

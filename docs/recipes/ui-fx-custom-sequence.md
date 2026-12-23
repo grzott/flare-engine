@@ -80,7 +80,7 @@ export const dimThenCrumble = sequence(fade({ opacity: 0.7, duration: 0.06 }), d
 
 The constraints are checked when the timeline is built:
 
-- A second snapshot step throws `RangeError('ui-fx: a timeline takes one snapshot step at most')`.
+- A second snapshot step that starts together with the first, as in a `parallel`, throws `RangeError('ui-fx: a timeline takes one snapshot step at most')`.
 - Anything that starts after the snapshot step throws `RangeError('ui-fx: nothing can follow a snapshot step')`.
 - A live entry that starts together with the snapshot step is accepted but not played, since the element is hidden from that moment.
 

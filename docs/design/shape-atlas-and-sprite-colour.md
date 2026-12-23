@@ -68,7 +68,7 @@ Two read-only audits on 2026-11-12 checked every premise at HEAD and read the pu
 **API sketch (in `@flare-engine/shapes`):**
 - A bake function takes a set of `ShapeSpec`s and an explicit **raster scale**, and returns the atlas `{ image, sheet }` shape that `SpriteBatch` already draws, plus a frame per spec.
 - The raster scale must be explicit: the frame renderer records in logical pixels and applies pixel density itself (`beginFrame`, `frame-renderer.ts:906-915`), and `DrawSurfaceLike` exposes no matrix, so the bake cannot infer device scale.
-- Cell bounds come from `shapeBoundsBoxInto` (`packages/shapes/src/bounds.ts`), which already includes stroke and glow margins, plus padding against linear-sampling bleed. `createProceduralAtlas` defaults to 0 padding (`packages/assets/src/procedural-atlas.ts:104`).
+- Cell bounds come from the internal `shapePaintBoxInto` (`packages/shapes/src/bounds.ts`): `shapeBoundsBoxInto`, which includes stroke and glow margins, grown to the whole glow ring and to the mitered corners of a stroke, plus padding against linear-sampling bleed. `createProceduralAtlas` defaults to 0 padding (`packages/assets/src/procedural-atlas.ts:104`).
 - **Re-raster rule (borrowed from ShapeBlob):** re-bake only when the current device scale leaves 0.75-1.5× of the baked scale. Cap a cell at 2048 px.
 - **Dependencies:** a new `shapes` → `assets` dependency, legal at tier 2, for the atlas and sheet types and the packing helper. `assets` must not gain a Skia peer, and `assets` → `render` would be a cycle.
 - **Colours are baked in.** Each distinct spec is baked with its real fill, stroke and glow colours, for exact fidelity: a multi-colour spec cannot be tinted from white. A1's colour is available as an optional multiplier per instance.

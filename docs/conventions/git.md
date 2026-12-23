@@ -28,13 +28,14 @@ fix(release): concretize workspace deps to caret versions
 
 ## Workflow
 
-Builders never run `git add` / `git commit` / `git push` — these are blocked in `.claude/settings.json` and the `pre-bash-guard.sh` hook.
-
-`/close` emits paste-ready commit blocks via `.claude/hooks/verify.sh`. The user runs them.
+Who commits, on which branch, and how a change reaches `main` is stated once, in
+[CLAUDE.md](../../CLAUDE.md#workflow) (Workflow and Boundaries): builders never run `git add` /
+`git commit` / `git push`; the `/start` or `/close` session does. Outside contributors follow
+[CONTRIBUTING.md](../../CONTRIBUTING.md#development-workflow).
 
 If a commit hook fails, fix the underlying issue, re-stage, create a NEW commit. Never use `--no-verify`.
 
 ## Branches
 
-- Main branch: `main`.
-- Feature work happens directly on `main` for solo development (current state). Branching strategy revisits when contributors join.
+- Main branch: `main`. It takes changes only through pull requests; the rules are in
+  [CLAUDE.md](../../CLAUDE.md#boundaries) (Boundaries).

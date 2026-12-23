@@ -72,6 +72,11 @@ export interface SkiaAtlasModuleLike {
   XYWHRect(x: number, y: number, w: number, h: number): SkRectLike;
 }
 
+/** react-native-skia 3 renames `Make` to `MakeRaster`, which throws where `Make` returns null. */
+type RasterFactory = Partial<
+  Record<'Make' | 'MakeRaster', (width: number, height: number) => SkSurfaceLike | null>
+>;
+
 /**
  * Build a flat atlas `SkImage` from a list of colored rectangles.
  *
@@ -105,8 +110,15 @@ export function createProceduralAtlas(
   const padding = options.padding ?? 0;
 
   const positions = packAtlasRows(frames, maxWidth, padding);
-  const surface = Skia.Surface.Make(positions.width, positions.height);
-  if (surface === null) {
+  const { width, height } = positions;
+  const factory: RasterFactory = Skia.Surface;
+  let surface: SkSurfaceLike | null | undefined;
+  try {
+    surface = factory.Make ? factory.Make(width, height) : factory.MakeRaster?.(width, height);
+  } catch {
+    // reported below, like a null
+  }
+  if (!surface) {
     throw new Error(`Skia.Surface.Make returned null for ${positions.width}x${positions.height}`);
   }
 

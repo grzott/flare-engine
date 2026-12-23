@@ -144,8 +144,8 @@ export interface TrapezoidSpec extends BaseSpec {
  * Q, A, Z, etc.) parsed by `Skia.Path.MakeFromSVGString`. Same syntax as
  * Figma / Inkscape / `<path d="...">`.
  *
- * If the path string is malformed and Skia returns null, the draw call is
- * silently skipped (does not throw).
+ * If the path string is malformed, so that Skia returns null or throws, the
+ * draw call is silently skipped (does not throw).
  */
 export interface PathSpec extends BaseSpec {
   readonly kind: 'path';

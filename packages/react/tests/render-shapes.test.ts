@@ -141,6 +141,54 @@ describe('renderShapesToImage', () => {
     expect(result).toBeNull();
   });
 
+  it('returns null when Surface.Make throws', () => {
+    const { skia } = makeMockSkia();
+    const throwing: SkiaModuleLike = {
+      ...skia,
+      Surface: {
+        Make() {
+          throw new Error('no surface');
+        },
+      },
+    };
+    expect(renderShapesToImage(throwing, makeOpts())).toBeNull();
+  });
+
+  describe('a react-native-skia 3 module: Surface.MakeRaster, which throws where v2 returns null', () => {
+    // `SkiaModuleLike` declares the v2 name, so a v3-shaped module is cast to it.
+    function v3Skia(stub: MockSkia, fails: boolean): SkiaModuleLike {
+      const { Surface, ...rest } = stub.skia;
+      return {
+        ...rest,
+        Surface: {
+          MakeRaster(w: number, h: number): SkOffscreenSurfaceLike | null {
+            if (fails) throw new Error('no surface');
+            return Surface?.Make(w, h) ?? null;
+          },
+        },
+      } as unknown as SkiaModuleLike;
+    }
+
+    it('draws into the surface MakeRaster returns when Make is absent', () => {
+      const stub = makeMockSkia();
+      const result = renderShapesToImage(
+        v3Skia(stub, false),
+        makeOpts({ width: 128, height: 256, shapes: [makeRect()] }),
+      );
+      expect(result).not.toBeNull();
+      expect([stub.lastW, stub.lastH]).toEqual([128, 256]);
+      const s = stub.lastSurface as MockSurface;
+      expect(s.canvas.clearCalls).toHaveLength(1);
+      expect(s.canvas.drawRectCalls).toHaveLength(1);
+      expect(s.snapshotCount).toBe(1);
+    });
+
+    it('returns null when MakeRaster throws', () => {
+      const stub = makeMockSkia();
+      expect(renderShapesToImage(v3Skia(stub, true), makeOpts())).toBeNull();
+    });
+  });
+
   it('empty shape list: clear once, snapshot once, zero drawRect calls', () => {
     const stub = makeMockSkia();
     const result = renderShapesToImage(stub.skia, makeOpts({ shapes: [] }));

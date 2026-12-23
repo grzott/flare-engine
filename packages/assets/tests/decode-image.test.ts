@@ -116,4 +116,53 @@ describe('decodeImage', () => {
     expect(receivedData).toHaveLength(1);
     expect(receivedData[0]).toBe(sentinel);
   });
+
+  describe('a react-native-skia 3 module: Image.MakeFromEncoded, which throws where v2 returns null', () => {
+    // The exported module type declares the v2 name, so a v3-shaped module is cast to it.
+    function v3Skia(decode: (data: SkDataLike) => SkImageLike): SkiaImageDecodeModuleLike {
+      return {
+        Data: { fromBytes: () => makeSentinel() },
+        Image: { MakeFromEncoded: decode },
+      } as unknown as SkiaImageDecodeModuleLike;
+    }
+
+    it('decodes through MakeFromEncoded when MakeImageFromEncoded is absent', () => {
+      const image = makeImage(8, 4);
+      const received: SkDataLike[] = [];
+      const skia = v3Skia((data) => {
+        received.push(data);
+        return image;
+      });
+
+      expect(decodeImage(skia, new Uint8Array([1]))).toBe(image);
+      expect(received).toHaveLength(1);
+    });
+
+    it('returns null when MakeFromEncoded throws', () => {
+      const skia = v3Skia(() => {
+        throw new Error('bad encoding');
+      });
+
+      expect(decodeImage(skia, new Uint8Array([0xff]))).toBeNull();
+    });
+  });
+
+  it('calls MakeImageFromEncoded, not MakeFromEncoded, on a module that has both', () => {
+    const v2Image = makeImage(1, 1);
+    const skia = {
+      Data: { fromBytes: () => makeSentinel() },
+      Image: { MakeImageFromEncoded: () => v2Image, MakeFromEncoded: () => makeImage(2, 2) },
+    };
+
+    expect(decodeImage(skia, new Uint8Array([0]))).toBe(v2Image);
+  });
+
+  it('returns null when the module has neither decoder', () => {
+    const skia = {
+      Data: { fromBytes: () => makeSentinel() },
+      Image: {},
+    } as unknown as SkiaImageDecodeModuleLike;
+
+    expect(decodeImage(skia, new Uint8Array([0]))).toBeNull();
+  });
 });

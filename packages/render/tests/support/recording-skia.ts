@@ -19,8 +19,11 @@ import type {
 } from '../../src/frame-renderer.js';
 import type { SpriteDrawCommand } from '../../src/sprite-batch.js';
 
-/** Shape of `Skia.RuntimeEffect`: missing, present but failing to compile, or compiling. */
-export type RuntimeEffectMode = 'absent' | 'make-null' | 'compiled';
+/**
+ * Shape of `Skia.RuntimeEffect`: missing, present but failing to compile, or compiling. A failed
+ * compile returns `null` on CanvasKit and throws on native react-native-skia.
+ */
+export type RuntimeEffectMode = 'absent' | 'make-null' | 'make-throws' | 'compiled';
 
 /** Skia's numeric `BlendMode.SrcOver` — what a new paint blends with. */
 const SRC_OVER = 3;
@@ -338,6 +341,7 @@ export function makeRecordingSkia(options: RecordingSkiaOptions = {}): {
     module.RuntimeEffect = {
       Make(sksl) {
         rec.makeCalls.push(sksl);
+        if (mode === 'make-throws') throw new Error('recording-skia: the SkSL did not compile');
         return mode === 'compiled' ? compile(sksl) : null;
       },
     };

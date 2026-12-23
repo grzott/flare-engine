@@ -124,7 +124,13 @@ export function createSceneSurfaceCache<TImage>(
         return surface;
       }
       dispose();
-      const next = factory.MakeOffscreen(width, height);
+      // A refused allocation is null on react-native-skia 2 and a throw on 3.
+      let next: SceneSurfaceLike<TImage> | null;
+      try {
+        next = factory.MakeOffscreen(width, height);
+      } catch {
+        next = null;
+      }
       if (next === null) return null;
       surface = next;
       currentWidth = width;

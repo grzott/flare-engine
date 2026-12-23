@@ -109,8 +109,13 @@ export const skia = {
    */
   captureResult: 'image' as 'image' | 'null' | 'reject',
   surfaces: [] as MockSurface[],
-  /** `Skia.Surface.Make` returns `null`. */
-  failSurface: false,
+  /**
+   * The name of the raster surface factory: `Make` on react-native-skia 2, `MakeRaster` on 3. The
+   * other name is absent.
+   */
+  surfaceFactory: 'Make' as 'Make' | 'MakeRaster',
+  /** The surface factory fails: `true` returns `null` (v2), `'throws'` throws (v3). */
+  failSurface: false as boolean | 'throws',
   /** Every paint `Skia.Paint` made. */
   paints: [] as MockPaint[],
   reset(): void {
@@ -133,6 +138,7 @@ export const skia = {
     skia.nextImage = null;
     skia.captureResult = 'image';
     skia.surfaces = [];
+    skia.surfaceFactory = 'Make';
     skia.failSurface = false;
     skia.paints = [];
     skia.effects = [];
@@ -198,6 +204,43 @@ const buffer =
     };
   };
 
+const makeSurface = (width: number, height: number) => {
+  const surface: MockSurface = {
+    width,
+    height,
+    draws: [],
+    flushes: 0,
+    snapshot: null,
+    disposes: 0,
+  };
+  skia.surfaces.push(surface);
+  if (skia.failSurface === 'throws') throw new Error('mock-skia: no surface');
+  if (skia.failSurface) return null;
+  return {
+    getCanvas: () => ({
+      drawImageRectOptions(
+        image: MockImage,
+        src: MockRect,
+        dest: MockRect,
+        filter: number,
+        mipmap: number,
+      ): void {
+        surface.draws.push({ image, src, dest, filter, mipmap });
+      },
+    }),
+    flush(): void {
+      surface.flushes++;
+    },
+    makeImageSnapshot(): MockImage {
+      surface.snapshot = createMockImage(width, height);
+      return surface.snapshot;
+    },
+    dispose(): void {
+      surface.disposes++;
+    },
+  };
+};
+
 const skiaModule = {
   Canvas: recorded(skia.canvas, 'div'),
   Atlas: recorded(skia.atlas, null),
@@ -251,40 +294,11 @@ const skiaModule = {
       },
     },
     Surface: {
-      Make(width: number, height: number) {
-        const surface: MockSurface = {
-          width,
-          height,
-          draws: [],
-          flushes: 0,
-          snapshot: null,
-          disposes: 0,
-        };
-        skia.surfaces.push(surface);
-        if (skia.failSurface) return null;
-        return {
-          getCanvas: () => ({
-            drawImageRectOptions(
-              image: MockImage,
-              src: MockRect,
-              dest: MockRect,
-              filter: number,
-              mipmap: number,
-            ): void {
-              surface.draws.push({ image, src, dest, filter, mipmap });
-            },
-          }),
-          flush(): void {
-            surface.flushes++;
-          },
-          makeImageSnapshot(): MockImage {
-            surface.snapshot = createMockImage(width, height);
-            return surface.snapshot;
-          },
-          dispose(): void {
-            surface.disposes++;
-          },
-        };
+      get Make() {
+        return skia.surfaceFactory === 'Make' ? makeSurface : undefined;
+      },
+      get MakeRaster() {
+        return skia.surfaceFactory === 'MakeRaster' ? makeSurface : undefined;
       },
     },
   },

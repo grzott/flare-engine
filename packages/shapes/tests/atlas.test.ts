@@ -235,6 +235,79 @@ describe('bakeShapeAtlas — drawing', () => {
     const { Skia } = createStubSkia(true);
     expect(() => bakeShapeAtlas(Skia, [CIRCLE], 1)).toThrow(/Surface\.Make returned null/);
   });
+
+  test('throws the same error when Skia.Surface.Make throws', () => {
+    const { Skia } = createStubSkia();
+    Skia.Surface.Make = () => {
+      throw new Error('no surface');
+    };
+    expect(() => bakeShapeAtlas(Skia, [CIRCLE], 1)).toThrow(
+      /^bakeShapeAtlas: Skia\.Surface\.Make returned null for \d+x\d+$/,
+    );
+  });
+
+  test('skips a path whose d makes MakeFromSVGString throw, and bakes the other shapes', () => {
+    const { Skia, calls } = createStubSkia();
+    const parsed = {};
+    Skia.Path.MakeFromSVGString = (d) => {
+      if (d === 'NOT A VALID PATH') throw new Error('Could not parse SVG path');
+      return parsed;
+    };
+    const malformed: ShapeSpec = {
+      kind: 'path',
+      d: 'NOT A VALID PATH',
+      boundsR: 6,
+      fill: 0xffffffff,
+    };
+    const wellFormed: ShapeSpec = {
+      kind: 'path',
+      d: 'M 0 0 L 4 4 Z',
+      boundsR: 6,
+      fill: 0xffffffff,
+    };
+
+    const atlas = bakeShapeAtlas(Skia, [CIRCLE, malformed, wellFormed, RECT], 1);
+
+    // The malformed path keeps its cell, which stays transparent.
+    expect(atlas.cells).toHaveLength(4);
+    const drawn = calls.map((c) => c.method).filter((m) => m.startsWith('draw'));
+    expect(drawn).toEqual(['drawCircle', 'drawPath', 'drawRect']);
+    // Every cell's save is restored, the skipped one included.
+    expect(calls.filter((c) => c.method === 'save')).toHaveLength(
+      calls.filter((c) => c.method === 'restore').length,
+    );
+  });
+});
+
+describe('bakeShapeAtlas — react-native-skia 3 module', () => {
+  // The exported handle type declares the v2 name, so a v3-shaped handle is cast to it.
+  function v3Skia(stub: Stub, fails: boolean): ShapeAtlasSkia {
+    const { Surface, ...rest } = stub.Skia;
+    return {
+      ...rest,
+      Surface: {
+        MakeRaster(w: number, h: number) {
+          if (fails) throw new Error('no surface');
+          return Surface.Make(w, h);
+        },
+      },
+    } as unknown as ShapeAtlasSkia;
+  }
+
+  test('bakes into the surface Surface.MakeRaster returns when Make is absent', () => {
+    const stub = createStubSkia();
+    const atlas = bakeShapeAtlas(v3Skia(stub, false), [CIRCLE], 1);
+    expect(stub.surfaces).toEqual([{ w: atlas.width, h: atlas.height, disposed: true }]);
+    expect(atlas.image).toBe(stub.images[0] as typeof atlas.image);
+    expect(stub.calls.filter((c) => c.method === 'drawCircle')).toHaveLength(1);
+  });
+
+  test('throws the same error when Surface.MakeRaster throws', () => {
+    const stub = createStubSkia();
+    expect(() => bakeShapeAtlas(v3Skia(stub, true), [CIRCLE], 1)).toThrow(
+      /^bakeShapeAtlas: Skia\.Surface\.Make returned null for \d+x\d+$/,
+    );
+  });
 });
 
 describe('bakeShapeAtlas — 2048 px cell cap', () => {

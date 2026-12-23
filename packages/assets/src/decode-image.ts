@@ -18,6 +18,11 @@ export interface SkiaImageDecodeModuleLike {
   };
 }
 
+/** react-native-skia 3 renames the decoder to `MakeFromEncoded`. */
+type ImageDecoders = Partial<
+  Record<'MakeImageFromEncoded' | 'MakeFromEncoded', (data: SkDataLike) => SkImageLike | null>
+>;
+
 /**
  * Decode raw image bytes into a Skia SkImage.
  *
@@ -30,7 +35,9 @@ export function decodeImage(
 ): SkImageLike | null {
   try {
     const data = Skia.Data.fromBytes(bytes);
-    return Skia.Image.MakeImageFromEncoded(data);
+    const image: ImageDecoders = Skia.Image;
+    if (image.MakeImageFromEncoded) return image.MakeImageFromEncoded(data);
+    return image.MakeFromEncoded?.(data) ?? null;
   } catch {
     return null;
   }

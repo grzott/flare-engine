@@ -131,7 +131,13 @@ export function createPostFxRuntime(
       if (!supported || !skia) return null;
       const cached = cache.get(kind);
       if (cached) return cached;
-      const effect = skia.RuntimeEffect.Make(SKSL_SOURCE[kind]);
+      // A failed compile returns null on CanvasKit and throws on native react-native-skia.
+      let effect: SkiaRuntimeEffectLike | null;
+      try {
+        effect = skia.RuntimeEffect.Make(SKSL_SOURCE[kind]);
+      } catch {
+        effect = null;
+      }
       if (!effect) {
         if (!_loggedCompileFailures.has(kind)) {
           _loggedCompileFailures.add(kind);

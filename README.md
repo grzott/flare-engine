@@ -126,8 +126,10 @@ from `0.4.5` on are published from CI with npm provenance.
 
 Flare is built with an **AI-directed agent workflow**: the implementation is written by coding
 agents, and the architecture, decisions, gates and review are the author's. Scoped builder agents
-work from a written queue and cannot commit — that is enforced in the harness, not by convention —
-and a gate is only accepted once it has been proven able to fail.
+work from a written queue and are instructed never to commit; the coordinating session does, after
+the gate. Where that work can go is enforced in the harness, not by convention: an agent's push is
+refused unless it targets a `claude/*` branch, and `main` takes changes only through pull requests
+that pass the gates. A gate is only accepted once it has been proven able to fail.
 
 This is stated because it changes how to read the repository: the commit history is dense, and the
 docs are unusually explicit about their own past errors. Both are artifacts of the method. It is not
@@ -182,7 +184,7 @@ for a contributor.
 | `@flare-engine/dynamics` | shipping | 2D rigid bodies — OBB contact manifolds, sequential-impulse solver, friction |
 | `@flare-engine/physics` | shipping | AABB `CollisionWorld`, spatial index, raycasting |
 | `@flare-engine/simulation` | shipping | N-body gravity, Verlet/leapfrog integrators, wave-packet ripple pool |
-| `@flare-engine/pathfinding` | beta — no production consumer | A\* grid + JPS + convex-polygon navmesh (no flow fields). A\* and JPS differ on corner cutting; JPS delegates to A\* on weighted grids — see the package README |
+| `@flare-engine/pathfinding` | beta — no production consumer | A\* grid + JPS + convex-polygon navmesh (no flow fields). A\* and JPS share the no-corner-cutting rule; JPS delegates to A\* on weighted grids — see the package README |
 | `@flare-engine/tilemap` | shipping | Tiled `.tmj` + LDtk parsers, culled renderer, collider extraction |
 | `@flare-engine/dialogue` | shipping | Branching dialogue graph, runtime evaluator |
 

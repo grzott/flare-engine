@@ -96,6 +96,9 @@ can add a capture path through this transport without the engine opting it in.
   `integrations` passthrough on `SentryTransportOptions` and a `close()` on the returned transport
   calling the SDK's `close`). Calling the SDK's own `init` before the first `report()` is not a
   workaround — the transport's `init` binds a new client over it.
+  Note, 2026-12-23: on React Native `installGlobalErrorCapture` captures uncaught errors only.
+  Unhandled promise rejections do not go through the `ErrorUtils` global handler there (checked
+  against the react-native 0.83.6 sources), so they are captured on web only.
 - **Residual — Android 11+ ANR.** sentry-java's `AnrIntegrationFactory` returns `AnrV2Integration`
   for API ≥ 30 (Android 11); it implements the integration interface directly rather than
   subclassing `AnrIntegration`, so the RN SDK's `instanceof AnrIntegration` removal under

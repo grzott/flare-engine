@@ -1,5 +1,5 @@
 import type { Rect } from '@flare-engine/math';
-import { cellKey, cellMax, cellMin } from './cells.js';
+import { cellKey, cellKeyX, cellKeyY, cellMax, cellMin } from './cells.js';
 
 // Internal entry: bounding rect (minX, minY, maxX, maxY) plus a per-query stamp
 // for zero-alloc dedup.
@@ -34,6 +34,9 @@ export class SpatialIndex<T> {
   private _data: _Entry<T>[] = [];
   private _slots = new Map<T, number>(); // item → dense-array slot
   private _cells = new Map<number, _Entry<T>[]>(); // packed cell key → bucket
+  // Every key of `_cells` and its bucket, in arrays a query can walk without an iterator.
+  private _cellKeys: number[] = [];
+  private _cellBuckets: _Entry<T>[][] = [];
   private _gen = 0; // monotone query-generation counter
 
   /** Number of items in the index. */
@@ -138,21 +141,46 @@ export class SpatialIndex<T> {
     const cyMin = cellMin(qMinY);
     const cyMax = cellMax(qMinY, qMaxY);
 
+    // A rect over more cells than the index holds: read the cells that exist
+    // and keep those inside it.
+    const keys = this._cellKeys;
+    if ((cxMax - cxMin + 1) * (cyMax - cyMin + 1) > keys.length) {
+      for (let c = 0; c < keys.length; c++) {
+        const key = keys[c]!;
+        const cx = cellKeyX(key);
+        const cy = cellKeyY(key);
+        if (cx < cxMin || cx > cxMax || cy < cyMin || cy > cyMax) continue;
+        this._queryBucket(this._cellBuckets[c]!, gen, qMinX, qMinY, qMaxX, qMaxY, out);
+      }
+      return out;
+    }
+
     for (let cx = cxMin; cx <= cxMax; cx++) {
       for (let cy = cyMin; cy <= cyMax; cy++) {
         const bucket = this._cells.get(cellKey(cx, cy));
-        if (bucket === undefined) continue;
-        for (let i = 0; i < bucket.length; i++) {
-          const e = bucket[i]!;
-          if (e._stamp === gen) continue; // already emitted this query
-          e._stamp = gen;
-          if (e.maxX > qMinX && e.minX < qMaxX && e.maxY > qMinY && e.minY < qMaxY) {
-            out.push(e.item);
-          }
-        }
+        if (bucket !== undefined) this._queryBucket(bucket, gen, qMinX, qMinY, qMaxX, qMaxY, out);
       }
     }
     return out;
+  }
+
+  private _queryBucket(
+    bucket: _Entry<T>[],
+    gen: number,
+    qMinX: number,
+    qMinY: number,
+    qMaxX: number,
+    qMaxY: number,
+    out: T[],
+  ): void {
+    for (let i = 0; i < bucket.length; i++) {
+      const e = bucket[i]!;
+      if (e._stamp === gen) continue; // already emitted this query
+      e._stamp = gen;
+      if (e.maxX > qMinX && e.minX < qMaxX && e.maxY > qMinY && e.minY < qMaxY) {
+        out.push(e.item);
+      }
+    }
   }
 
   /** Remove all items. */
@@ -160,6 +188,8 @@ export class SpatialIndex<T> {
     this._data.length = 0;
     this._slots.clear();
     this._cells.clear();
+    this._cellKeys.length = 0;
+    this._cellBuckets.length = 0;
   }
 
   // Register entry in every cell of its cached range, recording where in each
@@ -174,6 +204,8 @@ export class SpatialIndex<T> {
         if (b === undefined) {
           b = [];
           this._cells.set(k, b);
+          this._cellKeys.push(k);
+          this._cellBuckets.push(b);
         }
         _at[n++] = b.length;
         b.push(entry);

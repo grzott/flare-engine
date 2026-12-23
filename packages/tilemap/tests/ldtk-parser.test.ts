@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLDtk, parseLDtkEntities } from '../src/ldtk-parser.js';
 import { extractColliders } from '../src/tilemap-collider.js';
-import { getTilesetForGid } from '../src/tilemap-data.js';
+import { decodeGidFlags, getTilesetForGid } from '../src/tilemap-data.js';
 import { entitiesLdtk } from './fixtures/entities-ldtk.js';
 import { expectParseError } from './fixtures/expect-parse-error.js';
 import { twoTilesetIntGridLdtk } from './fixtures/two-tileset-intgrid.js';
@@ -557,6 +557,585 @@ describe('parseLDtk — validation errors', () => {
       levels: [],
     };
     expectParseError(() => parseLDtk(bad), 'parseLDtk: ', 'externalLevels');
+  });
+});
+
+/** A Tiles / AutoLayer / IntGrid / Entities layer instance on a 16 px grid, with both tile arrays empty. */
+function makeLayerInst(overrides: Record<string, unknown> = {}) {
+  return {
+    __identifier: 'Ground',
+    __type: 'Tiles',
+    __cWid: 10,
+    __cHei: 8,
+    __gridSize: 16,
+    visible: true,
+    __opacity: 1,
+    gridTiles: [],
+    autoLayerTiles: [],
+    ...overrides,
+  };
+}
+
+describe('parseLDtk — tile flip bits', () => {
+  test('f bit 0 (X flip) and bit 1 (Y flip) become the H and V bits of the gid', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __type: 'AutoLayer',
+              autoLayerTiles: [
+                { px: [0, 0], src: [16, 0], f: 0, t: 1 },
+                { px: [16, 0], src: [16, 0], f: 1, t: 1 },
+                { px: [32, 0], src: [16, 0], f: 2, t: 1 },
+                { px: [48, 0], src: [16, 0], f: 3, t: 1 },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    const layer = parseLDtk(json)[0]!.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(Array.from(layer.tiles.subarray(0, 4))).toEqual([
+      2,
+      2 + 0x80000000,
+      2 + 0x40000000,
+      2 + 0xc0000000,
+    ]);
+    expect(decodeGidFlags(layer.tiles[1]!)).toEqual({
+      horizontal: true,
+      vertical: false,
+      diagonal: false,
+    });
+    expect(decodeGidFlags(layer.tiles[2]!)).toEqual({
+      horizontal: false,
+      vertical: true,
+      diagonal: false,
+    });
+    expect(decodeGidFlags(layer.tiles[3]!)).toEqual({
+      horizontal: true,
+      vertical: true,
+      diagonal: false,
+    });
+  });
+
+  test('a tile without an f field parses unflipped', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [makeLayerInst({ gridTiles: [{ px: [0, 0], src: [16, 0], t: 1 }] })],
+        }),
+      ],
+    });
+    const layer = parseLDtk(json)[0]!.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(layer.tiles[0]).toBe(2);
+  });
+
+  test('a flipped solid tile still resolves to its tileset', () => {
+    const json = makeLDtkJSON({
+      defs: {
+        tilesets: [
+          {
+            uid: 1,
+            identifier: 'Terrain',
+            relPath: 'terrain.png',
+            pxWid: 64,
+            pxHei: 64,
+            tileGridSize: 16,
+            __cWid: 4,
+            __cHei: 4,
+          },
+        ],
+      },
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __tilesetDefUid: 1,
+              gridTiles: [{ px: [16, 0], src: [48, 0], f: 3, t: 3 }],
+            }),
+          ],
+        }),
+      ],
+    });
+    const map = parseLDtk(json)[0]!;
+    const layer = map.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(getTilesetForGid(map.tilesets, layer.tiles[1]!)?.name).toBe('Terrain');
+  });
+});
+
+describe('parseLDtk — layer grid size', () => {
+  /** A 32x16 px level whose layers sit on an 8 px grid (4x2 cells) in a 16 px project. */
+  function eightPxLevel(extraLayers: Record<string, unknown>[] = []) {
+    return makeLDtkJSON({
+      defaultGridSize: 16,
+      levels: [
+        makeLevel({
+          pxWid: 32,
+          pxHei: 16,
+          layerInstances: [
+            ...extraLayers,
+            makeLayerInst({
+              __identifier: 'Walls',
+              __type: 'IntGrid',
+              __cWid: 4,
+              __cHei: 2,
+              __gridSize: 8,
+              intGridCsv: [0, 0, 0, 1, 0, 0, 0, 0],
+            }),
+            makeLayerInst({
+              __identifier: 'Ground',
+              __cWid: 4,
+              __cHei: 2,
+              __gridSize: 8,
+              gridTiles: [
+                { px: [0, 0], src: [0, 0], f: 0, t: 0 },
+                { px: [8, 0], src: [8, 0], f: 0, t: 1 },
+                { px: [16, 0], src: [16, 0], f: 0, t: 2 },
+                { px: [24, 8], src: [24, 0], f: 0, t: 3 },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+
+  test('layers on a grid other than defaultGridSize keep every tile in its own cell', () => {
+    const map = parseLDtk(eightPxLevel())[0]!;
+    expect(map.width).toBe(4);
+    expect(map.height).toBe(2);
+    expect(map.tileWidth).toBe(8);
+    expect(map.tileHeight).toBe(8);
+    const ground = map.layers[0]!;
+    if (ground.type !== 'tile') throw new Error('expected a tile layer');
+    expect(ground.width).toBe(4);
+    expect(ground.height).toBe(2);
+    expect(Array.from(ground.tiles)).toEqual([1, 2, 3, 0, 0, 0, 0, 4]);
+  });
+
+  test('an IntGrid wall on that grid collides where LDtk shows it', () => {
+    const colliders = extractColliders(parseLDtk(eightPxLevel())[0]!, 'Walls');
+    expect(colliders).toHaveLength(1);
+    const wall = colliders[0]!;
+    expect([wall.col, wall.row, wall.x, wall.y]).toEqual([3, 0, 28, 4]);
+    expect(wall.shape).toEqual({ type: 'aabb', hw: 4, hh: 4 });
+  });
+
+  test('an Entities layer on another grid does not count', () => {
+    const map = parseLDtk(
+      eightPxLevel([makeLayerInst({ __identifier: 'Spawns', __type: 'Entities', __gridSize: 16 })]),
+    )[0]!;
+    expect(map.tileWidth).toBe(8);
+    expect(map.layers.map((layer) => layer.name)).toEqual(['Ground', 'Walls', 'Spawns']);
+  });
+
+  test('Tiles and AutoLayer layers on different grids in one level throw, naming both layers', () => {
+    const json = eightPxLevel([
+      makeLayerInst({
+        __identifier: 'Detail',
+        __type: 'AutoLayer',
+        __cWid: 2,
+        __cHei: 1,
+        __gridSize: 16,
+      }),
+    ]);
+    expectParseError(
+      () => parseLDtk(json),
+      'parseLDtk: ',
+      'level "Level_0"',
+      'layer "Detail" (16 px)',
+      'layer "Ground" (8 px)',
+    );
+  });
+
+  /** A 32x16 px level: IntGrid layers `intGrids` above a 16 px Tiles layer `Ground` of two tiles. */
+  function levelWithGround(intGrids: Record<string, unknown>[], defaultGridSize = 16) {
+    return makeLDtkJSON({
+      defaultGridSize,
+      defs: {
+        tilesets: [
+          {
+            uid: 1,
+            identifier: 'Terrain',
+            relPath: 'terrain.png',
+            pxWid: 32,
+            pxHei: 16,
+            tileGridSize: 16,
+            __cWid: 2,
+            __cHei: 1,
+          },
+        ],
+      },
+      levels: [
+        makeLevel({
+          pxWid: 32,
+          pxHei: 16,
+          layerInstances: [
+            ...intGrids,
+            makeLayerInst({
+              __cWid: 2,
+              __cHei: 1,
+              __tilesetDefUid: 1,
+              gridTiles: [
+                { px: [0, 0], src: [0, 0], f: 0, t: 0 },
+                { px: [16, 0], src: [16, 0], f: 0, t: 1 },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+
+  const fineWalls = makeLayerInst({
+    __identifier: 'Walls',
+    __type: 'IntGrid',
+    __cWid: 4,
+    __cHei: 2,
+    __gridSize: 8,
+    intGridCsv: [0, 0, 0, 1, 0, 0, 0, 0],
+  });
+
+  test('an IntGrid layer finer than the tile layers parses: the level takes the tile grid, the layer keeps its cells', () => {
+    const map = parseLDtk(levelWithGround([fineWalls]))[0]!;
+    expect([map.width, map.height, map.tileWidth, map.tileHeight]).toEqual([2, 1, 16, 16]);
+    const [ground, walls] = map.layers;
+    if (ground?.type !== 'tile' || walls?.type !== 'tile') throw new Error('expected tile layers');
+    expect([ground.name, ground.width, ground.height]).toEqual(['Ground', 2, 1]);
+    expect(Array.from(ground.tiles)).toEqual([1, 2]);
+    expect([walls.name, walls.width, walls.height]).toEqual(['Walls', 4, 2]);
+    expect(Array.from(walls.tiles)).toEqual([0, 0, 0, 3, 0, 0, 0, 0]);
+    // The layer's own cell size stays readable on its synthetic tileset.
+    const wallSet = getTilesetForGid(map.tilesets, 3);
+    expect([wallSet?.name, wallSet?.tileWidth, wallSet?.tileHeight]).toEqual(['Walls', 8, 8]);
+  });
+
+  test('a level with only IntGrid layers takes the grid they share', () => {
+    const json = makeLDtkJSON({
+      defaultGridSize: 16,
+      levels: [makeLevel({ pxWid: 32, pxHei: 16, layerInstances: [fineWalls] })],
+    });
+    const map = parseLDtk(json)[0]!;
+    expect([map.width, map.height, map.tileWidth, map.tileHeight]).toEqual([4, 2, 8, 8]);
+  });
+
+  test('IntGrid layers that disagree, with no tile layer, leave the level on defaultGridSize', () => {
+    const coarse = makeLayerInst({
+      __identifier: 'Zones',
+      __type: 'IntGrid',
+      __cWid: 2,
+      __cHei: 1,
+      __gridSize: 16,
+      intGridCsv: [1, 0],
+    });
+    const json = makeLDtkJSON({
+      defaultGridSize: 32,
+      levels: [makeLevel({ pxWid: 32, pxHei: 16, layerInstances: [fineWalls, coarse] })],
+    });
+    const map = parseLDtk(json)[0]!;
+    expect([map.width, map.height, map.tileWidth, map.tileHeight]).toEqual([1, 1, 32, 32]);
+    expect(map.layers.map((layer) => (layer.type === 'tile' ? layer.width : -1))).toEqual([2, 4]);
+  });
+
+  test('a __gridSize that is not a number above 0 is read as an absent one', () => {
+    for (const gridSize of [0, -8, null, '8', Number.NaN]) {
+      const json = makeLDtkJSON({
+        defaultGridSize: 16,
+        levels: [
+          makeLevel({
+            pxWid: 32,
+            pxHei: 16,
+            layerInstances: [makeLayerInst({ __cWid: 2, __cHei: 1, __gridSize: gridSize })],
+          }),
+        ],
+      });
+      const map = parseLDtk(json)[0]!;
+      expect([map.width, map.height, map.tileWidth, map.tileHeight]).toEqual([2, 1, 16, 16]);
+    }
+  });
+
+  test('a level without tile or IntGrid layers uses defaultGridSize', () => {
+    const map = parseLDtk(
+      makeLDtkJSON({
+        defaultGridSize: 32,
+        levels: [
+          makeLevel({
+            layerInstances: [makeLayerInst({ __type: 'Entities', __gridSize: 8 })],
+          }),
+        ],
+      }),
+    )[0]!;
+    expect([map.width, map.height, map.tileWidth, map.tileHeight]).toEqual([5, 4, 32, 32]);
+  });
+});
+
+describe('parseLDtk — layer pixel offset', () => {
+  test('__pxTotalOffsetX / Y become the offset of Tiles, AutoLayer and IntGrid layers', () => {
+    const offset = { __pxTotalOffsetX: 8, __pxTotalOffsetY: -4 };
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __identifier: 'Walls',
+              __type: 'IntGrid',
+              __cWid: 2,
+              __cHei: 1,
+              intGridCsv: [0, 1],
+              ...offset,
+            }),
+            makeLayerInst({ __identifier: 'Auto', __type: 'AutoLayer', ...offset }),
+            makeLayerInst({ __identifier: 'Ground', ...offset }),
+          ],
+        }),
+      ],
+    });
+    const map = parseLDtk(json)[0]!;
+    for (const layer of map.layers) {
+      if (layer.type !== 'tile') throw new Error('expected a tile layer');
+      expect([layer.name, layer.offsetX, layer.offsetY]).toEqual([layer.name, 8, -4]);
+    }
+    expect(map.layers).toHaveLength(3);
+    // The wall at cell (1, 0): centre (24, 8) on the 16 px grid, shifted by the layer offset.
+    const wall = extractColliders(map, 'Walls')[0]!;
+    expect([wall.x, wall.y]).toEqual([32, 4]);
+  });
+
+  test('a tile keeps the cell its px names: px does not include the layer offset', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __pxTotalOffsetX: 8,
+              __pxTotalOffsetY: -4,
+              gridTiles: [{ px: [16, 16], src: [0, 0], f: 0, t: 0 }],
+            }),
+          ],
+        }),
+      ],
+    });
+    const layer = parseLDtk(json)[0]!.layers[0]!;
+    if (layer.type !== 'tile') throw new Error('expected a tile layer');
+    expect(layer.tiles[10 * 1 + 1]).toBe(1);
+  });
+});
+
+describe('parseLDtk — a field named __proto__', () => {
+  test('a level field named __proto__ is an own property and leaves the prototype alone', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          fieldInstances: [
+            { __identifier: '__proto__', __value: { injected: true }, __type: 'String' },
+          ],
+        }),
+      ],
+    });
+    const props = parseLDtk(json)[0]!.properties;
+    expect(Object.keys(props)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    expect(props.injected).toBeUndefined();
+  });
+
+  test('an entity field named __proto__ is an own property and leaves the prototype alone', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __type: 'Entities',
+              entityInstances: [
+                {
+                  __identifier: 'Chest',
+                  iid: 'c',
+                  width: 16,
+                  height: 16,
+                  px: [0, 0],
+                  fieldInstances: [
+                    { __identifier: '__proto__', __value: { injected: true }, __type: 'String' },
+                  ],
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    const fields = parseLDtkEntities(parseLDtk(json)[0]!)[0]!.fields;
+    expect(Object.keys(fields)).toEqual(['__proto__']);
+    expect(Object.getPrototypeOf(fields)).toBe(Object.prototype);
+    expect(fields.injected).toBeUndefined();
+  });
+});
+
+describe('parseLDtk — malformed entries', () => {
+  test('a null level throws TilemapParseError naming its index', () => {
+    const json = makeLDtkJSON({ levels: [makeLevel(), null] });
+    expectParseError(() => parseLDtk(json), 'parseLDtk: ', 'levels[1] is null');
+  });
+
+  test('a non-object level throws TilemapParseError naming its index', () => {
+    expectParseError(
+      () => parseLDtk(makeLDtkJSON({ levels: ['Level_0'] })),
+      'parseLDtk: ',
+      'levels[0] is string',
+    );
+  });
+
+  test('an entity without fieldInstances parses with no fields', () => {
+    const json = makeLDtkJSON({
+      levels: [
+        makeLevel({
+          layerInstances: [
+            makeLayerInst({
+              __type: 'Entities',
+              entityInstances: [
+                { __identifier: 'Chest', iid: 'c', width: 16, height: 16, px: [8, 24] },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    expect(parseLDtkEntities(parseLDtk(json)[0]!)).toEqual([
+      { id: 'Chest', x: 8, y: 24, width: 16, height: 16, fields: {} },
+    ]);
+  });
+
+  test('a project without a usable defaultGridSize throws instead of returning a NaN-sized map', () => {
+    for (const defaultGridSize of [undefined, null, 0, -16, Number.NaN, '16']) {
+      expectParseError(
+        () => parseLDtk(makeLDtkJSON({ defaultGridSize })),
+        'parseLDtk: ',
+        '"defaultGridSize"',
+      );
+    }
+  });
+
+  test('a level whose layers carry no __gridSize needs defaultGridSize too', () => {
+    const { __gridSize: _gridSize, ...bareLayer } = makeLayerInst();
+    const levels = [makeLevel({ layerInstances: [bareLayer] })];
+    expect(parseLDtk(makeLDtkJSON({ levels }))[0]!.tileWidth).toBe(16);
+    expectParseError(
+      () => parseLDtk(makeLDtkJSON({ defaultGridSize: undefined, levels })),
+      'parseLDtk: ',
+      '"defaultGridSize" is undefined',
+    );
+  });
+
+  test('a level whose layers carry a __gridSize parses without defaultGridSize', () => {
+    const levels = [makeLevel({ layerInstances: [makeLayerInst()] })];
+    const map = parseLDtk(makeLDtkJSON({ defaultGridSize: undefined, levels }))[0]!;
+    expect([map.width, map.height, map.tileWidth]).toEqual([10, 8, 16]);
+  });
+
+  /** A project of one level holding `layer`. */
+  function withLayer(layer: unknown) {
+    return makeLDtkJSON({ levels: [makeLevel({ layerInstances: [layer] })] });
+  }
+
+  test('a null or non-object layer instance throws TilemapParseError naming level and index', () => {
+    expectParseError(
+      () => parseLDtk(withLayer(null)),
+      'parseLDtk: level "Level_0" layerInstances[0] is null',
+    );
+    expectParseError(
+      () => parseLDtk(withLayer('Ground')),
+      'parseLDtk: level "Level_0" layerInstances[0] is string',
+    );
+  });
+
+  test('layerInstances that is not an array throws; null reads as no layers', () => {
+    expectParseError(
+      () => parseLDtk(makeLDtkJSON({ levels: [makeLevel({ layerInstances: {} })] })),
+      'parseLDtk: level "Level_0" "layerInstances" is object',
+    );
+    const map = parseLDtk(makeLDtkJSON({ levels: [makeLevel({ layerInstances: null })] }))[0]!;
+    expect(map.layers).toEqual([]);
+  });
+
+  test('a Tiles layer without gridTiles and an AutoLayer without autoLayerTiles throw naming the array', () => {
+    const { gridTiles: _gridTiles, ...noGridTiles } = makeLayerInst();
+    expectParseError(
+      () => parseLDtk(withLayer(noGridTiles)),
+      'parseLDtk: level "Level_0" layer "Ground" has "gridTiles" of type undefined',
+    );
+    const { autoLayerTiles: _autoLayerTiles, ...noAutoTiles } = makeLayerInst({
+      __type: 'AutoLayer',
+    });
+    expectParseError(
+      () => parseLDtk(withLayer(noAutoTiles)),
+      'parseLDtk: level "Level_0" layer "Ground" has "autoLayerTiles" of type undefined',
+    );
+  });
+
+  test('a null tile, and a tile without px, throw naming layer and index', () => {
+    const tile = { px: [0, 0], src: [0, 0], f: 0, t: 0 };
+    expectParseError(
+      () => parseLDtk(withLayer(makeLayerInst({ gridTiles: [tile, null] }))),
+      'parseLDtk: level "Level_0" layer "Ground" gridTiles[1] is null',
+    );
+    expectParseError(
+      () => parseLDtk(withLayer(makeLayerInst({ gridTiles: [{ src: [0, 0], f: 0, t: 0 }] }))),
+      'parseLDtk: level "Level_0" layer "Ground" gridTiles[0] has no "px"',
+    );
+  });
+
+  test('a null entity, and an entity without px, throw naming layer and index', () => {
+    const spawns = (entityInstances: unknown) =>
+      withLayer(makeLayerInst({ __identifier: 'Spawns', __type: 'Entities', entityInstances }));
+    expectParseError(
+      () => parseLDtk(spawns([null])),
+      'parseLDtk: level "Level_0" layer "Spawns" entityInstances[0] is null',
+    );
+    expectParseError(
+      () => parseLDtk(spawns([{ __identifier: 'Chest', iid: 'c', width: 16, height: 16 }])),
+      'parseLDtk: level "Level_0" layer "Spawns" entityInstances[0] has no "px"',
+    );
+    expectParseError(
+      () => parseLDtk(spawns({})),
+      'parseLDtk: level "Level_0" layer "Spawns" "entityInstances" is object',
+    );
+  });
+
+  test('a null field instance throws naming its owner, on a level and on an entity', () => {
+    expectParseError(
+      () => parseLDtk(makeLDtkJSON({ levels: [makeLevel({ fieldInstances: [null] })] })),
+      'parseLDtk: level "Level_0" fieldInstances[0] is null',
+    );
+    const chest = {
+      __identifier: 'Chest',
+      iid: 'c',
+      width: 16,
+      height: 16,
+      px: [8, 24],
+      fieldInstances: [{ __identifier: 'loot', __value: 'gold', __type: 'String' }, null],
+    };
+    expectParseError(
+      () =>
+        parseLDtk(
+          withLayer(
+            makeLayerInst({
+              __identifier: 'Spawns',
+              __type: 'Entities',
+              entityInstances: [chest],
+            }),
+          ),
+        ),
+      'parseLDtk: level "Level_0" layer "Spawns" entity "Chest" fieldInstances[1] is null',
+    );
+  });
+
+  test('a null tileset definition throws naming its index', () => {
+    expectParseError(
+      () => parseLDtk(makeLDtkJSON({ defs: { tilesets: [null] } })),
+      'parseLDtk: defs.tilesets[0] is null',
+    );
   });
 });
 

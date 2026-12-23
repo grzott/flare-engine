@@ -1810,3 +1810,449 @@ describe('SceneManager — go() from inside onEnter', () => {
     expect(count(log, 'b:destroy')).toBe(1);
   });
 });
+
+describe('SceneManager — overlapping instant go() / push()', () => {
+  function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  const macrotask = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
+
+  /** Like `registerCounted`, with `onPreload` returning what `preload()` gives. */
+  function registerLoading(
+    mgr: SceneManager,
+    name: string,
+    log: string[],
+    preload: () => void | Promise<void> = () => {},
+  ): Scene[] {
+    const instances: Scene[] = [];
+    mgr.register(name, (world, camera) => {
+      const id = `${name}${instances.length}`;
+      const s: Scene = {
+        name,
+        world,
+        camera,
+        onPreload() {
+          log.push(`${id}:preload`);
+          return preload();
+        },
+        onInit() {
+          log.push(`${id}:init`);
+        },
+        onEnter(data?: unknown) {
+          log.push(`${id}:enter${data ? `:${data}` : ''}`);
+        },
+        onExit() {
+          log.push(`${id}:exit`);
+        },
+        onDestroy() {
+          log.push(`${id}:destroy`);
+        },
+      };
+      instances.push(s);
+      return s;
+    });
+    return instances;
+  }
+
+  it('a go() during the preload of another go() supersedes it', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const levelLoad = deferred();
+    registerLoading(mgr, 'level', log, () => levelLoad.promise);
+    const menus = registerLoading(mgr, 'menu', log);
+
+    const first = mgr.go('level');
+    await macrotask();
+    await mgr.go('menu');
+    levelLoad.resolve();
+    await first;
+
+    expect(log).toEqual([
+      'level0:preload',
+      'level0:destroy',
+      'menu0:preload',
+      'menu0:init',
+      'menu0:enter',
+    ]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current).toBe(menus[0]);
+  });
+
+  it.each([
+    ['a preload that returns nothing', false],
+    ['a pending preload', true],
+  ])('go() of one name twice in a row enters one fresh instance once: %s', async (_label, slow) => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    const menus = registerLoading(mgr, 'menu', log, () => (slow ? load.promise : undefined));
+
+    const first = mgr.go('menu');
+    const second = mgr.go('menu', 'data');
+    await macrotask();
+    load.resolve();
+    await Promise.all([first, second]);
+
+    expect(log).toEqual([
+      'menu0:preload',
+      'menu0:destroy',
+      'menu1:preload',
+      'menu1:init',
+      'menu1:enter:data',
+    ]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current).toBe(menus[1]);
+
+    log.length = 0;
+    mgr.pop();
+    expect(log).toEqual([]);
+  });
+
+  it('two go() calls to different names in one tick enter only the second', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'a', log);
+    registerLoading(mgr, 'b', log);
+
+    void mgr.go('a');
+    void mgr.go('b');
+    await macrotask();
+
+    expect(log).toEqual(['a0:preload', 'a0:destroy', 'b0:preload', 'b0:init', 'b0:enter']);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current?.name).toBe('b');
+  });
+
+  it('a second push() of a scene that is still preloading adds nothing', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log, () => load.promise);
+    await mgr.go('game');
+    log.length = 0;
+
+    const first = mgr.push('pause', 'one');
+    await macrotask();
+    const second = mgr.push('pause', 'two');
+    await macrotask();
+    expect(log).toEqual(['game0:exit', 'pause0:preload']);
+    expect(mgr.stackSize).toBe(1);
+
+    load.resolve();
+    await Promise.all([first, second]);
+    expect(log).toEqual(['game0:exit', 'pause0:preload', 'pause0:init', 'pause0:enter:one']);
+    expect(mgr.stackSize).toBe(2);
+  });
+
+  it('a second push() of a scene whose preload then rejects rejects with the same error', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    const error = new Error('asset fail');
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log, () => load.promise);
+    await mgr.go('game');
+    log.length = 0;
+
+    const first = mgr.push('pause');
+    const second = mgr.push('pause');
+    load.reject(error);
+    const [firstResult, secondResult] = await Promise.allSettled([first, second]);
+    expect(firstResult).toEqual({ status: 'rejected', reason: error });
+    expect(secondResult).toEqual({ status: 'rejected', reason: error });
+
+    expect(log).toEqual(['game0:exit', 'pause0:preload', 'pause0:destroy', 'game0:enter']);
+    expect(mgr.stackSize).toBe(1);
+  });
+
+  it('destroy() during the preload of an instant go() destroys the target unentered', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    registerLoading(mgr, 'level', log, () => load.promise);
+
+    const going = mgr.go('level');
+    await macrotask();
+    mgr.destroy();
+    load.resolve();
+    await going;
+
+    expect(log).toEqual(['level0:preload', 'level0:destroy']);
+    expect(mgr.stackSize).toBe(0);
+    expect(mgr.current).toBeUndefined();
+
+    log.length = 0;
+    await mgr.go('level');
+    expect(log).toEqual(['level1:preload', 'level1:init', 'level1:enter']);
+  });
+
+  it('an instant go() during the preload of a push() destroys the pushed scene unentered', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log, () => load.promise);
+    registerLoading(mgr, 'menu', log);
+    await mgr.go('game');
+    log.length = 0;
+
+    const pushing = mgr.push('pause');
+    await macrotask();
+    await mgr.go('menu');
+    load.resolve();
+    await pushing;
+
+    expect(log).toEqual([
+      'game0:exit',
+      'pause0:preload',
+      'pause0:destroy',
+      'game0:exit',
+      'game0:destroy',
+      'menu0:preload',
+      'menu0:init',
+      'menu0:enter',
+    ]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current?.name).toBe('menu');
+  });
+
+  it('destroy() during the preload of a push() destroys the pushed scene unentered', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log, () => load.promise);
+    await mgr.go('game');
+    log.length = 0;
+
+    const pushing = mgr.push('pause');
+    await macrotask();
+    mgr.destroy();
+    load.resolve();
+    await pushing;
+
+    expect(log).toEqual([
+      'game0:exit',
+      'pause0:preload',
+      'pause0:destroy',
+      'game0:exit',
+      'game0:destroy',
+    ]);
+    expect(mgr.stackSize).toBe(0);
+  });
+
+  it('an animated go() during the preload of a push() supersedes the push', async () => {
+    const mgr = new SceneManager();
+    mgr.setTransition(fadeTransition(1));
+    const log: string[] = [];
+    const load = deferred();
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log, () => load.promise);
+    registerLoading(mgr, 'menu', log);
+    await mgr.go('game');
+    log.length = 0;
+
+    const pushing = mgr.push('pause');
+    await macrotask();
+    void mgr.go('menu');
+    expect(log).toEqual(['game0:exit', 'pause0:preload', 'pause0:destroy', 'menu0:preload']);
+
+    // The push gave the scene below an onExit; it is current again for the fade-out.
+    load.resolve();
+    await pushing;
+    expect(log.slice(4)).toEqual(['game0:enter']);
+    expect(mgr.stackSize).toBe(1);
+
+    mgr.update(1.0);
+    expect(log.slice(5)).toEqual(['game0:exit', 'game0:destroy', 'menu0:init', 'menu0:enter']);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current?.name).toBe('menu');
+  });
+
+  it('a superseded go() whose preload then rejects still rejects, and changes nothing', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    const load = deferred();
+    const error = new Error('asset fail');
+    registerLoading(mgr, 'level', log, () => load.promise);
+    registerLoading(mgr, 'menu', log);
+
+    const first = mgr.go('level');
+    await mgr.go('menu');
+    log.length = 0;
+    load.reject(error);
+
+    await expect(first).rejects.toBe(error);
+    expect(log).toEqual([]);
+    expect(mgr.current?.name).toBe('menu');
+    expect(mgr.stackSize).toBe(1);
+  });
+
+  it('a push() of a kept scene superseded by go() in the same tick does not land', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log);
+    registerLoading(mgr, 'menu', log);
+    await mgr.go('game');
+    await mgr.push('pause');
+    mgr.pop({ keep: true });
+    log.length = 0;
+
+    const pushing = mgr.push('pause');
+    const going = mgr.go('menu');
+    await Promise.all([pushing, going]);
+
+    expect(log).toEqual([
+      'game0:exit',
+      'game0:exit',
+      'game0:destroy',
+      'pause0:destroy',
+      'menu0:preload',
+      'menu0:init',
+      'menu0:enter',
+    ]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current?.name).toBe('menu');
+  });
+
+  it('two push() calls of a kept scene in one tick enter it once', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'game', log);
+    const pauses = registerLoading(mgr, 'pause', log);
+    await mgr.go('game');
+    await mgr.push('pause');
+    mgr.pop({ keep: true });
+    log.length = 0;
+
+    const first = mgr.push('pause', 'one');
+    const second = mgr.push('pause', 'two');
+    // The second call settles after the first has put the scene on the stack
+    await second;
+    expect(mgr.stackSize).toBe(2);
+    expect(mgr.current).toBe(pauses[0]);
+    await first;
+
+    expect(log).toEqual(['game0:exit', 'pause0:enter:one']);
+    expect(mgr.stackSize).toBe(2);
+    expect(pauses.length).toBe(1);
+  });
+
+  it('a kept scene pushed twice in one tick can be popped and pushed again', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'pause', log);
+    await mgr.go('game');
+    await mgr.push('pause');
+    mgr.pop({ keep: true });
+    await Promise.all([mgr.push('pause'), mgr.push('pause')]);
+    mgr.pop({ keep: true });
+    log.length = 0;
+
+    await mgr.push('pause');
+    expect(log).toEqual(['game0:exit', 'pause0:enter']);
+    expect(mgr.stackSize).toBe(2);
+    expect(mgr.current?.name).toBe('pause');
+  });
+
+  it('two push() calls in one tick of a scene that is already stacked add it once', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'game', log);
+    await mgr.go('game');
+    log.length = 0;
+
+    await Promise.all([mgr.push('game'), mgr.push('game')]);
+    expect(log).toEqual(['game0:exit', 'game0:enter']);
+    expect(mgr.stackSize).toBe(2);
+  });
+
+  it('a go() and an overlay push() in one tick run each onInit right before its own onEnter', async () => {
+    const mgr = new SceneManager();
+    const log: string[] = [];
+    registerLoading(mgr, 'game', log);
+    registerLoading(mgr, 'hud', log);
+
+    const going = mgr.go('game');
+    const pushing = mgr.push('hud', undefined, { overlay: true });
+    await Promise.all([going, pushing]);
+
+    expect(log).toEqual([
+      'game0:preload',
+      'hud0:preload',
+      'game0:init',
+      'game0:enter',
+      'hud0:init',
+      'hud0:enter',
+    ]);
+    expect(mgr.stackSize).toBe(2);
+    expect(mgr.current?.name).toBe('hud');
+  });
+});
+
+describe('SceneManager — a scene that leaves the stack in its own onUpdate', () => {
+  function registerLeaving(mgr: SceneManager, log: string[], leave: () => void): void {
+    let left = false;
+    mgr.register('game', (world, camera) => ({
+      name: 'game',
+      world,
+      camera,
+      onUpdate() {
+        log.push('game:update');
+        if (left) return;
+        left = true;
+        leave();
+      },
+      onDraw() {
+        log.push('game:draw');
+      },
+      onDestroy() {
+        log.push('game:destroy');
+      },
+    }));
+  }
+
+  it('is not drawn after an instant go() destroyed it', async () => {
+    const { mgr, log } = setup(['gameover']);
+    registerLeaving(mgr, log, () => void mgr.go('gameover'));
+    await mgr.go('game');
+    log.length = 0;
+
+    mgr.update(0.016);
+
+    expect(log).toEqual(['game:update', 'game:destroy', 'gameover:preload']);
+  });
+
+  it('is not drawn after it popped itself', async () => {
+    const { mgr, log } = setup(['menu']);
+    registerLeaving(mgr, log, () => mgr.pop());
+    await mgr.go('menu');
+    await mgr.push('game');
+    log.length = 0;
+
+    mgr.update(0.016);
+
+    expect(log).toEqual(['game:update', 'game:destroy', 'menu:enter']);
+  });
+
+  it('is still drawn when it only started a push() or an animated go()', async () => {
+    const { mgr, log } = setup(['pause']);
+    registerLeaving(mgr, log, () => void mgr.push('pause', undefined, { overlay: true }));
+    await mgr.go('game');
+    log.length = 0;
+
+    mgr.update(0.016);
+
+    expect(log).toEqual(['game:update', 'pause:preload', 'game:draw']);
+  });
+});

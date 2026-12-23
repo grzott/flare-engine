@@ -1,4 +1,5 @@
 import { TilemapParseError } from './parse-error.js';
+import { describeValue, setOwn } from './parse-util.js';
 import type {
   MapLayer,
   MapObject,
@@ -23,7 +24,8 @@ interface TiledTileLayer {
   name: string;
   width: number;
   height: number;
-  data: number[] | string;
+  /** A number[] in a .tmj file; a map built in code may pass a typed array. */
+  data: ArrayLike<number> | string;
   encoding?: string;
   compression?: string;
   chunks?: unknown[];
@@ -82,6 +84,8 @@ interface TiledTileset {
   image: string;
   imagewidth: number;
   imageheight: number;
+  margin?: number;
+  spacing?: number;
   tiles?: TiledTile[];
   properties?: TiledProperty[];
   source?: string;
@@ -99,15 +103,10 @@ interface TiledMapJSON {
   properties?: TiledProperty[];
 }
 
-/** How a malformed value reads in an error message: `null`, `array`, or its `typeof`. */
-function describeValue(value: unknown): string {
-  if (value === null) return 'null';
-  return Array.isArray(value) ? 'array' : typeof value;
-}
-
 /**
  * Convert Tiled properties array to a Record. `where` names the owner (map, layer,
- * tile, object) in the error thrown when `props` is present but not an array.
+ * tile, object) in the error thrown when `props` is present but not an array, or
+ * holds an entry that is not an object.
  */
 function parseProperties(
   props: TiledProperty[] | null | undefined,
@@ -120,8 +119,14 @@ function parseProperties(
     );
   }
   const result: Record<string, unknown> = {};
-  for (const p of props) {
-    result[p.name] = p.value;
+  for (let i = 0; i < props.length; i++) {
+    const p: TiledProperty | null | undefined = props[i];
+    if (p === null || typeof p !== 'object') {
+      throw new TilemapParseError(
+        `parseTiled: ${where} has properties[${i}] of type ${describeValue(p)} — expected a { name, type, value } entry.`,
+      );
+    }
+    setOwn(result, p.name, p.value);
   }
   return result;
 }
@@ -158,6 +163,11 @@ function parseTileAnimation(ts: TiledTileset, tile: TiledTile): TileAnimation | 
   }
   if (totalMs === 0) return undefined;
   return { frames, ends, duration: totalMs / 1000 };
+}
+
+/** A typed array of numbers, which a map built in code may carry where JSON has a number[]. */
+function isTypedArray(value: unknown): boolean {
+  return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
 /**
@@ -215,7 +225,18 @@ export function parseTiled(json: unknown): TilemapData {
     let animations: Map<number, TileAnimation> | undefined;
 
     if (ts.tiles) {
-      for (const tile of ts.tiles) {
+      if (!Array.isArray(ts.tiles)) {
+        throw new TilemapParseError(
+          `parseTiled: tileset "${ts.name}" has "tiles" of type ${describeValue(ts.tiles)} — expected an array of tile objects, as Tiled exports them.`,
+        );
+      }
+      for (let t = 0; t < ts.tiles.length; t++) {
+        const tile: TiledTile | null | undefined = ts.tiles[t];
+        if (tile === null || typeof tile !== 'object') {
+          throw new TilemapParseError(
+            `parseTiled: tileset "${ts.name}" has tiles[${t}] of type ${describeValue(tile)} — expected a tile object.`,
+          );
+        }
         const props = parseProperties(tile.properties, `tileset "${ts.name}" tile ${tile.id}`);
         if (Object.keys(props).length > 0) {
           tileProperties.set(tile.id, props);
@@ -246,6 +267,8 @@ export function parseTiled(json: unknown): TilemapData {
       tileProperties,
       solidTiles,
     };
+    if (typeof ts.margin === 'number' && ts.margin > 0) ref.margin = ts.margin;
+    if (typeof ts.spacing === 'number' && ts.spacing > 0) ref.spacing = ts.spacing;
     if (animations !== undefined) ref.animations = animations;
     map.tilesets.push(ref);
   }
@@ -291,8 +314,23 @@ function parseTileLayer(layer: TiledTileLayer): TileLayer {
       'parseTiled: base64/compressed/chunked (infinite) layer data is not supported. In Tiled export options set Tile Layer Format to "CSV".',
     );
   }
-  // layer.data is number[] here — Uint32Array.from preserves flip-bit GIDs
-  // (values up to 0xffffffff), unlike a Float32Array's 24-bit mantissa.
+  if (!Array.isArray(layer.data) && !isTypedArray(layer.data)) {
+    throw new TilemapParseError(
+      `parseTiled: layer "${layer.name}" has "data" of type ${describeValue(layer.data)} — expected an array of width * height gids, as Tiled exports a CSV tile layer.`,
+    );
+  }
+  if (typeof layer.width !== 'number' || typeof layer.height !== 'number') {
+    throw new TilemapParseError(
+      `parseTiled: layer "${layer.name}" has "width" of type ${describeValue(layer.width)} and "height" of type ${describeValue(layer.height)} — expected two numbers, as Tiled writes them on every tile layer.`,
+    );
+  }
+  if (layer.data.length !== layer.width * layer.height) {
+    throw new TilemapParseError(
+      `parseTiled: layer "${layer.name}" has ${layer.data.length} entries in "data" — expected width * height (${layer.width} x ${layer.height} = ${layer.width * layer.height}).`,
+    );
+  }
+  // layer.data is a number[] or a typed array here — Uint32Array.from preserves
+  // flip-bit GIDs (values up to 0xffffffff), unlike a Float32Array's 24-bit mantissa.
   return {
     type: 'tile',
     name: layer.name,
@@ -308,17 +346,31 @@ function parseTileLayer(layer: TiledTileLayer): TileLayer {
 }
 
 function parseObjectLayer(layer: TiledObjectLayer): ObjectLayer {
-  const objects: MapObject[] = layer.objects.map((obj) => ({
-    id: obj.id,
-    name: obj.name,
-    type: obj.type ?? obj.class ?? '',
-    x: obj.x,
-    y: obj.y,
-    width: obj.width,
-    height: obj.height,
-    rotation: obj.rotation,
-    properties: parseProperties(obj.properties, `layer "${layer.name}" object ${obj.id}`),
-  }));
+  if (!Array.isArray(layer.objects)) {
+    throw new TilemapParseError(
+      `parseTiled: layer "${layer.name}" has "objects" of type ${describeValue(layer.objects)} — expected an array of objects.`,
+    );
+  }
+  const objects: MapObject[] = [];
+  for (let i = 0; i < layer.objects.length; i++) {
+    const obj: TiledObject | null | undefined = layer.objects[i];
+    if (obj === null || typeof obj !== 'object') {
+      throw new TilemapParseError(
+        `parseTiled: layer "${layer.name}" has objects[${i}] of type ${describeValue(obj)} — expected an object.`,
+      );
+    }
+    objects.push({
+      id: obj.id,
+      name: obj.name,
+      type: obj.type ?? obj.class ?? '',
+      x: obj.x,
+      y: obj.y,
+      width: obj.width,
+      height: obj.height,
+      rotation: obj.rotation,
+      properties: parseProperties(obj.properties, `layer "${layer.name}" object ${obj.id}`),
+    });
+  }
 
   return {
     type: 'object',

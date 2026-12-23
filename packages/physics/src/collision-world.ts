@@ -27,6 +27,11 @@ export interface CollisionPair {
 // 2^26 fits within Number.MAX_SAFE_INTEGER for 26+26 bits → max entity id ~67M.
 const ENTITY_SHIFT = 2 ** 26;
 
+// A negative `lo` beside a non-negative `hi` still packs and unpacks exactly,
+// down to the id whose key reaches -2^53. Two negative ids do not: `hi` is
+// then read back as `hi + 2^26` and `lo` as one less.
+const ENTITY_MIN = -(2 ** 27);
+
 /** Padding applied to a ray's query AABB — see `CollisionWorld.raycast`. */
 const RAY_BOUNDS_PAD = 1e-6;
 
@@ -52,6 +57,13 @@ function decodeHi(key: number): number {
  * change it. It suits colliders of roughly 16-64 units. In a world of one unit per
  * tile, colliders crowd a few cells and `step` and `raycast` approach a scan of
  * every collider, so scale world units up to match.
+ *
+ * Use integers from 0 to 67,108,863 (2^26 - 1) as entity ids: a pair is keyed
+ * by its two ids packed into one number. `add` and `addCollider` throw a
+ * `RangeError` for an id that is not an integer, is 2^26 or more, or is below
+ * -2^27. Other negative ids are accepted, but only a pair of one negative and
+ * one non-negative id is reported correctly: two negative ids that overlap are
+ * reported under wrong ids, or not at all.
  */
 export class CollisionWorld {
   readonly onCollisionStart: Signal<CollisionPair> = new Signal<CollisionPair>();
@@ -62,18 +74,32 @@ export class CollisionWorld {
   private entries = new Map<number, CollisionEntry>();
   private spatial = createCollisionGrid();
   /**
-   * Two pre-allocated pair buffers — swapped each step (no per-frame allocation).
-   * Keys are packed numbers via `encodePair(a, b)`.
+   * The pairs whose start has been announced and whose end has not, as packed
+   * `encodePair(a, b)` keys. Updated before each signal, not once per step, so
+   * a handler that removes or re-adds an entity edits the set the step goes on
+   * to read, and a handler that throws leaves it matching what was announced.
    */
-  private pairBufA = new Set<number>();
-  private pairBufB = new Set<number>();
-  private activePairs: Set<number> = this.pairBufA;
+  private activePairs = new Set<number>();
+  /**
+   * The active pairs that started as trigger pairs. A pair ends in the family
+   * it started in, read from here: by the time it ends, one of its entities
+   * can be gone from `entries` or have a different `isTrigger`.
+   */
+  private triggerPairs = new Set<number>();
+  /**
+   * The pairs the running step found overlapping. Reused, and empty between
+   * steps unless a handler threw.
+   */
+  private foundPairs = new Set<number>();
   /** Reusable bounds rect — avoids a Rect allocation per add / setPosition. */
   private boundsBuf: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   /**
    * Add an entity with a shape. Positional twin of `addCollider`, and re-adding
    * follows the same rules.
+   *
+   * @throws RangeError when `entity` is not an integer, is 2^26 or more, or is
+   * below -2^27.
    */
   add(
     entity: number,
@@ -87,6 +113,11 @@ export class CollisionWorld {
     const b = shapeBoundsInto(shape, x, y, this.boundsBuf);
     const existing = this.entries.get(entity);
     if (existing === undefined) {
+      if (!Number.isInteger(entity) || entity < ENTITY_MIN || entity >= ENTITY_SHIFT) {
+        throw new RangeError(
+          `CollisionWorld: entity id must be an integer from ${ENTITY_MIN} to ${ENTITY_SHIFT - 1}, got ${entity}`,
+        );
+      }
       const entry: CollisionEntry = {
         entity,
         shape,
@@ -117,7 +148,7 @@ export class CollisionWorld {
     // A re-add rewrites the entry the grid already links. It is unlinked first
     // and relinked after, even when it stays in the same cells: the grid files
     // an entry under its layer and mask, and both may be changing here.
-    const wasTrigger = existing.isTrigger;
+    const flipped = existing.isTrigger !== isTrigger;
     gridUnlink(this.spatial, existing);
     existing.shape = shape;
     existing.x = x;
@@ -126,19 +157,25 @@ export class CollisionWorld {
     existing.layer = layer;
     existing.mask = mask;
     gridRelink(this.spatial, existing, b.x, b.y, b.x + b.width, b.y + b.height);
-    if (wasTrigger === isTrigger) return;
+    if (!flipped) return;
 
     // A pair is a trigger pair when either side is a trigger, so flipping this
     // side changes the kind only of pairs whose other side is solid. End those
-    // now in their old family; the next step starts them in the new one.
+    // now in the family they started in; the next step starts them in the new
+    // one. `existing.isTrigger` is read again for each pair: a handler of one
+    // of these ends may have flipped this entity back.
     for (const key of this.activePairs) {
       const lo = decodeLo(key);
       const hi = decodeHi(key);
       if (lo !== entity && hi !== entity) continue;
       const other = this.entries.get(lo === entity ? hi : lo);
-      if (other?.isTrigger) continue;
+      const started = this.triggerPairs.has(key);
+      if (started === (existing.isTrigger || other?.isTrigger === true)) continue;
       this.activePairs.delete(key);
-      this.emitPair(lo, hi, wasTrigger, false);
+      this.triggerPairs.delete(key);
+      // Inside a `step`, its enter loop would else start the pair again at once.
+      this.foundPairs.delete(key);
+      this.emitPair(lo, hi, started, false);
     }
   }
 
@@ -152,6 +189,9 @@ export class CollisionWorld {
    * (`onTriggerExit` or `onCollisionEnd`). If the shapes still overlap, the next
    * `step` starts the pair again with the enter signal of its new kind. A pair
    * whose other side is a trigger stays a trigger pair and is left alone.
+   *
+   * @throws RangeError when `entity` is not an integer, is 2^26 or more, or is
+   * below -2^27.
    */
   addCollider(entity: number, collider: Collider, x: number, y: number): void {
     this.add(entity, collider.shape, x, y, collider.isTrigger, collider.layer, collider.mask);
@@ -171,9 +211,15 @@ export class CollisionWorld {
       const hi = decodeHi(key);
       if (lo !== entity && hi !== entity) continue;
       this.activePairs.delete(key);
-      const other = this.entries.get(lo === entity ? hi : lo);
-      // The removed entry is passed in: it is already gone from `entries`.
-      this.emitPair(lo, hi, entry.isTrigger || other?.isTrigger === true, false);
+      this.emitPair(lo, hi, this.triggerPairs.delete(key), false);
+    }
+
+    // Non-empty when a handler of a running step is calling: what that step
+    // found for this entity and has not announced yet is void, also if the id
+    // is added again.
+    if (this.foundPairs.size === 0) return;
+    for (const key of this.foundPairs) {
+      if (decodeLo(key) === entity || decodeHi(key) === entity) this.foundPairs.delete(key);
     }
   }
 
@@ -197,10 +243,19 @@ export class CollisionWorld {
     return this.spatial.size;
   }
 
-  /** Run one collision detection step. */
+  /**
+   * Run one collision detection step.
+   *
+   * Overlaps are found first, then the signals are emitted, so a handler may
+   * call `add`, `setPosition` and `remove`. An entity removed in a handler
+   * gets its exit signals during that `remove` and no other signal from this
+   * step. An entity a handler adds or moves is tested by the next step.
+   */
   step(): void {
-    const newPairs = this.activePairs === this.pairBufA ? this.pairBufB : this.pairBufA;
-    newPairs.clear();
+    const activePairs = this.activePairs;
+    const newPairs = this.foundPairs;
+    // Left over only when a handler threw out of the last step.
+    if (newPairs.size !== 0) newPairs.clear();
     const grid = this.spatial;
 
     // A pair is recorded from its lower id, so `a` only looks for higher ids.
@@ -245,23 +300,27 @@ export class CollisionWorld {
 
     // Enter/start events — pair objects are allocated here only on state transitions.
     for (const key of newPairs) {
-      if (!this.activePairs.has(key)) {
+      if (!activePairs.has(key)) {
         const lo = decodeLo(key);
         const hi = decodeHi(key);
-        this.emitPair(lo, hi, this.isTriggerPair(lo, hi), true);
+        const trigger = this.isTriggerPair(lo, hi);
+        activePairs.add(key);
+        if (trigger) this.triggerPairs.add(key);
+        this.emitPair(lo, hi, trigger, true);
       }
     }
 
     // Exit/end events
-    for (const key of this.activePairs) {
+    for (const key of activePairs) {
       if (!newPairs.has(key)) {
         const lo = decodeLo(key);
         const hi = decodeHi(key);
-        this.emitPair(lo, hi, this.isTriggerPair(lo, hi), false);
+        activePairs.delete(key);
+        this.emitPair(lo, hi, this.triggerPairs.delete(key), false);
       }
     }
 
-    this.activePairs = newPairs;
+    newPairs.clear();
   }
 
   /** A pair is a trigger pair when either of its entities is a trigger. */
@@ -271,9 +330,8 @@ export class CollisionWorld {
 
   /**
    * The one place that emits a pair's enter or exit signal, in the trigger or
-   * the collision family. `trigger` is passed in rather than looked up because
-   * `remove` and a re-add classify by data `entries` no longer holds: the
-   * removed entry, and the `isTrigger` the entity had before the re-add.
+   * the collision family. `trigger` is passed in: an enter is classified from
+   * `entries`, an exit by what `triggerPairs` recorded at the enter.
    */
   private emitPair(lo: number, hi: number, trigger: boolean, entering: boolean): void {
     const pair: CollisionPair = { entityA: lo, entityB: hi };
@@ -306,9 +364,9 @@ export class CollisionWorld {
   clear(): void {
     this.entries.clear();
     gridClear(this.spatial);
-    this.pairBufA.clear();
-    this.pairBufB.clear();
-    this.activePairs = this.pairBufA;
+    this.activePairs.clear();
+    this.triggerPairs.clear();
+    this.foundPairs.clear();
   }
 
   /** Reused across raycasts — see `raycast`. */

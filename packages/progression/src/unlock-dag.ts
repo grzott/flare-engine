@@ -35,8 +35,10 @@ export interface UnlockDag {
 
 /**
  * Creates an `UnlockDag` from `nodes`.
- * Duplicate ids throw. Unknown `requires` ids are silently tolerated — a node
- * whose prerequisite id doesn't exist in the graph is simply never satisfiable.
+ * Duplicate ids throw. Unknown `requires` ids are not validated: a requirement
+ * is satisfied exactly when its id is in `cleared`, whether or not the graph has
+ * a node of that id. A mistyped prerequisite therefore locks its node only for
+ * as long as `cleared` holds graph ids alone.
  */
 export function createUnlockDag(nodes: readonly DagNode[]): UnlockDag {
   const map = new Map<string, DagNode>();

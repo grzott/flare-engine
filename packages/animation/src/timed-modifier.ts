@@ -9,7 +9,7 @@ export function createTimedModifier<T>(
   duration: number,
   combine: (base: T, modifier: T) => T,
 ): TimedModifier<T> {
-  if (duration <= 0) throw new Error('createTimedModifier: duration must be > 0');
+  if (!(duration > 0)) throw new Error('createTimedModifier: duration must be > 0');
   return { value, combine, remaining: duration };
 }
 

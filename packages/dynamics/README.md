@@ -136,7 +136,8 @@ What sleeping does not do:
 
 - **No islands.** A woken body wakes the sleepers it touches on the *next* step, so a landed box
   wakes a stack one level per step, and a sleeper touched only by a body that is itself settling
-  (under the thresholds, counting down) stays asleep.
+  (under the thresholds, counting down) stays asleep. With `steps: 1` a woken body that its support
+  holds under the thresholds sleeps again in the same step, so the wake stops at it.
 - **A sleeper does not follow a moved static body.** Moving the floor under a sleeping box leaves
   the box where it is; call `wakeBody` after moving or removing a support.
 - **Removing a body from `world.bodies` wakes the bodies that shift down a slot** and nothing else.

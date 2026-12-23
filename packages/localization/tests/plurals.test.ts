@@ -153,3 +153,19 @@ describe('pluralCategory agrees with Intl.PluralRules', () => {
     }
   });
 });
+
+describe('pluralCategory: a locale that is an Object.prototype key', () => {
+  test('"constructor" and its regions use the English rule', () => {
+    for (const locale of ['constructor', 'Constructor', 'constructor_PL', 'constructor-x']) {
+      expect(pluralCategory(locale, 1)).toBe('one');
+      expect(pluralCategory(locale, 2)).toBe('other');
+    }
+  });
+
+  test('other prototype keys use the English rule too', () => {
+    for (const locale of ['__proto__', 'toString', 'valueOf', 'hasOwnProperty']) {
+      expect(pluralCategory(locale, 1)).toBe('one');
+      expect(pluralCategory(locale, 5)).toBe('other');
+    }
+  });
+});

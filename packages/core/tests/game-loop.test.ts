@@ -450,3 +450,288 @@ describe('GameLoop frame callback reuse (#120)', () => {
     expect(new Set(seen).size).toBe(1);
   });
 });
+
+describe('GameLoop after a handler throws', () => {
+  it('is stopped once the frame chain has ended, and start() revives it', () => {
+    const loop = new GameLoop();
+    const callbacks = captureFrameRequests(loop);
+    let updates = 0;
+    loop.onUpdate.add(() => {
+      updates++;
+      if (updates === 1) throw new Error('boom');
+    });
+    loop.start();
+    callbacks[0]!(1000);
+    expect(() => callbacks[1]!(1016)).toThrow('boom');
+    // No frame was requested after the throw.
+    expect(callbacks.length).toBe(2);
+    expect(loop.isRunning).toBe(false);
+
+    loop.start();
+    expect(callbacks.length).toBe(3);
+    expect(loop.isRunning).toBe(true);
+    callbacks[2]!(2000);
+    callbacks[3]!(2016);
+    expect(updates).toBe(2);
+    loop.stop();
+  });
+
+  it('clears a pause made by the handler that threw', () => {
+    const loop = new GameLoop();
+    const callbacks = captureFrameRequests(loop);
+    loop.onUpdate.add(() => {
+      loop.pause();
+      throw new Error('boom');
+    });
+    loop.start();
+    callbacks[0]!(1000);
+    expect(() => callbacks[1]!(1016)).toThrow('boom');
+    expect(loop.isRunning).toBe(false);
+    expect(loop.isPaused).toBe(false);
+  });
+
+  it('stays running when the handler restarted the loop before it threw', () => {
+    const loop = new GameLoop();
+    const callbacks = captureFrameRequests(loop);
+    let updates = 0;
+    loop.onUpdate.add(() => {
+      updates++;
+      if (updates > 1) return;
+      loop.stop();
+      loop.start();
+      throw new Error('boom');
+    });
+    loop.start();
+    callbacks[0]!(1000);
+    expect(() => callbacks[1]!(1016)).toThrow('boom');
+    // The restart requested the one frame that is pending.
+    expect(callbacks.length).toBe(3);
+    expect(loop.isRunning).toBe(true);
+    callbacks[2]!(2000);
+    callbacks[3]!(2016);
+    expect(updates).toBe(2);
+    expect(callbacks.length).toBe(5);
+    loop.stop();
+  });
+});
+
+describe('GameLoop.start when the frame request throws', () => {
+  it('is not left running, so a later start() requests a frame', () => {
+    const loop = new GameLoop();
+    loop.tick = () => {
+      throw new Error('no frames here');
+    };
+    expect(() => loop.start()).toThrow('no frames here');
+    expect(loop.isRunning).toBe(false);
+
+    const callbacks = captureFrameRequests(loop);
+    loop.start();
+    expect(loop.isRunning).toBe(true);
+    expect(callbacks.length).toBe(1);
+    loop.stop();
+  });
+});
+
+describe('GameLoop.stop with a tick and no cancelTick', () => {
+  const withCancelAnimationFrame = (stub: ((id: number) => void) | undefined, run: () => void) => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+    if (stub === undefined) Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+    else {
+      Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+        value: stub,
+        configurable: true,
+        writable: true,
+      });
+    }
+    try {
+      run();
+    } finally {
+      Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+      if (original !== undefined) {
+        Object.defineProperty(globalThis, 'cancelAnimationFrame', original);
+      }
+    }
+  };
+
+  it('does not throw where cancelAnimationFrame does not exist', () => {
+    withCancelAnimationFrame(undefined, () => {
+      const loop = new GameLoop();
+      loop.tick = () => 7;
+      loop.start();
+      expect(() => loop.stop()).not.toThrow();
+      expect(loop.isRunning).toBe(false);
+    });
+  });
+
+  it('does not hand the id of a custom tick to cancelAnimationFrame', () => {
+    const cancelled: number[] = [];
+    withCancelAnimationFrame(
+      (id) => {
+        cancelled.push(id);
+      },
+      () => {
+        const loop = new GameLoop();
+        loop.tick = () => 7;
+        loop.start();
+        loop.stop();
+      },
+    );
+    expect(cancelled).toEqual([]);
+  });
+
+  it('ignores the frame it could not cancel when that frame arrives', () => {
+    const loop = new GameLoop();
+    const callbacks: ((time: number) => void)[] = [];
+    loop.tick = (cb) => {
+      callbacks.push(cb);
+      return callbacks.length;
+    };
+    let updates = 0;
+    loop.onUpdate.add(() => {
+      updates++;
+    });
+    loop.start();
+    callbacks[0]!(1000);
+    loop.stop();
+    callbacks[1]!(1016);
+    expect(updates).toBe(0);
+    expect(callbacks.length).toBe(2);
+  });
+});
+
+describe('GameLoop.stop after tick was set or unset on a started loop', () => {
+  type FrameCallback = (time: number) => void;
+
+  /** Stands in for the two animation-frame globals while `run` executes. */
+  const withAnimationFrames = (
+    run: (frames: Map<number, FrameCallback>, cancelled: number[]) => void,
+  ) => {
+    const names = ['requestAnimationFrame', 'cancelAnimationFrame'] as const;
+    const originals = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+    const frames = new Map<number, FrameCallback>();
+    const cancelled: number[] = [];
+    let nextId = 100;
+    const stubs = [
+      (cb: FrameCallback) => {
+        frames.set(++nextId, cb);
+        return nextId;
+      },
+      (id: number) => {
+        cancelled.push(id);
+        frames.delete(id);
+      },
+    ];
+    names.forEach((name, i) => {
+      Object.defineProperty(globalThis, name, {
+        value: stubs[i],
+        configurable: true,
+        writable: true,
+      });
+    });
+    try {
+      run(frames, cancelled);
+    } finally {
+      names.forEach((name, i) => {
+        Reflect.deleteProperty(globalThis, name);
+        const original = originals[i];
+        if (original !== undefined) Object.defineProperty(globalThis, name, original);
+      });
+    }
+  };
+
+  it('cancels the animation frame it requested before tick was set, so a restart runs one chain', () => {
+    withAnimationFrames((frames, cancelled) => {
+      const loop = new GameLoop();
+      let updates = 0;
+      loop.onUpdate.add(() => {
+        updates++;
+      });
+      loop.start();
+      const requested = [...frames.keys()];
+      expect(requested.length).toBe(1);
+
+      const custom: FrameCallback[] = [];
+      loop.tick = (cb) => {
+        custom.push(cb);
+        return custom.length;
+      };
+      loop.stop();
+      expect(cancelled).toEqual(requested);
+      expect(frames.size).toBe(0);
+
+      loop.start();
+      let time = 1000;
+      const perFrame: number[] = [];
+      for (let frame = 0; frame < 4; frame++) {
+        time += 16;
+        const before = updates;
+        const fromGlobal = [...frames.values()];
+        frames.clear();
+        for (const cb of fromGlobal) cb(time);
+        for (const cb of custom.splice(0)) cb(time);
+        perFrame.push(updates - before);
+      }
+      // The first frame only records its timestamp
+      expect(perFrame).toEqual([0, 1, 1, 1]);
+      loop.stop();
+    });
+  });
+
+  it('does not hand an animation frame id to a cancelTick set after the request', () => {
+    withAnimationFrames((frames, cancelled) => {
+      const loop = new GameLoop();
+      loop.start();
+      const requested = [...frames.keys()];
+      const toCancelTick: number[] = [];
+      loop.tick = () => 7;
+      loop.cancelTick = (id) => {
+        toCancelTick.push(id);
+      };
+      loop.stop();
+      expect(cancelled).toEqual(requested);
+      expect(toCancelTick).toEqual([]);
+    });
+  });
+
+  it('hands the id of a tick frame to cancelTick after tick was unset', () => {
+    withAnimationFrames((_frames, cancelled) => {
+      const loop = new GameLoop();
+      const toCancelTick: number[] = [];
+      loop.tick = () => 7;
+      loop.cancelTick = (id) => {
+        toCancelTick.push(id);
+      };
+      loop.start();
+      loop.tick = undefined;
+      loop.stop();
+      expect(toCancelTick).toEqual([7]);
+      expect(cancelled).toEqual([]);
+    });
+  });
+});
+
+describe('GameLoop restarted inside onFixedUpdate', () => {
+  it('leaves alpha at 0 and runs the next fixed step on time', () => {
+    const fixedDt = 1 / 64;
+    const loop = new GameLoop({ fixedDt });
+    captureFrameRequests(loop);
+    let fixedSteps = 0;
+    loop.onFixedUpdate.add(() => {
+      fixedSteps++;
+      if (fixedSteps > 1) return;
+      loop.stop();
+      loop.start();
+    });
+    loop.start();
+
+    loop.step(3 * fixedDt);
+    // The restart emptied the accumulator, so the two steps left in that frame do not run.
+    expect(fixedSteps).toBe(1);
+    expect(loop.alpha).toBe(0);
+
+    loop.step(fixedDt);
+    expect(fixedSteps).toBe(2);
+    expect(loop.alpha).toBe(0);
+    loop.stop();
+  });
+});

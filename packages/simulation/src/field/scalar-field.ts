@@ -22,7 +22,8 @@ export interface ScalarField {
   gradient(x: number, y: number, out: { x: number; y: number }): void;
   /** Additive pheromone splat into the nearest cell. */
   deposit(x: number, y: number, amount: number): void;
-  /** Multiply cells within radiusPx of (x,y) by `mul` (0..1). */
+  /** Multiply cells within radiusPx of (x,y) by `mul` (0..1), each cell once. A `'clamp'`
+   *  field has no cells past its edge, so the part of the disc out there is dropped. */
   erode(x: number, y: number, radiusPx: number, mul: number): void;
   /** Whole-field update: separable 3×3 box blur lerped by diffuseRate, then × decayRate.
    *  Each cell is clamped to maxVal (use Infinity for no clamp). */
@@ -31,7 +32,8 @@ export interface ScalarField {
   meanValue(stride: number): number;
   /** Strided max over the whole field. */
   maxValue(stride: number): number;
-  /** Mean field value in a disc of cells around (x,y) — the cells `erode` covers. */
+  /** Mean field value in a disc of cells around (x,y) — the cells `erode` covers, each
+   *  counted once. 0 when the disc covers no cell of a `'clamp'` field. */
   localMean(x: number, y: number, radiusPx: number): number;
   /**
    * Pack the field into an RGBA byte buffer (length cols*rows*4) with a palette-binned ramp:
@@ -82,6 +84,14 @@ export function createScalarField(
   }
 
   rebuildEdgeFns();
+
+  // First and last offset, along an axis of `count` cells, of a disc of `r` cells
+  // around cell `centre`, cut so the disc reaches no cell twice: a clamped field
+  // ends at its edge, and a torus has only `count` cells to go round.
+  const firstOffset = (centre: number, r: number, count: number): number =>
+    Math.max(-r, edgeMode === 'clamp' ? -centre : -((count - 1) >> 1));
+  const lastOffset = (centre: number, r: number, count: number): number =>
+    Math.min(r, edgeMode === 'clamp' ? count - 1 - centre : count >> 1);
 
   const field: ScalarField = {
     get w() {
@@ -141,8 +151,11 @@ export function createScalarField(
       const ccx = Math.floor(x / cell);
       const ccy = Math.floor(y / cell);
       const r2 = cr * cr;
-      for (let dy = -cr; dy <= cr; dy++) {
-        for (let dx = -cr; dx <= cr; dx++) {
+      const dxFirst = firstOffset(ccx, cr, cols);
+      const dxLast = lastOffset(ccx, cr, cols);
+      const dyLast = lastOffset(ccy, cr, rows);
+      for (let dy = firstOffset(ccy, cr, rows); dy <= dyLast; dy++) {
+        for (let dx = dxFirst; dx <= dxLast; dx++) {
           if (dx * dx + dy * dy > r2) continue;
           const i = wrapRow(ccy + dy) * cols + wrapCol(ccx + dx);
           a[i] = (a[i] ?? 0) * mul;
@@ -220,8 +233,11 @@ export function createScalarField(
       let sum = 0;
       let n = 0;
       const r2 = cr * cr;
-      for (let dy = -cr; dy <= cr; dy++) {
-        for (let dx = -cr; dx <= cr; dx++) {
+      const dxFirst = firstOffset(ccx, cr, cols);
+      const dxLast = lastOffset(ccx, cr, cols);
+      const dyLast = lastOffset(ccy, cr, rows);
+      for (let dy = firstOffset(ccy, cr, rows); dy <= dyLast; dy++) {
+        for (let dx = dxFirst; dx <= dxLast; dx++) {
           if (dx * dx + dy * dy > r2) continue;
           sum += a[wrapRow(ccy + dy) * cols + wrapCol(ccx + dx)] ?? 0;
           n++;

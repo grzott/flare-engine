@@ -28,6 +28,10 @@ lm.t('shop.bought', { count: 3 }); // -> "Kupiono 3 przedmioty"
 lm.onChange.add((locale) => console.log('locale ->', locale));
 ```
 
+A message found only in the fallback table is pluralised with the fallback locale's rules, because its text is in that language: an English fallback message under an active `ru` gives "21 items". A key in neither table is formatted as the message itself, with the active locale's rules.
+
+A plural count is a number or a numeric string; from untyped code a `bigint` and a boxed number or string count too. Anything else, an empty or blank string included, selects `other` and renders `#` as nothing.
+
 Locale-aware timestamp formatting for slot previews and save UI:
 
 ```ts

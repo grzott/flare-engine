@@ -16,6 +16,16 @@ export function cellKey(cx: number, cy: number): number {
   return (cx + KEY_OFFSET) * KEY_RANGE + (cy + KEY_OFFSET);
 }
 
+/** The `cx` a packed key was made from. */
+export function cellKeyX(key: number): number {
+  return Math.floor(key / KEY_RANGE) - KEY_OFFSET;
+}
+
+/** The `cy` a packed key was made from. */
+export function cellKeyY(key: number): number {
+  return (key % KEY_RANGE) - KEY_OFFSET;
+}
+
 // Supported cell-coordinate range for the packed key above.
 const MIN_CELL = -KEY_OFFSET;
 const MAX_CELL = KEY_OFFSET - 1;

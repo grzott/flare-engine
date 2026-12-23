@@ -40,6 +40,34 @@ describe('createGrid', () => {
     expect(() => createGrid({ width: 0, height: 5 })).toThrow(RangeError);
     expect(() => createGrid({ width: 5, height: -1 })).toThrow(RangeError);
   });
+
+  test('throws on a dimension that truncates to no cells', () => {
+    for (const bad of [0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => createGrid({ width: bad, height: 3 })).toThrow(RangeError);
+      expect(() => createGrid({ width: 3, height: bad })).toThrow(RangeError);
+    }
+  });
+
+  test('truncates a fractional dimension of one cell or more', () => {
+    const g = createGrid({ width: 2.9, height: 3.2 });
+    expect(g.width).toBe(2);
+    expect(g.height).toBe(3);
+    expect(g.data.length).toBe(6);
+  });
+
+  test('stores defaultCost the way setCost stores a cost', () => {
+    const viaSetCost = (cost: number): number => {
+      const g = createGrid({ width: 1, height: 1 });
+      setCost(g, 0, 0, cost);
+      return g.data[0]!;
+    };
+    for (const cost of [256, 300, 1e9, 255, 254.9, 7.9, 1, 0.5, 0, -3]) {
+      const g = createGrid({ width: 2, height: 2, defaultCost: cost });
+      expect(Array.from(g.data)).toEqual(new Array(4).fill(viaSetCost(cost)));
+    }
+    expect(createGrid({ width: 1, height: 1, defaultCost: 256 }).data[0]).toBe(255);
+    expect(createGrid({ width: 1, height: 1, defaultCost: 300 }).data[0]).toBe(255);
+  });
 });
 
 describe('inBounds', () => {

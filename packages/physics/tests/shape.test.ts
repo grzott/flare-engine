@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { CollisionWorld } from '../src/collision-world.js';
 import { AABB, CircleShape, shapeBounds, shapeOverlap } from '../src/shape.js';
+import { pairLog } from './support.js';
 
 describe('Shape', () => {
   describe('AABB factory', () => {
@@ -8,6 +10,33 @@ describe('Shape', () => {
       expect(s.type).toBe('aabb');
       expect(s.hw).toBe(10);
       expect(s.hh).toBe(5);
+    });
+  });
+
+  describe('a negative size', () => {
+    it('is taken by its magnitude', () => {
+      expect(AABB(-32, 20)).toEqual(AABB(32, 20));
+      expect(AABB(32, -20)).toEqual(AABB(32, 20));
+      expect(CircleShape(-10)).toEqual(CircleShape(10));
+      expect(shapeBounds(AABB(-32, -20), 100, 100)).toEqual({
+        x: 84,
+        y: 90,
+        width: 32,
+        height: 20,
+      });
+    });
+
+    it('collides as the same shape of positive size does', () => {
+      expect(shapeOverlap(AABB(-32, 32), 100, 100, AABB(32, 32), 110, 100)).toBe(true);
+
+      const world = new CollisionWorld();
+      const log = pairLog(world);
+      world.add(1, AABB(-32, 32), 100, 100);
+      world.add(2, AABB(32, 32), 110, 100);
+      world.add(3, CircleShape(-10), 500, 500);
+      world.add(4, AABB(100, 100), 500, 500);
+      world.step();
+      expect(log.sort()).toEqual(['collision:start 1-2', 'collision:start 3-4']);
     });
   });
 

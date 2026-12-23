@@ -909,3 +909,191 @@ describe('synchronous throw in the body', () => {
     expect(handle.cancelled).toBe(false);
   });
 });
+
+describe('start() after clear() inside a running body', () => {
+  function* twoFrames(log: string[], name: string): Generator<undefined, void, unknown> {
+    try {
+      log.push(`${name}:start`);
+      yield undefined;
+      log.push(`${name}:resumed`);
+      yield undefined;
+    } finally {
+      log.push(`${name}:closed`);
+    }
+  }
+
+  it('keeps the replacement and first resumes it on the next update', () => {
+    const mgr = new CoroutineManager();
+    const log: string[] = [];
+    let next: CoroutineHandle | undefined;
+    mgr.start(
+      (function* () {
+        yield undefined;
+        mgr.clear();
+        next = mgr.start(twoFrames(log, 'b'));
+      })(),
+    );
+
+    mgr.update(0);
+    expect(mgr.count).toBe(1);
+    expect(next?.done).toBe(false);
+    expect(log).toEqual(['b:start']);
+
+    mgr.update(0);
+    expect(log).toEqual(['b:start', 'b:resumed']);
+    mgr.update(0);
+    expect(log).toEqual(['b:start', 'b:resumed', 'b:closed']);
+    expect(next?.done).toBe(true);
+    expect(next?.cancelled).toBe(false);
+  });
+
+  it.each([1, 2])(
+    'keeps both replacements with %d older coroutines below the one that cleared',
+    (older) => {
+      const mgr = new CoroutineManager();
+      const log: string[] = [];
+      for (let i = 0; i < older; i++) mgr.start(twoFrames([], 'old'));
+      mgr.start(
+        (function* () {
+          yield undefined;
+          mgr.clear();
+          mgr.start(twoFrames(log, 'b'));
+          mgr.start(twoFrames(log, 'c'));
+        })(),
+      );
+
+      mgr.update(0);
+      expect(mgr.count).toBe(2);
+      expect(log).toEqual(['b:start', 'c:start']);
+
+      mgr.update(0);
+      expect(mgr.count).toBe(2);
+      expect([...log].sort()).toEqual(['b:resumed', 'b:start', 'c:resumed', 'c:start']);
+    },
+  );
+
+  it('keeps a replacement started from a finally block that cleared during the deferred close', () => {
+    const mgr = new CoroutineManager();
+    const log: string[] = [];
+    let self: CoroutineHandle | undefined;
+    mgr.start(twoFrames([], 'old'));
+    self = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+          self?.cancel();
+          yield undefined;
+        } finally {
+          mgr.clear();
+          mgr.start(twoFrames(log, 'b'));
+        }
+      })(),
+    );
+
+    mgr.update(0);
+    expect(mgr.count).toBe(1);
+    expect(log).toEqual(['b:start']);
+    mgr.update(0);
+    expect(log).toEqual(['b:start', 'b:resumed']);
+  });
+});
+
+describe('a finally block that throws while its coroutine is closed', () => {
+  it('does not escape update() after a self-cancel, and the other coroutines still advance', () => {
+    const mgr = new CoroutineManager();
+    const resumed: string[] = [];
+    mgr.start(
+      (function* () {
+        yield undefined;
+        resumed.push('other');
+      })(),
+    );
+    let self: CoroutineHandle | undefined;
+    self = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+          self?.cancel();
+          yield undefined;
+        } finally {
+          // biome-ignore lint/correctness/noUnsafeFinally: the throwing cleanup is the case under test
+          throw new Error('cleanup failed');
+        }
+      })(),
+    );
+
+    expect(() => mgr.update(0)).not.toThrow();
+    expect(resumed).toEqual(['other']);
+    expect(self.cancelled).toBe(true);
+    expect(self.failed).toBe(false);
+    expect(self.error).toBeUndefined();
+    expect(mgr.count).toBe(0);
+  });
+
+  it('cancel() from outside still passes the error to its caller, and the coroutine is cancelled', () => {
+    const mgr = new CoroutineManager();
+    const cleanupFailed = new Error('cleanup failed');
+    const handle = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+        } finally {
+          // biome-ignore lint/correctness/noUnsafeFinally: the throwing cleanup is the case under test
+          throw cleanupFailed;
+        }
+      })(),
+    );
+
+    expect(() => handle.cancel()).toThrow(cleanupFailed);
+    expect(handle.cancelled).toBe(true);
+    expect(handle.failed).toBe(false);
+    expect(() => mgr.update(0)).not.toThrow();
+    expect(mgr.count).toBe(0);
+  });
+
+  it('clear() still closes every coroutine, then throws the first error', () => {
+    const mgr = new CoroutineManager();
+    const disposed: string[] = [];
+    const cleanupFailed = new Error('cleanup failed');
+    const handleA = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+          disposed.push('a resumed');
+        } finally {
+          disposed.push('a');
+        }
+      })(),
+    );
+    const handleB = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+        } finally {
+          // biome-ignore lint/correctness/noUnsafeFinally: the throwing cleanup is the case under test
+          throw new Error('second cleanup failed');
+        }
+      })(),
+    );
+    // Started last, so clear() closes it first.
+    const handleC = mgr.start(
+      (function* () {
+        try {
+          yield undefined;
+        } finally {
+          // biome-ignore lint/correctness/noUnsafeFinally: the throwing cleanup is the case under test
+          throw cleanupFailed;
+        }
+      })(),
+    );
+
+    expect(() => mgr.clear()).toThrow(cleanupFailed);
+    expect(mgr.count).toBe(0);
+    expect(disposed).toEqual(['a']);
+    expect(handleA.cancelled).toBe(true);
+    expect(handleB.cancelled).toBe(true);
+    expect(handleC.cancelled).toBe(true);
+    mgr.update(0);
+    expect(disposed).toEqual(['a']);
+  });
+});

@@ -85,4 +85,92 @@ describe('TweenManager', () => {
     updateTweens(mgr, 1.0);
     expect(mgr.tweens.length).toBe(0);
   });
+
+  it('survives a completion callback that clears the manager', () => {
+    const mgr = createTweenManager();
+    const fade = tween(0, 1, 0.5);
+    fade.onComplete = () => clearTweens(mgr);
+    addTween(mgr, tween(0, 1, 10));
+    addTween(mgr, tween(0, 1, 10));
+    addTween(mgr, fade);
+    updateTweens(mgr, 1);
+    expect(mgr.tweens).toEqual([]);
+    expect(() => updateTweens(mgr, 1)).not.toThrow();
+  });
+
+  it('does not put a chained tween back after its callback cleared the manager', () => {
+    const mgr = createTweenManager();
+    const first = tween(0, 1, 0.5);
+    const second = tween(1, 2, 1);
+    chainTween(first, second);
+    first.onComplete = () => clearTweens(mgr);
+    addTween(mgr, tween(0, 1, 10));
+    addTween(mgr, first);
+    updateTweens(mgr, 1);
+    expect(mgr.tweens).toEqual([]);
+    expect(() => updateTweens(mgr, 1)).not.toThrow();
+    expect(second.elapsed).toBe(0);
+  });
+
+  it.each([
+    ['first', 0],
+    ['last', 1],
+  ])('keeps a tween added after a clear in the callback of the %s tween', (_label, index) => {
+    const mgr = createTweenManager();
+    const fade = tween(0, 1, 0.5);
+    const other = tween(0, 1, 10);
+    const intro = tween(0, 100, 10);
+    fade.onComplete = () => {
+      clearTweens(mgr);
+      addTween(mgr, intro);
+    };
+    addTween(mgr, index === 0 ? fade : other);
+    addTween(mgr, index === 0 ? other : fade);
+    updateTweens(mgr, 1);
+    expect(mgr.tweens).toEqual([intro]);
+    expect(intro.elapsed).toBe(0);
+    expect(other.elapsed).toBe(index === 0 ? 0 : 1);
+    updateTweens(mgr, 1);
+    expect(mgr.tweens).toEqual([intro]);
+    expect(intro.elapsed).toBe(1);
+  });
+
+  it.each([0, 1, 2])(
+    'starts every tween added after a clear on the next call (completing tween at index %i)',
+    (index) => {
+      const mgr = createTweenManager();
+      const added = [tween(0, 100, 10), tween(0, 100, 10), tween(0, 100, 10)];
+      for (let i = 0; i < 3; i++) {
+        const tw = tween(0, 1, i === index ? 0.5 : 10);
+        if (i === index) {
+          tw.onComplete = () => {
+            clearTweens(mgr);
+            for (const a of added) addTween(mgr, a);
+          };
+        }
+        addTween(mgr, tw);
+      }
+      updateTweens(mgr, 1);
+      expect(mgr.tweens).toEqual(added);
+      expect(added.map((a) => a.elapsed)).toEqual([0, 0, 0]);
+      updateTweens(mgr, 1);
+      expect(added.map((a) => a.elapsed)).toEqual([1, 1, 1]);
+    },
+  );
+
+  it.each([0, 1, 2])(
+    'updates a tween added by a callback that did not clear in the same call (completing tween at index %i)',
+    (index) => {
+      const mgr = createTweenManager();
+      const added = tween(0, 100, 10);
+      for (let i = 0; i < 3; i++) {
+        const tw = tween(0, 1, i === index ? 0.5 : 10);
+        if (i === index) tw.onComplete = () => addTween(mgr, added);
+        addTween(mgr, tw);
+      }
+      updateTweens(mgr, 1);
+      expect(mgr.tweens.length).toBe(3);
+      expect(added.elapsed).toBe(1);
+    },
+  );
 });

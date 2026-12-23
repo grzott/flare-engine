@@ -3,29 +3,30 @@ import type { Rect } from '@flare-engine/math';
 /** AABB shape — axis-aligned bounding box. */
 export interface AABBShape {
   readonly type: 'aabb';
-  /** Half-width. */
+  /** Half-width. Must not be negative. */
   readonly hw: number;
-  /** Half-height. */
+  /** Half-height. Must not be negative. */
   readonly hh: number;
 }
 
 /** Circle shape. */
 export interface CircleShape {
   readonly type: 'circle';
+  /** Must not be negative. */
   readonly radius: number;
 }
 
 /** Union of supported physics shapes. */
 export type Shape = AABBShape | CircleShape;
 
-/** Create an AABB shape from width and height. */
+/** Create an AABB shape from width and height. A negative size is taken by its magnitude. */
 export function AABB(width: number, height: number): AABBShape {
-  return { type: 'aabb', hw: width * 0.5, hh: height * 0.5 };
+  return { type: 'aabb', hw: Math.abs(width) * 0.5, hh: Math.abs(height) * 0.5 };
 }
 
-/** Create a circle shape from radius. */
+/** Create a circle shape from radius. A negative radius is taken by its magnitude. */
 export function CircleShape(radius: number): CircleShape {
-  return { type: 'circle', radius };
+  return { type: 'circle', radius: Math.abs(radius) };
 }
 
 /** Compute the bounding rect of a shape at a given position. */

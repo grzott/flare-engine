@@ -61,6 +61,7 @@ export function resumeAnimation(state: SpriteAnimatorState): void {
 /**
  * Tick the animator forward by dt seconds.
  * Returns the current SpriteFrame, or null if no animation is playing.
+ * A `dt` that is not finite is ignored, except that `Infinity` ends a non-looping animation.
  */
 export function updateAnimator(state: SpriteAnimatorState, dt: number): SpriteFrame | null {
   if (!state.currentAnimation || state.paused || state.finished) {
@@ -69,7 +70,11 @@ export function updateAnimator(state: SpriteAnimatorState, dt: number): SpriteFr
 
   const seq = state.sheet.animations.get(state.currentAnimation);
   if (!seq || seq.frameIndices.length === 0) return null;
-  if (seq.frameDuration <= 0) throw new Error('updateAnimator: frameDuration must be > 0');
+  if (!(seq.frameDuration > 0)) throw new Error('updateAnimator: frameDuration must be > 0');
+  // Infinity would never drain on a loop, and NaN or -Infinity would stay in elapsed for good.
+  if (!Number.isFinite(dt) && (seq.loop || dt !== Number.POSITIVE_INFINITY)) {
+    return getCurrentFrame(state);
+  }
 
   state.elapsed += dt;
 

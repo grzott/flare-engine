@@ -1,6 +1,6 @@
 # @flare-engine/physics
 
-Built-in AABB / Circle collision detection — `CollisionWorld` with enter/exit signals, `SpatialIndex` uniform spatial-hash broadphase, `CollisionWorld.raycast` for broadphase-backed ray queries plus a standalone `raycast` for an explicit target list, and `overlapInto` for minimum-translation resolution. Trigger / layer / mask filtering. Solid-tile grid movement: `buildSolidGrid` / `isBlockedAABB` / `moveAndSlideInto` (structural `SolidTile` input, no tilemap dep, half-open AABB-vs-tile, axis-separated slide, zero-alloc), with `isSolidAt` / `setSolidAt` to read or flip one cell at runtime. There is no third-party physics dependency: rigid-body response lives in the first-party [`@flare-engine/dynamics`](https://github.com/grzott/flare-engine/tree/main/packages/dynamics), and the planck.js option evaluated in the design docs was never adopted. Measured cost by collider count — with the capture date and run-to-run spread — is published in [benchmarks](https://github.com/grzott/flare-engine/blob/main/docs/references/benchmarks.md). Those rows time a whole physics frame (move every collider, then `step()`), not `step()` in isolation. Colliders wrap at a hard field boundary so density is constant for the whole sample window, and a probe fails the capture if one escapes; read the rows as an order-of-magnitude guide, which is where the `<1000` figure above comes from.
+Built-in AABB / Circle collision detection — `CollisionWorld` with enter/exit signals, `SpatialIndex` uniform spatial-hash broadphase, `CollisionWorld.raycast` for broadphase-backed ray queries plus a standalone `raycast` for an explicit target list, and `overlapInto` for minimum-translation resolution. Trigger / layer / mask filtering. Solid-tile grid movement: `buildSolidGrid` / `isBlockedAABB` / `moveAndSlideInto` (structural `SolidTile` input, no tilemap dep, half-open AABB-vs-tile, axis-separated slide, zero-alloc), with `isSolidAt` / `setSolidAt` to read or flip one cell at runtime. There is no third-party physics dependency: rigid-body response lives in the first-party [`@flare-engine/dynamics`](https://github.com/grzott/flare-engine/tree/main/packages/dynamics), and the planck.js option evaluated in the design docs was never adopted. Measured cost by collider count — with the capture date and run-to-run spread — is published in [benchmarks](https://github.com/grzott/flare-engine/blob/main/docs/references/benchmarks.md). Those rows time a whole physics frame (move every collider, then `step()`), not `step()` in isolation. Colliders wrap at a hard field boundary so density is constant for the whole sample window, and a probe fails the capture if one escapes; read the rows as an order-of-magnitude guide.
 
 `@flare-engine/physics` answers *did these overlap*; `@flare-engine/dynamics` answers *where do they end up*. Neither package depends on the other — reach for [`@flare-engine/dynamics`](https://github.com/grzott/flare-engine/tree/main/packages/dynamics) when bodies need to push each other around, not just report contact.
 
@@ -25,6 +25,17 @@ const colliderA = createCollider(AABB(32, 32), { layer: 1, mask: 2 });
 world.addCollider(entityA, colliderA, x, y);
 world.step();
 ```
+
+Use integers from 0 to 67,108,863 (2^26 - 1) as entity ids, because a pair is keyed by its two ids
+packed into one number. `add` and `addCollider` throw a `RangeError` for an id that is not an
+integer, is 2^26 or more, or is below -2^27. Other negative ids are accepted, but only a pair of one
+negative and one non-negative id is reported correctly: two negative ids that overlap are reported
+under wrong ids, or not at all.
+
+A signal handler may call `add`, `setPosition` and `remove` while `step` runs, so a bullet can be
+removed in the handler that reports its hit. An entity removed in a handler gets its exit signals
+during that `remove` and no other signal from the step. One that a handler adds or moves is tested by
+the next `step`.
 
 ## Resolving a collision
 

@@ -16,6 +16,18 @@ describe('createStepSequence', () => {
     expect(() => createStepSequence([{ duration: -0.1 }])).toThrow('duration must be > 0');
   });
 
+  it('throws when any duration is NaN', () => {
+    expect(() => createStepSequence([{ duration: Number.NaN }, { duration: 1 }])).toThrow(
+      'duration must be > 0',
+    );
+  });
+
+  it('accepts an infinite duration as a step that holds', () => {
+    const seq = createStepSequence([{ duration: 1 }, { duration: Number.POSITIVE_INFINITY }]);
+    expect(tickStepSequence(seq, 1.5)).toBe(1);
+    expect(tickStepSequence(seq, 1e9)).toBe(1);
+  });
+
   it('initialises current=0 and elapsed=0', () => {
     const seq = createStepSequence([{ duration: 1 }, { duration: 2 }]);
     expect(seq.current).toBe(0);
@@ -25,6 +37,17 @@ describe('createStepSequence', () => {
 });
 
 describe('tickStepSequence', () => {
+  it.each([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN])(
+    'ignores a dt of %d',
+    (dt) => {
+      const seq = createStepSequence([{ duration: 0.1 }, { duration: 0.2 }]);
+      tickStepSequence(seq, 0.15);
+      expect(tickStepSequence(seq, dt)).toBe(1);
+      expect(seq.elapsed).toBeCloseTo(0.05, 10);
+      expect(tickStepSequence(seq, 0.2)).toBe(0);
+    },
+  );
+
   it('advances elapsed without crossing step boundary', () => {
     const seq = createStepSequence([{ duration: 1 }, { duration: 1 }]);
     const idx = tickStepSequence(seq, 0.4);

@@ -294,6 +294,50 @@ describe('SpatialIndex update and bucket bookkeeping (#579)', () => {
     );
   }
 
+  it('a query far larger than the occupied area costs the cells in use, not every cell it covers', () => {
+    const idx = new SpatialIndex<number>();
+    idx.insert(1, { x: 0, y: 0, width: 10, height: 10 });
+    idx.insert(2, { x: -500, y: -700, width: 200, height: 10 });
+    idx.insert(3, { x: 2e6, y: 0, width: 10, height: 10 });
+    const cells = cellMapOf(idx);
+
+    // 15626 x 15626 cells.
+    const { result, calls } = withCellLookupBudget(cells, () =>
+      idx.query({ x: -1000, y: -1000, width: 1e6, height: 1e6 }),
+    );
+
+    expect(calls).toBeLessThanOrEqual(cells.size);
+    expect(result.sort()).toEqual([1, 2]);
+  });
+
+  it('large queries match a brute-force overlap check, negative cells included', () => {
+    const next = rng(0xb16b0c5);
+    const idx = new SpatialIndex<number>();
+    const boxes: Box[] = [];
+    for (let i = 0; i < 80; i++) {
+      const box = {
+        x: (next() - 0.5) * 40000,
+        y: (next() - 0.5) * 40000,
+        width: 1 + next() * 300,
+        height: 1 + next() * 300,
+      };
+      boxes.push(box);
+      idx.insert(i, box);
+    }
+
+    for (let q = 0; q < 200; q++) {
+      const query = {
+        x: (next() - 0.5) * 40000,
+        y: (next() - 0.5) * 40000,
+        width: next() * 30000,
+        height: next() * 30000,
+      };
+      const expected: number[] = [];
+      for (let i = 0; i < boxes.length; i++) if (overlaps(boxes[i]!, query)) expected.push(i);
+      expect(idx.query(query).sort((m, n) => m - n)).toEqual(expected);
+    }
+  });
+
   it('an update inside the same cells refreshes the bounds queries test against', () => {
     const idx = new SpatialIndex<number>();
     idx.insert(1, { x: 2, y: 2, width: 8, height: 8 });

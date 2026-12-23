@@ -123,7 +123,10 @@ export interface TilesetRef {
   tileWidth: number;
   /** Tile height in pixels. */
   tileHeight: number;
-  /** Number of columns in the tileset image. */
+  /**
+   * Number of columns in the tileset image. 0 for a Tiled image-collection
+   * tileset, which has no sheet: `TilemapRenderer` does not draw its tiles.
+   */
   columns: number;
   /** Total tile count. */
   tileCount: number;
@@ -137,6 +140,10 @@ export interface TilesetRef {
   tileProperties: Map<number, Record<string, unknown>>;
   /** Tile IDs marked as solid/collision. */
   solidTiles: Set<number>;
+  /** Pixels between the image edge and the first tile, on both axes. Absent reads as 0. */
+  margin?: number;
+  /** Pixels between neighbouring tiles, on both axes. Absent reads as 0. */
+  spacing?: number;
   /** Tiled per-tile animations keyed by local tile id; absent when no tile is animated. */
   animations?: Map<number, TileAnimation>;
 }
@@ -216,19 +223,24 @@ export function getTilesetForGid(tilesets: TilesetRef[], gid: number): TilesetRe
   return result;
 }
 
-/** Compute the source rect in a tileset image for a given GID into `out`. Strips Tiled flip bits. Zero-alloc. */
+/**
+ * Compute the source rect in a tileset image for a given GID into `out`. Strips
+ * Tiled flip bits and honours the tileset's `margin` and `spacing`. Zero-alloc.
+ */
 export function getTileSourceRectInto(tileset: TilesetRef, gid: number, out: Rect): Rect {
   const localId = (gid & GID_FLIP_MASK) - tileset.firstGid;
   const col = localId % tileset.columns;
   const row = Math.floor(localId / tileset.columns);
-  out.x = col * tileset.tileWidth;
-  out.y = row * tileset.tileHeight;
+  const margin = tileset.margin ?? 0;
+  const spacing = tileset.spacing ?? 0;
+  out.x = margin + col * (tileset.tileWidth + spacing);
+  out.y = margin + row * (tileset.tileHeight + spacing);
   out.width = tileset.tileWidth;
   out.height = tileset.tileHeight;
   return out;
 }
 
-/** Compute the source rect in a tileset image for a given GID. Strips Tiled flip bits. */
+/** Compute the source rect in a tileset image for a given GID. Strips Tiled flip bits and honours `margin` and `spacing`. */
 export function getTileSourceRect(tileset: TilesetRef, gid: number): Rect {
   return getTileSourceRectInto(tileset, gid, { x: 0, y: 0, width: 0, height: 0 });
 }

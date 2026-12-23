@@ -8,7 +8,9 @@ interface ScheduleEntry {
   remaining: number;
   callback: () => void;
   interval: number; // 0 = one-shot
-  tick: number; // scheduleTick of the last update that visited this entry
+  // scheduleTick of the last update that visited this entry, or of the one that created it:
+  // an entry made inside a callback starts counting on the next update
+  tick: number;
 }
 
 export class Clock {
@@ -57,7 +59,12 @@ export class Clock {
 
   /** Schedule a one-shot callback after `delay` seconds (scaled time). */
   schedule(delay: number, callback: () => void): () => void {
-    const entry: ScheduleEntry = { remaining: delay, callback, interval: 0, tick: 0 };
+    const entry: ScheduleEntry = {
+      remaining: delay,
+      callback,
+      interval: 0,
+      tick: this.scheduleTick,
+    };
     this.schedules.push(entry);
     return () => {
       const idx = this.schedules.indexOf(entry);
@@ -67,7 +74,12 @@ export class Clock {
 
   /** Schedule a repeating callback every `interval` seconds (scaled time). */
   repeat(interval: number, callback: () => void): () => void {
-    const entry: ScheduleEntry = { remaining: interval, callback, interval, tick: 0 };
+    const entry: ScheduleEntry = {
+      remaining: interval,
+      callback,
+      interval,
+      tick: this.scheduleTick,
+    };
     this.schedules.push(entry);
     return () => {
       const idx = this.schedules.indexOf(entry);
@@ -97,13 +109,13 @@ export class Clock {
       entry.tick = tick;
       entry.remaining -= dt;
       if (entry.remaining <= 0) {
-        entry.callback();
+        // Settled before the call, so a callback that throws is not fired again by the next update
         if (entry.interval > 0) {
           entry.remaining += entry.interval;
         } else {
-          const idx = this.schedules.indexOf(entry);
-          if (idx !== -1) this.schedules.splice(idx, 1);
+          this.schedules.splice(i, 1);
         }
+        entry.callback();
       }
     }
   }

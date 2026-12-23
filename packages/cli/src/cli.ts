@@ -64,6 +64,24 @@ export function createAppSpawnArgs(cliVersion: string, args: readonly string[]):
   return [`@flare-engine/create@${cliVersion}`, ...args];
 }
 
+/**
+ * What `flare new` hands to `spawn`. A shell gets the whole command line as one
+ * string and no argument array: Node joins such an array unescaped, and Node 24
+ * prints a deprecation warning for it (DEP0190). The line needs no quoting,
+ * since every part is a validated name, a fixed option or this CLI's version.
+ */
+export function createAppSpawnCall(
+  platform: NodeJS.Platform,
+  cliVersion: string,
+  args: readonly string[],
+): { cmd: string; args: string[]; shell: boolean } {
+  const { cmd, shell } = createAppSpawnSpec(platform);
+  const spawnArgs = createAppSpawnArgs(cliVersion, args);
+  return shell
+    ? { cmd: [cmd, ...spawnArgs].join(' '), args: [], shell }
+    : { cmd, args: spawnArgs, shell };
+}
+
 /** Build the `flare` CLI program. Exposed for tests. */
 export function buildProgram(): Command {
   const program = new Command();
@@ -128,12 +146,18 @@ export function buildProgram(): Command {
 
 function runCreateApp(args: string[]): Promise<number> {
   return new Promise((resolvePromise) => {
-    const { cmd, shell } = createAppSpawnSpec(process.platform);
-    const child = spawn(cmd, createAppSpawnArgs(version, args), {
+    const call = createAppSpawnCall(process.platform, version, args);
+    const child = spawn(call.cmd, call.args, {
       stdio: 'inherit',
-      shell,
+      shell: call.shell,
     });
     child.on('exit', (code) => resolvePromise(code ?? 1));
-    child.on('error', () => resolvePromise(1));
+    child.on('error', (err) => {
+      const direct = createAppSpawnArgs(version, args).join(' ');
+      process.stderr.write(
+        `[flare] could not run npx (${err.message}). Run the scaffolder with another runner, for example: bunx ${direct}\n`,
+      );
+      resolvePromise(1);
+    });
   });
 }

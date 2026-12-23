@@ -84,7 +84,7 @@ describe('sleeping', () => {
     step(world, DT);
     expect(isSleeping(world, bottom)).toBe(false);
 
-    // Measured 126 after the drop (84 after the wake).
+    // Measured 121 after the drop (79 after the wake).
     const reRested = stepsUntil(world, () => isAtRest(world), 200);
     expect(reRested).toBeGreaterThan(0);
     for (const b of [...stack, dropped]) {
@@ -97,6 +97,94 @@ describe('sleeping', () => {
     // The stack is still a stack: bottom on the floor, the others above it.
     expect(bottom.position.y).toBeGreaterThan(middle.position.y);
     expect(middle.position.y).toBeGreaterThan(top.position.y);
+  });
+
+  it('holds a sleeper up on the floor in the step a landing box wakes it', () => {
+    // How far the box's bottom face (y + 5) is below the floor's top face (y = 90).
+    const sunk = (b: Body) => b.position.y + 5 - 90;
+
+    const world = floorWorld(SLEEP);
+    const sleeper = addBody(world, box(0, 85));
+    settle(world, 300);
+    expect(isSleeping(world, sleeper)).toBe(true);
+    addBody(world, box(0, 0));
+
+    const woke = stepsUntil(world, () => !isSleeping(world, sleeper), 120);
+    expect(woke).toBeGreaterThan(0);
+    // Measured 0.10 px in the wake step. Solved against the landing box alone,
+    // with no contact on the floor, the sleeper is driven 3.1 px into it.
+    expect(sunk(sleeper)).toBeLessThan(0.5);
+
+    let deepest = sunk(sleeper);
+    for (let i = 0; i < 200; i++) {
+      step(world, DT);
+      deepest = Math.max(deepest, sunk(sleeper));
+    }
+    // The same drop with sleeping off peaks at 0.11 px.
+    expect(deepest).toBeLessThan(0.5);
+  });
+
+  it('holds a woken stack together while the wake walks down it', () => {
+    const { world, stack } = stackWorld(SLEEP);
+    const [bottom, middle, top] = stack as [Body, Body, Body];
+    expect(stepsUntil(world, () => isAtRest(world), 60)).toBeGreaterThan(0);
+    addDroppedBox(world);
+
+    let floorOverlap = 0;
+    let boxOverlap = 0;
+    for (let i = 0; i < 300; i++) {
+      step(world, DT);
+      floorOverlap = Math.max(floorOverlap, bottom.position.y + 5 - 90);
+      boxOverlap = Math.max(
+        boxOverlap,
+        10 - (bottom.position.y - middle.position.y),
+        10 - (middle.position.y - top.position.y),
+      );
+    }
+    // Measured 0.14 px and 0.43 px. Without the woken boxes' own contacts in
+    // their wake steps: 2.5 px and 3.3 px.
+    expect(floorOverlap).toBeLessThan(1);
+    expect(boxOverlap).toBeLessThan(1);
+  });
+
+  describe('with one step to sleep', () => {
+    const ONE_STEP: SleepOptions = { linearThreshold: 14, angularThreshold: 1.5, steps: 1 };
+
+    // A woken box must not count as moving on the next step here: the box that
+    // woke it is asleep again by then, and each would wake the other forever.
+    it('lets two stacked boxes come to rest and stay there', () => {
+      const world = floorWorld(ONE_STEP);
+      const lower = addBody(world, box(0, 85));
+      const upper = addBody(world, box(0, 74));
+
+      // Measured 5.
+      expect(stepsUntil(world, () => isAtRest(world), 60)).toBeGreaterThan(0);
+      const lowerX = lower.position.x;
+      const upperX = upper.position.x;
+      for (let i = 0; i < 600; i++) {
+        step(world, DT);
+        expect(isAtRest(world)).toBe(true);
+      }
+      expect(lower.position.x).toBe(lowerX);
+      expect(upper.position.x).toBe(upperX);
+    });
+
+    it('lets a box set down on a sleeper come to rest with it', () => {
+      const world = floorWorld(ONE_STEP);
+      const sleeper = addBody(world, box(0, 85));
+      settle(world, 300);
+      expect(isSleeping(world, sleeper)).toBe(true);
+      const set = addBody(world, box(0, 74));
+
+      // Measured 5.
+      expect(stepsUntil(world, () => isAtRest(world), 60)).toBeGreaterThan(0);
+      settle(world, 600);
+      expect(isAtRest(world)).toBe(true);
+      // Waking each other on every step, the two crept 3.6 px sideways in 3,600 steps.
+      expect(Math.abs(sleeper.position.x)).toBeLessThan(0.1);
+      expect(Math.abs(set.position.x)).toBeLessThan(0.1);
+      expect(set.position.y).toBeLessThan(sleeper.position.y - 9);
+    });
   });
 
   it('keeps a sleeper asleep when the body that reaches it is itself settling', () => {

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { MaxRectsPacker } from 'maxrects-packer';
 import sharp from 'sharp';
@@ -39,9 +39,51 @@ async function readSprite(path: string): Promise<SpriteInput> {
   };
 }
 
+const ATLAS_APP = '@flare-engine/cli';
+
+/**
+ * True when writing `target` would replace `candidate`: the same path, or a
+ * path differing only in case that a case-folding file system resolves to the
+ * same file.
+ */
+async function isSameFile(candidate: string, target: string): Promise<boolean> {
+  if (candidate === target) return true;
+  if (candidate.toLowerCase() !== target.toLowerCase()) return false;
+  try {
+    const [a, b] = await Promise.all([
+      stat(candidate, { bigint: true }),
+      stat(target, { bigint: true }),
+    ]);
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch {
+    return false;
+  }
+}
+
+/** True when `jsonPath` is a descriptor this tool wrote for the image named `imageName`. */
+async function describesOwnAtlas(jsonPath: string, imageName: string): Promise<boolean> {
+  try {
+    const doc: unknown = JSON.parse(await readFile(jsonPath, 'utf8'));
+    if (doc === null || typeof doc !== 'object' || !('meta' in doc)) return false;
+    const meta = doc.meta;
+    if (meta === null || typeof meta !== 'object') return false;
+    return 'app' in meta && meta.app === ATLAS_APP && 'image' in meta && meta.image === imageName;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pack a directory of PNG sprites into a single TexturePacker-compatible
  * atlas (JSON + image) consumable by `@flare-engine/assets`.
+ *
+ * When the atlas image is written into the input directory (the default), the
+ * image a previous run wrote there is left out of the sprites. It is recognised
+ * by the JSON beside it, which names this tool and that image. A PNG at the
+ * output path without such a JSON may be a source sprite, and the call rejects
+ * instead of overwriting it. Only the image at this run's output path is
+ * recognised: a PNG atlas that an earlier run wrote under another `name`, or
+ * before `format` changed to webp, is packed as a sprite like any other PNG.
  */
 export async function packAtlas(opts: AtlasPackerOptions): Promise<AtlasResult> {
   const inputDir = absPath(opts.input);
@@ -51,9 +93,25 @@ export async function packAtlas(opts: AtlasPackerOptions): Promise<AtlasResult> 
   const maxSize = opts.maxSize ?? 2048;
   const format = opts.format ?? 'png';
 
+  const imageName = `${name}.${format}`;
+  const jsonName = `${name}.json`;
+  const imagePath = join(outDir, imageName);
+  const jsonPath = join(outDir, jsonName);
+
   await mkdir(outDir, { recursive: true });
 
-  const files = await listPngs(inputDir);
+  const files: string[] = [];
+  for (const f of await listPngs(inputDir)) {
+    if (!(await isSameFile(f, imagePath))) {
+      files.push(f);
+    } else if (!(await describesOwnAtlas(jsonPath, imageName))) {
+      throw new Error(
+        `[pack-atlas] ${f} is the file the atlas image would be written to, and ${jsonName} beside it does not say that this tool wrote it. ` +
+          'If it is a source sprite, pass --out to write the atlas to another directory, or --name to give it another file name. ' +
+          `If it is an atlas from an earlier run whose ${jsonName} was since removed or rewritten, as a run with another --format does, delete it and run again.`,
+      );
+    }
+  }
   if (files.length === 0) {
     throw new Error(`[pack-atlas] no .png files found in ${inputDir}`);
   }
@@ -78,6 +136,12 @@ export async function packAtlas(opts: AtlasPackerOptions): Promise<AtlasResult> 
   }
   const bin = packer.bins[0];
   if (!bin) throw new Error('[pack-atlas] packing produced no bin');
+  // The packer gives a sprite larger than the limit a bin of its own size, which is still one bin.
+  if (bin.width > maxSize || bin.height > maxSize) {
+    throw new Error(
+      `[pack-atlas] sprites do not fit in a single ${maxSize}x${maxSize} atlas (got a ${bin.width}x${bin.height} atlas)`,
+    );
+  }
 
   const atlasWidth = bin.width;
   const atlasHeight = bin.height;
@@ -99,11 +163,6 @@ export async function packAtlas(opts: AtlasPackerOptions): Promise<AtlasResult> 
   }
   frames.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-  const imageName = `${name}.${format}`;
-  const jsonName = `${name}.json`;
-  const imagePath = join(outDir, imageName);
-  const jsonPath = join(outDir, jsonName);
-
   let pipeline = sharp({
     create: {
       width: atlasWidth,
@@ -123,7 +182,7 @@ export async function packAtlas(opts: AtlasPackerOptions): Promise<AtlasResult> 
   const jsonDoc = {
     frames: jsonFrames,
     meta: {
-      app: '@flare-engine/cli',
+      app: ATLAS_APP,
       version: '1.0',
       image: imageName,
       format: 'RGBA8888',

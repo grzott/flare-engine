@@ -43,6 +43,16 @@ export type ConditionResolver = (key: string) => boolean;
  * not awaited, so the runner moves on to the node's `next` before it settles,
  * and nothing handles its rejection — an async handler must catch its own
  * errors.
+ *
+ * The handler may call `stop()` or `start()` on the runner, and so may an
+ * `onAction` listener, the condition resolver and the `onError` hook. The walk
+ * that reached the node stops there: it emits nothing more, and `onEnd` does
+ * not fire for it.
+ *
+ * The handler is still called for an action whose `onAction` listener stopped
+ * or replaced the walk, once the listeners have returned: after `stop()` it
+ * runs with the runner idle, and after `start(other)` it runs when the other
+ * graph has already walked to its first line or choice.
  */
 export type ActionHandler = (key: string) => void | Promise<void>;
 export type VariableBag = Record<string, string | number>;
@@ -124,6 +134,9 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
   let _currentNodeId: string | null = null;
   let _vars: VariableBag = {};
   let _activeOptions: ActiveOption[] = [];
+  // Bumped by start() and stop(). A walk that sees it change after calling out
+  // to a handler or listener has been stopped or replaced, and must not go on.
+  let _session = 0;
 
   function setState(s: DialogueRunnerState): void {
     _state = s;
@@ -160,16 +173,22 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
   }
 
   function processChoice(node: ChoiceNode, nodeId: string): void {
-    _activeOptions = [];
+    const session = _session;
+    const options: ActiveOption[] = [];
     for (let i = 0; i < node.options.length; i++) {
       const opt = node.options[i]!;
-      if (opt.condition && !conditions(opt.condition)) continue;
-      _activeOptions.push({
-        index: _activeOptions.length,
+      if (opt.condition) {
+        const shown = conditions(opt.condition);
+        if (session !== _session) return;
+        if (!shown) continue;
+      }
+      options.push({
+        index: options.length,
         text: interpolate(opt.text, _vars),
         next: opt.next,
       });
     }
+    _activeOptions = options;
 
     if (_activeOptions.length === 0) {
       end();
@@ -186,7 +205,9 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
   }
 
   function run(entryId: string, fromNodeId: string | null): void {
-    if (!_graph) return;
+    const graph = _graph;
+    if (!graph) return;
+    const session = _session;
 
     let currentId: string | null = entryId;
     let from: string | null = fromNodeId;
@@ -195,10 +216,11 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
 
     while (currentId !== null) {
       const nodeId = currentId;
-      const node = getNode(_graph, nodeId);
+      const node = getNode(graph, nodeId);
 
       if (!node) {
         reportMissing(from, nodeId);
+        if (session !== _session) return;
         end();
         return;
       }
@@ -207,7 +229,7 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
       if (++steps > STEP_BUDGET) {
         throw new DialogueError(
           'cycle',
-          `Dialogue '${_graph.id}' cycle detected — step budget exceeded (chain: …${chain.slice(-12).join('→')})`,
+          `Dialogue '${graph.id}' cycle detected — step budget exceeded (chain: …${chain.slice(-12).join('→')})`,
           { nodeId, chain: chain.slice() },
         );
       }
@@ -225,7 +247,9 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
         case 'branch': {
           let next: string | null = node.fallback;
           for (const arm of node.arms) {
-            if (conditions(arm.condition)) {
+            const taken = conditions(arm.condition);
+            if (session !== _session) return;
+            if (taken) {
               next = arm.next;
               break;
             }
@@ -235,7 +259,10 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
         }
         case 'action':
           onAction.emit(node.action);
+          // Not skipped when a listener stopped or replaced the walk: the action
+          // was reached, and the handler is where its effect on the game happens.
           actions?.(node.action);
+          if (session !== _session) return;
           currentId = node.next;
           break;
         case 'end':
@@ -264,6 +291,7 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
     },
 
     start(graph: DialogueGraph, variables?: VariableBag): void {
+      _session++;
       _graph = graph;
       _vars = variables ?? {};
       _activeOptions = [];
@@ -292,6 +320,7 @@ export function createDialogueRunner(options?: DialogueRunnerOptions): DialogueR
     },
 
     stop(): void {
+      _session++;
       setState('idle');
       _graph = null;
       _currentNodeId = null;

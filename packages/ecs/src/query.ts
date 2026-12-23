@@ -77,6 +77,11 @@ export class WorldQuery extends Query {
   private readonly excluded: number;
   private readonly requiredHigh: Int32Array | null;
   private readonly excludedHigh: Int32Array | null;
+  /**
+   * Whether an entity with no component matches: no required type in any word. The World
+   * reads it to know that spawn() has a query to notify.
+   */
+  readonly _matchesBare: boolean;
 
   private ids: number[] = [];
   /**
@@ -96,6 +101,11 @@ export class WorldQuery extends Query {
     while (words > 1 && required[words - 1] === 0 && excluded[words - 1] === 0) words--;
     this.requiredHigh = words > 1 ? required.slice(1, words) : null;
     this.excludedHigh = words > 1 ? excluded.slice(1, words) : null;
+    let matchesBare = true;
+    for (let w = 0; w < words; w++) {
+      if (required[w] !== 0) matchesBare = false;
+    }
+    this._matchesBare = matchesBare;
   }
 
   /** Called by a one-word World when an entity's archetype changes. */

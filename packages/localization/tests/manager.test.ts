@@ -125,3 +125,106 @@ describe('LocalizationManager', () => {
     expect(m.t('toString')).toBe('toString');
   });
 });
+
+describe('LocalizationManager — plural of a message taken from the fallback table', () => {
+  const english = { items: '{count, plural, one {# item} other {# items}}' };
+
+  test('an English fallback message keeps English plural rules under a Russian active locale', () => {
+    const m = new LocalizationManager({
+      tables: { en: english, ru: {} },
+      initialLocale: 'ru',
+      fallbackLocale: 'en',
+    });
+    expect(m.t('items', { count: 1 })).toBe('1 item');
+    expect(m.t('items', { count: 21 })).toBe('21 items');
+    expect(m.t('items', { count: 31 })).toBe('31 items');
+    expect(m.t('items', { count: 101 })).toBe('101 items');
+  });
+
+  test('an English fallback message keeps English plural rules under a French active locale', () => {
+    const m = new LocalizationManager({
+      tables: { en: english, fr: {} },
+      initialLocale: 'fr',
+      fallbackLocale: 'en',
+    });
+    expect(m.t('items', { count: 0 })).toBe('0 items');
+    expect(m.t('items', { count: 1.5 })).toBe('1.5 items');
+    expect(m.t('items', { count: 1 })).toBe('1 item');
+  });
+
+  test('a Polish fallback message keeps Polish plural rules under an English active locale', () => {
+    const m = new LocalizationManager({
+      tables: {
+        en: {},
+        pl: { apples: '{count, plural, one {# jabłko} few {# jabłka} many {# jabłek}}' },
+      },
+      initialLocale: 'en',
+      fallbackLocale: 'pl',
+    });
+    expect(m.t('apples', { count: 5 })).toBe('5 jabłek');
+    expect(m.t('apples', { count: 3 })).toBe('3 jabłka');
+  });
+
+  test('a message the active table has still uses the active locale rules', () => {
+    const m = new LocalizationManager({
+      tables: {
+        en: english,
+        ru: { items: '{count, plural, one {# предмет} few {# предмета} many {# предметов}}' },
+      },
+      initialLocale: 'ru',
+      fallbackLocale: 'en',
+    });
+    expect(m.t('items', { count: 21 })).toBe('21 предмет');
+    expect(m.t('items', { count: 22 })).toBe('22 предмета');
+  });
+
+  test('a key in neither table is still formatted as a message, with the active locale rules', () => {
+    const m = new LocalizationManager({
+      tables: { en: {}, pl: {} },
+      initialLocale: 'pl',
+      fallbackLocale: 'en',
+    });
+    expect(m.t('Hello {name}', { name: 'X' })).toBe('Hello X');
+    expect(m.t('{n, plural, one {# a} few {# b} other {# c}}', { n: 3 })).toBe('3 b');
+  });
+});
+
+describe('LocalizationManager — a locale code that is an Object.prototype key', () => {
+  test('setLocale("constructor") finds no table: has() is false and t() falls through', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'en', fallbackLocale: 'en' });
+    m.setLocale('constructor');
+    expect(m.has('name')).toBe(false);
+    expect(m.has('length')).toBe(false);
+    expect(m.t('name')).toBe('name');
+    expect(m.t('greet', { name: 'Ada' })).toBe('Hi, Ada!');
+  });
+
+  test('setLocale("__proto__") finds no table: has() is false and t() falls through', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'en', fallbackLocale: 'en' });
+    m.setLocale('__proto__');
+    expect(m.has('toString')).toBe(false);
+    expect(m.t('toString')).toBe('toString');
+    expect(m.t('greet', { name: 'Ada' })).toBe('Hi, Ada!');
+  });
+
+  test('a fallback locale that is a prototype key finds no table either', () => {
+    const m = new LocalizationManager({
+      tables,
+      initialLocale: 'en',
+      fallbackLocale: 'constructor',
+    });
+    expect(m.has('name')).toBe(false);
+    expect(m.t('name')).toBe('name');
+  });
+
+  test('setTable("__proto__", table) installs an ordinary table', () => {
+    const m = new LocalizationManager({ tables, initialLocale: 'en', fallbackLocale: 'en' });
+    m.setTable('__proto__', { greet: 'Proto, {name}' });
+    expect(m.availableLocales()).toEqual(['en', 'pl', '__proto__']);
+    // Nothing is inherited from it: a locale named like one of its keys has no table.
+    m.setLocale('greet');
+    expect(m.has('length')).toBe(false);
+    m.setLocale('__proto__');
+    expect(m.t('greet', { name: 'Ada' })).toBe('Proto, Ada');
+  });
+});

@@ -126,4 +126,21 @@ describe('Tween', () => {
     updateTween(tw, 0.5);
     expect(tw.value).toBeCloseTo(50, 5);
   });
+
+  it('completes a NaN-duration tween on its first update', () => {
+    const tw = tween(0, 100, Number.NaN);
+    let completed = 0;
+    tw.onComplete = () => {
+      completed++;
+    };
+    expect(updateTween(tw, 0.016)).toBe(100);
+    expect(tw.done).toBe(true);
+    expect(completed).toBe(1);
+  });
+
+  it('never completes an infinite-duration tween', () => {
+    const tw = tween(5, 100, Number.POSITIVE_INFINITY);
+    expect(updateTween(tw, 1000)).toBe(5);
+    expect(tw.done).toBe(false);
+  });
 });

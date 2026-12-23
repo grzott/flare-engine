@@ -30,7 +30,7 @@ export function periodicTween(
   period: number,
   easing: EasingFn = easeInOutSine,
 ): PeriodicTween {
-  if (period <= 0) throw new Error('periodicTween: period must be > 0');
+  if (!(period > 0)) throw new Error('periodicTween: period must be > 0');
   return { from, to, period, easing, elapsed: 0, value: from };
 }
 

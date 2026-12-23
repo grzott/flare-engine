@@ -109,23 +109,38 @@ export function installSpawnSpec(
   return { cmd: pm, shell: platform === 'win32' };
 }
 
-function runInstall(pm: 'bun' | 'npm' | 'pnpm', cwd: string): Promise<number> {
+/**
+ * What the install step hands to `spawn`. A shell gets the whole command line
+ * as one string and no argument array: Node joins such an array unescaped, and
+ * Node 24 prints a deprecation warning for it (DEP0190).
+ */
+export function installSpawnCall(
+  pm: 'bun' | 'npm' | 'pnpm',
+  platform: NodeJS.Platform,
+): { cmd: string; args: string[]; shell: boolean } {
+  const { cmd, shell } = installSpawnSpec(pm, platform);
+  return shell ? { cmd: `${cmd} install`, args: [], shell } : { cmd, args: ['install'], shell };
+}
+
+/** Resolves the install's exit code, or the error when the package manager could not be started. */
+function runInstall(pm: 'bun' | 'npm' | 'pnpm', cwd: string): Promise<number | Error> {
   return new Promise((resolvePromise) => {
-    const { cmd, shell } = installSpawnSpec(pm, process.platform);
-    const child = spawn(cmd, ['install'], {
+    const call = installSpawnCall(pm, process.platform);
+    const child = spawn(call.cmd, call.args, {
       cwd,
       stdio: 'inherit',
-      shell,
+      shell: call.shell,
     });
     child.on('exit', (code) => resolvePromise(code ?? 1));
-    child.on('error', () => resolvePromise(1));
+    child.on('error', (err) => resolvePromise(err));
   });
 }
 
 /**
  * Copy the chosen template into `targetDir`, apply token replacements, and
  * optionally run the package manager's install. Fails if the target exists
- * and is non-empty.
+ * and is non-empty. A failed install rejects too, but leaves the copied project
+ * in place: the error names the folder and the install command to run there.
  */
 export async function scaffoldApp(opts: ScaffoldOptions): Promise<ScaffoldResult> {
   if (!isValidAppName(opts.name)) {
@@ -186,9 +201,15 @@ export async function scaffoldApp(opts: ScaffoldOptions): Promise<ScaffoldResult
   const pm = detectPackageManager(opts.packageManager);
   let installed = false;
   if (!opts.skipInstall) {
-    const code = await runInstall(pm, target);
-    if (code !== 0) {
-      throw new Error(`[flare-create] ${pm} install exited with code ${code}`);
+    const outcome = await runInstall(pm, target);
+    if (outcome !== 0) {
+      const why =
+        typeof outcome === 'number'
+          ? `${pm} install exited with code ${outcome}`
+          : `could not run ${pm} (${outcome.message})`;
+      throw new Error(
+        `[flare-create] ${why}. The project files are in ${target}: run \`${pm} install\` there to finish.`,
+      );
     }
     installed = true;
   }

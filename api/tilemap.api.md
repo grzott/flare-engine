@@ -170,8 +170,10 @@ export interface TilesetRef {
     image: string;
     imageHeight: number;
     imageWidth: number;
+    margin?: number;
     name: string;
     solidTiles: Set<number>;
+    spacing?: number;
     tileCount: number;
     tileHeight: number;
     tileProperties: Map<number, Record<string, unknown>>;

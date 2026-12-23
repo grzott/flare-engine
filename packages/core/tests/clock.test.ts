@@ -280,3 +280,78 @@ describe('Clock re-entrancy', () => {
     expect(repeatCount).toBe(1);
   });
 });
+
+describe('a timer armed from a callback that also cancels another', () => {
+  it.each([
+    ['schedule', false],
+    ['repeat', true],
+  ])('%s starts counting on the next update', (_label, repeating) => {
+    const clock = new Clock();
+    let fired = 0;
+    const arm = (): void => {
+      const count = (): void => {
+        fired++;
+      };
+      if (repeating) clock.repeat(0.25, count);
+      else clock.schedule(0.25, count);
+    };
+    const cancelA = clock.schedule(5, () => {});
+    // The firing one-shot is last, so cancelling A moves the new timer into a slot the walk
+    // has yet to visit.
+    clock.schedule(0.125, () => {
+      cancelA();
+      arm();
+    });
+    clock.update(0.5);
+    expect(fired).toBe(0);
+    clock.update(0.125);
+    expect(fired).toBe(0);
+    clock.update(0.125);
+    expect(fired).toBe(1);
+  });
+
+  it('a timer armed between updates still fires on time', () => {
+    const clock = new Clock();
+    let fired = 0;
+    clock.update(0.5);
+    clock.schedule(0.25, () => {
+      fired++;
+    });
+    clock.update(0.25);
+    expect(fired).toBe(1);
+  });
+});
+
+describe('a scheduled callback that throws', () => {
+  it('a one-shot is removed, and the timers below it fire on the next update', () => {
+    const clock = new Clock();
+    let lowerFired = 0;
+    let calls = 0;
+    clock.schedule(0.25, () => {
+      lowerFired++;
+    });
+    clock.schedule(0.25, () => {
+      calls++;
+      throw new Error('boom');
+    });
+    expect(() => clock.update(0.25)).toThrow('boom');
+    expect(() => clock.update(0.25)).not.toThrow();
+    expect(() => clock.update(0.25)).not.toThrow();
+    expect(calls).toBe(1);
+    expect(lowerFired).toBe(1);
+  });
+
+  it('a repeat keeps its interval', () => {
+    const clock = new Clock();
+    let calls = 0;
+    clock.repeat(1, () => {
+      calls++;
+      if (calls === 1) throw new Error('boom');
+    });
+    expect(() => clock.update(1)).toThrow('boom');
+    clock.update(0.5);
+    expect(calls).toBe(1);
+    clock.update(0.5);
+    expect(calls).toBe(2);
+  });
+});

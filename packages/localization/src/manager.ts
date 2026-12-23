@@ -9,11 +9,26 @@ export interface LocalizationManagerOptions {
   fallbackLocale: LocaleCode;
 }
 
+/** The table installed for `locale`. A code that is only a key of `Object.prototype` has none. */
+function ownTable(
+  tables: Record<LocaleCode, StringTable>,
+  locale: LocaleCode,
+): StringTable | undefined {
+  return Object.hasOwn(tables, locale) ? tables[locale] : undefined;
+}
+
+/** The message `table` holds for `key` as its own entry. */
+function ownMessage(table: StringTable | undefined, key: string): string | undefined {
+  return table !== undefined && Object.hasOwn(table, key) ? (table[key] ?? undefined) : undefined;
+}
+
 /**
  * Owns the active locale + string tables. `t(key, values?)` renders a message
  * using the active locale, falling back to the fallback locale, then the raw
- * key. `onChange` fires whenever the active locale is swapped. `setTable`
- * replaces a locale's table in place — enables hot-reload in dev.
+ * key. A message taken from the fallback table is pluralised with the fallback
+ * locale's rules, since its text is in that language. `onChange` fires whenever
+ * the active locale is swapped. `setTable` replaces a locale's table in place —
+ * enables hot-reload in dev.
  */
 export class LocalizationManager {
   private _tables: Record<LocaleCode, StringTable>;
@@ -54,13 +69,19 @@ export class LocalizationManager {
 
   /** Replace (or install) a locale's table. Emits `onChange` if it targets the active locale. */
   setTable(locale: LocaleCode, table: StringTable): void {
-    this._tables[locale] = table;
+    // Defined, not assigned: assigning the key `__proto__` would swap the map's prototype.
+    Object.defineProperty(this._tables, locale, {
+      value: table,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
     if (locale === this._locale) this.onChange.emit(locale);
   }
 
   has(key: string): boolean {
-    const active = this._tables[this._locale];
-    const fallback = this._tables[this._fallback];
+    const active = ownTable(this._tables, this._locale);
+    const fallback = ownTable(this._tables, this._fallback);
     return (
       (active !== undefined && Object.hasOwn(active, key)) ||
       (fallback !== undefined && Object.hasOwn(fallback, key))
@@ -68,12 +89,11 @@ export class LocalizationManager {
   }
 
   t(key: string, values?: MessageValues): string {
-    const active = this._tables[this._locale];
-    const fallback = this._tables[this._fallback];
-    const template =
-      (active !== undefined && Object.hasOwn(active, key) ? active[key] : undefined) ??
-      (fallback !== undefined && Object.hasOwn(fallback, key) ? fallback[key] : undefined) ??
-      key;
-    return formatMessage(template, values, this._locale);
+    const message = ownMessage(ownTable(this._tables, this._locale), key);
+    if (message !== undefined) return formatMessage(message, values, this._locale);
+    const fallbackMessage = ownMessage(ownTable(this._tables, this._fallback), key);
+    if (fallbackMessage !== undefined)
+      return formatMessage(fallbackMessage, values, this._fallback);
+    return formatMessage(key, values, this._locale);
   }
 }

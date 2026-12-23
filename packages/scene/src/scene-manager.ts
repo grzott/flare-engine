@@ -43,6 +43,18 @@ export class SceneManager {
   private _preloadResolved = true;
   private _preloadGen = 0;
   private _warnedPendingGo = false;
+  /**
+   * Scenes an instant `go()` or a `push()` is still preloading: they got `onPreload` and not
+   * yet `onInit`. The value settles with the preload, and a second call for the scene waits on it.
+   */
+  private _arriving = new Map<Scene, Promise<void>>();
+  /**
+   * Scenes a `push()` has taken and not yet landed or dropped. An initialized scene (kept, or
+   * already stacked) is never in `_arriving`, but its push still lands one microtask later.
+   */
+  private _pushing = new Set<Scene>();
+  /** Bumped by every `go()` and `destroy()`; a call that awaited a preload compares it. */
+  private _navGen = 0;
 
   /** The currently active scene (top of stack). */
   get current(): Scene | undefined {
@@ -75,8 +87,15 @@ export class SceneManager {
    * then onPreload → onInit → onEnter on the new scene.
    * A `go()` issued while an animated `go()` is still fading out supersedes
    * it: the superseded target gets `onDestroy` (never `onInit` / `onEnter`).
+   * The same holds for an instant `go()` or a `push()` whose target is still
+   * preloading when another `go()` or `destroy()` is called: that target gets
+   * `onDestroy` only, and the superseded call resolves, or rejects, when its
+   * preload settles.
    * `go()` may be called from a scene's `onEnter`; under an animated transition
-   * that scene stays current while it fades out to the new target.
+   * that scene stays current while it fades out to the new target. Do not call
+   * `go()` or `destroy()` from `onInit`: the scene is not on the stack yet, so it
+   * is not torn down. It is still entered afterwards, and a `go()` target then
+   * lands on top of it.
    *
    * When the target's `onPreload` rejects:
    * - instant `go()` (no transition, or no current scene): the call rejects
@@ -97,6 +116,7 @@ export class SceneManager {
       return;
     }
 
+    const gen = this._supersedeArriving();
     if (this._transition.duration > 0 && this.current) {
       this._discardPending();
       // Animated transition — evict target from cache first so restart
@@ -145,7 +165,12 @@ export class SceneManager {
       // Instant transition — destroy first so _getOrCreate builds fresh.
       this._teardownStack();
       const scene = this._getOrCreate(name)!;
-      await this._activateScene(scene, data);
+      await this._preload(scene);
+      if (gen !== this._navGen) {
+        this._discardArriving(scene);
+        return;
+      }
+      this._land(scene, false, data);
     }
   }
 
@@ -155,6 +180,15 @@ export class SceneManager {
    * before the pushed scene. The new scene gets onPreload → onInit → onEnter.
    * Ignored while an animated `go()` is still fading out — that `go()` clears
    * the stack when the fade-out ends; nothing is called and nothing changes.
+   *
+   * A `push()` of a scene that an earlier call is still preloading, or that an
+   * earlier `push()` has not put on the stack yet, adds nothing: it settles when
+   * that call does, and its `data` and `options` are not used. Every `push()`
+   * waits at least one microtask, so this covers two calls in one tick for a
+   * scene popped with `keep: true` as well.
+   * A `go()` or `destroy()` during the preload supersedes the push: the pushed
+   * scene gets `onDestroy` (never `onInit` / `onEnter`), and when the preload
+   * settles the scene below gets `onEnter()` with no data if it is still current.
    *
    * When the pushed scene's `onPreload` rejects, the call rejects with that
    * error and the stack is unchanged. The pushed scene gets `onDestroy` (never
@@ -168,20 +202,39 @@ export class SceneManager {
     const scene = this._getOrCreate(name);
     if (!scene) return;
 
+    const arriving = this._arriving.get(scene);
+    if (arriving !== undefined) {
+      await arriving;
+      return;
+    }
+    if (this._pushing.has(scene)) {
+      // No preload to wait on: the earlier push() lands in the microtask before this one resumes.
+      await undefined;
+      return;
+    }
+
     const overlay = options?.overlay === true;
     const below = overlay ? undefined : this.current;
     below?.onExit?.();
+    const gen = this._navGen;
+    this._pushing.add(scene);
     try {
-      await this._initIfNeeded(scene);
+      await this._preload(scene);
     } catch (err) {
+      this._pushing.delete(scene);
       // Balance the onExit above, unless the stack changed during the preload.
       if (below && this.current === below) below.onEnter?.();
       throw err;
     }
+    this._pushing.delete(scene);
+    if (gen !== this._navGen) {
+      // Superseded by a go() or destroy(), which has destroyed the pushed scene.
+      this._discardArriving(scene);
+      if (below && this.current === below) below.onEnter?.();
+      return;
+    }
     this._kept.delete(scene);
-    this._stack.push(scene);
-    this._overlay.push(overlay);
-    scene.onEnter?.(data);
+    this._land(scene, overlay, data);
   }
 
   /**
@@ -222,6 +275,7 @@ export class SceneManager {
 
   /** Destroy all scenes and clear state. */
   destroy(): void {
+    this._supersedeArriving();
     this._discardPending();
     this._teardownStack();
     this._scenes.clear();
@@ -265,23 +319,55 @@ export class SceneManager {
     return scene;
   }
 
-  private async _initIfNeeded(scene: Scene): Promise<void> {
-    if (this._initialized.has(scene.name)) return;
+  /**
+   * Call `onPreload` on a scene that has not had it and track the scene as arriving.
+   * Returns what settles with the preload, or nothing for a scene that is already initialized.
+   */
+  private _preload(scene: Scene): Promise<void> | undefined {
+    if (this._initialized.has(scene.name)) return this._arriving.get(scene);
     this._initialized.add(scene.name);
+    let started: void | Promise<void>;
     try {
-      await scene.onPreload?.();
+      started = scene.onPreload?.();
     } catch (err) {
       this._destroyUnentered(scene);
       throw err;
     }
-    scene.onInit?.();
+    const settled = this._settlePreload(scene, started);
+    this._arriving.set(scene, settled);
+    return settled;
   }
 
-  private async _activateScene(scene: Scene, data?: unknown): Promise<void> {
-    await this._initIfNeeded(scene);
+  private async _settlePreload(scene: Scene, started: void | Promise<void>): Promise<void> {
+    try {
+      await started;
+    } catch (err) {
+      this._discardArriving(scene);
+      throw err;
+    }
+  }
+
+  /** Put a scene on the stack and enter it, after `onInit` if it has only been preloaded. */
+  private _land(scene: Scene, overlay: boolean, data: unknown): void {
+    if (this._arriving.delete(scene)) scene.onInit?.();
     this._stack.push(scene);
-    this._overlay.push(false);
+    this._overlay.push(overlay);
     scene.onEnter?.(data);
+  }
+
+  /**
+   * Supersede every instant `go()` and `push()` that is still awaiting a preload: its scene
+   * gets `onDestroy` now and never `onInit`. Returns the generation the caller holds.
+   */
+  private _supersedeArriving(): number {
+    const gen = ++this._navGen;
+    for (const scene of this._arriving.keys()) this._discardArriving(scene);
+    return gen;
+  }
+
+  /** Destroy a scene that is still arriving; a no-op for one that is not. */
+  private _discardArriving(scene: Scene): void {
+    if (this._arriving.delete(scene)) this._destroyUnentered(scene);
   }
 
   /** Exit and destroy every stacked scene, top first, then empty the stack and destroy the kept scenes. */
@@ -382,7 +468,8 @@ export class SceneManager {
     for (let i = from; i < stack.length; i++) {
       const scene = stack[i]!;
       scene.onUpdate?.(dt);
-      scene.onDraw?.();
+      // Its onUpdate may have taken it off the stack with go() or pop(), and destroyed it
+      if (stack[i] === scene) scene.onDraw?.();
     }
   }
 

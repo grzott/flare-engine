@@ -72,6 +72,8 @@ function closeCoroutine(state: CoroutineState): void {
  */
 export class CoroutineManager {
   private coroutines: CoroutineState[] = [];
+  /** Counts clear() calls, so update() can tell that a body emptied the list under its walk. */
+  private clearEpoch = 0;
 
   /** Start a new coroutine. Returns a handle to check status or cancel. */
   start(gen: CoroutineGenerator): CoroutineHandle {
@@ -112,6 +114,7 @@ export class CoroutineManager {
 
   /** Update all running coroutines. Call once per frame with scaled dt. */
   update(dt: number): void {
+    const epoch = this.clearEpoch;
     for (let i = this.coroutines.length - 1; i >= 0; i--) {
       const state = this.coroutines[i];
       if (state === undefined) continue;
@@ -129,20 +132,38 @@ export class CoroutineManager {
 
       this.advance(state);
 
+      // The body called clear(): every coroutine of this walk is closed and off the list, and
+      // what the list holds now was started after it, so it first resumes on the next update
+      if (this.clearEpoch !== epoch) return;
+
       if (state.done) {
         this.coroutines.splice(i, 1);
       }
     }
   }
 
-  /** Cancel all running coroutines. Each one's pending `finally` blocks run. */
+  /**
+   * Cancel all running coroutines. Each one's pending `finally` blocks run. If any of them throw,
+   * the rest are still closed, and the first error is thrown once the list is empty.
+   */
   clear(): void {
+    this.clearEpoch++;
+    let threw = false;
+    let firstError: unknown;
     // Pop rather than iterate: a finally block may start() another coroutine, which must close too
     let state = this.coroutines.pop();
     while (state !== undefined) {
-      closeCoroutine(state);
+      try {
+        closeCoroutine(state);
+      } catch (thrown) {
+        if (!threw) {
+          threw = true;
+          firstError = thrown;
+        }
+      }
       state = this.coroutines.pop();
     }
+    if (threw) throw firstError;
   }
 
   /** Number of active coroutines. */
@@ -190,7 +211,13 @@ export class CoroutineManager {
   private dispatch(state: CoroutineState, result: IteratorResult<CoroutineYield, void>): void {
     if (state.done) {
       // cancel()/clear() ran inside the body; the generator is suspended now, so close it
-      if (!result.done) state.gen.return();
+      if (!result.done) {
+        try {
+          state.gen.return();
+        } catch {
+          // A finally block threw: like a throw after a self-cancel, it stays cancelled
+        }
+      }
       return;
     }
     if (result.done) {

@@ -134,6 +134,24 @@ export function aabbOverlap(
   return Math.abs(ax - bx) <= ahw + bhw && Math.abs(ay - by) <= ahh + bhh;
 }
 
+/**
+ * Point the camera so that world (0, 0) is the top-left corner of the screen.
+ *
+ * A camera's x/y is the world point drawn at the centre of the viewport, and it
+ * starts at (0, 0). This game is laid out in screen-like coordinates — the
+ * player near the bottom, enemies entering above y = 0, the cull box around the
+ * viewport — so the camera looks at the middle of the viewport instead.
+ * Pure number writes: safe to call every frame.
+ */
+export function anchorCameraTopLeft(
+  camera: { x: number; y: number },
+  viewportWidth: number,
+  viewportHeight: number,
+): void {
+  camera.x = viewportWidth / 2;
+  camera.y = viewportHeight / 2;
+}
+
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
 /**

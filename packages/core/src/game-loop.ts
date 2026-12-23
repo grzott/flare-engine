@@ -35,12 +35,20 @@ export class GameLoop {
   private maxDt: number;
   private rafId = 0;
   private framePending = false;
+  /** Whether `rafId` came from `tick`; `tick` can be assigned while a frame is pending. */
+  private rafFromTick = false;
   private lastTime = 0;
   private _hasFixedDt = false;
 
   /** External tick function — set this for testing or custom scheduling. */
   tick: ((callback: (time: number) => void) => number) | undefined;
-  /** External cancel function — paired with tick. */
+  /**
+   * External cancel function — paired with tick. `stop()` hands it the id of a frame that `tick`
+   * requested; a frame requested before `tick` was set is cancelled with `cancelAnimationFrame`.
+   * With this unset, `stop()` cannot cancel a frame that `tick` has pending: the loop ignores that
+   * frame if it arrives while stopped, but a `start()` before it arrives leaves two frame chains
+   * running.
+   */
   cancelTick: ((id: number) => void) | undefined;
 
   constructor(config?: GameLoopConfig) {
@@ -59,7 +67,14 @@ export class GameLoop {
     this.paused = false;
     this.lastTime = 0;
     this.accumulator = 0;
-    this.scheduleFrame();
+    try {
+      this.scheduleFrame();
+    } catch (thrown) {
+      // No frame was requested, so the loop is not running and a later start() can try again
+      this.running = false;
+      this.framePending = false;
+      throw thrown;
+    }
   }
 
   /** Stop the game loop entirely and reset. */
@@ -67,8 +82,10 @@ export class GameLoop {
     this.running = false;
     this.paused = false;
     if (this.rafId !== 0) {
-      const cancel = this.cancelTick ?? cancelAnimationFrame;
-      cancel(this.rafId);
+      // Cancel with the scheduler that issued the id: one from a custom tick is not a
+      // requestAnimationFrame handle, and `tick` may have been set or unset since the request.
+      if (!this.rafFromTick) cancelAnimationFrame(this.rafId);
+      else if (this.cancelTick !== undefined) this.cancelTick(this.rafId);
       this.rafId = 0;
     }
     this.framePending = false;
@@ -87,7 +104,10 @@ export class GameLoop {
     this.lastTime = 0; // Reset so next frame doesn't have a huge dt
   }
 
-  /** Whether the loop is currently running (started and not stopped). */
+  /**
+   * Whether the loop is currently running (started and not stopped). A handler that throws out
+   * of a frame ends the frame chain, so the loop is stopped then and `start()` starts it again.
+   */
   get isRunning(): boolean {
     return this.running;
   }
@@ -127,8 +147,9 @@ export class GameLoop {
     // Fixed update accumulator
     this.accumulator += dt;
     while (this.accumulator >= fixedDt) {
-      this.onFixedUpdate.emit(fixedDt);
+      // Subtracted first: a handler that restarts the loop zeroes the accumulator, and it stays 0
       this.accumulator -= fixedDt;
+      this.onFixedUpdate.emit(fixedDt);
     }
 
     // Variable update
@@ -141,9 +162,10 @@ export class GameLoop {
   }
 
   private scheduleFrame(): void {
-    const request = this.tick ?? requestAnimationFrame;
+    const tick = this.tick;
     this.framePending = true;
-    this.rafId = request(this.onFrame);
+    this.rafFromTick = tick !== undefined;
+    this.rafId = (tick ?? requestAnimationFrame)(this.onFrame);
   }
 
   // Created once per loop and handed to every request, so a running loop allocates no closure per frame.
@@ -160,7 +182,17 @@ export class GameLoop {
     const rawDt = (time - this.lastTime) / 1000;
     this.lastTime = time;
 
-    this.step(rawDt);
+    try {
+      this.step(rawDt);
+    } catch (thrown) {
+      // The error goes to the host and no frame follows this one, unless a handler restarted
+      // the loop before it threw: report the loop as stopped so that start() can revive it.
+      if (!this.framePending) {
+        this.running = false;
+        this.paused = false;
+      }
+      throw thrown;
+    }
     // A handler may have stopped the loop, or restarted it and already scheduled
     // the next frame; scheduling again here would start a second frame chain.
     if (this.running && !this.framePending) this.scheduleFrame();

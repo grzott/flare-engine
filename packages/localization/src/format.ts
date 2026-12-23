@@ -75,8 +75,7 @@ function renderPlaceholder(inner: string, values: MessageValues, locale: LocaleC
     // Unknown formatter — fall back to raw substitution.
     return stringifyValue(Object.hasOwn(values, name) ? values[name] : undefined);
   }
-  const raw = Object.hasOwn(values, name) ? values[name] : undefined;
-  const n = typeof raw === 'number' ? raw : Number(raw);
+  const n = pluralCount(Object.hasOwn(values, name) ? values[name] : undefined);
   const category = Number.isFinite(n) ? pluralCategory(locale, n) : 'other';
   const branches = parsePluralBranches(body);
   const branchText =
@@ -85,6 +84,20 @@ function renderPlaceholder(inner: string, values: MessageValues, locale: LocaleC
   const replaced = branchText.replace(/#/g, Number.isFinite(n) ? String(n) : '');
   // Recurse so nested `{var}` inside the branch is resolved.
   return formatMessage(replaced, values, locale);
+}
+
+/**
+ * The count a plural selects on, `NaN` when the value is not one. `Number()`
+ * reads a blank string, `null`, `false` and `[]` as 0 and `true` as 1; none of
+ * them is a count. A `bigint` and a boxed number or string, which only untyped
+ * code can pass, are read as the number they hold.
+ */
+function pluralCount(raw: unknown): number {
+  if (typeof raw === 'number') return raw;
+  if (typeof raw === 'bigint') return Number(raw);
+  if (typeof raw === 'string') return raw.trim() === '' ? Number.NaN : Number(raw);
+  if (raw instanceof Number || raw instanceof String) return pluralCount(raw.valueOf());
+  return Number.NaN;
 }
 
 function topLevelComma(src: string): number {

@@ -51,7 +51,7 @@ const frame = getFrame(ctx.sheet, 'any-name');
 
 `countAllocations(fn, calls = 200)` returns how many heap objects `calls` consecutive calls of `fn` create: `0` for a path that allocates nothing, `calls` for one that allocates one object per call. Use it to test a hot path that is documented as zero-alloc.
 
-It is the separate `@flare-engine/testing/alloc` entry because it runs under Bun only: it reads JavaScriptCore's per-type object counts through `bun:jsc`. The package root does not import it, so the other helpers keep working in any runner.
+It is the separate `@flare-engine/testing/alloc` entry because it runs under Bun only: it reads JavaScriptCore's per-type object counts through `bun:jsc`. The package root does not import it, so the other helpers keep working in any runner. It is tested on Bun 1.3.11 and 1.4.5.
 
 ```ts
 import { expect, test } from 'bun:test';
@@ -70,7 +70,7 @@ test('update allocates nothing', () => {
 });
 ```
 
-How it counts: it forces a collection, reads the count of every object type, runs the window, and reads the counts again with no collection in between. An object a call created is still in the second reading even when nothing references it. It measures up to 20 windows, stopping at the first that reads 0, and returns the smallest count, so what the engine allocates for itself while it compiles the path is not reported.
+How it counts: it forces a collection, reads the count of every object type, runs the window, and reads the counts again with no collection in between. An object a call created is still in the second reading even when nothing references it. The readings' own objects are subtracted type by type, and the shapes and compiled code the engine creates for itself are left out. It measures up to 20 windows, stopping at the first that reads 0, and returns the smallest count, so what the engine allocates for itself while it compiles the path is not reported.
 
 This is not a `heapUsed` delta. `process.memoryUsage().heapUsed` is the footprint of the heap's blocks: it moves when a collection runs, not when an object is created.
 

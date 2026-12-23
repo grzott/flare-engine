@@ -3,17 +3,30 @@ import { heapStats } from 'bun:jsc';
 /** Windows measured at most; the smallest count is returned. */
 const WINDOWS = 20;
 
-function objectsCreatedBy(fn: () => void, calls: number): number {
+/**
+ * Cells JavaScriptCore creates for its own bookkeeping: object shapes and compiled code. How many a
+ * reading or a window creates varies, on Bun 1.4 by tens of `Structure`s. An object `fn` creates is
+ * counted under its own type, so leaving these out hides none.
+ */
+const ENGINE_TYPES: ReadonlySet<string> = new Set([
+  'Structure',
+  'PropertyTable',
+  'SymbolTable',
+  'FunctionCodeBlock',
+  'UnlinkedFunctionCodeBlock',
+]);
+
+type TypeCounts = Record<string, number>;
+
+/** Growth of each object type's live count over `calls` calls of `fn`, the readings' own included. */
+function growthOver(fn: () => void, calls: number): TypeCounts {
   Bun.gc(true);
   const before = heapStats().objectTypeCounts;
   for (let i = 0; i < calls; i++) fn();
   const after = heapStats().objectTypeCounts;
-  let created = 0;
-  for (const type in after) {
-    const grown = (after[type] ?? 0) - (before[type] ?? 0);
-    if (grown > 0) created += grown;
-  }
-  return created;
+  const growth: TypeCounts = {};
+  for (const type in after) growth[type] = (after[type] ?? 0) - (before[type] ?? 0);
+  return growth;
 }
 
 /**
@@ -35,7 +48,8 @@ function objectsCreatedBy(fn: () => void, calls: number): number {
  * window, and reads the counts again with no collection in between, so an object a call created
  * is still in the second reading even when nothing references it. The growth is summed per type.
  * The two readings create objects of their own; a window of zero calls measures that and is
- * subtracted.
+ * subtracted, type by type. Shapes and compiled code, which the engine creates for itself, are
+ * left out. Tested on Bun 1.3.11 and 1.4.5.
  *
  * It measures up to 20 windows, stopping at the first that reads 0, and returns the smallest
  * count. An allocation made on every call is in every window. What the engine allocates for
@@ -72,13 +86,19 @@ export function countAllocations(fn: () => void, calls = 200): number {
   }
   let fewest = Number.POSITIVE_INFINITY;
   for (let window = 0; window < WINDOWS && fewest > 0; window++) {
-    // The cost of a reading is not constant: it drops by about ten objects once, a few readings
-    // into a process. So it is measured on both sides of the window and the lower one is taken;
-    // a cost read too high would be subtracted from real allocations.
-    const costBefore = objectsCreatedBy(fn, 0);
-    const created = objectsCreatedBy(fn, calls);
-    const readingCost = Math.min(costBefore, objectsCreatedBy(fn, 0));
-    fewest = Math.min(fewest, created - readingCost);
+    // The cost of a reading is not constant, so it is measured on both sides of the window and the
+    // lower one is taken. It is subtracted per type: as one total, a cost of one type read too high
+    // would cancel objects of another type that `fn` did create.
+    const costBefore = growthOver(fn, 0);
+    const growth = growthOver(fn, calls);
+    const costAfter = growthOver(fn, 0);
+    let created = 0;
+    for (const type in growth) {
+      if (ENGINE_TYPES.has(type)) continue;
+      const cost = Math.max(0, Math.min(costBefore[type] ?? 0, costAfter[type] ?? 0));
+      created += Math.max(0, (growth[type] ?? 0) - cost);
+    }
+    fewest = Math.min(fewest, created);
   }
-  return Math.max(0, fewest);
+  return fewest;
 }

@@ -12,7 +12,7 @@ describe('countAllocations', () => {
 
     const created = countAllocations(allocate, 200);
     expect(created).toBeGreaterThanOrEqual(200);
-    // The two heap readings cost about 80 objects of their own, which must not be in the count.
+    // The heap readings create objects of their own, which must not be in the count.
     expect(created).toBeLessThan(240);
   });
 
@@ -79,6 +79,37 @@ describe('countAllocations', () => {
 
     expect(countAllocations(allocateOnce, 200)).toBe(0);
     expect(kept.length).toBe(100);
+  });
+
+  // On Bun 1.4 the cost of a reading varies by more than these windows create, so subtracted as
+  // one total it cancelled the real objects and read 0.
+  test('counts a window that creates fewer objects than a reading does', () => {
+    for (const every of [200, 100, 50, 20]) {
+      const kept: Float32Array[] = [];
+      let calls = 0;
+      const allocateSome = (): void => {
+        if (calls++ % every === 0) kept.push(new Float32Array(2));
+      };
+      for (let i = 0; i < 2_000; i++) allocateSome();
+
+      expect(countAllocations(allocateSome, 200)).toBe(200 / every);
+    }
+  });
+
+  test('counts object literals, arrays and closures', () => {
+    const kept: unknown[] = [];
+    let i = 0;
+    const makers: (() => unknown)[] = [() => ({ x: i }), () => [i], () => () => i];
+    for (const make of makers) {
+      const allocate = (): void => {
+        i++;
+        kept.push(make());
+      };
+      for (let n = 0; n < 1_000; n++) allocate();
+      kept.length = 0;
+
+      expect(countAllocations(allocate, 200)).toBeGreaterThanOrEqual(200);
+    }
   });
 
   test('refuses a window that is not a positive integer', () => {

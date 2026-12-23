@@ -97,7 +97,8 @@ export interface FlareElementHandle {
  * starts over when it changes, as if it had been unmounted and mounted again, and keeps what it
  * renders mounted. That element answers `null` to everything below it.
  */
-export const RecycleKeyContext = /* @__PURE__ */ createContext<string | null>(null);
+export const RecycleKeyContext: import('react').Context<string | null> =
+  /* @__PURE__ */ createContext<string | null>(null);
 
 // The default cap on a capture's longer side (C32).
 export const CAPTURE_MAX_PX = 2048;

@@ -372,7 +372,9 @@ Capabilities that appear in older design sketches but are **not shipping** in th
 
 ### TypeScript configuration
 
-Base (`tsconfig.base.json`) — `strict`, `target: ES2022`, `module: ESNext`, `moduleResolution: bundler`, `verbatimModuleSyntax`, `noUncheckedIndexedAccess`, declaration + sourcemaps on. Each package extends the base and sets its own `outDir: dist`, `rootDir: src`.
+Base (`tsconfig.base.json`) — `strict`, `target: ES2022`, `module: ESNext`, `moduleResolution: bundler`, `verbatimModuleSyntax`, `noUncheckedIndexedAccess`, `isolatedDeclarations`, declaration + sourcemaps on. Each package extends the base and sets its own `outDir: dist`, `rootDir: src`.
+
+`isolatedDeclarations` makes every export of a package's `src` carry an explicit type, so a declaration can be emitted from one file alone. The configs that emit no declaration turn it off: the root `tsconfig.json` (tests, tsdown configs, scripts), `benchmarks/tsconfig.json` and `packages/create/tsconfig.templates.json`. Each `tsdown.config.ts` still sets `dts: { generator: 'tsc' }`: with the flag on, tsdown would otherwise emit through Oxc, which prints string literal types with other quotes, and the reports under `api/` hold the text as built.
 
 ### Commit rules
 

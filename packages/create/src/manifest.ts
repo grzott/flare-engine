@@ -16,7 +16,35 @@ export interface TemplateManifest {
 }
 
 /** Built-in templates shipped inside `@flare-engine/create`. */
-export const TEMPLATES = {
+export const TEMPLATES: {
+  blank: {
+    id: string;
+    displayName: string;
+    description: string;
+    engines: {
+      node: string;
+    };
+    postInstall: string;
+  };
+  topdown: {
+    id: string;
+    displayName: string;
+    description: string;
+    engines: {
+      node: string;
+    };
+    postInstall: string;
+  };
+  shmup: {
+    id: string;
+    displayName: string;
+    description: string;
+    engines: {
+      node: string;
+    };
+    postInstall: string;
+  };
+} = {
   blank: {
     id: 'blank',
     displayName: 'Blank',

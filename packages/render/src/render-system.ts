@@ -258,7 +258,7 @@ export function createProbedRenderSystem(
 }
 
 /** Canonical Sprite component — queried by the render system alongside `Position`. */
-export const Sprite = defineComponent<SpriteData>('Sprite', () => ({
+export const Sprite: ComponentDef<SpriteData> = defineComponent<SpriteData>('Sprite', () => ({
   image: null as unknown as SkImageLike,
   frame: { name: '', x: 0, y: 0, w: 0, h: 0 },
   z: 0,

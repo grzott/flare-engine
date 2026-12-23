@@ -70,8 +70,8 @@ export abstract class Query {
  * their end is all zeros, which is why a query stays correct as its World widens.
  */
 export class WorldQuery extends Query {
-  readonly onEntityAdded = new Signal<number>();
-  readonly onEntityRemoved = new Signal<number>();
+  readonly onEntityAdded: Signal<number> = new Signal<number>();
+  readonly onEntityRemoved: Signal<number> = new Signal<number>();
 
   private readonly required: number;
   private readonly excluded: number;

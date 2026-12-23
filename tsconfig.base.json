@@ -10,6 +10,7 @@
     "noUncheckedSideEffectImports": true,
     "types": [],
     "declaration": true,
+    "isolatedDeclarations": true,
     "declarationMap": true,
     "sourceMap": true,
     "skipLibCheck": true,

@@ -44,7 +44,8 @@ interface Entry {
  * What `usePresence` reads. A list gives each of its rows one, in place of a `FlarePresence`. A
  * Flare component that reads one answers `null` to everything below it.
  */
-export const PresenceContext = createContext<PresenceValue | null>(null);
+export const PresenceContext: import('react').Context<PresenceValue | null> =
+  createContext<PresenceValue | null>(null);
 
 const noop = (): void => {};
 

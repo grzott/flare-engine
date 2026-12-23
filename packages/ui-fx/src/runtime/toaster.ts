@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+// From the `core` entry and not `core/presets`: the built declaration chunks follow this edge.
+import type { FadePreset, PresetCommon, SlidePreset } from '../core';
 import { fade, slide } from '../core/presets';
 import type { PresetRef } from '../core/registry';
 import type { ToastStackOptions } from '../core/toast-layout';
@@ -24,7 +26,15 @@ export interface FlareToasterProps {
   store?: ToastStore;
 }
 
-export const TOASTER_DEFAULTS = {
+export const TOASTER_DEFAULTS: {
+  readonly position: 'bottom';
+  readonly visibleToasts: 3;
+  readonly gap: 14;
+  readonly offset: 16;
+  readonly duration: 4;
+  readonly enter: SlidePreset & PresetCommon;
+  readonly exit: FadePreset & PresetCommon;
+} = {
   position: 'bottom',
   visibleToasts: 3,
   gap: 14,

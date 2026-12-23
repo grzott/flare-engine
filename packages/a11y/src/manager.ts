@@ -28,7 +28,7 @@ const DEFAULTS: A11ySettings = {
  * by pushing values in on startup.
  */
 export class A11yManager {
-  readonly onChange = new Signal<A11ySettings>();
+  readonly onChange: Signal<A11ySettings> = new Signal<A11ySettings>();
   private _settings: A11ySettings;
 
   constructor(options: A11yManagerOptions = {}) {

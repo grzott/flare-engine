@@ -129,6 +129,8 @@ export function packDustUniformsInto(
   return out;
 }
 
+// The shader spells this number out, so that `isolatedDeclarations` can emit its type from a
+// plain literal; tests/core/sksl.test.ts holds the two equal.
 /** The most taps the long shadow of {@link EMERGE_SKSL} takes: the bound of its loop. */
 export const EMERGE_SHADOW_TAPS = 24;
 
@@ -185,7 +187,7 @@ half4 main(float2 xy) {
   half4 lifted = half4(rgb, c.a) * half(front(u_progress, s));
   float2 side = float2(-u_dir.y, u_dir.x) * (0.5 * u_shadowBlur);
   float shade = 0.0;
-  for (int i = 1; i <= ${EMERGE_SHADOW_TAPS}; i++) {
+  for (int i = 1; i <= 24; i++) {
     float n = float(i);
     if (n > u_longShadow.y) break;
     float t = n / u_longShadow.y;

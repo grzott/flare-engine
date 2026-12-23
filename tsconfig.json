@@ -2,6 +2,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    // This program is for the tests, the tsdown configs and the scripts, none of which emits a
+    // declaration. Each package's own tsconfig checks its `src` with the flag on.
+    "isolatedDeclarations": false,
     "rootDir": ".",
     "jsx": "react-jsx",
     "types": ["bun"]

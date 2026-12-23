@@ -16,18 +16,18 @@ export interface GameLoopConfig {
  * Variable updates run once per frame with the actual dt.
  */
 export class GameLoop {
-  readonly clock = new Clock();
+  readonly clock: Clock = new Clock();
 
   /** Fixed-timestep update (physics, deterministic logic). */
-  readonly onFixedUpdate = new Signal<number>();
+  readonly onFixedUpdate: Signal<number> = new Signal<number>();
   /** Variable-timestep update (movement, AI, game logic). */
-  readonly onUpdate = new Signal<number>();
+  readonly onUpdate: Signal<number> = new Signal<number>();
   /** Runs after onUpdate (camera follow, post-processing logic). */
-  readonly onLateUpdate = new Signal<number>();
+  readonly onLateUpdate: Signal<number> = new Signal<number>();
   /** Runs before rendering. */
-  readonly onPreRender = new Signal<void>();
+  readonly onPreRender: Signal<void> = new Signal<void>();
   /** Runs after rendering. */
-  readonly onPostRender = new Signal<void>();
+  readonly onPostRender: Signal<void> = new Signal<void>();
 
   private running = false;
   private paused = false;

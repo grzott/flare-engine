@@ -43,7 +43,7 @@ export interface ManifestLoadResult {
  */
 export class AssetManager {
   /** Fires on each asset loaded with current progress (0-1). */
-  readonly onProgress = new Signal<number>();
+  readonly onProgress: Signal<number> = new Signal<number>();
 
   /** Current loading progress 0-1. */
   progress = 0;

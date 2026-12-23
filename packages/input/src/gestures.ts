@@ -45,10 +45,10 @@ const DEFAULT_SWIPE_MAX_DURATION = 0.4;
  * from raw pointer events.
  */
 export class GestureDetector {
-  readonly onTap = new Signal<Vec2>();
-  readonly onLongPress = new Signal<Vec2>();
-  readonly onSwipe = new Signal<SwipeEvent>();
-  readonly onPinch = new Signal<PinchEvent>();
+  readonly onTap: Signal<Vec2> = new Signal<Vec2>();
+  readonly onLongPress: Signal<Vec2> = new Signal<Vec2>();
+  readonly onSwipe: Signal<SwipeEvent> = new Signal<SwipeEvent>();
+  readonly onPinch: Signal<PinchEvent> = new Signal<PinchEvent>();
 
   private tapMaxDuration: number;
   private tapMaxDistance: number;

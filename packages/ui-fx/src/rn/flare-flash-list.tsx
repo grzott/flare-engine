@@ -85,7 +85,8 @@ function RecycledItem({ id, enter, exit, children }: RecycledItemProps): ReactNo
  * to `renderItem` and the rest includes it. A live exit releases the row when it ends, a snapshot
  * exit at handoff, while its overlay still plays. A key that comes back before the release keeps
  * its row; one that comes back after is a new row, which enters. A row whose cell is recycled
- * while it exits is released then.
+ * while it exits is released then. A row the list does not have mounted when its key leaves, as
+ * one outside the render window, plays no exit and leaves in that commit.
  *
  * A recycled cell keeps what `renderItem` rendered mounted, as in a plain FlashList, and only
  * the row around it starts over. State in it that belongs to one row needs `useRecyclingState`.

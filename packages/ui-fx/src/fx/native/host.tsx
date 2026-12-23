@@ -225,12 +225,15 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
   }
 
   const fallBack = (): void => {
+    if (stage === 'ended') return;
     stage = 'ended';
     host.aborts.delete(abort);
     o.onFallback();
   };
 
   const land = (rect: RectLike | null, image: FxImage | null): void => {
+    // The host ended the run when its effects were cleaned up, and may be alive again since.
+    if (stage === 'ended') return;
     if (cancelled || !host.alive) {
       end(false);
       return;
@@ -300,7 +303,7 @@ function startRun(host: Host, t: FxTarget, p: SnapshotPreset, o: FxRunOptions): 
           if (image !== null || retries === CAPTURE_RETRIES) break;
           await nextFrame();
           // `land` ends a run that was cancelled, or whose host went away, while it waited.
-          if (cancelled || !host.alive) break;
+          if (cancelled || !host.alive || stage === 'ended') break;
         }
       }
     } catch {

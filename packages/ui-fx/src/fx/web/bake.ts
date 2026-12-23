@@ -61,7 +61,11 @@ export function bakeShardAtlas(
   }
 
   surface.flush();
+  // The snapshot of a raster surface is a copy of its pixels.
   const atlas = surface.makeImageSnapshot();
-  surface.delete();
+  // `MakeSurface` allocates the pixels itself, and only `dispose()` frees them. CanvasKit
+  // documents it as deprecated in favour of `delete()`, so a later one may not have it.
+  if (typeof surface.dispose === 'function') surface.dispose();
+  else surface.delete();
   return atlas;
 }

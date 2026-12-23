@@ -501,7 +501,9 @@ export function LegendRows({ rows }: { rows: readonly Row[] }): ReactNode {
 
 All three take the list's own props plus `enter`, `exit`, `stagger` and `animateInitial`, and a
 `keyExtractor` that is required and returns a string. A row whose key left `data` stays in the list
-while it plays `exit`. They differ in how the other rows close the gap:
+while it plays `exit`. A row the list does not have mounted when its key leaves, as one outside the
+render window, plays no exit and leaves in that commit. They differ in how the other rows close the
+gap:
 
 | | Peer | How the gap closes |
 |---|---|---|
@@ -566,7 +568,7 @@ decides how:
 
 | Host | Darkens through | `filter` on the host |
 |---|---|---|
-| `FlareView`, `FlarePressable` and `FlareButton` with children that are not a function, and any `createFlareComponent` or `createFlarePressable` host other than `Text` and `Image` | An overlay child: one view over the host, border included, that is both the darkening and the shadow | Never set. The app's own `filter` stays |
+| `FlareView`, `FlarePressable` and `FlareButton` with children that are not a function, and any `createFlareComponent` host other than `Text` and `Image` | An overlay child: one view over the host, border included, that is both the darkening and the shadow | Never set. The app's own `filter` stays |
 | One of the hosts above whose style has an `overflow` other than `'visible'` and a border wider than 0 on any side | `filter: [{ brightness }]` in the animated style. The overlay child draws the shadow alone: a view in the shadow colour whose opacity is the shadow's | Set from the first live `emerge` on, for as long as the element is mounted, at `brightness: 1` when nothing darkens it. It overrides the app's own `filter` |
 | `FlareText`, `FlareImage`, and a pressable whose `children` are a function | `filter: [{ brightness }]` in the animated style. No shadow is drawn | As in the row above |
 

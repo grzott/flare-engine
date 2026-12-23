@@ -46,6 +46,11 @@ export function setWebRasterizer(r: WebRasterizer | null): void {
  *
  * Its captures reach `CAPTURE_PADDING` layout pixels beyond the element on every side, so a
  * `box-shadow` is part of the image.
+ *
+ * An element whose `display` is `inline`, as a `span` is unless it is styled, is drawn as an
+ * `inline-block` of the size it measures. On one line that is how it shows. One that wraps over
+ * lines is drawn as a single box with its text wrapped anew, and one that holds something taller
+ * than its text is drawn with its content lower in the box than it shows.
  */
 export async function modernScreenshotRasterizer(): Promise<WebRasterizer> {
   let domToCanvas: typeof import('modern-screenshot').domToCanvas;
@@ -60,11 +65,33 @@ export async function modernScreenshotRasterizer(): Promise<WebRasterizer> {
   }
   const rasterize: WebRasterizer = (el, pixelRatio) => {
     const rect = el.getBoundingClientRect();
+    // The library lays the clone out at `width` by `height`, so its own box is given back.
+    const style: Record<string, string> = {
+      margin: `${CAPTURE_PADDING}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    };
+    const computed = getComputedStyle(el);
+    if (computed.display === 'inline') {
+      // An inline box takes no top margin, width or height, so the clone would stand at the top
+      // of the image, cut off. As an inline-block it takes all three.
+      style.display = 'inline-block';
+      // An inline box is as tall as its text whatever its line height, and a block's first line
+      // is as tall as its line height, with the text in the middle. A line of the height of the
+      // text keeps the text where it is in the box.
+      const text =
+        rect.height -
+        Number.parseFloat(computed.borderTopWidth) -
+        Number.parseFloat(computed.paddingTop) -
+        Number.parseFloat(computed.paddingBottom) -
+        Number.parseFloat(computed.borderBottomWidth);
+      if (text > 0 && el.getClientRects().length === 1) style.lineHeight = `${text}px`;
+    }
     return domToCanvas(el, {
       scale: pixelRatio,
       width: rect.width + 2 * CAPTURE_PADDING,
       height: rect.height + 2 * CAPTURE_PADDING,
-      style: { margin: `${CAPTURE_PADDING}px` },
+      style,
     });
   };
   paddings.set(rasterize, CAPTURE_PADDING);

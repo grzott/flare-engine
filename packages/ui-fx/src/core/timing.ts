@@ -135,8 +135,9 @@ function settledAt(omega0: number, zeta: number, t: number, epsilon: number): bo
 
 /**
  * Seconds until the step response stays within `epsilon` of 1. Underdamped springs use the decay
- * envelope, −ln(ε)/(ζω0); critical and overdamped ones are scanned in 1/240 s steps until the
- * distance to 1 and the velocity (per second) are both under `epsilon`.
+ * envelope e^(−ζω0·t)/√(1−ζ²), which reaches ε at −ln(ε·√(1−ζ²))/(ζω0); critical and overdamped
+ * ones are scanned in 1/240 s steps until the distance to 1 and the velocity (per second) are both
+ * under `epsilon`. A ζ that {@link springStepAt} solves as critically damped is scanned too.
  *
  * Throws a `RangeError` for an `epsilon` outside the open range 0..1, or an ω0 or ζ not above 0.
  */
@@ -149,7 +150,9 @@ export function springSettleTime(s: ResolvedSpring, epsilon = 1e-3): number {
       `springSettleTime: omega0 and zeta must be finite numbers above 0, got ${s.omega0} and ${s.zeta}`,
     );
   }
-  if (s.zeta < 1) return -Math.log(epsilon) / (s.zeta * s.omega0);
+  if (s.zeta < 1 && Math.abs(s.zeta - 1) > CRITICAL_BAND) {
+    return -Math.log(epsilon * Math.sqrt(1 - s.zeta * s.zeta)) / (s.zeta * s.omega0);
+  }
   let k = 1;
   while (!settledAt(s.omega0, s.zeta, k * SETTLE_SCAN_STEP, epsilon)) k++;
   return k * SETTLE_SCAN_STEP;
@@ -227,6 +230,34 @@ const EASINGS: Record<EasingName, EasingFn> = {
 };
 
 /**
+ * Throws a `RangeError` that starts with `name` unless `easing` is the name of a Penner easing
+ * or a cubic bezier with x1 and x2 in 0..1 and finite y1 and y2.
+ */
+export function checkEasing(name: string, easing: EasingSpec): void {
+  if (typeof easing === 'string') {
+    if (!Object.hasOwn(EASINGS, easing)) {
+      throw new RangeError(`${name}: unknown easing "${easing}"`);
+    }
+    return;
+  }
+  const isObject = typeof easing === 'object' && easing !== null;
+  const bezier: unknown = isObject ? easing.cubicBezier : undefined;
+  if (!Array.isArray(bezier)) {
+    throw new RangeError(
+      `${name}: easing must be an easing name or { cubicBezier: [x1, y1, x2, y2] }, got ${
+        isObject ? 'an object' : String(easing)
+      }`,
+    );
+  }
+  const [x1, y1, x2, y2] = easing.cubicBezier;
+  if (!(x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1) || !Number.isFinite(y1) || !Number.isFinite(y2)) {
+    throw new RangeError(
+      `${name}: cubicBezier needs x1 and x2 in 0..1 and finite y1 and y2, got [${x1}, ${y1}, ${x2}, ${y2}]`,
+    );
+  }
+}
+
+/**
  * Timing of one animation, in seconds. Give `duration` and `easing`, or `spring`; a spring sets
  * its own duration, so combining it with either is an error.
  */
@@ -300,8 +331,8 @@ function allocateSamples(duration: number, samplesPerSecond: number): Float32Arr
  * sample is 1 so the animation ends on the target.
  *
  * Throws a `RangeError` for a spring combined with `duration` or `easing`, an unknown easing
- * name, bezier x control points outside 0..1, a negative or non-finite duration or delay, or a
- * sample rate not above 0.
+ * name, an easing that is neither a name nor a cubic bezier, bezier x control points outside 0..1,
+ * a negative or non-finite duration or delay, or a sample rate not above 0.
  */
 export function compileTiming(
   t: TimingInput,
@@ -340,25 +371,14 @@ export function compileTiming(
     throw new RangeError(`compileTiming: duration must be a finite number >= 0, got ${duration}`);
   }
   const easing = t.easing ?? 'linear';
+  checkEasing('compileTiming', easing);
   const samples = allocateSamples(duration, samplesPerSecond);
   const last = samples.length - 1;
   if (typeof easing === 'string') {
-    if (!Object.hasOwn(EASINGS, easing)) {
-      throw new RangeError(`compileTiming: unknown easing "${easing}"`);
-    }
     const ease = EASINGS[easing];
     for (let i = 0; i <= last; i++) samples[i] = ease(i / last);
   } else {
     const [x1, y1, x2, y2] = easing.cubicBezier;
-    if (
-      !(x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1) ||
-      !Number.isFinite(y1) ||
-      !Number.isFinite(y2)
-    ) {
-      throw new RangeError(
-        `compileTiming: cubicBezier needs x1 and x2 in 0..1 and finite y1 and y2, got [${x1}, ${y1}, ${x2}, ${y2}]`,
-      );
-    }
     for (let i = 0; i <= last; i++) samples[i] = cubicBezierAt(x1, y1, x2, y2, i / last);
   }
   return { delay, duration, samples };

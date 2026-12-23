@@ -21,7 +21,8 @@ export type OriginSpec = 'center' | 'press' | { x: number; y: number };
 
 /**
  * Resolve an origin to element pixels. `press` is the press point in element pixels; `'press'`
- * with a null press point resolves to the centre.
+ * with a null press point resolves to the centre. So does any other word, which the type rules
+ * out but a preset written by hand or loaded from JSON can carry.
  */
 export function resolveOriginInto(
   o: OriginSpec,
@@ -30,7 +31,7 @@ export function resolveOriginInto(
   press: Vec2Out | null,
   out: Vec2Out,
 ): Vec2Out {
-  if (o === 'center' || o === 'press') {
+  if (typeof o === 'string') {
     if (o === 'press' && press !== null) {
       out.x = press.x;
       out.y = press.y;

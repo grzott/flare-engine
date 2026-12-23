@@ -954,6 +954,37 @@ test('the first frame of the overlay hides the element through its driver', asyn
   expect(style()).toBe(0);
 });
 
+test('a held placeholder whose key came back stays inert until it is shown again', async () => {
+  skia.nextImage = createMockImage(148, 88);
+  const tree = (show: boolean) =>
+    underHost(
+      <FlarePresence>
+        {show ? <FlareView key="row" testID="row" exit={shatter()} holdSpace /> : null}
+      </FlarePresence>,
+    );
+  const r = mount(tree(true));
+  const row = () => rn.props(find(r, 'row'));
+  const opacity = (): unknown => {
+    const around = find(r, 'row')?.parentElement?.parentElement ?? null;
+    return reanimated.styleOf(rn.props(around).style).opacity;
+  };
+  r.rerender(tree(false));
+  await settle();
+  frame(0);
+
+  r.rerender(tree(true));
+  await settle();
+  expect(opacity()).toBe(0);
+  expect(row().pointerEvents).toBe('none');
+  expect(row().accessibilityElementsHidden).toBe(true);
+
+  frame(60);
+  await settle();
+  expect(opacity()).toBe(1);
+  expect(row().pointerEvents).toBeUndefined();
+  expect(row().accessibilityElementsHidden).not.toBe(true);
+});
+
 test('without a host the same exit plays its live fallback, and nothing is captured', () => {
   const onExited = mock((_finished: boolean) => {});
   skia.nextImage = createMockImage(148, 88);

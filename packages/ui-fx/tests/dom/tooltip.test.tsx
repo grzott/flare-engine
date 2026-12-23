@@ -127,6 +127,61 @@ test('it flips below an anchor at the top of the viewport', () => {
   expect(slot()!.style.top).toBe(`${10 + 30 + 8}px`);
 });
 
+/**
+ * Runs `body` on a page whose root element has the client size given, which happy-dom, laying
+ * nothing out, leaves at 0.
+ */
+function withRoot(clientWidth: number, clientHeight: number, body: () => void): void {
+  const root = document.documentElement;
+  Object.defineProperty(root, 'clientWidth', { configurable: true, get: () => clientWidth });
+  Object.defineProperty(root, 'clientHeight', { configurable: true, get: () => clientHeight });
+  try {
+    body();
+  } finally {
+    Reflect.deleteProperty(root, 'clientWidth');
+    Reflect.deleteProperty(root, 'clientHeight');
+  }
+}
+
+test('it slides clear of a vertical scrollbar, which the window counts as its own', () => {
+  // A page that scrolls down, with a scrollbar 15 px thick.
+  const clientWidth = window.innerWidth - 15;
+  withRoot(clientWidth, window.innerHeight, () => {
+    // Kept inside the window, the bubble would end 7 px under the scrollbar.
+    anchorRect = { x: clientWidth - 90, y: 300, width: 80, height: 30 };
+    mount(tree({ trigger: 'press' }));
+    click();
+
+    expect(slot()!.getAttribute('data-flare-tooltip')).toBe('top');
+    expect(slot()!.style.left).toBe(`${clientWidth - TOOLTIP_PLACEMENT.padding - BUBBLE.width}px`);
+  });
+});
+
+test("the height is the window's, where a root that is shorter is not what shows", () => {
+  // A phone's browser with its address bar hidden: the root keeps the height it had under the
+  // bar, 56 px short of the window, and a fixed bubble shows in all of the window.
+  withRoot(window.innerWidth, window.innerHeight - 56, () => {
+    // Beside an anchor in the strip the root does not count, where the bubble fits as it is.
+    anchorRect = { x: 200, y: window.innerHeight - 50, width: 80, height: 30 };
+    mount(tree({ trigger: 'press', side: 'right' }));
+    click();
+
+    expect(slot()!.getAttribute('data-flare-tooltip')).toBe('right');
+    expect(slot()!.style.top).toBe(`${window.innerHeight - 50 + 15 - BUBBLE.height / 2}px`);
+  });
+});
+
+test('below an anchor near the bottom it does not flip while it fits in the window', () => {
+  withRoot(window.innerWidth, window.innerHeight - 56, () => {
+    anchorRect = { x: 200, y: window.innerHeight - 100, width: 80, height: 30 };
+    mount(tree({ trigger: 'press', side: 'bottom' }));
+    click();
+
+    expect(slot()!.getAttribute('data-flare-tooltip')).toBe('bottom');
+    expect(slot()!.style.top).toBe(`${window.innerHeight - 100 + 30 + 8}px`);
+  });
+});
+
 test('a hover opens it after openDelay and a leave closes it after closeDelay', () => {
   // Two delays that differ, so that one taken for the other shows.
   mount(tree({ openDelay: 0.3, closeDelay: 0.2 }));

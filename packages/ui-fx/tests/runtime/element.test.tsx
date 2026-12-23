@@ -229,6 +229,52 @@ test('holdSpace: a key that returns after handoff is shown again at the end', as
   expect(h.target.hidden.value).toBe(0);
   expect(boxes(r)[0]!.getAttribute('data-hold')).toBe('false');
   expect(phaseOf(r)).toBe('present');
+  // The driver never moved the element, so there is nothing to run back.
+  expect(h.driver.reversed).toBe(0);
+});
+
+test('holdSpace: a key that returns after the handoff of a timeline exit is run back to rest at the end', async () => {
+  const h = harness();
+  const options = {
+    exit: sequence(fade({ opacity: 0.3, duration: 0.06 }), disintegrate()),
+    holdSpace: true,
+  };
+  const r = h.mount(options);
+  const node = boxes(r)[0];
+
+  r.rerender(h.tree(false, options));
+  act(() => h.driver.end(true));
+  await settleAll();
+  act(() => h.fx.handoff());
+  r.rerender(h.tree(true, options));
+  // The overlay plays on over the hidden element, which still holds the pose its fade ended on.
+  expect(h.driver.reversed).toBe(0);
+  expect(h.target.hidden.value).toBe(1);
+
+  act(() => h.fx.end(true));
+  expect(h.driver.reversed).toBe(1);
+  expect(h.driver.plays).toHaveLength(1);
+  expect(h.target.hidden.value).toBe(0);
+  expectSameNode(boxes(r)[0], node);
+  expect(phaseOf(r)).toBe('present');
+  expect(h.onExited.mock.calls).toEqual([[true]]);
+});
+
+test('holdSpace: a timeline exit that ends with its key still gone releases without a reverse', async () => {
+  const h = harness();
+  const options = {
+    exit: sequence(fade({ opacity: 0.3, duration: 0.06 }), disintegrate()),
+    holdSpace: true,
+  };
+  const r = h.mount(options);
+
+  r.rerender(h.tree(false, options));
+  act(() => h.driver.end(true));
+  await settleAll();
+  act(() => h.fx.handoff());
+  act(() => h.fx.end(true));
+  expect(boxes(r)).toHaveLength(0);
+  expect(h.driver.reversed).toBe(0);
 });
 
 test('cancel before handoff restores element', async () => {

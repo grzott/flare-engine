@@ -124,8 +124,9 @@ function warnOnce(key: string, message: string): void {
  *
  * `kit` is called on the first run that has something to draw, and again by a later run when it
  * rejected. The WebGL surface is made then too, so a host whose elements play only live presets
- * loads no CanvasKit and holds no context. The canvas's backing store is kept at the window's
- * size in device pixels.
+ * loads no CanvasKit and holds no context. The canvas's backing store is kept at the size of the
+ * canvas's own box in device pixels, which is the window less a scrollbar that takes room, or at
+ * the window's size while the canvas is not laid out.
  *
  * A run measures, captures at 2048 px, uploads the capture and waits for a frame. In that frame's
  * callback it draws, flushes, hides the target and calls `onHandoff`, in that order, so `cancel()`
@@ -161,11 +162,17 @@ export function createWebFxRuntime(o: {
   /** One per run that has not ended: ends it unfinished, for when the runtime goes away. */
   const aborts = new Set<() => void>();
 
-  /** Size the backing store to the window. `true` when it changed, which empties the canvas. */
+  /**
+   * Size the backing store to the canvas's box. `true` when it changed, which empties the canvas.
+   *
+   * The box and not the window: `innerWidth` counts a scrollbar that the box of a fixed canvas
+   * ends at, and a backing store wider than its box is drawn squeezed into it. The box has to
+   * come from CSS, as the host's does: one that followed the backing store would grow with it.
+   */
   const fit = (): boolean => {
     scale = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
-    const width = Math.max(1, Math.round(innerWidth * scale));
-    const height = Math.max(1, Math.round(innerHeight * scale));
+    const width = Math.max(1, Math.round((canvas.clientWidth || innerWidth) * scale));
+    const height = Math.max(1, Math.round((canvas.clientHeight || innerHeight) * scale));
     if (canvas.width === width && canvas.height === height) return false;
     canvas.width = width;
     canvas.height = height;

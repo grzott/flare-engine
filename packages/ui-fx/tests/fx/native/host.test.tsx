@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { createRef, StrictMode } from 'react';
+import { Activity, createRef, type ReactNode, StrictMode } from 'react';
 import type { View } from 'react-native';
 import { shatter } from '../../../src/core/presets';
+import type { NativeEffects } from '../../../src/fx/native/host';
+import type { FxRuntime } from '../../../src/runtime/contracts';
 import { FlareContext, type FlareContextValue } from '../../../src/runtime/provider-context';
 import { ContextProbe } from '../../support/context-probe';
 import { expectSameNode, expectSameNodes, installDom } from '../../support/dom';
@@ -350,6 +352,75 @@ describe('a run', () => {
     unmountNow(view);
     expect(events).toEqual(['end:false']);
     await settleFrames(1);
+
+    expect(target.captures).toEqual([2048]);
+    expect(events).toEqual(['end:false']);
+  });
+
+  /** A host under an `<Activity>` that `show` hides and shows again, with its layout effects. */
+  const mountUnderActivity = (
+    effects: NativeEffects = layerEffects(),
+  ): { fx: FxRuntime; show(visible: boolean): void } => {
+    const tree = (visible: boolean): ReactNode => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <NativeFxHost effects={effects}>
+          <ContextProbe
+            onContext={(ctx) => {
+              seen = ctx.fx;
+            }}
+          />
+        </NativeFxHost>
+      </Activity>
+    );
+    let seen: FxRuntime | null = null;
+    const view = mountTree(tree(true));
+    if (seen === null) throw new Error('the host provided no runtime');
+    return { fx: seen, show: (visible) => view.rerender(tree(visible)) };
+  };
+
+  test('a capture that lands after the host was hidden and shown again mounts no layer', async () => {
+    const { fx, show } = mountUnderActivity();
+    const { target, events } = start(fx, shatter(), { deferCapture: true });
+    await settle();
+
+    show(false);
+    expect(events).toEqual(['end:false']);
+    show(true);
+    target.landCaptures();
+    await settle();
+
+    // The run ended with the host's effects: its capture has nothing left to start.
+    expect(layers).toHaveLength(0);
+    expect(events).toEqual(['end:false']);
+    expect(target.hidden.value).toBe(0);
+  });
+
+  test('with no effect for a preset, such a capture reports no fallback after the end', async () => {
+    const { fx, show } = mountUnderActivity(() => null);
+    const { target, events } = start(fx, shatter(), { deferCapture: true });
+    await settle();
+
+    show(false);
+    show(true);
+    target.landCaptures();
+    await settle();
+
+    expect(events).toEqual(['end:false']);
+  });
+
+  test('a host hidden and shown again while a run waits for a frame captures no more', async () => {
+    const { fx, show } = mountUnderActivity();
+    const target = createFakeTarget();
+    target.capture = (maxPx) => {
+      target.captures.push(maxPx);
+      return Promise.resolve(null);
+    };
+    const { events } = start(fx, shatter(), { target, direction: 1 });
+    await settle();
+
+    show(false);
+    show(true);
+    await settleFrames(RETRIES);
 
     expect(target.captures).toEqual([2048]);
     expect(events).toEqual(['end:false']);

@@ -57,6 +57,30 @@ const fire = (node: Element | null, name: string, event: unknown = {}): void => 
 
 const touch = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
 
+/** A pointer event as react-native-web passes it on: the DOM event, in viewport coordinates. */
+const pointer = (clientX: number, clientY: number) => ({ nativeEvent: { clientX, clientY } });
+
+/**
+ * A touch event as react-native-web passes it on: the DOM event, whose touches are in viewport
+ * coordinates and which has no `locationX`.
+ */
+const domTouch = (clientX: number, clientY: number) => ({
+  nativeEvent: { changedTouches: [{ clientX, clientY }] },
+});
+
+/** Gives a host node the box `getBoundingClientRect()` answers, in the viewport. */
+const boxAt = (node: Element | null, left: number, top: number, width: number, height: number) => {
+  if (node === null) throw new Error('no host to give a box');
+  Reflect.set(node, 'getBoundingClientRect', () => ({ left, top, width, height }));
+};
+
+/** The `transformOrigin` of every part of the host's `style` that sets one. */
+const originsOf = (node: Element | null): unknown[] =>
+  [rn.props(node).style]
+    .flat(Number.POSITIVE_INFINITY)
+    .filter((part) => typeof part === 'object' && part !== null && 'transformOrigin' in part)
+    .map((part) => (part as { transformOrigin: unknown }).transformOrigin);
+
 beforeEach(() => {
   waapi.reset();
   reanimated.reset();
@@ -212,21 +236,189 @@ test('on the web a press exit asks for no native tag', () => {
   expect(rn.focused).toEqual([]);
 });
 
-test('press feedback is an added scale animation on the host', () => {
-  const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
-  fire(find(r, 'box'), 'onTouchStart', touch(1, 1));
-  expect(waapi.animations).toHaveLength(1);
-  expectSameNode(waapi.animations[0]!.target, find(r, 'box')!);
-  expect(waapi.animations[0]!.options.composite).toBe('add');
-  expect(waapi.animations[0]!.keyframes).toEqual([
-    { transform: 'scale(1)' },
-    { transform: 'scale(0.5)' },
-  ]);
+// A mouse sends no touches: on the web a host that is not a pressable reads its press from the
+// pointer, and from a touch only when no pointer event came before it.
+test.each(['onPointerUp', 'onPointerCancel', 'onPointerLeave'])(
+  'press feedback is an added scale animation on the host, from onPointerDown to %s',
+  (release) => {
+    const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
+    fire(find(r, 'box'), 'onPointerDown', pointer(1, 1));
+    expect(waapi.animations).toHaveLength(1);
+    expectSameNode(waapi.animations[0]!.target, find(r, 'box')!);
+    expect(waapi.animations[0]!.options.composite).toBe('add');
+    expect(waapi.animations[0]!.keyframes).toEqual([
+      { transform: 'scale(1)' },
+      { transform: 'scale(0.5)' },
+    ]);
 
+    fire(find(r, 'box'), release);
+    expect(waapi.animations).toHaveLength(2);
+    expect(waapi.animations[1]!.keyframes[1]).toEqual({ transform: 'scale(1)' });
+    expect(reanimated.timings).toEqual([]);
+
+    // The pointer leaves the element after it was lifted, with nothing left to release.
+    fire(find(r, 'box'), 'onPointerLeave');
+    expect(waapi.animations).toHaveLength(2);
+  },
+);
+
+test('on the web a pointer that only passes over a FlareView releases nothing', () => {
+  const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
+  fire(find(r, 'box'), 'onPointerLeave');
+  expect(waapi.animations).toHaveLength(0);
+});
+
+// A component that passes on the touch handlers alone, which is all `createFlareComponent` asked
+// of it before the press was read from the pointer, hears no pointer event.
+test.each(['onTouchEnd', 'onTouchCancel'])(
+  'on the web a touch that no pointer came before presses a FlareView, from onTouchStart to %s',
+  (release) => {
+    const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
+    fire(find(r, 'box'), 'onTouchStart', domTouch(1, 1));
+    expect(waapi.animations).toHaveLength(1);
+    expect(waapi.animations[0]!.keyframes).toEqual([
+      { transform: 'scale(1)' },
+      { transform: 'scale(0.5)' },
+    ]);
+
+    fire(find(r, 'box'), release);
+    expect(waapi.animations).toHaveLength(2);
+    expect(waapi.animations[1]!.keyframes[1]).toEqual({ transform: 'scale(1)' });
+  },
+);
+
+// A browser sends a finger's `pointerdown` before its `touchstart`, and its `pointerup` before
+// its `touchend`.
+test('on the web a finger heard as a pointer and as a touch presses and releases once', () => {
+  const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
+  fire(find(r, 'box'), 'onPointerDown', pointer(1, 1));
+  fire(find(r, 'box'), 'onTouchStart', domTouch(1, 1));
+  expect(waapi.animations).toHaveLength(1);
+
+  fire(find(r, 'box'), 'onPointerUp');
+  expect(waapi.animations).toHaveLength(2);
   fire(find(r, 'box'), 'onTouchEnd');
   expect(waapi.animations).toHaveLength(2);
-  expect(waapi.animations[1]!.keyframes[1]).toEqual({ transform: 'scale(1)' });
-  expect(reanimated.timings).toEqual([]);
+});
+
+test('on the web a touch that ends with no press held releases nothing', () => {
+  const r = mount(<FlareView testID="box" press={press({ scale: 0.5 })} />);
+  fire(find(r, 'box'), 'onTouchEnd');
+  fire(find(r, 'box'), 'onTouchCancel');
+  expect(waapi.animations).toHaveLength(0);
+});
+
+test("on the web the caller's own touch handlers still hear every event", () => {
+  const heard: string[] = [];
+  const hear = (name: string) => (event: unknown) => {
+    expect(event).toBe(sent);
+    heard.push(name);
+  };
+  const sent = domTouch(1, 1);
+  const r = mount(
+    <FlareView
+      testID="box"
+      press={press()}
+      onTouchStart={hear('start')}
+      onTouchEnd={hear('end')}
+      onTouchCancel={hear('cancel')}
+    />,
+  );
+  // The second touch starts while a pointer is held, and so starts no press of its own.
+  for (const name of [
+    'onTouchStart',
+    'onTouchEnd',
+    'onPointerDown',
+    'onTouchStart',
+    'onTouchCancel',
+  ]) {
+    fire(find(r, 'box'), name, name === 'onPointerDown' ? pointer(1, 1) : sent);
+  }
+  expect(heard).toEqual(['start', 'end', 'start', 'cancel']);
+});
+
+test("on the web the caller's own pointer handlers still hear every event", () => {
+  const heard: string[] = [];
+  const hear = (name: string) => (event: unknown) => {
+    expect(event).toBe(sent);
+    heard.push(name);
+  };
+  const sent = pointer(1, 1);
+  const r = mount(
+    <FlareView
+      testID="box"
+      press={press()}
+      onPointerDown={hear('down')}
+      onPointerUp={hear('up')}
+      onPointerCancel={hear('cancel')}
+      onPointerLeave={hear('leave')}
+    />,
+  );
+  for (const name of ['onPointerDown', 'onPointerUp', 'onPointerCancel', 'onPointerLeave']) {
+    fire(find(r, 'box'), name, sent);
+  }
+  expect(heard).toEqual(['down', 'up', 'cancel', 'leave']);
+});
+
+const pressFlip = <FlareView testID="box" exit={flip({ origin: 'press' })} exitOn="press" />;
+
+test("on the web a FlareView's press point is where the pointer is in its own box", () => {
+  const r = mount(pressFlip);
+  boxAt(find(r, 'box'), 40, 300, 200, 48);
+  fire(find(r, 'box'), 'onPointerDown', pointer(140, 324));
+  fire(find(r, 'box'), 'onPress');
+  expect(originsOf(find(r, 'box'))).toEqual(['100px 24px']);
+});
+
+test("on the web a FlareView's press point is where a touch with no pointer is in its own box", () => {
+  const r = mount(pressFlip);
+  boxAt(find(r, 'box'), 40, 300, 200, 48);
+  fire(find(r, 'box'), 'onTouchStart', domTouch(140, 324));
+  fire(find(r, 'box'), 'onPress');
+  expect(originsOf(find(r, 'box'))).toEqual(['100px 24px']);
+});
+
+// What react-native-web's own responder events carry, and a DOM touch event does not.
+test.each([
+  ['only a locationX and a locationY', { nativeEvent: { locationX: 12, locationY: 5 } }],
+  ['no touches', { nativeEvent: {} }],
+  ['a touch without coordinates', { nativeEvent: { changedTouches: [{}] } }],
+])('on the web a touch event with %s leaves the press point at the centre', (_name, event) => {
+  const r = mount(pressFlip);
+  boxAt(find(r, 'box'), 40, 300, 200, 48);
+  fire(find(r, 'box'), 'onTouchStart', event);
+  fire(find(r, 'box'), 'onPress');
+  expect(originsOf(find(r, 'box'))).toEqual(['50% 50%']);
+});
+
+test('on the web a pointer event without coordinates leaves the press point at the centre', () => {
+  const r = mount(pressFlip);
+  boxAt(find(r, 'box'), 40, 300, 200, 48);
+  fire(find(r, 'box'), 'onPointerDown', { nativeEvent: {} });
+  fire(find(r, 'box'), 'onPress');
+  expect(originsOf(find(r, 'box'))).toEqual(['50% 50%']);
+});
+
+test('on the web a press-in without a location leaves the press point at the centre', () => {
+  const r = mount(
+    <FlareButton testID="button" label="Delete" exit={flip({ origin: 'press' })} exitOn="press" />,
+  );
+  fire(find(r, 'button'), 'onPressIn', { nativeEvent: {} });
+  fire(find(r, 'button'), 'onPress');
+  expect(originsOf(find(r, 'button'))).toEqual(['50% 50%']);
+});
+
+test('on the web a pressable still reads its press point from the locationX/Y of onPressIn', () => {
+  const r = mount(
+    <FlareButton testID="button" label="Delete" exit={flip({ origin: 'press' })} exitOn="press" />,
+  );
+  boxAt(find(r, 'button'), 40, 300, 200, 48);
+  // react-native-web measures `locationX` from the pressable, and `pageX` from the document.
+  fire(find(r, 'button'), 'onPressIn', {
+    nativeEvent: { locationX: 12, locationY: 5, pageX: 140, pageY: 1324 },
+  });
+  fire(find(r, 'button'), 'onPress');
+  expect(originsOf(find(r, 'button'))).toEqual(['12px 5px']);
 });
 
 test('under StrictMode the enter is left with one pair of animations on the host', () => {

@@ -7,6 +7,7 @@ import {
   type Ref,
   type RefObject,
   StrictMode,
+  useImperativeHandle,
   useState,
 } from 'react';
 import type { View as RNView } from 'react-native';
@@ -73,6 +74,21 @@ const fire = (node: Element | null, name: string, event: unknown = {}): void => 
 };
 
 const touch = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+
+/**
+ * A touch as React Native reports one that landed on `target`, the host or a view inside it:
+ * `locationX` and `locationY` are measured from `target`, `pageX` and `pageY` from the root view.
+ */
+const touchOn = (target: unknown, x: number, y: number, pageX: number, pageY: number) => ({
+  target,
+  nativeEvent: { locationX: x, locationY: y, pageX, pageY },
+});
+
+/** Gives a node the box `getBoundingClientRect()` answers on native. */
+const boxAt = (node: Element | null, left: number, top: number, width: number, height: number) => {
+  if (node === null) throw new Error('no node to give a box');
+  Reflect.set(node, 'getBoundingClientRect', () => ({ left, top, width, height }));
+};
 
 beforeEach(() => {
   rn.reset();
@@ -578,6 +594,144 @@ test('a FlarePressable does not also read the origin from onTouchStart', async (
     },
   );
   expect(point).toEqual({ x: 3, y: 4 });
+});
+
+const labelled = (
+  <FlareView testID="pressed" exit={shatter()} exitOn="press">
+    <Text testID="label">Delete</Text>
+  </FlareView>
+);
+
+// The host is 200 by 48 at (40, 300) in the root view, and the label 60 by 20 in its middle. On
+// Android `getBoundingClientRect()` answers with the root view's offset in the window added, which
+// the `pageX` and `pageY` of a touch do not have: under a status bar that is drawn over, 24 up.
+test.each([
+  ['in the root view', 0],
+  ['moved by the offset of the root view in the window', -24],
+])(
+  'a touch on a child of a FlareView gives the press point in the pixels of the FlareView, the boxes %s',
+  async (_name, offset) => {
+    const point = await pressOfExit(labelled, (r) => {
+      boxAt(find(r, 'pressed'), 40, 300 + offset, 200, 48);
+      boxAt(find(r, 'label'), 110, 314 + offset, 60, 20);
+      // The touch landed on the label, (30, 10) from the label's own corner.
+      fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'label'), 30, 10, 140, 324));
+    });
+    expect(point).toEqual({ x: 100, y: 24 });
+  },
+);
+
+test('a touch on the FlareView itself is its locationX/Y, whatever box the view answers', async () => {
+  const point = await pressOfExit(labelled, (r) => {
+    // As drawn while a preset has moved and scaled it, and under a root view that is offset.
+    boxAt(find(r, 'pressed'), 65, 270, 150, 36);
+    fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'pressed'), 30, 10, 70, 310));
+  });
+  expect(point).toEqual({ x: 30, y: 10 });
+});
+
+test('a press on a child of a FlareButton gives the press point in the pixels of the button', async () => {
+  const point = await pressOfExit(
+    <FlareButton testID="pressed" exit={shatter()} exitOn="press">
+      <Text testID="label">Delete</Text>
+    </FlareButton>,
+    (r) => {
+      boxAt(find(r, 'pressed'), 40, 276, 200, 48);
+      boxAt(find(r, 'label'), 110, 290, 60, 20);
+      fire(find(r, 'pressed'), 'onPressIn', touchOn(find(r, 'label'), 30, 10, 140, 324));
+    },
+  );
+  expect(point).toEqual({ x: 100, y: 24 });
+});
+
+test("a flip with origin 'press' turns about the point of a touch on a child, in host pixels", () => {
+  const r = mount(
+    <FlareButton testID="button" exit={flip({ origin: 'press' })} exitOn="press">
+      <Text testID="label">Delete</Text>
+    </FlareButton>,
+  );
+  boxAt(find(r, 'button'), 40, 276, 200, 48);
+  boxAt(find(r, 'label'), 110, 290, 60, 20);
+  fire(find(r, 'button'), 'onPressIn', touchOn(find(r, 'label'), 30, 10, 140, 324));
+  fire(find(r, 'button'), 'onPress');
+  expect(originsOf(find(r, 'button'))).toEqual(['100px 24px']);
+});
+
+test('a host with no box keeps the locationX/Y of the touch', async () => {
+  const point = await pressOfExit(labelled, (r) => {
+    boxAt(find(r, 'pressed'), 0, 0, 0, 0);
+    boxAt(find(r, 'label'), 110, 314, 60, 20);
+    fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'label'), 30, 10, 140, 324));
+  });
+  expect(point).toEqual({ x: 30, y: 10 });
+});
+
+test('a touch on a child with no box keeps its locationX/Y', async () => {
+  const point = await pressOfExit(labelled, (r) => {
+    boxAt(find(r, 'pressed'), 40, 300, 200, 48);
+    // What a view answers that has no layout of its own, as text inside a text.
+    boxAt(find(r, 'label'), 0, 0, 0, 0);
+    fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'label'), 30, 10, 140, 324));
+  });
+  expect(point).toEqual({ x: 30, y: 10 });
+});
+
+test.each([
+  ['a view tag', 7],
+  ['nothing', undefined],
+  ['a view that cannot be measured', {}],
+])('a touch whose target is %s keeps its locationX/Y', async (_name, target) => {
+  const point = await pressOfExit(labelled, (r) => {
+    boxAt(find(r, 'pressed'), 40, 300, 200, 48);
+    fire(find(r, 'pressed'), 'onTouchStart', touchOn(target, 30, 10, 140, 324));
+  });
+  expect(point).toEqual({ x: 30, y: 10 });
+});
+
+test('a touch on a child whose box has no finite place keeps its locationX/Y', async () => {
+  const point = await pressOfExit(labelled, (r) => {
+    boxAt(find(r, 'pressed'), 40, 300, 200, 48);
+    boxAt(find(r, 'label'), Number.NaN, Number.NaN, 60, 20);
+    fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'label'), 30, 10, 140, 324));
+  });
+  expect(point).toEqual({ x: 30, y: 10 });
+});
+
+function Handle({ ref, ...rest }: { ref?: Ref<object>; style?: unknown }): ReactNode {
+  useImperativeHandle(ref, () => ({}), []);
+  return (
+    <View testID="pressed" {...(rest as object)}>
+      <Text testID="label">Delete</Text>
+    </View>
+  );
+}
+
+const FlareHandle = createFlareComponent(Handle);
+
+test('a host whose ref is not a view keeps the locationX/Y of the touch', () => {
+  const r = mount(<FlareHandle exit={flip({ origin: 'press' })} exitOn="press" />);
+  boxAt(find(r, 'label'), 110, 314, 60, 20);
+  fire(find(r, 'pressed'), 'onTouchStart', touchOn(find(r, 'label'), 30, 10, 140, 324));
+  fire(find(r, 'pressed'), 'onPress');
+  expect(originsOf(find(r, 'pressed'))).toEqual(['30px 10px']);
+});
+
+test('a touch whose event has no coordinates gives the runtime no press point', async () => {
+  const point = await pressOfExit(
+    <FlareView testID="pressed" exit={shatter()} exitOn="press" />,
+    (r) => fire(find(r, 'pressed'), 'onTouchStart', { nativeEvent: {} }),
+  );
+  expect(point).toBeNull();
+});
+
+test("on native the pointer handlers of a FlareView are the caller's own", () => {
+  const onPointerDown = mock((_event: unknown) => {});
+  const r = mount(<FlareView testID="box" press={press()} onPointerDown={onPointerDown} />);
+  const props = rn.props(find(r, 'box'));
+  expect(props.onPointerDown).toBe(onPointerDown);
+  expect('onPointerUp' in props).toBe(false);
+  expect('onPointerCancel' in props).toBe(false);
+  expect('onPointerLeave' in props).toBe(false);
 });
 
 test('without a press there is no press origin for the runtime', async () => {

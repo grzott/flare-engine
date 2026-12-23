@@ -231,6 +231,8 @@ function finish(m: Machine, op: Op, finished: boolean): void {
     if (m.alive && m.isPresent && !m.pressExit) {
       // The key came back after handoff, while the element was held as a placeholder: show it.
       m.held = false;
+      // The live part of a timeline left the driver on its last pose: run it back to rest.
+      if (op.led) m.p.driver?.reverse();
       const target = m.p.target;
       if (target !== null) {
         target.hidden.value = 0;

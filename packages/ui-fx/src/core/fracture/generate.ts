@@ -115,9 +115,11 @@ function meshOf(polygons: FracturePolygons, rectangular: boolean): FractureMesh 
  * rectangles, and at most that many between other shapes.
  *
  * - `'grid'`, `'jittered-grid'` and `'triangles'` give at most `count` pieces, near-square for
- *   the element's aspect. Jitter moves interior grid points by up to `jitter` of a quarter cell.
- * - `'radial-glass'` breaks around `focus`. There is no press point here, so `'press'` is the
- *   centre; pass the press point as `{ x, y }` to break around it.
+ *   the element's aspect, except that `'triangles'` gives 2 for a `count` of 1. Jitter moves
+ *   interior grid points by up to `jitter` of a quarter cell.
+ * - `'radial-glass'` breaks around `focus`, into at most `count` pieces once `count` reaches 8
+ *   and into up to 8 below that. There is no press point here, so `'press'` is the centre; pass
+ *   the press point as `{ x, y }` to break around it.
  * - `'cells'` gives `cell`-pixel rectangles, the cell growing until there are at most 3,000.
  *
  * `'grid'` and `'cells'` do not use the seed. `distribution`, `deviation`, `anisotropy`,

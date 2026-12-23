@@ -1,5 +1,6 @@
 import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import { createDropTable, rollDrop } from '../src/index.js';
 
 type MyKind = 'medikit' | 'ammo' | 'bomb';
@@ -195,6 +196,27 @@ describe('createDropTable — rollInto writes in place', () => {
     // One object kept per roll would retain 20 000.
     expect(objects).toBeLessThan(2_000);
     expect(bytes).toBeLessThan(256 * 1024);
+  });
+
+  // Counts the objects a roll creates, collected or not.
+  it('rollInto allocates nothing', () => {
+    const table = createDropTable(TABLE);
+    const pity: Record<MyKind, number> = { medikit: 0, ammo: 0, bomb: 0 };
+    const out = { item: 'none' as MyKind | 'none', pity };
+    const allowAll = (): boolean => true;
+    const picked = { medikit: 0, ammo: 0, bomb: 0, none: 0 };
+    let i = 0;
+    // Alternates the weighted pick (chance gate open) with the pity path.
+    const roll = (): void => {
+      table.rollInto((i % 97) / 97, (i % 2) * 0.99, CHANCE, pity, THRESHOLDS, allowAll, out);
+      picked[out.item]++;
+      i++;
+    };
+    for (let n = 0; n < 2_000; n++) roll();
+
+    expect(countAllocations(roll)).toBe(0);
+    // Every outcome was rolled, so every branch of rollInto was measured.
+    expect(Math.min(picked.medikit, picked.ammo, picked.bomb, picked.none)).toBeGreaterThan(0);
   });
 });
 

@@ -1,5 +1,6 @@
 import { heapStats } from 'bun:jsc';
 import { describe, expect, it } from 'bun:test';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import { addBody, createTimeline, isAtRest, step } from '../src/index.js';
 import { addDroppedBox, box, floorWorld, stackWorld } from './support.js';
 
@@ -26,6 +27,66 @@ function retainedBy(run: () => void): { objects: number; bytes: number } {
 // measures under 20.
 const MAX_RETAINED_OBJECTS = LOOPS / 10;
 const MAX_RETAINED_BYTES = 256 * 1024;
+
+// Unlike the retained-heap tests below, these count the objects a call creates,
+// collected or not, over a window too short for a collection to run.
+describe('step allocation', () => {
+  it('allocates nothing in steady state', () => {
+    const world = floorWorld();
+    for (let i = 0; i < 12; i++) addBody(world, box(i * 9 - 40, -i * 13));
+    for (let i = 0; i < 600; i++) step(world, 1 / 120);
+
+    expect(countAllocations(() => step(world, 1 / 120))).toBe(0);
+  });
+
+  it('allocates nothing with sleeping on, at rest and while a drop wakes the stack', () => {
+    const { world } = stackWorld({ linearThreshold: 14, angularThreshold: 1.5, steps: 30 });
+    const dropped = addDroppedBox(world);
+    for (let i = 0; i < 600; i++) step(world, 1 / 120);
+    expect(isAtRest(world)).toBe(true);
+
+    expect(countAllocations(() => step(world, 1 / 120))).toBe(0);
+
+    // Put the landed box back above the stack by writing its state, so the
+    // measured steps cover its fall, the contact wake and the stack settling.
+    let steps = 0;
+    const dropAndStep = (): void => {
+      if (steps++ % 400 === 0) {
+        dropped.position.x = 3;
+        dropped.position.y = -40;
+        dropped.angle = 0;
+        dropped.velocity.x = 0;
+        dropped.velocity.y = 0;
+        dropped.angularVelocity = 0;
+      }
+      step(world, 1 / 120);
+    };
+    for (let i = 0; i < 400; i++) dropAndStep();
+
+    expect(countAllocations(dropAndStep, 400)).toBe(0);
+  });
+});
+
+describe('sampleInto allocation', () => {
+  it('allocates nothing', () => {
+    const t = createTimeline(16, 1 / 60, { maxFrames: 120 });
+    t.record(
+      (buf, base) => {
+        for (let o = 0; o < 48; o++) buf[base + o] = base + o;
+      },
+      () => false,
+    );
+    const out = new Float32Array(48);
+    let i = 0;
+    const sample = (): void => t.sampleInto((i++ % 101) / 100, out);
+    for (let n = 0; n < 1_000; n++) sample();
+
+    expect(countAllocations(sample)).toBe(0);
+    // The samples were real ones: the last frame is not all zeros.
+    t.sampleInto(1, out);
+    expect(out[47]).toBeGreaterThan(0);
+  });
+});
 
 describe('step retained heap', () => {
   it('retains nothing across steps in steady state', () => {

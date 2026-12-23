@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Color } from '@flare-engine/math';
+import { countAllocations } from '@flare-engine/testing/alloc';
 import type { ParticleBatchLike, ParticleFrameLike } from '../src/draw-particles.js';
 import { drawParticles } from '../src/draw-particles.js';
 import { ParticleEmitter } from '../src/particle-emitter.js';
@@ -160,6 +161,30 @@ describe('drawParticles', () => {
 
     expect(draws).toBeGreaterThan(1000);
     expect(unexpected).toEqual([]);
+  });
+
+  test('allocates nothing in steady state', () => {
+    const emitter = steadyEmitter();
+    const pool = emitter.pool;
+    let draws = 0;
+    const batch: ParticleBatchLike = {
+      drawRaw() {
+        draws++;
+      },
+    };
+    const uncoloured = { color: false };
+    for (let i = 0; i < 200; i++) {
+      drawParticles(pool, batch, IMAGE, FRAME);
+      drawParticles(pool, batch, IMAGE, FRAME, uncoloured);
+    }
+    const live = pool.particles.length;
+    expect(live).toBeGreaterThan(30);
+
+    draws = 0;
+    expect(countAllocations(() => drawParticles(pool, batch, IMAGE, FRAME))).toBe(0);
+    expect(countAllocations(() => drawParticles(pool, batch, IMAGE, FRAME, uncoloured))).toBe(0);
+    // Every measured call drew every live particle, so a per-particle object had somewhere to show.
+    expect(draws).toBeGreaterThanOrEqual(live * 400);
   });
 
   test('draw order follows the pool active order', () => {

@@ -651,6 +651,41 @@ describe('captureView', () => {
     skia.failSurface = true;
     expect(await captureView({ current: {} }, 2048, 24)).toBeNull();
   });
+
+  test('resolves null, with the full-size capture released, when Surface.Make throws', async () => {
+    const full = createMockImage(3240, 5760);
+    skia.nextImage = full;
+    skia.failSurface = 'throws';
+    expect(await captureView({ current: {} }, 2048, 24)).toBeNull();
+    expect(full.disposed).toBe(true);
+  });
+
+  describe('on react-native-skia 3, where the factory is Surface.MakeRaster and throws', () => {
+    test('downscales on the surface MakeRaster returns', async () => {
+      const full = createMockImage(3240, 5760);
+      skia.nextImage = full;
+      skia.surfaceFactory = 'MakeRaster';
+
+      const image = await captureView({ current: {} }, 2048, 24);
+
+      expect(skia.surfaces).toHaveLength(1);
+      const surface = skia.surfaces[0]!;
+      expect([surface.width, surface.height]).toEqual([1152, 2048]);
+      expect(surface.draws).toHaveLength(1);
+      expect(image?.handle).toBe(surface.snapshot);
+      expect(surface.disposes).toBe(1);
+    });
+
+    test('resolves null, with the full-size capture released, when MakeRaster throws', async () => {
+      const full = createMockImage(3240, 5760);
+      skia.nextImage = full;
+      skia.surfaceFactory = 'MakeRaster';
+      skia.failSurface = 'throws';
+      expect(await captureView({ current: {} }, 2048, 24)).toBeNull();
+      expect(skia.surfaces).toHaveLength(1);
+      expect(full.disposed).toBe(true);
+    });
+  });
 });
 
 describe('FxCaptureRoot', () => {

@@ -479,8 +479,13 @@ function drawPath(
   cy: number,
   rot: number,
 ): void {
-  const path = Skia.Path.MakeFromSVGString(spec.d);
-  // Malformed SVG returns null — skip silently rather than throw.
+  // Malformed SVG returns null on the web and throws on native — skip silently either way.
+  let path: unknown;
+  try {
+    path = Skia.Path.MakeFromSVGString(spec.d);
+  } catch {
+    return;
+  }
   if (path === null) return;
   canvas.save();
   canvas.translate(cx, cy);

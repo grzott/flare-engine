@@ -166,6 +166,29 @@ const BOX: ShapeBoundsBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 const TRANSPARENT = new Float32Array(4);
 
 /**
+ * `Surface` as either react-native-skia major has it: 3 renames the raster
+ * factory to `MakeRaster`, which throws where `Make` returns null.
+ */
+interface RasterSurfaceFactory {
+  Make?(width: number, height: number): ShapeAtlasSurface | null;
+  MakeRaster?(width: number, height: number): ShapeAtlasSurface | null;
+}
+
+/** A raster surface from whichever factory is present, or null when it returns null or throws. */
+function makeRasterSurface(
+  factory: RasterSurfaceFactory,
+  width: number,
+  height: number,
+): ShapeAtlasSurface | null {
+  try {
+    if (factory.Make !== undefined) return factory.Make(width, height);
+    return factory.MakeRaster?.(width, height) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Rasterize `specs` into one atlas image at `scale` pixels per spec unit.
  *
  * `scale` is explicit because nothing the bake can see knows the device
@@ -233,7 +256,7 @@ export function bakeShapeAtlas(
   }
 
   const layout = packAtlasRows(sheet.frames, maxWidth, padding);
-  const surface = Skia.Surface.Make(layout.width, layout.height);
+  const surface = makeRasterSurface(Skia.Surface, layout.width, layout.height);
   if (surface === null) {
     throw new Error(
       `bakeShapeAtlas: Skia.Surface.Make returned null for ${layout.width}x${layout.height}`,

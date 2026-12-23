@@ -230,7 +230,7 @@ describe('shader sprite effects — compile and paint', () => {
 });
 
 describe('built-in shader sprite effects — shader unavailable', () => {
-  for (const mode of ['absent', 'make-null'] as const) {
+  for (const mode of ['absent', 'make-null', 'make-throws'] as const) {
     for (const [label, make] of BUILT_INS) {
       it(`${label}, RuntimeEffect ${mode}: the plain sprite is drawn with the default paint, never a bare rect`, () => {
         const plain = run(mode, [cmd(make())]);

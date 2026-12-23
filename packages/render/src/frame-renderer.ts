@@ -848,7 +848,7 @@ export function createFrameRenderer(Skia: FrameRendererModule): FrameRenderer {
   function applyWater(effect: WaterEffect, w: number, h: number, time: number): PaintLike | null {
     if (Skia.RuntimeEffect === undefined) return null;
     if (waterRuntimeEffect === null) {
-      const compiled = Skia.RuntimeEffect.Make(WATER_SKSL);
+      const compiled = compileEffect(Skia.RuntimeEffect, WATER_SKSL);
       if (compiled === null) return null;
       waterRuntimeEffect = compiled;
     }
@@ -871,7 +871,7 @@ export function createFrameRenderer(Skia: FrameRendererModule): FrameRenderer {
   function applyFog(effect: FogEffect, w: number, h: number, time: number): PaintLike | null {
     if (Skia.RuntimeEffect === undefined) return null;
     if (fogRuntimeEffect === null) {
-      const compiled = Skia.RuntimeEffect.Make(FOG_SKSL);
+      const compiled = compileEffect(Skia.RuntimeEffect, FOG_SKSL);
       if (compiled === null) return null;
       fogRuntimeEffect = compiled;
     }
@@ -892,7 +892,7 @@ export function createFrameRenderer(Skia: FrameRendererModule): FrameRenderer {
   function applyFire(effect: FireEffect, w: number, h: number, time: number): PaintLike | null {
     if (Skia.RuntimeEffect === undefined) return null;
     if (fireRuntimeEffect === null) {
-      const compiled = Skia.RuntimeEffect.Make(FIRE_SKSL);
+      const compiled = compileEffect(Skia.RuntimeEffect, FIRE_SKSL);
       if (compiled === null) return null;
       fireRuntimeEffect = compiled;
     }
@@ -936,7 +936,10 @@ export function createFrameRenderer(Skia: FrameRendererModule): FrameRenderer {
   function applyZoneBg(effect: ZoneBgEffect): PaintLike | null {
     const slot = zoneBgSlots[effect.type];
     if (slot.effect === null) {
-      const compiled = Skia.RuntimeEffect?.Make(ZONE_BG[effect.type].sksl) ?? null;
+      const compiled =
+        Skia.RuntimeEffect === undefined
+          ? null
+          : compileEffect(Skia.RuntimeEffect, ZONE_BG[effect.type].sksl);
       if (compiled === null) {
         logOnce(ZONE_BG_SKIPPED_MSG);
         return null;
@@ -1321,6 +1324,18 @@ function drawImageRectSampled(
     cvs.drawImageRect(image, src, dst, paint);
   } else {
     cvs.drawImageRectOptions(image, src, dst, sampling.filter, MIPMAP_NONE, paint);
+  }
+}
+
+/**
+ * The compiled effect, or `null` when the SkSL does not compile: `Make` returns
+ * `null` on CanvasKit and throws on native react-native-skia.
+ */
+function compileEffect(factory: RuntimeEffectFactoryLike, sksl: string): RuntimeEffectLike | null {
+  try {
+    return factory.Make(sksl);
+  } catch {
+    return null;
   }
 }
 

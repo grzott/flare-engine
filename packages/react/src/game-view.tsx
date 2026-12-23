@@ -78,7 +78,14 @@ const captureSceneOnUI = (
   'worklet';
   const key = w * 65536 + h;
   if (surfaceSV.value === null || surfaceKey.value !== key) {
-    surfaceSV.value = Skia.Surface.MakeOffscreen(w, h);
+    // A refused allocation is null on react-native-skia 2 and a throw on 3.
+    let next: SkSurface | null;
+    try {
+      next = Skia.Surface.MakeOffscreen(w, h);
+    } catch {
+      next = null;
+    }
+    surfaceSV.value = next;
     surfaceKey.value = key;
   }
   const surface = surfaceSV.value;

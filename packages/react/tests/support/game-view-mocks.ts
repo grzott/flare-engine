@@ -202,8 +202,11 @@ export interface RigEnv {
   buildPasses: () => readonly unknown[];
   /** What the mocked bridge's `compilePostFxPasses()` returns each frame. */
   compilePasses: () => readonly unknown[];
-  /** `Skia.Surface.MakeOffscreen` logs the call and returns null, as when the GPU cannot allocate. */
-  makeOffscreenFails: boolean;
+  /**
+   * `Skia.Surface.MakeOffscreen` logs the call and fails, as when the GPU cannot allocate: `true`
+   * returns null (react-native-skia 2), `'throws'` throws (react-native-skia 3).
+   */
+  makeOffscreenFails: boolean | 'throws';
 }
 
 /** Everything one mount recorded. A fresh object per `mount()`. */
@@ -579,6 +582,7 @@ export async function installGameViewMocks(): Promise<GameViewRig> {
       Surface: {
         MakeOffscreen: (width: number, height: number) => {
           run.makeOffscreenCalls.push({ width, height });
+          if (env.makeOffscreenFails === 'throws') throw new Error('mock: no offscreen surface');
           if (env.makeOffscreenFails) return null;
           return {
             getCanvas: () => ({

@@ -252,10 +252,35 @@ describe('createPostFxRuntime', () => {
       expect(warnSpy).toHaveBeenCalledTimes(1);
     });
 
-    test('buildPass skips an effect whose shader fails to compile and still emits the rest', () => {
+    test('returns null and logs the same warning once when RuntimeEffect.Make throws', () => {
+      const throwingSkia: SkiaPostFxModuleLike = {
+        RuntimeEffect: {
+          Make() {
+            throw new Error('the SkSL did not compile');
+          },
+        },
+      };
+      const rt = createPostFxRuntime(throwingSkia);
+      expect(rt.compile('vignette')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const msg: string = (warnSpy.mock.calls[0] as string[])[0] ?? '';
+      expect(msg).toContain('vignette');
+      expect(rt.compile('vignette')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ['returns null', (): null => null],
+      [
+        'throws',
+        (): never => {
+          throw new Error('the SkSL did not compile');
+        },
+      ],
+    ])('buildPass skips an effect whose compile %s and still emits the rest', (_mode, fail) => {
       const fake: SkiaRuntimeEffectLike = { makeShaderWithChildren: () => ({}) };
       const bloomFails: SkiaPostFxModuleLike = {
-        RuntimeEffect: { Make: (sksl: string) => (sksl === BLOOM_SKSL ? null : fake) },
+        RuntimeEffect: { Make: (sksl: string) => (sksl === BLOOM_SKSL ? fail() : fake) },
       };
       const rt = createPostFxRuntime(bloomFails);
       const chain = new EffectChain();

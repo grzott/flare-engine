@@ -4,15 +4,36 @@ import {
   makeImageFromView,
   type SkImage,
   Skia,
+  type SkSurface,
 } from '@shopify/react-native-skia';
 import type { RefObject } from 'react';
 import { PixelRatio } from 'react-native';
 import type { FxImage } from '../../runtime/contracts';
 
+/**
+ * `Skia.Surface` as either react-native-skia major has it: 3 renames the raster factory to
+ * `MakeRaster`, which throws where `Make` returns null. The installed types have `Make` alone.
+ */
+interface RasterSurfaceFactory {
+  Make?(width: number, height: number): SkSurface | null;
+  MakeRaster?(width: number, height: number): SkSurface | null;
+}
+
+/** A raster surface from whichever factory is present, or `null` when it returns null or throws. */
+function makeRasterSurface(width: number, height: number): SkSurface | null {
+  const factory: RasterSurfaceFactory = Skia.Surface;
+  try {
+    if (factory.Make !== undefined) return factory.Make(width, height);
+    return factory.MakeRaster?.(width, height) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** `image` redrawn at `width` by `height`, or `null` when no surface can be made. */
 function downscale(image: SkImage, width: number, height: number): SkImage | null {
   // A raster surface: its snapshot is a CPU image, which any canvas can sample.
-  const surface = Skia.Surface.Make(width, height);
+  const surface = makeRasterSurface(width, height);
   if (surface === null) return null;
   surface
     .getCanvas()

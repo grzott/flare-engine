@@ -281,9 +281,13 @@ function renderZoneBgFrames(mode: RuntimeEffectMode, effect: AnySpriteEffect): D
 }
 
 describe('frame-renderer zone-bg pass — compiled effect absent', () => {
-  for (const mode of ['absent', 'make-null'] as const) {
-    const label =
-      mode === 'absent' ? 'Skia.RuntimeEffect undefined' : 'RuntimeEffect.Make returns null';
+  const LABELS = {
+    absent: 'Skia.RuntimeEffect undefined',
+    'make-null': 'RuntimeEffect.Make returns null',
+    'make-throws': 'RuntimeEffect.Make throws',
+  } as const;
+  for (const mode of ['absent', 'make-null', 'make-throws'] as const) {
+    const label = LABELS[mode];
     for (const [type, effect] of ZONE_BG_EFFECTS) {
       it(`${label}: ${type} run is skipped — no drawRect, no atlas draw`, () => {
         const log = renderZoneBgFrames(mode, effect);

@@ -164,6 +164,29 @@ export function createSkiaFrameRenderer(Skia: SkiaModuleLike): SkiaFrameRenderer
 // Hot paths inside createSkiaFrameRenderer use their own pre-allocated buffers.
 
 /**
+ * `Surface` as either react-native-skia major has it: 3 renames the raster
+ * factory to `MakeRaster`, which throws where `Make` returns null.
+ */
+interface RasterSurfaceFactory {
+  Make?(width: number, height: number): SkOffscreenSurfaceLike | null;
+  MakeRaster?(width: number, height: number): SkOffscreenSurfaceLike | null;
+}
+
+/** A raster surface from whichever factory is present, or null when it returns null or throws. */
+function makeRasterSurface(
+  factory: RasterSurfaceFactory,
+  width: number,
+  height: number,
+): SkOffscreenSurfaceLike | null {
+  try {
+    if (factory.Make !== undefined) return factory.Make(width, height);
+    return factory.MakeRaster?.(width, height) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Render a list of solid rectangles into a fresh offscreen surface and return
  * the resulting image snapshot. Returns `null` if `Surface` factory is absent or
  * fails. The surface is not cached — callers that need reuse should cache the
@@ -174,7 +197,7 @@ export function renderShapesToImage(
   opts: RenderShapesOpts,
 ): SkImageLike | null {
   if (skia.Surface === undefined) return null;
-  const surface = skia.Surface.Make(opts.width, opts.height);
+  const surface = makeRasterSurface(skia.Surface, opts.width, opts.height);
   if (surface === null) return null;
 
   const scratch = new Float32Array(4);

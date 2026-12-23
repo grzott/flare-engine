@@ -598,6 +598,17 @@ describe('drawShape — new primitives (arc, annulus, trapezoid, path)', () => {
     expect(callsOf(calls, 'canvas.drawPath')).toHaveLength(0);
     expect(callsOf(calls, 'canvas.save')).toHaveLength(0);
   });
+
+  test('path with malformed d (Skia throws, as on native) silently skips draw', () => {
+    const { Skia, canvas, paint, calls } = createStubSkia();
+    Skia.Path.MakeFromSVGString = () => {
+      throw new Error('Could not parse SVG path');
+    };
+    const spec: ShapeSpec = { kind: 'path', d: 'NOT A VALID PATH', boundsR: 10, fill: 0xff000000 };
+    expect(() => drawShape(Skia, canvas, paint, spec, 0, 0, 0)).not.toThrow();
+    expect(callsOf(calls, 'canvas.drawPath')).toHaveLength(0);
+    expect(callsOf(calls, 'canvas.save')).toHaveLength(0);
+  });
 });
 
 describe('drawShape — ship composite', () => {

@@ -155,31 +155,37 @@ describe('GameView — native capture worklet body', () => {
     rig.unmount();
   });
 
-  it('a failed surface allocation draws nothing and keeps the last published image; the next frame retries', () => {
-    const sceneImage = mountNativeAt(320, 240);
-    captureFrame();
-    const lastGood = sceneImage.value;
-    expect((lastGood as { kind: string }).kind).toBe('snapshot');
+  it.each([
+    ['returns null', true],
+    ['throws', 'throws'],
+  ] as const)(
+    'a surface allocation that %s draws nothing and keeps the last published image; the next frame retries',
+    (_label, failure) => {
+      const sceneImage = mountNativeAt(320, 240);
+      captureFrame();
+      const lastGood = sceneImage.value;
+      expect((lastGood as { kind: string }).kind).toBe('snapshot');
 
-    rig.run.camera!.viewportWidth = 400;
-    rig.env.makeOffscreenFails = true;
-    captureFrame();
+      rig.run.camera!.viewportWidth = 400;
+      rig.env.makeOffscreenFails = failure;
+      captureFrame();
 
-    expect(rig.run.makeOffscreenCalls).toHaveLength(2);
-    expect(rig.run.drawPictureCount).toBe(1);
-    expect(sceneImage.value).toBe(lastGood);
+      expect(rig.run.makeOffscreenCalls).toHaveLength(2);
+      expect(rig.run.drawPictureCount).toBe(1);
+      expect(sceneImage.value).toBe(lastGood);
 
-    rig.env.makeOffscreenFails = false;
-    captureFrame();
+      rig.env.makeOffscreenFails = false;
+      captureFrame();
 
-    expect(rig.run.makeOffscreenCalls).toEqual([
-      { width: 320, height: 240 },
-      { width: 400, height: 240 },
-      { width: 400, height: 240 },
-    ]);
-    expect(rig.run.drawPictureCount).toBe(2);
-    expect((sceneImage.value as { kind: string }).kind).toBe('snapshot');
-    expect(sceneImage.value).not.toBe(lastGood);
-    rig.unmount();
-  });
+      expect(rig.run.makeOffscreenCalls).toEqual([
+        { width: 320, height: 240 },
+        { width: 400, height: 240 },
+        { width: 400, height: 240 },
+      ]);
+      expect(rig.run.drawPictureCount).toBe(2);
+      expect((sceneImage.value as { kind: string }).kind).toBe('snapshot');
+      expect(sceneImage.value).not.toBe(lastGood);
+      rig.unmount();
+    },
+  );
 });

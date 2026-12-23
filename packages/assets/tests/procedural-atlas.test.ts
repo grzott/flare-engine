@@ -177,6 +177,55 @@ describe('createProceduralAtlas', () => {
       /Surface\.Make returned null for 4x4/,
     );
   });
+
+  it('throws the same error when Skia.Surface.Make throws', () => {
+    const frames: ProceduralFrameSpec[] = [{ name: 'x', w: 4, h: 4, color: 0 }];
+    const skia: SkiaAtlasModuleLike = {
+      Surface: {
+        Make() {
+          throw new Error('no surface');
+        },
+      },
+      Paint: () => ({ setColor: () => {} }),
+      XYWHRect: (x, y, w, h) => ({ x, y, width: w, height: h }),
+    };
+    expect(() => createProceduralAtlas(skia, frames)).toThrow(
+      /Surface\.Make returned null for 4x4/,
+    );
+  });
+
+  describe('a react-native-skia 3 module: Surface.MakeRaster, which throws where v2 returns null', () => {
+    // The exported module type declares the v2 name, so a v3-shaped module is cast to it.
+    function v3Skia(mock: ReturnType<typeof createMockSkia>, fails: boolean): SkiaAtlasModuleLike {
+      const { Surface, ...rest } = mock.skia;
+      return {
+        ...rest,
+        Surface: {
+          MakeRaster(w: number, h: number): SkSurfaceLike | null {
+            if (fails) throw new Error('no surface');
+            return Surface.Make(w, h);
+          },
+        },
+      } as unknown as SkiaAtlasModuleLike;
+    }
+
+    it('draws into the surface MakeRaster returns when Make is absent', () => {
+      const mock = createMockSkia();
+      const atlas = createProceduralAtlas(v3Skia(mock, false), [
+        { name: 'a', w: 4, h: 6, color: 0xffff0000 },
+      ]);
+      expect(mock.surfaces).toEqual([{ w: 4, h: 6 }]);
+      expect(mock.calls).toHaveLength(1);
+      expect(atlas.image).toBe(mock.image);
+    });
+
+    it('throws the same error when MakeRaster throws', () => {
+      const mock = createMockSkia();
+      expect(() =>
+        createProceduralAtlas(v3Skia(mock, true), [{ name: 'x', w: 4, h: 4, color: 0 }]),
+      ).toThrow(/Surface\.Make returned null for 4x4/);
+    });
+  });
 });
 
 describe('packAtlasRows', () => {

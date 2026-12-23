@@ -381,7 +381,8 @@
       "Math": ["@flare-engine/math", "@flare-engine/testing"],
       "RenderSystem": ["@flare-engine/ecs", "@flare-engine/render"],
       "UiFx": ["@flare-engine/ui-fx"],
-      "EcsWide": ["@flare-engine/ecs"]
+      "EcsWide": ["@flare-engine/ecs"],
+      "Dynamics": ["@flare-engine/dynamics", "@flare-engine/testing"]
     },
     "heapSuites": {
       "integration.heap": "Integration"
@@ -602,6 +603,10 @@
     {
       "date": "2026-12-22",
       "reason": "Issue #1025: render-web ceiling raised 60186 -> 66559 B (measured 60508 x1.1), pending the owner's approval of the PR. createWebSurface makes its WebGL context handle, GPU context and on-screen surface in three calls instead of one MakeWebGLCanvasSurface call, releases what it made when a later step fails, and dispose() releases all three. web-surface.ts goes 2661 -> 3501 B raw, comments included, and dist/index.mjs 25560 -> 25952 B raw. The tarball is 322 B over the old ceiling. Main was not packed in this tree, so how much of the 5794 B above the 54714 B recorded on 2026-11-16 is this change and how much the render-web changes merged since is not measured here; the growth of index.mjs puts this change's share at a few hundred bytes. No counter changed. A fix that adds teardown, not a regression."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "Issue #821, pending the owner's approval of the PR: freshness.suites gains \"Dynamics\" -> @flare-engine/dynamics and @flare-engine/testing, the two engine imports of the new benchmarks/src/dynamics.bench.ts suite (four rows: dynamics.step over a settled pile of 50, 100, 200 and 400 boxes). No counter and no ceiling changed, and no package source changed. The suite has no captured number: microbench.json predates it, it is listed in PENDING_FIRST_CAPTURE, and check:perf-freshness reports it as mapped but absent from the capture until the next recapture. That recapture is due anyway: the change is under benchmarks/src, the instrument path of every node suite."
     }
   ]
 }

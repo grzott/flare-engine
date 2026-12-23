@@ -5,6 +5,7 @@ import { type AllocRow, allocRows } from './alloc.js';
 import { animationBenches } from './animation.bench.js';
 import { type CurtainProbeOutput, parseCurtainProbeOutput } from './curtain-probe.js';
 import { applyBenchDevFlag, assertDevFlagDefined, devFlagState } from './dev-flag.js';
+import { dynamicsBenches } from './dynamics.bench.js';
 import { ecsBenches } from './ecs.bench.js';
 import { ecsWideBenches } from './ecs-wide.bench.js';
 import {
@@ -119,6 +120,7 @@ function runAll(): { groups: Group[]; childCpuMs: number } {
     { title: 'ShapesDraw', results: shapesDrawBenches() },
     { title: 'UiFx', results: uiFxBenches() },
     { title: 'EcsWide', results: ecsWideBenches() },
+    { title: 'Dynamics', results: dynamicsBenches() },
   ];
   // Last, as before, but out of process: in here its `step` row read the history the suites
   // above left in `CollisionWorld.step`, not the curtain (#617, `curtain-probe.ts`).
@@ -610,6 +612,9 @@ function renderMarkdown(device: DeviceReport | null, capture: MicrobenchReport):
   );
   lines.push(
     '- **EcsWide** — a `World` with 128 component types, all registered before the measurement, so each archetype spans four 32-bit mask words; the `ECS` suite above stays at 32 types or fewer. Every entity holds four tag components, one from each word, and 16 live queries each require one type and exclude another two words away. `churn` is one step that destroys the oldest 5% of the entities and spawns their successors with the same components; `toggle` removes the last-word component of 5% of the entities and adds it back. There is no system and no payload: "op" is the mutations and the query updates they cause. Recorded, not budgeted.',
+  );
+  lines.push(
+    '- **Dynamics** — "op" is one `step(world, 1/60)` of `@flare-engine/dynamics` over a settled pile: N boxes of mixed sizes, dropped at random angles into a trough of one static floor and two static walls, then stepped 600 times before the measurement. The trough widens with N, so every row\'s pile is a few boxes deep with about the same contacts per box, and what grows faster than N is the pair test. Sleeping is off, so every step integrates every box, tests every pair and solves every contact; without it the solver never brings a pile fully to rest, and its boxes keep creeping while the pile holds its depth. Recorded, not budgeted.',
   );
   lines.push('');
   lines.push('## Gating native (C++) acceleration');

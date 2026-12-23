@@ -32,6 +32,7 @@
   "dependencies": {
     "@flare-engine/animation": "workspace:*",
     "@flare-engine/core": "workspace:*",
+    "@flare-engine/dynamics": "workspace:*",
     "@flare-engine/ecs": "workspace:*",
     "@flare-engine/math": "workspace:*",
     "@flare-engine/particles": "workspace:*",

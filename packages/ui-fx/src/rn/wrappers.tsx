@@ -8,13 +8,13 @@ import {
 } from './create-flare-component';
 
 /** A `View` with the Flare element options. It reads the press point from `onTouchStart`. */
-export const FlareView = /* @__PURE__ */ createFlareComponent(View);
+export const FlareView: FlareComponent<typeof View> = /* @__PURE__ */ createFlareComponent(View);
 
 /** A `Text` with the Flare element options. */
-export const FlareText = /* @__PURE__ */ createFlareComponent(Text);
+export const FlareText: FlareComponent<typeof Text> = /* @__PURE__ */ createFlareComponent(Text);
 
 /** An `Image` with the Flare element options. */
-export const FlareImage = /* @__PURE__ */ createFlareComponent(Image);
+export const FlareImage: FlareComponent<typeof Image> = /* @__PURE__ */ createFlareComponent(Image);
 
 /** A `Pressable` with the Flare element options. It reads the press point from `onPressIn`. */
 // Annotated because `Pressable` is a value of an anonymous type: left inferred, the declaration

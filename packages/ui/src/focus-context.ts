@@ -6,7 +6,9 @@ export interface FocusContextValue {
   focusedId: string | null;
 }
 
-export const FocusContext = createContext<FocusContextValue | null>(null);
+// biome-ignore format: the declaration build copies this type as written, and api/ holds it with double quotes
+export const FocusContext: import("react").Context<FocusContextValue | null> =
+  createContext<FocusContextValue | null>(null);
 
 export function useFocusManager(): FocusManager | null {
   const ctx = useContext(FocusContext);

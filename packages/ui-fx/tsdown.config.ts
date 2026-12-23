@@ -13,7 +13,7 @@ export default defineConfig({
   // The `./dom.css` export: a style sheet no entry imports, so nothing would bundle it.
   copy: ['src/dom.css'],
   format: ['esm', 'cjs'],
-  dts: true,
+  dts: { generator: 'tsc' },
   clean: true,
   sourcemap: true,
   fixedExtension: false,

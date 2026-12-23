@@ -36,7 +36,7 @@ export class ScreenManager {
   safeArea: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   /** Fires when screen dimensions change. */
-  readonly onResize = new Signal<void>();
+  readonly onResize: Signal<void> = new Signal<void>();
 
   /** Computed scale factor X (design → screen). */
   scaleX = 1;

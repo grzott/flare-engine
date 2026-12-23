@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
 } from 'react';
+// From the `core` entry and not `core/presets`: the built declaration chunks follow this edge.
+import type { FadePreset, PresetCommon, SlidePreset } from '../core';
 import { fade, slide } from '../core/presets';
 import type { PresetRef } from '../core/registry';
 
@@ -34,7 +36,12 @@ export interface FlareModalProps {
   backdropOpacity?: number;
 }
 
-export const MODAL_DEFAULTS = {
+export const MODAL_DEFAULTS: {
+  readonly enter: SlidePreset & PresetCommon;
+  readonly exit: FadePreset & PresetCommon;
+  readonly backdrop: FadePreset & PresetCommon;
+  readonly backdropOpacity: 0.6;
+} = {
   enter: /* @__PURE__ */ slide({ from: 'bottom', distance: 24 }),
   exit: /* @__PURE__ */ fade(),
   backdrop: /* @__PURE__ */ fade({ opacity: 0 }),

@@ -44,7 +44,8 @@ const DEFAULT_CONTEXT: FlareContextValue = {
   rtl: false,
 };
 
-export const FlareContext = /* @__PURE__ */ createContext<FlareContextValue>(DEFAULT_CONTEXT);
+export const FlareContext: import('react').Context<FlareContextValue> =
+  /* @__PURE__ */ createContext<FlareContextValue>(DEFAULT_CONTEXT);
 
 export function useFlareContext(): FlareContextValue {
   return useContext(FlareContext);

@@ -7,7 +7,9 @@ export interface SafeArea {
   left: number;
 }
 
-export const SafeAreaContext = createContext<SafeArea | null>(null);
+// biome-ignore format: the declaration build copies this type as written, and api/ holds it with double quotes
+export const SafeAreaContext: import("react").Context<SafeArea | null> =
+  createContext<SafeArea | null>(null);
 
 export function useSafeArea(): SafeArea {
   const value = useContext(SafeAreaContext);

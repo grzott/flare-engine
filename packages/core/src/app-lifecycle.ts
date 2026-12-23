@@ -17,11 +17,11 @@ import type { GameLoop } from './game-loop.js';
  */
 export class AppLifecycle {
   /** Fires when app enters background. */
-  readonly onBackground = new Signal<void>();
+  readonly onBackground: Signal<void> = new Signal<void>();
   /** Fires when app returns to foreground. */
-  readonly onForeground = new Signal<void>();
+  readonly onForeground: Signal<void> = new Signal<void>();
   /** Fires on memory warning (RN-specific). */
-  readonly onMemoryWarning = new Signal<void>();
+  readonly onMemoryWarning: Signal<void> = new Signal<void>();
 
   private loop: GameLoop;
   private wasRunningBeforeBackground = false;

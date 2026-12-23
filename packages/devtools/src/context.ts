@@ -32,4 +32,6 @@ export interface DevtoolsContextValue {
   enabled?: boolean;
 }
 
-export const DevtoolsContext = createContext<DevtoolsContextValue | null>(null);
+// biome-ignore format: the declaration build copies this type as written, and api/ holds it with double quotes
+export const DevtoolsContext: import("react").Context<DevtoolsContextValue | null> =
+  createContext<DevtoolsContextValue | null>(null);

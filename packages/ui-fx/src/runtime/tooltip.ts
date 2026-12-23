@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from 'react';
+// From the `core` entry and not `core/presets`: the built declaration chunks follow this edge.
+import type { FadePreset, PresetCommon } from '../core';
 import {
   type Placement,
   type PlacementOptions,
@@ -42,7 +44,16 @@ export interface FlareTooltipProps {
   closeDelay?: number;
 }
 
-export const TOOLTIP_DEFAULTS = {
+export const TOOLTIP_DEFAULTS: {
+  readonly side: 'top';
+  readonly align: 'center';
+  readonly offset: 8;
+  readonly trigger: 'auto';
+  readonly enter: FadePreset & PresetCommon;
+  readonly exit: FadePreset & PresetCommon;
+  readonly openDelay: 0.4;
+  readonly closeDelay: 0.1;
+} = {
   side: 'top',
   align: 'center',
   offset: 8,
@@ -54,7 +65,12 @@ export const TOOLTIP_DEFAULTS = {
 } as const satisfies Omit<FlareTooltipProps, 'content'>;
 
 /** What every tooltip asks of the solver, besides its own side, align and offset. */
-export const TOOLTIP_PLACEMENT = {
+export const TOOLTIP_PLACEMENT: {
+  readonly padding: 8;
+  readonly flip: true;
+  readonly shift: true;
+  readonly arrow: 0;
+} = {
   padding: 8,
   flip: true,
   shift: true,

@@ -5,7 +5,8 @@ import { type AchievementsProvider, NoopAchievementsProvider } from './provider.
  * React context carrying the active `AchievementsProvider`. Defaults to
  * `NoopAchievementsProvider`.
  */
-export const AchievementsContext =
+// biome-ignore format: the declaration build copies this type as written, and api/ holds it with double quotes
+export const AchievementsContext: import("react").Context<AchievementsProvider> =
   /* @__PURE__ */ createContext<AchievementsProvider>(NoopAchievementsProvider);
 
 /** Hook returning the current `AchievementsProvider`. */

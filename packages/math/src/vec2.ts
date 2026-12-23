@@ -239,7 +239,7 @@ export const Vec2 = {
   },
 
   /** Component-wise approximate equality. */
-  equals(a: Vec2, b: Vec2, epsilon = 1e-6): boolean {
+  equals(a: Vec2, b: Vec2, epsilon: number = 1e-6): boolean {
     return approxEquals(a.x, b.x, epsilon) && approxEquals(a.y, b.y, epsilon);
   },
 

@@ -54,10 +54,10 @@ function decodeHi(key: number): number {
  * every collider, so scale world units up to match.
  */
 export class CollisionWorld {
-  readonly onCollisionStart = new Signal<CollisionPair>();
-  readonly onCollisionEnd = new Signal<CollisionPair>();
-  readonly onTriggerEnter = new Signal<CollisionPair>();
-  readonly onTriggerExit = new Signal<CollisionPair>();
+  readonly onCollisionStart: Signal<CollisionPair> = new Signal<CollisionPair>();
+  readonly onCollisionEnd: Signal<CollisionPair> = new Signal<CollisionPair>();
+  readonly onTriggerEnter: Signal<CollisionPair> = new Signal<CollisionPair>();
+  readonly onTriggerExit: Signal<CollisionPair> = new Signal<CollisionPair>();
 
   private entries = new Map<number, CollisionEntry>();
   private spatial = createCollisionGrid();

@@ -14,7 +14,13 @@ export const Transform2D = {
   },
 
   /** Creates a transform from components. */
-  create(x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1): Transform2D {
+  create(
+    x: number = 0,
+    y: number = 0,
+    rotation: number = 0,
+    scaleX: number = 1,
+    scaleY: number = 1,
+  ): Transform2D {
     return {
       position: { x, y },
       rotation,

@@ -19,7 +19,8 @@ export interface ListScope {
 }
 
 /** The scope of the nearest list, or `null` outside one. */
-export const ListScopeContext = /* @__PURE__ */ createContext<ListScope | null>(null);
+export const ListScopeContext: import('react').Context<ListScope | null> =
+  /* @__PURE__ */ createContext<ListScope | null>(null);
 
 const ids = new WeakMap<() => void, string>();
 let serial = 0;

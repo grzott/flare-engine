@@ -259,7 +259,7 @@ const DEFAULT_DURATION = {
 } as const;
 
 /** Seconds a `shaderEffect` runs when it is given neither a `duration` nor a spring. */
-export const CUSTOM_SHADER_DURATION = DEFAULT_DURATION['custom-shader'];
+export const CUSTOM_SHADER_DURATION: 0.6 = DEFAULT_DURATION['custom-shader'];
 
 function check(
   name: string,

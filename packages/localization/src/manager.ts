@@ -19,7 +19,7 @@ export class LocalizationManager {
   private _tables: Record<LocaleCode, StringTable>;
   private _locale: LocaleCode;
   private readonly _fallback: LocaleCode;
-  readonly onChange = new Signal<LocaleCode>();
+  readonly onChange: Signal<string> = new Signal<LocaleCode>();
 
   constructor(options: LocalizationManagerOptions) {
     this._tables = { ...options.tables };

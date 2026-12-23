@@ -19,8 +19,8 @@ export interface DeepLinkManagerOptions {
 }
 
 export class DeepLinkManager {
-  readonly onMatch = new Signal<DeepLinkMatch>();
-  readonly onUnmatched = new Signal<string>();
+  readonly onMatch: Signal<DeepLinkMatch> = new Signal<DeepLinkMatch>();
+  readonly onUnmatched: Signal<string> = new Signal<string>();
   private readonly router: DeepLinkRouter;
   private readonly source: DeepLinkSource;
   private unsubscribe: (() => void) | null = null;

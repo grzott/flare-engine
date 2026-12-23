@@ -1,10 +1,6 @@
-// Helper functions repeated across the shaders below, each written once. The exported strings
-// are pinned byte for byte by tests/sksl-identity.test.ts.
-
-const HASH2_FN_SKSL =
-  'float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }';
-
-const HASH1_FN_SKSL = 'float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }';
+// Each shader is one literal with no `${}`, so `isolatedDeclarations` can emit its type from this
+// file alone; that is why the `hash` helpers are repeated. The exported strings are pinned byte
+// for byte by tests/sksl-identity.test.ts.
 
 export const FIRE_SKSL = /* sksl */ `
 uniform float2 resolution;
@@ -14,7 +10,7 @@ uniform float speed;
 uniform float intensity;
 uniform float time;
 
-${HASH2_FN_SKSL}
+float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
 float vnoise(float2 p) {
   float2 i = floor(p);
@@ -116,7 +112,7 @@ uniform float3 roofColor;
 uniform float scrollOffsetY;
 uniform float density;
 
-${HASH1_FN_SKSL}
+float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 
 float buildingTop(float2 uv, float density) {
   float col = floor(uv.x * density);
@@ -145,7 +141,7 @@ uniform float3 leafColor;
 uniform float scrollOffsetY;
 uniform float density;
 
-${HASH2_FN_SKSL}
+float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
 float valueNoise(float2 p) {
   float2 i = floor(p);
@@ -200,7 +196,7 @@ uniform float3 craterColor;
 uniform float scrollOffsetY;
 uniform float craterCount;
 
-${HASH2_FN_SKSL}
+float hash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
 float crater(float2 uv, float2 center, float r) {
   float d = length(uv - center);
@@ -234,7 +230,7 @@ uniform float3 glowColor;
 uniform float scrollOffsetY;
 uniform float stalactiteCount;
 
-${HASH1_FN_SKSL}
+float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 
 float stalactite(float2 uv, float count) {
   float col = floor(uv.x * count);
@@ -266,7 +262,7 @@ uniform float3 hillColor;
 uniform float scrollOffsetY;
 uniform float ridgeScale;
 
-${HASH1_FN_SKSL}
+float hash(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 
 float heightField(float x, float scale) {
   float h = 0.0;

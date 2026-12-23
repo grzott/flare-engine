@@ -29,7 +29,7 @@ export const Color = {
   TRANSPARENT: { r: 0, g: 0, b: 0, a: 0 } as Color,
 
   /** Creates a Color from normalized 0-1 components. */
-  create(r = 0, g = 0, b = 0, a = 1): Color {
+  create(r: number = 0, g: number = 0, b: number = 0, a: number = 1): Color {
     return { r, g, b, a };
   },
 
@@ -128,7 +128,7 @@ export const Color = {
    * Converts OKLab to sRGB Color. Out-of-gamut results are clamped to [0,1];
    * round-trips are exact only for in-gamut colors.
    */
-  fromOklab(lab: Oklab, alpha = 1): Color {
+  fromOklab(lab: Oklab, alpha: number = 1): Color {
     const l_ = lab.L + 0.3963377774 * lab.a + 0.2158037573 * lab.b;
     const m_ = lab.L - 0.1055613458 * lab.a - 0.0638541728 * lab.b;
     const s_ = lab.L - 0.0894841775 * lab.a - 1.291485548 * lab.b;
@@ -161,7 +161,7 @@ export const Color = {
    * Converts OKLCH to sRGB Color. Hue is wrapped via ((h%360)+360)%360.
    * Out-of-gamut results are clamped; round-trips exact only in-gamut.
    */
-  fromOklch(lch: Oklch, alpha = 1): Color {
+  fromOklch(lch: Oklch, alpha: number = 1): Color {
     const hWrapped = ((lch.h % 360) + 360) % 360;
     const hRad = (hWrapped * Math.PI) / 180;
     return Color.fromOklab(

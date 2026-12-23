@@ -19,7 +19,7 @@ export class Clock {
   dt = 0;
 
   /** Fixed timestep in seconds for physics updates (default 1/60). */
-  fixedDt = 1 / 60;
+  fixedDt: number = 1 / 60;
 
   /** Total elapsed time in seconds (scaled). */
   elapsed = 0;

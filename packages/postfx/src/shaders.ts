@@ -275,7 +275,7 @@ const CLOUDS_COMPOSITE: CloudsNames = {
   intensity: 'weatherIntensity',
 };
 
-export const WEATHER_RAIN_SKSL = /* sksl */ `
+export const WEATHER_RAIN_SKSL: string = /* sksl */ `
 uniform shader src;
 uniform float2 resolution;
 uniform float intensity;
@@ -300,7 +300,7 @@ ${rainBody(RAIN_STANDALONE)}
 }
 `;
 
-export const WEATHER_SUN_SHAFT_SKSL = /* sksl */ `
+export const WEATHER_SUN_SHAFT_SKSL: string = /* sksl */ `
 uniform shader src;
 uniform float2 resolution;
 uniform float intensity;
@@ -314,7 +314,7 @@ ${sunShaftBody('direction', 'intensity')}
 }
 `;
 
-export const WEATHER_DARK_VIGNETTE_SKSL = /* sksl */ `
+export const WEATHER_DARK_VIGNETTE_SKSL: string = /* sksl */ `
 uniform shader src;
 uniform float2 resolution;
 uniform float intensity;
@@ -326,7 +326,7 @@ ${darkVignetteBody('uv', 'coord / resolution', 'intensity')}
 }
 `;
 
-export const WEATHER_CLOUDS_SKSL = /* sksl */ `
+export const WEATHER_CLOUDS_SKSL: string = /* sksl */ `
 uniform shader src;
 uniform float2 resolution;
 uniform float intensity;
@@ -372,7 +372,7 @@ ${cloudsBody(CLOUDS_STANDALONE)}
 //   [22] weatherDensity   (fraction of columns that carry a drop, 0–1; default 0.5)
 //   [23] weatherStreakLen  (lit fraction of each repeat period, 0–1; default 0.15)
 
-export const COMPOSITE_SKSL = /* sksl */ `
+export const COMPOSITE_SKSL: string = /* sksl */ `
 uniform shader src;
 
 uniform float2 resolution;

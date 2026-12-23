@@ -100,6 +100,8 @@ LISTING_SHORT = {"branch": re.compile(r"^-[arvi]+$"), "tag": re.compile(r"^-(l|i
 LISTING_FILTERS = {"--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
 LISTING_VALUE = LISTING_FILTERS | {"--sort", "--format"}
 CONFIG_READ = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list"}
+# Prefixes, because git takes any unambiguous one: `--unse` is `--unset`.
+CONFIG_WRITE = ("--uns", "--rem", "--ren", "--rep", "--ad", "--ed")
 REDIRECT = re.compile(r"^[0-9]*[<>]")
 
 def without_redirects(tail):
@@ -120,6 +122,9 @@ def hidden_write(sub, tail):
     if sub == "remote":
         return pos[0] if pos and pos[0] not in ("show", "get-url") else None
     if sub == "config":
+        for a in tail:
+            if a == "-e" or a.startswith(CONFIG_WRITE):
+                return a
         if len(pos) > 1 and not any(a.split("=", 1)[0] in CONFIG_READ for a in tail):
             return pos[1]
         return None

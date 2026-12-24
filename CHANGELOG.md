@@ -15,6 +15,7 @@ changed in a given package, and it is not duplicated here.
 
 | Version | Date | Scoped packages | Summary |
 | --- | --- | --- | --- |
+| [0.5.2](#052) | 2026-12-28 | 43 | Fixes from an audit of every package: native audio memory, two-finger touch, `fire()` and `fog()`, LDtk maps; sound files load and play |
 | [0.5.1](#051) | 2026-12-22 | 43 | `GameView` on the web redraws after Chrome takes its capture context; webpack bundles `render-web` |
 | [0.5.0](#050) | 2026-12-20 | 43 | Twelve breaking changes, `ui-fx` as Beta, no cap on ECS component types, audio control while a sound plays |
 | [0.4.19](#0419) | 2026-11-26 | 42 | Sprite shader effects show, a faster crowded broadphase, pixel-mask collision, the 0.5.0 announcements |
@@ -43,6 +44,98 @@ changed in a given package, and it is not duplicated here.
 | [0.1.0](#010) | 2026-06-09 | 36 | First lockstep publish |
 
 ---
+
+## 0.5.2
+
+Fixes from an audit of every package, a few additions, and no removed or renamed export. Most apps
+need no change. Read **Fixes that change behaviour** before you update, above all if you draw
+`fire()`, `fog()` or a sector `arc`, load LDtk maps, or keep more than one IndexedDB store.
+
+**Fixes that matter most**
+
+- **`audio`**: memory no longer grows with every sound played on `react-native-audio-api`. On a
+  Pixel 7, 3,000 plays left a native heap of 2.1 GB with 0.5.1 and 37 MB now.
+- **`react`**: `GameView` no longer leaves a touch held after a two-finger touch, and it calls
+  `onReady` once under React StrictMode (#1027). `VirtualButton` and `VirtualJoystick` report a
+  release when they unmount while held.
+- **`iap-revenuecat`**: on Android, one-time products are found without setting `productCategory`.
+  Checked against the SDK's code, not against Google Play.
+- **`ui-shop`**: `ShopScreen` lists a product as owned only when the player holds every entitlement
+  it grants. A bundle used to look owned as soon as one of its parts was.
+- **`scene`**: overlapping `go()`, `push()` and `destroy()` calls no longer put a scene on the stack
+  twice or enter one that is no longer wanted.
+- **`physics`**: collision and trigger signals stay paired when a handler removes or re-adds an
+  entity during `step`.
+- **`create`**: the `shmup` template drew its playfield half a screen to the right and down. An app
+  you already scaffolded is not changed: copy `anchorCameraTopLeft` from a new one.
+
+**Fixes that change behaviour**
+
+- **`render`**
+  - `fire()` burns upward, as documented. If you turned it over with `flipY`, remove the `flipY`.
+  - `fog()` and `fire()` blend with what is under them, so the background now shows through
+    them.
+  - `Camera2D.getBounds()` covers the whole turned view when the camera is rotated.
+- **`shapes`**
+  - An `arc` with `sector: true` is a wedge closed through the centre. For the old fill, leave
+    `sector` out.
+  - `bakeShapeAtlas` makes larger cells for some glowing shapes and thick strokes, which it used to
+    cut off. An atlas of them takes more room; `drawBakedShape` calls need no change.
+- **`tilemap`**
+  - `parseLDtk` applies tile flips, layer offsets and the layers' own grid size. If you added a
+    layer's offset yourself, remove that.
+  - Some malformed maps that used to parse throw `TilemapParseError`, such as a Tiled layer whose
+    `data` does not have `width * height` entries.
+- **`storage`**: a second `storeName` in one IndexedDB database works. Adding one raises the
+  database's version, and 0.5.1 and earlier can't open it after that, so an app that has used it
+  can't be rolled back without losing access to that data.
+- **`physics`**: `CollisionWorld` throws a `RangeError` for an entity id it can't tell apart from
+  others: a fraction, 67,108,864 or more, or below -134,217,728.
+- **`pathfinding`**: `createGrid` limits `defaultCost` to 0..255 instead of wrapping it, and throws
+  for a size that comes to no cells.
+- **`simulation`**: `ScalarField.erode` and `localMean` count each cell once, so their results near
+  the edge of a `'clamp'` field differ.
+- **`localization`**: a message from the fallback table uses the fallback language's plural rules.
+- **`share`**: the native transport declines a payload that has only a `title`.
+- **`cli`**
+  - `flare pack-atlas` leaves its own earlier output out of the atlas, and stops before it
+    overwrites a sprite.
+  - `flare tiled-to-flare` keeps the visibility, opacity and offset of a group. If a group with an
+    offset holds both tiles and objects, only the tiles move by it.
+- **`ui-fx`** (Beta)
+  - On the web, the effects canvas has a `z-index`, so effects draw above the page. To keep your own
+    content on top, pass a lower `zIndex` to `FlareFxHost` (#1016).
+  - A spring with some `bounce` lasts a little longer, for example 0.66 s instead of 0.63 s.
+  - The preset factories throw a `RangeError` for an unknown origin, colour or easing. This reaches
+    only untyped code and presets loaded from JSON.
+
+**New**
+
+- **`audio`**: `decodeSounds` loads sound files, `playChain` plays a start, a loop and a stop sound,
+  and `resumeOnFirstGesture` starts sound on the web after the first tap or key (#1064).
+- **`ui-fx`**: `FlareModal` from `./dom` takes a name for screen readers, a `className` and
+  `dismissOnBackdrop` (#1007). `./dom` works under a Content-Security-Policy without
+  `'unsafe-inline'` (#1014).
+- **`ui`**: Shift+Tab moves the focus back.
+- **`tilemap`**: Tiled tilesets with a `margin` or `spacing` draw correctly.
+- **`storage`**: `createMmkvAdapter` accepts `react-native-mmkv` 4. Checked against its types, not
+  on a device.
+- **`testing`**: `countAllocations`, from `@flare-engine/testing/alloc`, checks under Bun that a hot
+  path creates no objects (#750).
+
+**More `ui-fx` fixes**
+
+- A press effect on native starts at the finger, also when the touch lands on a child.
+- Native effects respect reduce motion from the first screen on (#1026, #1057).
+- A modal that a server renders open no longer blocks clicks before the page hydrates (#1012).
+- On the web, a cancelled effect no longer stays on screen, and an element at rest no longer keeps
+  its finished animations.
+
+**Known limit on Android:** a `VirtualButton` does nothing while another finger holds the
+`VirtualJoystick` or the canvas. This is not new; the documentation said otherwise until now
+(#1076).
+
+The other fixes are in each package's own `CHANGELOG.md`.
 
 ## 0.5.1
 

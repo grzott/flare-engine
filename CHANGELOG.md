@@ -15,7 +15,7 @@ changed in a given package, and it is not duplicated here.
 
 | Version | Date | Scoped packages | Summary |
 | --- | --- | --- | --- |
-| [0.5.2](#052) | 2027-01-07 | 43 | Fixes from an audit of every package: native audio memory, two-finger touch, `fire()` and `fog()`, LDtk maps; sound files load and play |
+| [0.5.2](#052) | 2026-12-28 | 43 | Fixes from an audit of every package: native audio memory, two-finger touch, `fire()` and `fog()`, LDtk maps; sound files load and play |
 | [0.5.1](#051) | 2026-12-22 | 43 | `GameView` on the web redraws after Chrome takes its capture context; webpack bundles `render-web` |
 | [0.5.0](#050) | 2026-12-20 | 43 | Twelve breaking changes, `ui-fx` as Beta, no cap on ECS component types, audio control while a sound plays |
 | [0.4.19](#0419) | 2026-11-26 | 42 | Sprite shader effects show, a faster crowded broadphase, pixel-mask collision, the 0.5.0 announcements |

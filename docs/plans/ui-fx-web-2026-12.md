@@ -421,7 +421,7 @@ step 1) says that.
 
 | Release | Order | Why |
 | --- | --- | --- |
-| 0.5.2, January 7 | #1014 with §7 and the blank capture | `dom.css` exists before the strip needs it |
+| 0.5.2, December 28 | #1014 with §7 and the blank capture | `dom.css` exists before the strip needs it |
 | 0.5.3, January 14 | #690, then #688 | `preload="visible"` uses the observer of #690 |
 | 0.5.4, January 21 | #689, then #697; #1006 at any time | both edit `core/presets.ts`; the strip touches neither |
 

@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/ui-fx",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Animated wrappers for React Native, react-native-web and React DOM components",
   "keywords": [
     "flare-engine",
@@ -142,9 +142,9 @@
     "vite": "^7.0.0"
   },
   "dependencies": {
-    "@flare-engine/a11y": "^0.5.1",
-    "@flare-engine/math": "^0.5.1",
-    "@flare-engine/render-web": "^0.5.1"
+    "@flare-engine/a11y": "^0.5.2",
+    "@flare-engine/math": "^0.5.2",
+    "@flare-engine/render-web": "^0.5.2"
   },
   "peerDependencies": {
     "react": ">=19.0.0",

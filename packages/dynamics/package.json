@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/dynamics",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "2D rigid bodies: oriented boxes, contact manifolds, sequential-impulse solver",
   "keywords": [
     "flare-engine",
@@ -49,10 +49,10 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@flare-engine/testing": "^0.5.1"
+    "@flare-engine/testing": "^0.5.2"
   },
   "dependencies": {
-    "@flare-engine/math": "^0.5.1"
+    "@flare-engine/math": "^0.5.2"
   },
   "engines": {
     "node": ">=20"

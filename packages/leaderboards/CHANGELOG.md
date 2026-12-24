@@ -1,5 +1,12 @@
 # @flare-engine/leaderboards
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `createMemoryLeaderboards` now ignores a `NaN` score. Submitted as the local player's first score on a board, it was stored, and no later score replaced it, since no number compares higher than `NaN`.
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+
 ## 0.5.1
 
 ## 0.5.0

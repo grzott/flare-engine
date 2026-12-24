@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/progression",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Meta-progression primitives: upgrade tracks, drop-roll with pity, unlock DAG, tier resolution, collectible registry",
   "keywords": [
     "flare-engine",
@@ -52,7 +52,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@flare-engine/testing": "^0.5.1"
+    "@flare-engine/testing": "^0.5.2"
   },
   "engines": {
     "node": ">=20"
@@ -63,6 +63,6 @@
   },
   "sideEffects": false,
   "dependencies": {
-    "@flare-engine/math": "^0.5.1"
+    "@flare-engine/math": "^0.5.2"
   }
 }

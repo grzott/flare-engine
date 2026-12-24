@@ -1,5 +1,12 @@
 # @flare-engine/analytics
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `createMemoryAnalytics` now uses the default capacity of 256 when `capacity` is `NaN`. Before, the buffer had no bound in that case and kept every event.
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+
 ## 0.5.1
 
 ## 0.5.0

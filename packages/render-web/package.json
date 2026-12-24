@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/render-web",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "CanvasKit-backed web renderer for @flare-engine/render frame-renderer",
   "keywords": ["flare-engine", "rendering", "web", "canvaskit", "wasm", "typescript"],
   "license": "Apache-2.0",
@@ -37,12 +37,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flare-engine/render": "^0.5.1",
-    "@flare-engine/postfx": "^0.5.1",
-    "@flare-engine/math": "^0.5.1"
+    "@flare-engine/render": "^0.5.2",
+    "@flare-engine/postfx": "^0.5.2",
+    "@flare-engine/math": "^0.5.2"
   },
   "devDependencies": {
-    "@flare-engine/shapes": "^0.5.1"
+    "@flare-engine/shapes": "^0.5.2"
   },
   "peerDependencies": {
     "canvaskit-wasm": ">=0.40.0"

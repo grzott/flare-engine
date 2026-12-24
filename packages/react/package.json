@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/react",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "GameView, hooks, VirtualJoystick, VirtualButton",
   "keywords": [
     "flare-engine",
@@ -53,15 +53,15 @@
     "@types/react": "^19.3.3"
   },
   "dependencies": {
-    "@flare-engine/assets": "^0.5.1",
-    "@flare-engine/audio": "^0.5.1",
-    "@flare-engine/core": "^0.5.1",
-    "@flare-engine/ecs": "^0.5.1",
-    "@flare-engine/events": "^0.5.1",
-    "@flare-engine/input": "^0.5.1",
-    "@flare-engine/math": "^0.5.1",
-    "@flare-engine/render": "^0.5.1",
-    "@flare-engine/scene": "^0.5.1"
+    "@flare-engine/assets": "^0.5.2",
+    "@flare-engine/audio": "^0.5.2",
+    "@flare-engine/core": "^0.5.2",
+    "@flare-engine/ecs": "^0.5.2",
+    "@flare-engine/events": "^0.5.2",
+    "@flare-engine/input": "^0.5.2",
+    "@flare-engine/math": "^0.5.2",
+    "@flare-engine/render": "^0.5.2",
+    "@flare-engine/scene": "^0.5.2"
   },
   "peerDependencies": {
     "react": ">=19.0.0",

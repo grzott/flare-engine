@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/debug",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Dev overlay, stats, entity inspector, time controls",
   "keywords": ["flare-engine", "debug", "overlay", "stats", "react-native", "typescript"],
   "license": "Apache-2.0",
@@ -37,10 +37,10 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@flare-engine/testing": "^0.5.1"
+    "@flare-engine/testing": "^0.5.2"
   },
   "dependencies": {
-    "@flare-engine/core": "^0.5.1"
+    "@flare-engine/core": "^0.5.2"
   },
   "engines": {
     "node": ">=20"

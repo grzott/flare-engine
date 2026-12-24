@@ -1,5 +1,16 @@
 # @flare-engine/iap
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `grantProduct` of the entitlement store now grants an empty-string entitlement key. A catalog entry with `grants: ['']` granted nothing and fired no `onChange`, while `grant('')` stores that key and `canAccessContent` checks `''` like any other key.
+
+  The TSDoc of `restoreOnBoot` now says that it makes the call a "Restore purchases" button makes, and what that is with `@flare-engine/iap-revenuecat`. Its behaviour is unchanged.
+
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+  - @flare-engine/events@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

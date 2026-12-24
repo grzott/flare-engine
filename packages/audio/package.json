@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/audio",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "AudioManager, SFX pool, music crossfade",
   "keywords": ["flare-engine", "audio", "sfx", "music", "react-native", "typescript"],
   "license": "Apache-2.0",
@@ -37,7 +37,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@flare-engine/testing": "^0.5.1"
+    "@flare-engine/testing": "^0.5.2"
   },
   "peerDependencies": {
     "react-native-audio-api": ">=0.3.0"

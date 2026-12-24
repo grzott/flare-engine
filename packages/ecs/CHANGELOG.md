@@ -1,5 +1,18 @@
 # @flare-engine/ecs
 
+## 0.5.2
+
+### Patch Changes
+
+- 7bcc3ba: `World.step()` no longer skips a system when a system calls `removeSystem` during the step. Removing the running system, or one that had already run, moved the next system into the slot just visited, so that system did not run in that step: with systems `once`, `move` and `render`, where `once` removes itself, the first step ran `once` and `render` only. Every remaining system now runs. A system removed during a step does not run again in it, and removing a later system still keeps it from running in that step.
+
+  A query with no required component now holds entities spawned after it was built. `world.query()` with no arguments and a `queryBuilder()` with only `without(...)` match an entity that has no component, but `spawn()` did not tell queries about the new entity: it joined such a query only once a component was added to it or removed from it, while an entity spawned before the query was built was in it from the start. `spawn()` now adds the entity and the query's `onEntityAdded` fires then, not at the first `add`. `spawn()` walks the registered queries only while a query of this kind is registered; without one it does a single extra check.
+
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+- Updated dependencies [1bd9f3f]
+  - @flare-engine/math@0.5.2
+  - @flare-engine/events@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

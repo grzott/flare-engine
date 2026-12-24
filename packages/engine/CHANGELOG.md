@@ -1,5 +1,50 @@
 # @flare-engine/engine
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `createTier2Wiring` now reports a provider call that rejects. It called `track`, `submitScore` and `unlock` without keeping the promise they may return, so a provider that rejected, such as a leaderboard whose `submitScore` fails while the network is down, left an unhandled promise rejection that no caller could catch. The wiring still does not wait for the call, but a rejection is now passed to `console.error` with the name of the call, for example `[createTier2Wiring] leaderboards.submitScore() rejected`, followed by the error. A provider that returns nothing or a promise that resolves is called as before.
+
+  <!-- symbols-ok: submitScore -->
+
+- Updated dependencies [11723ea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [260daea]
+- Updated dependencies [97f1384]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [72b7b63]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [260daea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [260daea]
+- Updated dependencies [260daea]
+- Updated dependencies [260daea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [1184634]
+- Updated dependencies [6be82ea]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/audio@0.5.2
+  - @flare-engine/animation@0.5.2
+  - @flare-engine/assets@0.5.2
+  - @flare-engine/core@0.5.2
+  - @flare-engine/debug@0.5.2
+  - @flare-engine/dynamics@0.5.2
+  - @flare-engine/ecs@0.5.2
+  - @flare-engine/input@0.5.2
+  - @flare-engine/physics@0.5.2
+  - @flare-engine/postfx@0.5.2
+  - @flare-engine/react@0.5.2
+  - @flare-engine/render@0.5.2
+  - @flare-engine/scene@0.5.2
+  - @flare-engine/tilemap@0.5.2
+  - @flare-engine/math@0.5.2
+  - @flare-engine/particles@0.5.2
+  - @flare-engine/events@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

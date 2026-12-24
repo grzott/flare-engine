@@ -1,5 +1,37 @@
 # @flare-engine/render-web
 
+## 0.5.2
+
+### Patch Changes
+
+- 260daea: Three fixes to `PostFxSurface` and one to `createWebShapeSkia`.
+
+  - **A size the GPU cannot allocate no longer throws out of `createPostFxSurface` or `resize()`.** Both make their offscreen surfaces with CanvasKit's `Surface.makeSurface` and expected `null` from it on failure, but in canvaskit-wasm 0.42 it throws. `createPostFxSurface` threw where it documents `null`, without releasing the WebGL context it had made. `resize()` threw with two deleted surfaces still held, so `isLost()` stayed `false` and the next `sceneCanvas()` threw too. A throw is now treated as the `null` it stands for: `createPostFxSurface` returns `null` with everything released, and a failed `resize()` leaves the surface with `isLost()` true and no GPU objects.
+  - **A `resize()` that could not allocate is no longer permanent.** After one, every later `resize()` returned early, waiting for a `webglcontextrestored` event that never comes, because the context was released and not lost. The next `resize()` to a size the GPU can allocate now rebuilds the context and the surfaces and clears the scene to the last `clear()` colour, as a restore does. The same holds after a restore that could not allocate. While the browser has the context lost, `resize()` still only records the size for the restore.
+  - **A second `PostFxSurface.dispose()` does nothing.** It deleted its two paints again, which CanvasKit refuses with a `BindingError`. `WebSurface.dispose()` already allowed a second call.
+  - **`createWebShapeSkia` frees the pixels of the surface a bake is drawn on.** Its `Surface.Make` uses CanvasKit's `MakeSurface`, which allocates the pixel buffer itself, and the surface was freed with `delete()`, which leaves that buffer on the WASM heap. Every `bakeShapeAtlas` left 4 bytes per atlas pixel behind for the life of the page. The surface is now freed with CanvasKit's own `dispose()`, which frees the buffer too, or with `delete()` on a CanvasKit that has no `dispose()`. The atlas image is a copy and is not affected.
+
+  <!-- symbols-ok: Surface.makeSurface, Surface.Make, MakeSurface, BindingError -->
+
+- 648e3be: `WebSurface.dispose()` now releases the GPU context and the WebGL context handle its surface was made on, as well as the surface. Before, `createWebSurface` made the surface with CanvasKit's `MakeWebGLCanvasSurface`, which makes a context handle and a GPU context on every call and returns neither, so `dispose()` could delete only the surface: each surface made and disposed left one of each behind for the life of the page. That includes every resize, since a `WebSurface` is resized by disposing it and making a new one.
+
+  `createWebSurface` now makes the three itself (`GetWebGLContext`, `MakeWebGLContext`, `MakeOnScreenGLSurface`), as `createPostFxSurface` does. A second `dispose()` is still a no-op, and a disposed surface's `<canvas>` can be given to `createWebSurface` again. Two cases that used to be CanvasKit's now follow what `createWebSurface` documents, a `null` return:
+
+  - A canvas that gives no WebGL context returns `null`. `MakeWebGLCanvasSurface` threw there.
+  - A WebGL context no surface can be made on returns `null`, with the context released. `MakeWebGLCanvasSurface` replaced the `<canvas>` in the document with a copy and returned a CPU surface on the copy.
+
+  The surface is made in `ColorSpace.SRGB`, the colour space `MakeWebGLCanvasSurface` documents as its default (#1025).
+
+  <!-- symbols-ok: MakeWebGLCanvasSurface, MakeWebGLContext, MakeOnScreenGLSurface, ColorSpace.SRGB -->
+
+- Updated dependencies [260daea]
+- Updated dependencies [260daea]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/postfx@0.5.2
+  - @flare-engine/render@0.5.2
+  - @flare-engine/math@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

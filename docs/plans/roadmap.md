@@ -37,7 +37,7 @@ work itself lives in [GitHub issues](https://github.com/grzott/flare-engine/issu
 
 | Milestone | What it holds |
 | --- | --- |
-| [0.5.2](https://github.com/grzott/flare-engine/milestone/17) | Defects found in 0.5.0 and 0.5.1, and the two ui-fx issues that block the company page launch |
+| [0.5.2](https://github.com/grzott/flare-engine/milestone/17) | Defects found in 0.5.0 and 0.5.1, the fixes from the audit of every package, sound file loading in `audio`, and the two ui-fx issues that block the company page launch |
 | [0.5.3](https://github.com/grzott/flare-engine/milestone/18) | Effects that play as a page scrolls, after the first part of the [web effects design](ui-fx-web-2026-12.md) |
 | [TypeScript 7](https://github.com/grzott/flare-engine/milestone/14) | The typecheck gates and tooling on the Go-native TypeScript 7 compiler; shipped JS and `.d.ts` stay byte-identical |
 | [0.5.4](https://github.com/grzott/flare-engine/milestone/19) | Sand presets, the endless strip and optional light-page colours |

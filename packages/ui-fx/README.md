@@ -361,7 +361,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 | Directive | Source | Why | Without it |
 |---|---|---|---|
 | `script-src` | `'wasm-unsafe-eval'` | The browser compiles CanvasKit's WebAssembly. | CanvasKit does not start, and every snapshot preset plays its live fallback. |
-| `style-src` | `'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='` | The hash of an empty `<style>` element. `modern-screenshot` makes one while it looks for web fonts. The hash allows no style that has content. | `modern-screenshot` throws on every element that holds text, and the preset plays its live fallback. |
+| `style-src` | `'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='` | The hash of an empty `style` element. `modern-screenshot` makes one while it looks for web fonts. The hash allows no style that has content. | `modern-screenshot` throws on every element that holds text, and the preset plays its live fallback. |
 | `img-src` | `data:` | `modern-screenshot` draws the element from an SVG in a `data:` URL. | The capture is blank, and the preset plays its live fallback. |
 | `connect-src` | `blob:` | The host downloads `canvaskit.wasm` once and hands it to CanvasKit's loader as a `blob:` URL, the only form the loader of `canvaskit-wasm` 0.41 and later takes. | CanvasKit starts all the same, from a second request for `wasmUrl`, and the browser reports one violation. |
 

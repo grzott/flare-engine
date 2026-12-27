@@ -1,5 +1,57 @@
 # @flare-engine/shapes
 
+## 0.5.2
+
+### Patch Changes
+
+- 260daea: An `arc` with `sector: true` is now the wedge its docs describe, closed through the centre. Before, the path was closed straight from the end of the arc to its start, so the fill was the segment cut off by that chord, the same fill as without `sector`, and a stroke drew the chord and not the two radii. On CanvasKit a filled 45° sector of radius 20 covered 15 square units and now covers 156; a 90° one went from 111 to 314. Only half a turn, where the chord passes through the centre, looked right.
+
+  **A filled or stroked sector therefore draws differently from 0.5.1**, unless its sweep is half a turn, or a full turn or more. For the old fill, leave `sector` out: a filled `arc` without it is still cut off by its chord.
+
+  A sweep of a full turn or more gets no line to the centre and draws what it drew in 0.5.1, pixel for pixel. That is the whole disc only when `startAngle` is a multiple of a quarter turn. From any other start Skia takes the whole turns off the sweep, and an exact full turn can draw nothing, with or without `sector`: on CanvasKit a full turn from a random start drew nothing about two times in five. That fault is older than this release and is not fixed in it. The docs of `ArcSpec` now say to keep the sweep under a full turn and to use a `circle` for a whole disc.
+
+  The docs of `ArcSpec` had the angles wrong and are corrected; how angles are read has not changed. Angles increase clockwise on screen, where y points down, not counter-clockwise. The sweep is `endAngle - startAngle` and does not wrap, so the "1/4-moon" example, which ended at `0`, was three quarters of a disc swept backwards. It now ends at `Math.PI * 2`.
+
+  This was measured on CanvasKit, through `createWebShapeSkia`. Native react-native-skia builds the path with the same calls and was not run on a device.
+
+- 260daea: `bakeShapeAtlas` now sizes each cell to hold two things that reached past it before. The bake does not clip, so the part outside was missing from the baked shape and was painted into the gap beside the cell and, past the gap, into the next cell.
+
+  - **The glow ring of a kind that is not round.** The ring is a circle of radius `singleShapeRadius(spec) + 2.5 + width` about the spec's centre, and the cell followed the body's own width and height. This affected a `glow` on an unrotated `rect`, `gradient-rect`, `triangle`, `ngon`, `star`, `polyline` or `trapezoid`, on a `ship` and on a ship's parts. Baked on CanvasKit at scale 1, a `triangle` of size 28 with a 3 wide glow kept less than a third of its ring, and a 100 by 10 `rect` with a 4 wide glow kept none of it; both left ring pixels inside the neighbouring cell. Both now bake the whole ring and nothing outside their cell. A `circle`, `ring`, `arc`, `annulus` or `path` was not affected, and nor was a single shape that has a `rot`.
+  - **The mitered corner of a thick stroke.** A stroked corner ends in a miter, and its tip passes the vertex by more than the half stroke width the cell allowed for: by 1.27 stroke widths at the apex of a `triangle`, and by up to 2 at a `star` point or a sharp bend of a `polyline` or `path`. A `triangle` of size 20 with `strokeWidth: 10` and a 20/8 `star` with `strokeWidth: 6` both put stroke pixels in the cell above them. A stroke 1 wide was never cut.
+
+  **The cells of these specs are larger now**, so `ShapeAtlasCell.width`, `height`, `frame` and the anchors change for them, and an atlas of them takes more room. The spec's origin still maps to the same point, so `drawBakedShape` calls need no change.
+
+  - **A glow on the kinds in the first point.** The glowing 100 by 10 `rect` goes from a 117 by 27 cell to 137 by 137 at scale 1.
+  - **A stroke on a `star` or a `path`, sharp corner or not.** The bake cannot see their corners, so every `star` and `path` with a stroke wider than 1 gets room for the longest miter Skia draws: up to 1.5 stroke widths more on each side. A round `path` with `boundsR: 10` and `strokeWidth: 4`, which has no corner and never overflowed, goes from a 28 by 28 cell to 40 by 40. A `polyline` of three or more points with a stroke wider than 2 gains up to half a stroke width a side, and a `trapezoid` whose top or bottom is under 1 unit long, which is close to a triangle, is sized like a `star`.
+  - **A stroke on a kind whose corner angle is known**, by what that corner needs to stay 2 units inside the cell, as every other painted edge is. A `triangle` grows from a `strokeWidth` of about 1.6, by 7.7 units a side at 10. A 3-sided `ngon` grows by 3 units a side at `strokeWidth: 6`, a hexagon by under half a unit. A `trapezoid` follows the slant of its sides: an unrotated rectangular one does not grow, and one 20 wide at the top, 30 at the bottom and 20 high grows by 0.8 units a side at `strokeWidth: 6`.
+  - **Two rarer strokes.** A stroked `arc` with `sector: true` allows for the corners of its wedge from a `strokeWidth` of about 4: half a unit a side at radius 20 and `strokeWidth: 10`, and much more only when the stroke is about as wide as the radius. A `rect` or a ship's engine that is turned by a `rot` allows for the corner of a stroke wider than a fifth of its longer side: 0.4 units a side for a 20 by 20 `rect` at `strokeWidth: 6`. On CanvasKit that `rect` at an eighth of a turn with `strokeWidth: 30` put 59 stroke pixels outside its cell, and now puts none.
+
+  Every other cell is the size it was. A stroke changes no cell when it is 1 wide, and at any width on a `circle`, `ring`, unrotated `rect`, `arc` without `sector`, or `polyline` of two points.
+
+  `shapeBoundsBox`, `shapeBoundsBoxInto` and `shapeBoundsRadius` return what they returned before, so hitboxes do not grow. Their docs now say what they leave out: the box follows the body and not the glow ring, and neither the box nor the radius allows for a miter.
+
+- 260daea: `drawShape` no longer creates an object of its own on every draw of a `ship`. It built a `rect` spec for the ship's engine on each call, one short-lived object per ship drawn, against the note that the dispatcher allocates nothing itself. The engine is now drawn from its own fields, with the same offset, rotation, paint and glow as before. What Skia allocates is unchanged, and the note now names it: the path objects, and what `XYWHRect` returns for a rect or for an arc's oval.
+
+  <!-- symbols-ok: XYWHRect -->
+
+- 5b58d0d: The Skia factory calls now also work with the names and the failure mode of `@shopify/react-native-skia` 3, which renames some factories and throws where version 2 returns `null`. The peer range has not moved, and this is not yet support for version 3: the exported module types still declare the version 2 names, and the two places that call the synchronous `makeNonTextureImage` do not use its asynchronous replacement.
+
+  - A module that has no `Surface.Make` is asked for `Surface.MakeRaster` by `createProceduralAtlas`, `bakeShapeAtlas`, `renderShapesToImage` and the downscale step of `captureView` in `@flare-engine/ui-fx/fx`. One that has no `Image.MakeImageFromEncoded` is asked for `Image.MakeFromEncoded` by `decodeImage`. A module that has the version 2 name is called through it, as before.
+  - A factory that throws gets the outcome its `null` already had. `createProceduralAtlas` and `bakeShapeAtlas` throw the error they threw for `null`, with the same message. `renderShapesToImage` returns `null`. `captureView` resolves `null`. `createSceneSurfaceCache` and `createSceneCapture` return `null` for that frame and ask again on the next, and so does the native capture of `GameView`. `createPostFxRuntime` warns once for that effect and skips its pass. The frame renderer draws a water, fog or fire sprite without its shader and skips a zone background.
+
+  Two things change on version 2, both on native, where `Path.MakeFromSVGString` and `RuntimeEffect.Make` throw already while the web returns `null`:
+
+  - A `PathSpec` whose `d` is malformed is skipped, as it is on the web. Before, it threw out of `drawShape`, so one such path failed the whole `bakeShapeAtlas`. Its cell is still in the atlas, and stays transparent.
+  - A built-in shader that does not compile is skipped by `createPostFxRuntime` and by the frame renderer, as it is on the web. Before, the error left `compile` or the draw call (#835).
+
+  <!-- symbols-ok: Surface.Make, Surface.MakeRaster, Image.MakeImageFromEncoded, Image.MakeFromEncoded, Path.MakeFromSVGString, RuntimeEffect.Make -->
+
+- Updated dependencies [260daea]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/assets@0.5.2
+  - @flare-engine/math@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

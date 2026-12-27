@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/animation",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Sprite animation, tweens, springs, step sequences",
   "keywords": [
     "flare-engine",
@@ -47,8 +47,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flare-engine/assets": "^0.5.1",
-    "@flare-engine/math": "^0.5.1"
+    "@flare-engine/assets": "^0.5.2",
+    "@flare-engine/math": "^0.5.2"
   },
   "engines": {
     "node": ">=20"

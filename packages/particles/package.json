@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/particles",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Particle emitter, pool, immediate-mode Skia rendering",
   "keywords": [
     "flare-engine",
@@ -46,11 +46,11 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@flare-engine/testing": "^0.5.1"
+    "@flare-engine/testing": "^0.5.2"
   },
   "dependencies": {
-    "@flare-engine/core": "^0.5.1",
-    "@flare-engine/math": "^0.5.1"
+    "@flare-engine/core": "^0.5.2",
+    "@flare-engine/math": "^0.5.2"
   },
   "engines": {
     "node": ">=20"

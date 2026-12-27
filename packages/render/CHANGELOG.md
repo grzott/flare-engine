@@ -1,5 +1,42 @@
 # @flare-engine/render
 
+## 0.5.2
+
+### Patch Changes
+
+- 260daea: Four fixes to what the frame renderer and the camera give back. The first two change what a `fog()` or `fire()` sprite looks like.
+
+  - **`fog()` and `fire()` now blend with what is drawn under them.** Their shaders returned straight colour with a coverage alpha, where a Skia runtime shader has to return premultiplied colour, so the whole colour was added to the background and only the background was scaled by the coverage. White fog at density 0.3 over mid grey came out solid white, and a fire sprite over anything opaque was a filled rectangle. Both shaders now multiply their colour by the coverage. On CanvasKit's CPU backend that white fog over grey 128 now reads 132 to 155, green fog at density 0.3 over black reads 8 to 54 in green, and a fire sprite leaves the background untouched where the flame is absent. With `blend: 'additive'` the colour that is added is scaled by the coverage too. `FOG_SKSL` and `FIRE_SKSL` have new text.
+  - **`fire()` burns upward, as its documentation says.** The flame was densest along the top edge of the sprite, faded to nothing at the bottom, and its pattern travelled down the screen. It now stands on the bottom edge in `color`, thins out toward `tipColor` at the top, and its pattern travels up. A fire sprite that was turned over with `flipY` to compensate is now upside down: remove the `flipY`.
+  - **`Camera2D.getBounds()` and `getBoundsInto()` take `rotation` into account.** They returned the unrotated viewport rect, which leaves out the corners of the screen once the camera is turned, and `TilemapRenderer` culls with that rect. Under a non-zero `rotation` the rect is now the axis-aligned box around the turned viewport: for an 800 by 600 viewport at a quarter of pi it is 989.95 wide and high, where it was 800 by 600. Its `width` and `height` are therefore no longer the viewport over the zoom while the camera is rotated. With `rotation` at 0 the result is unchanged.
+  - **An additive outlined sprite has an additive halo even when it is the first outline a renderer draws.** A sprite with `outline()` and `blend: 'additive'` drew its eight silhouette passes with normal blending when it was the first run that renderer drew an outline for, because the blend was set before the outline paint existed. Any outlined run after that, additive or not, was already right, so a renderer that had drawn a normal outlined sprite first never showed it. A stretched or flipped sprite draws no outline and did not count as that first run.
+
+  The TSDoc of `SpriteData.flipX` no longer says a flipped sprite cannot be rotated. It can: the sprite is mirrored about its centre and then turned about its anchor, and the TSDoc of `SpriteDrawCommand.flipX` now gives the two steps in that order. The TSDoc of `CustomShaderEffect` now says a `custom()` shader has to return premultiplied colour, and those of `FireEffect`, `RoofsCityEffect`, `RiverWaveEffect` and `MountainHillsEffect` say which way up the pattern is.
+
+  Widens: render: const FIRE_SKSL
+  Widens: render: const FOG_SKSL
+
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+- 5b58d0d: The Skia factory calls now also work with the names and the failure mode of `@shopify/react-native-skia` 3, which renames some factories and throws where version 2 returns `null`. The peer range has not moved, and this is not yet support for version 3: the exported module types still declare the version 2 names, and the two places that call the synchronous `makeNonTextureImage` do not use its asynchronous replacement.
+
+  - A module that has no `Surface.Make` is asked for `Surface.MakeRaster` by `createProceduralAtlas`, `bakeShapeAtlas`, `renderShapesToImage` and the downscale step of `captureView` in `@flare-engine/ui-fx/fx`. One that has no `Image.MakeImageFromEncoded` is asked for `Image.MakeFromEncoded` by `decodeImage`. A module that has the version 2 name is called through it, as before.
+  - A factory that throws gets the outcome its `null` already had. `createProceduralAtlas` and `bakeShapeAtlas` throw the error they threw for `null`, with the same message. `renderShapesToImage` returns `null`. `captureView` resolves `null`. `createSceneSurfaceCache` and `createSceneCapture` return `null` for that frame and ask again on the next, and so does the native capture of `GameView`. `createPostFxRuntime` warns once for that effect and skips its pass. The frame renderer draws a water, fog or fire sprite without its shader and skips a zone background.
+
+  Two things change on version 2, both on native, where `Path.MakeFromSVGString` and `RuntimeEffect.Make` throw already while the web returns `null`:
+
+  - A `PathSpec` whose `d` is malformed is skipped, as it is on the web. Before, it threw out of `drawShape`, so one such path failed the whole `bakeShapeAtlas`. Its cell is still in the atlas, and stays transparent.
+  - A built-in shader that does not compile is skipped by `createPostFxRuntime` and by the frame renderer, as it is on the web. Before, the error left `compile` or the draw call (#835).
+
+  <!-- symbols-ok: Surface.Make, Surface.MakeRaster, Image.MakeImageFromEncoded, Image.MakeFromEncoded, Path.MakeFromSVGString, RuntimeEffect.Make -->
+
+- Updated dependencies [260daea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/assets@0.5.2
+  - @flare-engine/ecs@0.5.2
+  - @flare-engine/math@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

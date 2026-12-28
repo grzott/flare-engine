@@ -68,7 +68,12 @@
  * when the list is not found by its role and its accessible name, when its container has a `style`
  * attribute or is not a grid, or when its rows are not in two rows of three columns.
  *
- * Exit code: 0 when every page of every requested engine passed, these five among them, 1 when
+ * A seventh, `?case=toast`, is a `FlareToaster` and four buttons that each show a toast (see
+ * `runToastPage`). It fails when the polite and the assertive live region are not both in the
+ * document before any toast, when a toast's text is in the wrong region or in both, when a toast
+ * with focus inside is dismissed, or when that toast stays once focus has left it.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these six among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
@@ -86,7 +91,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
-/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack' | 'grid', checks: ModalCheck[] }} ServedPageResult */
+/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack' | 'grid' | 'toast', checks: ModalCheck[] }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -904,6 +909,158 @@ async function runGridPage(browser, engine, url) {
   return result;
 }
 
+// What the toasts of `dom/main.tsx` say. The last one holds a button, whose text follows its own.
+const TOAST_SAVED = 'Saved';
+const TOAST_FAILED = 'Not saved';
+const TOAST_KEPT = 'Deleted Undo';
+// Past the exit of a toast, 0.25 s, and the moment between showing the two toasts that leave: a
+// toast still there after this, when the one shown before it has left, was not dismissed.
+const TOAST_SETTLE_MS = 800;
+
+/**
+ * The toast page of the `dom` fixture: both live regions have to be in the document before any
+ * toast is shown, an assertive toast has to be written into the assertive one and any other into
+ * the polite one, and a toast has to stay while focus is on the button inside it, past the moment
+ * a toast of the same duration shown just before it has left, and leave once focus is elsewhere.
+ *
+ * The mouse only ever clicks the buttons at the top of the page, far from the toasts at the bottom:
+ * no pointer is over a toast to keep it.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runToastPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, page: 'toast', checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
+
+    const response = await page.goto(`${url}?case=toast`);
+    /** The live regions in document order, and whether a toast is showing. */
+    const read = () =>
+      page.evaluate(() => ({
+        regions: [...document.querySelectorAll('[data-flare-toast-region]')].map((region) => ({
+          urgency: region.getAttribute('data-flare-toast-region'),
+          role: region.getAttribute('role'),
+          live: region.getAttribute('aria-live'),
+          messages: [...region.children].map((message) => message.textContent ?? ''),
+        })),
+        stack: document.querySelector('[data-flare-toaster]') !== null,
+      }));
+    /** @param {Awaited<ReturnType<typeof read>>} seen @param {string} urgency */
+    const messagesOf = (seen, urgency) =>
+      seen.regions.find((region) => region.urgency === urgency)?.messages ?? null;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    await page.locator('[data-flare-toast-region="assertive"]').waitFor({ state: 'attached' });
+    const before = await read();
+    check(
+      'a polite and an assertive live region are in the document before any toast, both empty',
+      !before.stack &&
+        same(before.regions, [
+          { urgency: 'polite', role: 'status', live: 'polite', messages: [] },
+          { urgency: 'assertive', role: 'alert', live: 'assertive', messages: [] },
+        ]),
+      JSON.stringify(before),
+    );
+    const byRole = {
+      status: await page.getByRole('status').count(),
+      alert: await page.getByRole('alert').count(),
+    };
+    check(
+      'each region is found by its role, and nothing else in the page has it',
+      byRole.status === 1 && byRole.alert === 1,
+      JSON.stringify(byRole),
+    );
+
+    await page.getByTestId('show-failed').click();
+    await page.locator('[data-flare-toast-region="assertive"] > *').waitFor({ state: 'attached' });
+    const failed = await read();
+    check(
+      'an assertive toast is written into the assertive region, and not into the polite one',
+      same(messagesOf(failed, 'assertive'), [TOAST_FAILED]) &&
+        same(messagesOf(failed, 'polite'), []),
+      JSON.stringify(failed.regions),
+    );
+
+    await page.getByTestId('show-saved').click();
+    await page.locator('[data-flare-toast-region="polite"] > *').waitFor({ state: 'attached' });
+    const saved = await read();
+    check(
+      'a toast that is not assertive is written into the polite region, and not into the other',
+      same(messagesOf(saved, 'polite'), [TOAST_SAVED]) &&
+        same(messagesOf(saved, 'assertive'), [TOAST_FAILED]),
+      JSON.stringify(saved.regions),
+    );
+
+    // The toast that leaves first, so that it is the clock for the one focus is moved into. The
+    // button of that one is focused directly: a click anywhere else would take focus out again.
+    await page.getByTestId('show-timed').click();
+    await page.getByTestId('show-kept').click();
+    await page.getByTestId('toast-undo').focus();
+    await page.getByTestId('toast-timed').waitFor({ state: 'detached' });
+    await page.waitForTimeout(TOAST_SETTLE_MS);
+    const kept = await page.evaluate(() => {
+      const toast = document.querySelector('[data-testid="toast-kept"]');
+      return {
+        attached: toast !== null,
+        exiting: toast?.closest('[aria-hidden="true"]') != null,
+        focused: document.activeElement?.getAttribute('data-testid') ?? null,
+      };
+    });
+    const regions = await read();
+    check(
+      'a toast with focus inside stays after one shown before it, for as long, has left',
+      kept.attached && !kept.exiting && kept.focused === 'toast-undo',
+      JSON.stringify(kept),
+    );
+    check(
+      'its text is still in the polite region, and that of the toast that left is not',
+      same(messagesOf(regions, 'polite'), [TOAST_SAVED, TOAST_KEPT]),
+      JSON.stringify(regions.regions),
+    );
+
+    await page.getByTestId('show-kept').focus();
+    const left = await page
+      .getByTestId('toast-kept')
+      .waitFor({ state: 'detached' })
+      .then(
+        () => '',
+        (error) => String(error).split('\n')[0],
+      );
+    check('the toast leaves once focus has left it', left === '', left);
+
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
 /**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
@@ -1047,6 +1204,9 @@ async function main() {
             const grid = await runGridPage(browser, engine, url);
             servedResults.push(grid);
             console.log(servedLine(grid));
+            const toast = await runToastPage(browser, engine, url);
+            servedResults.push(toast);
+            console.log(servedLine(toast));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);

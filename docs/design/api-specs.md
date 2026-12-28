@@ -659,19 +659,21 @@ On Android the backdrop and the content are rendered, and so the enter starts, o
 | `visibleToasts` | `3` | How many toasts show at once. The rest wait in the store. |
 | `gap` | `14` | Pixels between neighbouring toasts. |
 | `offset` | `16` | Pixels between the stack and the edges it keeps to, inside the safe area (on native, when `react-native-safe-area-context` is installed and its provider is mounted above the toaster). |
-| `duration` | `4` | Seconds a toast shows before it is dismissed, unless it has its own. The countdown pauses while a finger is down on the toast (DOM: while the pointer is over it). |
+| `duration` | `4` | Seconds a toast shows before it is dismissed, unless it has its own. The countdown pauses while a finger is down on the toast (DOM: while the pointer is over it or focus is inside it). |
 | `enter` | `slide({ from: 'bottom' })` | Played by a toast that has no `enter` of its own. |
 | `exit` | `fade()` | Played by a toast that has no `exit` of its own. |
 | `store` | the store behind `toast()` | The toasts to render. Two toasters given the same store both render its toasts, each with timers of its own. |
 
 A toast is a `FlareView` (DOM: `FlareDiv`) around its message, with no styling of its own; on native a string or number message is put in a `Text`.
 
+How a toast is announced: on native the toast's view has `accessibilityLiveRegion`, `'assertive'` for an `assertive` toast and `'polite'` otherwise. On `./dom` the toast has no role. The toaster keeps two live regions in the document from its first render in the browser, whether or not it has a toast, in the same place as the stack (`document.body`, or the modal's dialog): `[data-flare-toast-region="polite"]` (`role="status"`) and `[data-flare-toast-region="assertive"]` (`role="alert"`), both clipped out of sight. The text of a toast's message, the pieces joined by spaces, is written into the assertive one for an `assertive` toast and the polite one otherwise, when the toast shows and on each update of it, and is taken out when the toast is dismissed. A message without text, an image alone for one, writes nothing. The stack, `[data-flare-toaster]`, is in the document only while there is a toast.
+
 | Toast API | Description |
 | --- | --- |
 | `ToastStore` | `show(message: ReactNode, o?: ToastOptions): string` adds a toast, or updates the one that already has `o.id`, and returns its id. `dismiss(id?: string): void` removes one toast, or all without an id. `subscribe(cb: () => void): () => void`. `snapshot(): readonly ToastRecord[]` returns the same array until the next change. The store holds no timers and plays nothing. |
-| `ToastOptions` | `id?: string`, `duration?: number` (seconds; an infinite duration never dismisses), `enter?: PresetRef`, `exit?: PresetRef`, `queue?: ToastQueueMode`. |
+| `ToastOptions` | `id?: string`, `duration?: number` (seconds; an infinite duration never dismisses), `enter?: PresetRef`, `exit?: PresetRef`, `queue?: ToastQueueMode`, `assertive?: boolean` (announced at once, interrupting what is being read: for an error; left out or `false`, the toast is announced politely). |
 | `ToastQueueMode` | `'standby'` (default: at the end of the queue), `'next'` (right behind the current toast), `'immediate'` (in place of the current toast, which is dismissed), `'reset'` (in place of everything). |
-| `ToastRecord` | `{ id: string; message: ReactNode; duration: number \| undefined; enter: PresetRef \| undefined; exit: PresetRef \| undefined }`. Never mutated: an update replaces it. |
+| `ToastRecord` | `{ id: string; message: ReactNode; duration: number \| undefined; enter: PresetRef \| undefined; exit: PresetRef \| undefined; assertive?: boolean \| undefined }`. Never mutated: an update replaces it. |
 
 `FlareTooltipProps`:
 

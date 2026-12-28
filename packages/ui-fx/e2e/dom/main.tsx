@@ -86,6 +86,16 @@ const TEXT = {
   modalName: 'Delete the file?',
   confirm: 'Delete',
   remove: 'Remove the button',
+  // What `run.mjs` reads in the live regions.
+  saved: 'Saved',
+  failed: 'Not saved',
+  timed: 'Sent',
+  kept: 'Deleted',
+  undo: 'Undo',
+  showSaved: 'Show a toast',
+  showFailed: 'Show an assertive toast',
+  showTimed: 'Show a toast that leaves',
+  showKept: 'Show a toast with a button',
 } as const;
 
 const ROWS: readonly string[] = ['row'];
@@ -477,11 +487,76 @@ function GridCase(): ReactNode {
   );
 }
 
+// Long enough for `run.mjs` to move focus into a toast before it leaves, and no longer.
+const TOAST_SECONDS = 2;
+
+/**
+ * The page of `?case=toast`: a `FlareToaster` with no toast, and four buttons that each show one.
+ * Two stay, one of them assertive. Two leave after `TOAST_SECONDS`, one of them with a button
+ * inside. `run.mjs` reads the live regions before and after, and moves focus to that button.
+ */
+function ToastCase(): ReactNode {
+  const [store] = useState(createToastStore);
+  const forever = Number.POSITIVE_INFINITY;
+  return (
+    <FlareProvider>
+      <button
+        type="button"
+        data-testid="show-saved"
+        onClick={() => store.show(TEXT.saved, { id: 'saved', duration: forever })}
+      >
+        {TEXT.showSaved}
+      </button>
+      <button
+        type="button"
+        data-testid="show-failed"
+        onClick={() =>
+          store.show(TEXT.failed, { id: 'failed', duration: forever, assertive: true })
+        }
+      >
+        {TEXT.showFailed}
+      </button>
+      <button
+        type="button"
+        data-testid="show-timed"
+        onClick={() =>
+          store.show(<span data-testid="toast-timed">{TEXT.timed}</span>, {
+            id: 'timed',
+            duration: TOAST_SECONDS,
+          })
+        }
+      >
+        {TEXT.showTimed}
+      </button>
+      <button
+        type="button"
+        data-testid="show-kept"
+        onClick={() =>
+          store.show(
+            <span data-testid="toast-kept">
+              {TEXT.kept}
+              <button type="button" data-testid="toast-undo">
+                {TEXT.undo}
+              </button>
+            </span>,
+            { id: 'kept', duration: TOAST_SECONDS },
+          )
+        }
+      >
+        {TEXT.showKept}
+      </button>
+      {/* All four at once: a toast that waits behind three others has no countdown yet. */}
+      <FlareToaster store={store} visibleToasts={4} />
+    </FlareProvider>
+  );
+}
+
 const CASES: Record<string, () => ReactNode> = {
   grid: GridCase,
   modal: ModalCase,
   rest: RestCase,
   stack: StackCase,
+  toast: ToastCase,
 };
 
 const pageCase = new URLSearchParams(location.search).get('case');

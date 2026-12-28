@@ -54,6 +54,21 @@ const pointer = (el: Element, type: 'pointerover' | 'pointerout'): void => {
   });
 };
 
+/** Focus comes to `el`, or leaves it for `to`: for nothing in the page when `to` is `null`. */
+const focus = (el: Element, type: 'focusin' | 'focusout', to: Element | null = null): void => {
+  act(() => {
+    el.dispatchEvent(new FocusEvent(type, { bubbles: true, relatedTarget: to }));
+  });
+};
+
+/** The live region of this urgency, of the first toaster under `root`. */
+const region = (urgency: 'polite' | 'assertive', root: ParentNode = document.body): HTMLElement =>
+  root.querySelector<HTMLElement>(`[data-flare-toast-region="${urgency}"]`)!;
+
+/** What the live region of this urgency holds: the text of each of its messages, in order. */
+const announced = (urgency: 'polite' | 'assertive'): string[] =>
+  [...region(urgency).children].map((node) => node.textContent);
+
 beforeEach(() => {
   jest.useFakeTimers();
   waapi.reset();
@@ -81,7 +96,115 @@ test('the toasts are portalled into document.body, in a fixed container at the b
   expect(container.style.gap).toBe('14px');
   expect(container.style.pointerEvents).toBe('none');
   expect(toastOf('a').style.pointerEvents).toBe('auto');
-  expect(toastOf('a').getAttribute('role')).toBe('status');
+  // The live regions carry the roles: a toast with one of its own would be read twice.
+  expect(toastOf('a').getAttribute('role')).toBeNull();
+});
+
+test('both live regions are in the document before any toast, and stay when the last has left', async () => {
+  const r = mountToaster({ duration: Number.POSITIVE_INFINITY });
+  const polite = region('polite');
+  const assertive = region('assertive');
+  expectSameNode(polite.parentElement, document.body);
+  expectSameNode(assertive.parentElement, document.body);
+  expect(r.container.querySelector('[data-flare-toast-region]')).toBeNull();
+  expect(polite.getAttribute('role')).toBe('status');
+  expect(polite.getAttribute('aria-live')).toBe('polite');
+  expect(assertive.getAttribute('role')).toBe('alert');
+  expect(assertive.getAttribute('aria-live')).toBe('assertive');
+  expect(polite.childNodes).toHaveLength(0);
+  expect(assertive.childNodes).toHaveLength(0);
+  // Read, not seen: clipped to a pixel, and out of the way of the pointer.
+  expect(polite.style.position).toBe('fixed');
+  expect(polite.style.width).toBe('1px');
+  expect(polite.style.overflow).toBe('hidden');
+  expect(polite.style.pointerEvents).toBe('none');
+
+  show('a');
+  expectSameNode(region('polite'), polite);
+  act(() => store.dismiss());
+  await finishAnimations(waapi.liveOn(toastOf('a')));
+  expect(toasts()).toEqual([]);
+  expectSameNode(region('polite'), polite);
+  expectSameNode(region('assertive'), assertive);
+});
+
+test('an assertive toast goes to the assertive region, and any other to the polite one', () => {
+  mountToaster({ duration: Number.POSITIVE_INFINITY });
+  show('saved');
+  show('failed', { assertive: true });
+  show('sent', { assertive: false });
+  expect(announced('polite')).toEqual(['saved', 'sent']);
+  expect(announced('assertive')).toEqual(['failed']);
+  // The toasts themselves stay in the stack, in the order of the store.
+  expect(toasts(document.body.querySelector('[data-flare-toaster]')!)).toEqual([
+    'saved',
+    'failed',
+    'sent',
+  ]);
+  expect(toasts(region('polite'))).toEqual([]);
+});
+
+test('a region holds the text of a message, and loses it when the toast is dismissed', () => {
+  mountToaster({ duration: 2 });
+  // Not written in the JSX: the repo's lint takes text there for React Native text.
+  const title = 'Not saved.';
+  const action = 'Retry';
+  act(() => {
+    store.show(
+      <p>
+        <strong>{title}</strong>
+        <button type="button">{action}</button>
+      </p>,
+      { id: 'a', assertive: true },
+    );
+  });
+  // With a space between the two: read as one run of text they would be one word.
+  expect(announced('assertive')).toEqual(['Not saved. Retry']);
+  expect(region('assertive').querySelector('button')).toBeNull();
+
+  advance(2000);
+  expect(ids()).toEqual([]);
+  expect(announced('assertive')).toEqual([]);
+});
+
+test('an update of a toast is written again, into the region it now asks for', () => {
+  mountToaster({ duration: Number.POSITIVE_INFINITY });
+  act(() => {
+    store.show('Saving', { id: 'a' });
+  });
+  const first = region('polite').firstElementChild;
+  expect(announced('polite')).toEqual(['Saving']);
+
+  act(() => {
+    store.show('Saving', { id: 'a' });
+  });
+  expect(announced('polite')).toEqual(['Saving']);
+  // A new node: a region reads what is added to it, and the same text set again is no addition.
+  expect(region('polite').firstElementChild === first).toBe(false);
+
+  act(() => {
+    store.show('Not saved', { id: 'a', assertive: true });
+  });
+  expect(announced('polite')).toEqual([]);
+  expect(announced('assertive')).toEqual(['Not saved']);
+});
+
+test('a toast waiting behind the visible ones is not written until it shows', () => {
+  mountToaster({ visibleToasts: 1, duration: Number.POSITIVE_INFINITY });
+  show('a');
+  show('b');
+  expect(announced('polite')).toEqual(['a']);
+
+  act(() => store.dismiss('a'));
+  expect(announced('polite')).toEqual(['b']);
+});
+
+test('a message without text writes nothing', () => {
+  mountToaster({ duration: Number.POSITIVE_INFINITY });
+  act(() => {
+    store.show(<img alt="" />, { id: 'a' });
+  });
+  expect(region('polite').childNodes).toHaveLength(0);
 });
 
 test('position picks the edge the stack grows from and the side it keeps to', () => {
@@ -290,6 +413,83 @@ test('hovering a toast pauses its timer, and leaving lets the rest of it run', (
   expect(exiting('a')).toBe(true);
 });
 
+test('a toast with focus inside is not dismissed, and blur lets the rest of its count run', () => {
+  mountToaster({ duration: 2 });
+  show('a');
+  advance(1500);
+  focus(toastOf('a').firstElementChild!, 'focusin');
+
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+  expect(exiting('a')).toBe(false);
+
+  focus(toastOf('a').firstElementChild!, 'focusout');
+  advance(499);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+});
+
+test('focus that moves inside a toast keeps its count paused', () => {
+  mountToaster({ duration: 2 });
+  act(() => {
+    store.show(
+      <span data-toast="a">
+        <button type="button" data-action="undo" />
+        <button type="button" data-action="close" />
+      </span>,
+      { id: 'a' },
+    );
+  });
+  const undo = toastOf('a').querySelector('[data-action="undo"]')!;
+  const close = toastOf('a').querySelector('[data-action="close"]')!;
+  focus(undo, 'focusin');
+  focus(undo, 'focusout', close);
+  focus(close, 'focusin');
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+
+  focus(close, 'focusout', document.body);
+  advance(1999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+});
+
+test('the pointer leaving does not start the count again while focus is still inside', () => {
+  mountToaster({ duration: 2 });
+  show('a');
+  pointer(toastOf('a'), 'pointerover');
+  focus(toastOf('a').firstElementChild!, 'focusin');
+  pointer(toastOf('a'), 'pointerout');
+
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+
+  focus(toastOf('a').firstElementChild!, 'focusout');
+  advance(1999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+});
+
+test('blur does not start the count again while the pointer is still over the toast', () => {
+  mountToaster({ duration: 2 });
+  show('a');
+  focus(toastOf('a').firstElementChild!, 'focusin');
+  pointer(toastOf('a'), 'pointerover');
+  focus(toastOf('a').firstElementChild!, 'focusout');
+
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+
+  pointer(toastOf('a'), 'pointerout');
+  advance(1999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+});
+
 test('an update of a toast starts its count again', () => {
   mountToaster({ duration: 4 });
   show('a');
@@ -336,6 +536,11 @@ test('two toasters, the root one and one inside a modal, render independently', 
   expect(toasts(root)).toEqual(['a']);
   expect(toasts(nested)).toEqual(['b']);
   expectSameNode(nested.parentElement, dialog);
+  // A modal dialog makes the page outside it inert: its toaster's regions are in the dialog.
+  expectSameNode(region('polite', dialog).parentElement, dialog);
+  expect(region('polite', dialog).textContent).toBe('b');
+  const outer = document.body.querySelector(':scope > [data-flare-toast-region="polite"]')!;
+  expect(outer.textContent).toBe('a');
 
   act(() => inner.dismiss());
   expect(exiting('b')).toBe(true);

@@ -190,6 +190,7 @@ export interface ToastFunction {
 
 // @public
 export interface ToastOptions {
+    assertive?: boolean;
     duration?: number;
     enter?: PresetRef;
     exit?: PresetRef;
@@ -202,6 +203,7 @@ export type ToastQueueMode = 'reset' | 'standby' | 'next' | 'immediate';
 
 // @public
 export interface ToastRecord {
+    assertive?: boolean | undefined;
     duration: number | undefined;
     enter: PresetRef | undefined;
     exit: PresetRef | undefined;

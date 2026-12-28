@@ -8,7 +8,7 @@ export {
   type FlareHost,
   type FlareHostProps,
 } from './dom/create-flare-component';
-export { FlareList, type FlareListProps } from './dom/flare-list';
+export { FlareList, type FlareListProps, type FlareListRowProps } from './dom/flare-list';
 export { FlareModal, type FlareModalProps } from './dom/modal';
 export { FlareProvider, type FlareProviderProps } from './dom/provider';
 export { FlareToaster } from './dom/toaster';

@@ -4,7 +4,10 @@
 
 ```ts
 
+import { AriaAttributes } from 'react';
+import { CSSProperties } from 'react';
 import { FunctionComponent } from 'react';
+import { HTMLAttributes } from 'react';
 import { JSX } from 'react';
 import { JSXElementConstructor } from 'react';
 import { ReactNode } from 'react';
@@ -64,15 +67,28 @@ export const FlareLi: FlareComponent<"li">;
 export function FlareList<T>(props: FlareListProps<T>): ReactNode;
 
 // @public
-export interface FlareListProps<T> {
+export interface FlareListProps<T> extends AriaAttributes {
+    [data: `data-${string}`]: string | number | boolean | undefined;
     animateInitial?: boolean;
     as?: keyof JSX.IntrinsicElements;
+    className?: string;
     enter?: PresetRef;
     exit?: PresetRef;
     items: readonly T[];
     keyOf: (item: T) => string;
     render: (item: T, key: string) => ReactNode;
+    rowProps?: FlareListRowProps | ((item: T, key: string) => FlareListRowProps);
     stagger?: number;
+    style?: CSSProperties;
+}
+
+// @public
+export interface FlareListRowProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'dangerouslySetInnerHTML'> {
+    [data: `data-${string}`]: string | number | boolean | undefined;
+    enter?: never;
+    exit?: never;
+    key?: never;
+    ref?: never;
 }
 
 // @public

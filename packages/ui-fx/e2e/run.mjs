@@ -63,7 +63,12 @@
  * fails when, with the host's own `z-index`, a screenshot taken while the exit is drawn shows too
  * little of the button's colour where the button stood, or when, with a `zIndex` of 1, it shows any.
  *
- * Exit code: 0 when every page of every requested engine passed, these four among them, 1 when
+ * A sixth, `?case=grid`, is a `FlareList` of six cards given a class and an `aria-label` and no
+ * style (see `runGridPage`). The class is a grid of three columns in `dom/public/grid.css`. It fails
+ * when the list is not found by its role and its accessible name, when its container has a `style`
+ * attribute or is not a grid, or when its rows are not in two rows of three columns.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these five among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
@@ -81,7 +86,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
-/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack', checks: ModalCheck[] }} ServedPageResult */
+/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack' | 'grid', checks: ModalCheck[] }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -777,6 +782,128 @@ async function runStackPage(browser, engine, url) {
   return result;
 }
 
+// The `aria-label` the list of `dom/main.tsx` is given, and the columns of `dom/public/grid.css`.
+const GRID_NAME = 'Projects';
+const GRID_COLUMNS = 3;
+const GRID_CARDS = 6;
+
+/**
+ * The grid page of the `dom` fixture: a `FlareList` whose container is given a class and an
+ * `aria-label`, and no style. The list has to be found by its role and that name, and the class
+ * alone has to lay its rows out as the grid of `dom/public/grid.css`.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runGridPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, page: 'grid', checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
+
+    const response = await page.goto(`${url}?case=grid`);
+    // By the test id, not the name: only the first check is about the name.
+    await page.getByTestId('grid').waitFor({ state: 'attached' });
+    const named = await page
+      .getByRole('list', { name: GRID_NAME, exact: true })
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(
+        () => '',
+        (error) => String(error).split('\n')[0],
+      );
+    check('the list is found by its role and name', named === '', named);
+
+    const seen = await page.evaluate(() => {
+      const list = document.querySelector('[data-testid="grid"]');
+      if (list === null) throw new Error('the grid page is not mounted');
+      const style = getComputedStyle(list);
+      return {
+        tag: list.tagName.toLowerCase(),
+        className: list.className,
+        inline: list.getAttribute('style'),
+        label: list.getAttribute('aria-label'),
+        display: style.display,
+        columns: style.gridTemplateColumns.split(' ').length,
+        rows: [...list.children].map((row) => {
+          const box = row.getBoundingClientRect();
+          return {
+            tag: row.tagName.toLowerCase(),
+            testId: row.getAttribute('data-testid'),
+            card: row.getAttribute('data-card'),
+            left: Math.round(box.left),
+            top: Math.round(box.top),
+          };
+        }),
+      };
+    });
+    check(
+      'the container is a <ul> with the class and the aria-label, and no style attribute',
+      seen.tag === 'ul' &&
+        seen.className === 'card-grid' &&
+        seen.label === GRID_NAME &&
+        seen.inline === null,
+      `it is a <${seen.tag}> with class "${seen.className}", aria-label "${seen.label}" and style "${seen.inline}"`,
+    );
+    check(
+      `the class makes the container a grid of ${GRID_COLUMNS} columns`,
+      seen.display === 'grid' && seen.columns === GRID_COLUMNS,
+      `its display is "${seen.display}", with ${seen.columns} column(s)`,
+    );
+    check(
+      `the rows are ${GRID_CARDS} <li>, each with what rowProps gave it`,
+      seen.rows.length === GRID_CARDS &&
+        seen.rows.every(
+          (row) => row.tag === 'li' && row.testId === 'grid-row' && row.card !== null,
+        ) &&
+        new Set(seen.rows.map((row) => row.card)).size === GRID_CARDS,
+      JSON.stringify(seen.rows),
+    );
+    // Row by row: a card is below the one a row before it, and right of the one a column before.
+    const placed = seen.rows.every((row, i) => {
+      const above = seen.rows[i - GRID_COLUMNS];
+      const beside = i % GRID_COLUMNS === 0 ? undefined : seen.rows[i - 1];
+      return (
+        (above === undefined || (row.left === above.left && row.top > above.top)) &&
+        (beside === undefined || (row.top === beside.top && row.left > beside.left))
+      );
+    });
+    check(
+      `the rows are laid out ${GRID_COLUMNS} to a line`,
+      seen.rows.length === GRID_CARDS && placed,
+      `their top left corners are ${seen.rows.map((row) => `(${row.left}, ${row.top})`).join(' ')}`,
+    );
+
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
 /**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
@@ -917,6 +1044,9 @@ async function main() {
             const stack = await runStackPage(browser, engine, url);
             servedResults.push(stack);
             console.log(servedLine(stack));
+            const grid = await runGridPage(browser, engine, url);
+            servedResults.push(grid);
+            console.log(servedLine(grid));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);

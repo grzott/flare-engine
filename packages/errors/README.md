@@ -40,7 +40,7 @@ instrumentation — so Sentry sends only what the transport is given, and a cons
 front of the transport holds. Process-wide JS errors reach it through `installGlobalErrorCapture`
 (next section). The one exception the transport cannot close: on Android 11+ the native SDK reports
 past ANRs on its own; if consent must cover those, set the `io.sentry.anr.enable` meta-data to
-`false` in your Android manifest ([Sentry Android docs](https://docs.sentry.io/platforms/android/configuration/app-not-respond/)).
+`false` in your Android manifest ([Sentry Android docs](https://docs.sentry.io/platforms/android/responsiveness/fatal-anrs/)).
 
 Opting a dropped integration back in is a deliberate act: the `integrations` hook receives the
 allowlist (`kept`) and the SDK's own default list (`defaults`) and returns what `init` uses. Each

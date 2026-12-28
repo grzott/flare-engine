@@ -362,3 +362,47 @@ describe('GameView — multi-touch routing', () => {
     rig.unmount();
   });
 });
+
+describe('GameView — positions on native', () => {
+  const measure = (cb: (...args: number[]) => void) => cb(0, 0, 400, 600, 10, 100);
+  // A finger on a child at page (331, 580): `locationX/Y` count from the child.
+  const onChild = { identifier: 0, locationX: 4, locationY: 6, pageX: 335, pageY: 586 };
+  const event = { nativeEvent: { ...onChild, changedTouches: [onChild], touches: [onChild] } };
+
+  it('iOS counts from the canvas, not from the child under the finger', () => {
+    rig.env.platformOS = 'ios';
+    rig.env.viewport = { w: 400, h: 600 };
+    rig.mount({}, { host: { measure } });
+    dispatch('onResponderStart', event);
+
+    expect(rig.run.input!.pointerDownCalls).toEqual([{ id: 0, x: 325, y: 486 }]);
+    rig.unmount();
+  });
+
+  it('Android counts from the canvas and follows the finger by its touch events', () => {
+    rig.env.platformOS = 'android';
+    rig.env.viewport = { w: 400, h: 600 };
+    rig.mount({}, { host: { measure } });
+    const moved = { ...onChild, pageX: 345 };
+    dispatch('onResponderStart', event);
+    dispatch('onTouchStart', event);
+    dispatch('onTouchMove', {
+      nativeEvent: { ...moved, changedTouches: [moved], touches: [moved] },
+    });
+    dispatch('onTouchEnd', { nativeEvent: { ...moved, changedTouches: [moved], touches: [] } });
+
+    expect(rig.run.input!.pointerDownCalls).toEqual([{ id: 0, x: 325, y: 486 }]);
+    expect(rig.run.input!.pointerMoveCalls).toEqual([{ id: 0, x: 335, y: 486 }]);
+    expect(rig.run.input!.pointerUpCalls).toEqual([{ id: 0, x: 335, y: 486 }]);
+    rig.unmount();
+  });
+
+  it('web keeps the position react-native-web measured', () => {
+    rig.env.platformOS = 'web';
+    rig.mount({}, { host: { measure, querySelector: () => null } });
+    dispatch('onResponderStart', event);
+
+    expect(rig.run.input!.pointerDownCalls).toEqual([{ id: 0, x: 4, y: 6 }]);
+    rig.unmount();
+  });
+});

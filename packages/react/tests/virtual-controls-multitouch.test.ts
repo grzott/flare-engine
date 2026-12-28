@@ -1,5 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test';
 import type { VirtualButtonState, VirtualJoystickState } from '@flare-engine/input';
+import type { TouchRouter } from '../src/touch-router.js';
+import { androidGesture, type Rect, viewAt } from './support/android-touch.js';
 
 // ---------------------------------------------------------------------------
 // CW7-1: simultaneous VirtualJoystick + VirtualButton contracts.
@@ -52,7 +54,12 @@ function unmount(): void {
   for (const slot of effectStore.splice(0)) slot.cleanup?.();
 }
 
+// What the controls read from TouchRouterContext: `null` is no router, as off Android.
+let router: TouchRouter | null = null;
+
 mock.module('react', () => ({
+  createContext: () => ({ Provider: 'Provider' }),
+  useContext: () => router,
   useRef(init: unknown) {
     const idx = refCallCount++;
     if (!refStore[idx]) refStore[idx] = { current: init };
@@ -376,5 +383,69 @@ describe('VirtualJoystick — unmounted while held', () => {
     unmount();
 
     expect(joystickStates).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Under a GameView on Android: the router sends each control its own finger.
+// ---------------------------------------------------------------------------
+
+describe('VirtualButton and VirtualJoystick — under a TouchRouter', () => {
+  const RECT: Rect = { x: 24, y: 600, width: 100, height: 100 };
+
+  async function routed(render: () => void) {
+    const { createCanvasFrame, createTouchRouter } = await import('../src/touch-router.js');
+    const { InputManager } = await import('@flare-engine/input');
+    const frame = createCanvasFrame({ current: null }, () => 0);
+    router = createTouchRouter(new InputManager(), frame);
+    render();
+    const gesture = androidGesture(router);
+    router = null;
+    findProp<{ current: unknown }>('ref')!.current = viewAt(RECT).current;
+    return gesture;
+  }
+
+  it('a button the canvas finger did not land on is pressed and released by its own finger', async () => {
+    const gesture = await routed(renderButton);
+
+    gesture.press(0, 200, 100, { rect: { x: 0, y: 0, width: 400, height: 800 } });
+    gesture.press(1, 60, 640);
+    gesture.lift(0);
+
+    expect(buttonStates).toEqual([{ isPressed: true, justPressed: true, justReleased: false }]);
+
+    gesture.lift(1);
+
+    expect(buttonStates).toHaveLength(2);
+    expect(buttonStates[1]).toEqual({ isPressed: false, justPressed: false, justReleased: true });
+  });
+
+  it('a stick the first finger did not land on follows its own finger', async () => {
+    const gesture = await routed(renderJoystick);
+    layout(100, 100);
+
+    gesture.press(0, 200, 100, { rect: { x: 0, y: 0, width: 400, height: 800 } });
+    // Centre (50, 50) of the stick is page (74, 650).
+    gesture.press(1, 74, 650);
+    gesture.move(1, 104, 650);
+    gesture.move(0, 210, 100);
+    gesture.lift(1);
+
+    expect(joystickStates.map((s) => [s.active, s.offset.x, s.offset.y])).toEqual([
+      [true, 0, 0],
+      [true, 30, 0],
+      [false, 0, 0],
+    ]);
+  });
+
+  it('leaves the touch and responder events that name another finger unhandled', async () => {
+    await routed(renderButton);
+    expect(findProp('onTouchEnd')).toBeUndefined();
+    expect(findProp('onTouchCancel')).toBeUndefined();
+
+    await routed(renderJoystick);
+    expect(handler<() => boolean>('onStartShouldSetResponder')()).toBe(true);
+    expect(findProp('onResponderMove')).toBeUndefined();
+    expect(findProp('onResponderRelease')).toBeUndefined();
   });
 });

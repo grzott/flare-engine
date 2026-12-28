@@ -46,6 +46,13 @@ import { GameContext, type GameContextValue } from './game-context.js';
 import { type SafeArea, SafeAreaContext } from './safe-area.js';
 import { createSceneCapture, type SceneCapture } from './scene-texture.js';
 import { createSkiaFrameRenderer, type PostFxPassDescriptor } from './skia-bridge.js';
+import {
+  changedTouches,
+  createCanvasFrame,
+  createTouchRouter,
+  LOCATION_FRAME,
+  TouchRouterContext,
+} from './touch-router.js';
 import { createWebPostFxCompositor } from './web-postfx.js';
 
 /**
@@ -397,6 +404,22 @@ export function GameView({
     [ctx],
   );
 
+  // On native `locationX` counts from the view under the finger, which may be a
+  // control, so positions are taken from the page. In a browser react-native-web
+  // measures it against the responder, and page positions move with the scroll.
+  const frame = useMemo(
+    () =>
+      isWeb ? LOCATION_FRAME : createCanvasFrame(containerRef, () => ctx.camera.viewportWidth),
+    [ctx, isWeb],
+  );
+  const router = useMemo(
+    () => (Platform.OS === 'android' ? createTouchRouter(ctx.input, frame) : null),
+    [ctx, frame],
+  );
+
+  // Android: see TouchRouter. The other platforms send each finger to the view
+  // under it, and the responder callbacks below are enough.
+  //
   // Downs come from onResponderStart and ups from onResponderEnd: those are the
   // only callbacks every finger gets while the container holds the responder.
   // onResponderGrant fires for the first finger down only, and React Native
@@ -406,48 +429,28 @@ export function GameView({
   // down, so it lifts nothing by itself (see onResponderGone).
   const onStart = useCallback(
     (e: GestureResponderEvent): void => {
-      const { changedTouches, identifier, locationX, locationY } = e.nativeEvent;
-      if (changedTouches.length === 0) {
-        ctx.input.onPointerDown(Number(identifier), locationX, locationY);
-        return;
-      }
-      for (let i = 0; i < changedTouches.length; i++) {
-        const t = changedTouches[i];
-        if (t === undefined) continue;
-        ctx.input.onPointerDown(Number(t.identifier), t.locationX, t.locationY);
+      frame.measure();
+      for (const t of changedTouches(e.nativeEvent)) {
+        ctx.input.onPointerDown(Number(t.identifier), frame.x(t), frame.y(t));
       }
     },
-    [ctx],
+    [ctx, frame],
   );
   const onMove = useCallback(
     (e: GestureResponderEvent): void => {
-      const { changedTouches, identifier, locationX, locationY } = e.nativeEvent;
-      if (changedTouches.length === 0) {
-        ctx.input.onPointerMove(Number(identifier), locationX, locationY);
-        return;
-      }
-      for (let i = 0; i < changedTouches.length; i++) {
-        const t = changedTouches[i];
-        if (t === undefined) continue;
-        ctx.input.onPointerMove(Number(t.identifier), t.locationX, t.locationY);
+      for (const t of changedTouches(e.nativeEvent)) {
+        ctx.input.onPointerMove(Number(t.identifier), frame.x(t), frame.y(t));
       }
     },
-    [ctx],
+    [ctx, frame],
   );
   const onEnd = useCallback(
     (e: GestureResponderEvent): void => {
-      const { changedTouches, identifier, locationX, locationY } = e.nativeEvent;
-      if (changedTouches.length === 0) {
-        ctx.input.onPointerUp(Number(identifier), locationX, locationY);
-        return;
-      }
-      for (let i = 0; i < changedTouches.length; i++) {
-        const t = changedTouches[i];
-        if (t === undefined) continue;
-        ctx.input.onPointerUp(Number(t.identifier), t.locationX, t.locationY);
+      for (const t of changedTouches(e.nativeEvent)) {
+        ctx.input.onPointerUp(Number(t.identifier), frame.x(t), frame.y(t));
       }
     },
-    [ctx],
+    [ctx, frame],
   );
   // Once the responder is gone nothing further arrives for a touch still held.
   // The terminating event names only the touch that caused it (the one an
@@ -467,6 +470,27 @@ export function GameView({
       ctx.input.onPointerUp(t.id, t.position.x, t.position.y);
     }
   }, [ctx]);
+
+  const touchProps = useMemo(
+    () =>
+      router === null
+        ? {
+            onResponderStart: onStart,
+            onResponderMove: onMove,
+            onResponderEnd: onEnd,
+            onResponderRelease: onResponderGone,
+            onResponderTerminate: onResponderGone,
+          }
+        : {
+            onResponderStart: (e: GestureResponderEvent) => router.onResponderStart(e.nativeEvent),
+            onResponderTerminate: router.onResponderTerminate,
+            onTouchStart: (e: GestureResponderEvent) => router.onTouchStart(e.nativeEvent),
+            onTouchMove: (e: GestureResponderEvent) => router.onTouchMove(e.nativeEvent),
+            onTouchEnd: (e: GestureResponderEvent) => router.onTouchEnd(e.nativeEvent),
+            onTouchCancel: (e: GestureResponderEvent) => router.onTouchEnd(e.nativeEvent),
+          },
+    [router, onStart, onMove, onEnd, onResponderGone],
+  );
 
   const containerStyle = useMemo(() => [styles.container, style], [style]);
   // RN-Skia's <RuntimeShader> image filter binds the implicit source only
@@ -546,11 +570,7 @@ export function GameView({
           style={containerStyle}
           onLayout={handleLayout}
           onStartShouldSetResponder={returnTrue}
-          onResponderStart={onStart}
-          onResponderMove={onMove}
-          onResponderEnd={onEnd}
-          onResponderRelease={onResponderGone}
-          onResponderTerminate={onResponderGone}
+          {...touchProps}
         >
           <Canvas
             key={canvasEpoch}
@@ -561,7 +581,7 @@ export function GameView({
           >
             {canvasContent}
           </Canvas>
-          {children}
+          <TouchRouterContext.Provider value={router}>{children}</TouchRouterContext.Provider>
         </View>
       </GameContext.Provider>
     </SafeAreaContext.Provider>

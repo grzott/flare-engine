@@ -581,3 +581,243 @@ test('a shatter exit inside the modal draws on the nested host, whose canvas is 
   expect(root.isConnected).toBe(true);
   expect(forbiddenLoads).toEqual([]);
 });
+
+const page = (): HTMLElement => document.documentElement;
+
+/** The inline styles of the root element and the body: `null` is no `style` attribute at all. */
+const pageStyles = (): (string | null)[] => [
+  page().getAttribute('style'),
+  document.body.getAttribute('style'),
+];
+
+const locked = (): boolean =>
+  page().style.getPropertyValue('overflow-x') === 'hidden' &&
+  page().style.getPropertyValue('overflow-y') === 'hidden';
+
+/**
+ * Gives the root element the width of a page whose scrollbar is 15 px wide: 985 while the page
+ * scrolls, or while what `keepsGutter` answers holds, and 1000 otherwise. Returns what undoes it.
+ */
+const withScrollbar = (keepsGutter: (style: CSSStyleDeclaration) => boolean): (() => void) => {
+  Object.defineProperty(page(), 'clientWidth', {
+    configurable: true,
+    get: () => (!locked() || keepsGutter(page().style) ? 985 : 1000),
+  });
+  return () => {
+    Reflect.deleteProperty(page(), 'clientWidth');
+  };
+};
+
+test('without lockScroll the modal sets no style on the page, open, exiting or gone', async () => {
+  expect(pageStyles()).toEqual([null, null]);
+  const r = mount(tree());
+  await finishAll();
+  expect(pageStyles()).toEqual([null, null]);
+
+  r.rerender(tree({ visible: false }));
+  expect(pageStyles()).toEqual([null, null]);
+  await finishAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll holds the page from when the modal shows until its exit has ended', async () => {
+  const r = mount(tree({ lockScroll: true }));
+  expect(locked()).toBe(true);
+  // From script, on the root element alone: no style element, and nothing on the body.
+  expect(document.querySelectorAll('style')).toHaveLength(0);
+  expect(document.body.getAttribute('style')).toBeNull();
+  // No scrollbar gave up any width, so there is none to keep.
+  expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('');
+  expect(page().style.getPropertyValue('padding-right')).toBe('');
+  await finishAll();
+  expect(locked()).toBe(true);
+
+  r.rerender(tree({ lockScroll: true, visible: false }));
+  expect(locked()).toBe(true);
+  // The backdrop alone does not end the exit.
+  await finishAnimations(waapi.liveOn(backdrop()));
+  expect(dialog()!.isConnected).toBe(true);
+  expect(locked()).toBe(true);
+
+  await finishAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll is released after an exit the user asked for with Escape', async () => {
+  function App(): ReactNode {
+    const [visible, setVisible] = useState(true);
+    return tree({ visible, lockScroll: true, onClose: () => setVisible(false) });
+  }
+  mount(<App />);
+  await finishAll();
+
+  cancel();
+  expect(locked()).toBe(true);
+  await finishAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll is released when the browser closes the dialog itself', async () => {
+  function App(): ReactNode {
+    const [visible, setVisible] = useState(true);
+    return tree({ visible, lockScroll: true, onClose: () => setVisible(false) });
+  }
+  mount(<App />);
+  await finishAll();
+  expect(locked()).toBe(true);
+
+  act(() => {
+    dialog()!.close();
+  });
+  await closeTasks();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll is released when the modal unmounts while it is open', async () => {
+  mount(tree({ lockScroll: true }));
+  await finishAll();
+  expect(locked()).toBe(true);
+
+  unmountAll();
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll is released when the modal unmounts during its exit', async () => {
+  const r = mount(tree({ lockScroll: true }));
+  await finishAll();
+
+  r.rerender(tree({ lockScroll: true, visible: false }));
+  expect(exiting(content())).toBe(true);
+  expect(locked()).toBe(true);
+
+  unmountAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('lockScroll follows the prop while the modal is open', async () => {
+  const r = mount(tree());
+  await finishAll();
+  const el = dialog()!;
+
+  r.rerender(tree({ lockScroll: true }));
+  expect(locked()).toBe(true);
+  r.rerender(tree());
+  expect(pageStyles()).toEqual([null, null]);
+  // The dialog was not shown anew for it.
+  expectSameNode(dialog(), el);
+  expect(el.open).toBe(true);
+});
+
+test('StrictMode leaves one hold on the page, which the exit releases', async () => {
+  const r = mount(<StrictMode>{tree({ lockScroll: true })}</StrictMode>);
+  await finishAll();
+  expect(locked()).toBe(true);
+
+  r.rerender(<StrictMode>{tree({ lockScroll: true, visible: false })}</StrictMode>);
+  await finishAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('nested modals release the page with the last one, and its own inline styles come back', async () => {
+  // What the page set itself: one of the two overflows, with a priority, and something unrelated.
+  page().style.setProperty('overflow-y', 'scroll', 'important');
+  page().style.setProperty('color', 'red');
+  const own = page().getAttribute('style');
+  const both = (outer: boolean, inner: boolean): ReactNode => (
+    <FlareProvider reducedMotion={still}>
+      <FlareModal visible={outer} onClose={() => {}} lockScroll>
+        <button type="button" data-testid="outer" />
+        <FlareModal visible={inner} onClose={() => {}} lockScroll>
+          <button type="button" data-testid="inner" />
+        </FlareModal>
+      </FlareModal>
+    </FlareProvider>
+  );
+  try {
+    const r = mount(both(true, true));
+    await finishAll();
+    expect(document.body.querySelectorAll('dialog')).toHaveLength(2);
+    expect(locked()).toBe(true);
+    expect(page().style.getPropertyValue('color')).toBe('red');
+
+    r.rerender(both(true, false));
+    await finishAll();
+    expect(document.body.querySelectorAll('dialog')).toHaveLength(1);
+    expect(locked()).toBe(true);
+
+    r.rerender(both(false, false));
+    await finishAll();
+    expectSameNode(dialog(), null);
+    expect(page().getAttribute('style')).toBe(own);
+    expect(page().style.getPropertyValue('overflow-y')).toBe('scroll');
+    expect(page().style.getPropertyPriority('overflow-y')).toBe('important');
+    expect(page().style.getPropertyValue('overflow-x')).toBe('');
+  } finally {
+    page().removeAttribute('style');
+  }
+});
+
+test('two modals side by side release the page with the last one, whichever goes first', async () => {
+  const both = (first: boolean, second: boolean): ReactNode => (
+    <FlareProvider reducedMotion={still}>
+      {modal({ visible: first, lockScroll: true })}
+      {modal({ visible: second, lockScroll: true })}
+    </FlareProvider>
+  );
+  const r = mount(both(true, true));
+  await finishAll();
+
+  r.rerender(both(false, true));
+  await finishAll();
+  expect(document.body.querySelectorAll('dialog')).toHaveLength(1);
+  expect(locked()).toBe(true);
+
+  r.rerender(both(false, false));
+  await finishAll();
+  expectSameNode(dialog(), null);
+  expect(pageStyles()).toEqual([null, null]);
+});
+
+test('where the scrollbar takes up space, lockScroll keeps that space as a stable gutter', async () => {
+  const undo = withScrollbar((style) => style.getPropertyValue('scrollbar-gutter') === 'stable');
+  try {
+    const r = mount(tree({ lockScroll: true }));
+    expect(locked()).toBe(true);
+    expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('stable');
+    expect(page().style.getPropertyValue('padding-right')).toBe('');
+    expect(page().clientWidth).toBe(985);
+
+    r.rerender(tree({ lockScroll: true, visible: false }));
+    await finishAll();
+    expect(pageStyles()).toEqual([null, null]);
+  } finally {
+    undo();
+  }
+});
+
+test('in a browser that keeps no gutter, lockScroll pads the page by the width of the scrollbar', async () => {
+  page().style.setProperty('scrollbar-gutter', 'auto');
+  page().style.setProperty('padding-right', '5px');
+  const own = page().getAttribute('style');
+  const undo = withScrollbar(() => false);
+  try {
+    const r = mount(tree({ lockScroll: true }));
+    expect(locked()).toBe(true);
+    // The gutter that kept nothing is not left behind: the page's own value is back.
+    expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('auto');
+    expect(page().style.getPropertyValue('padding-right')).toBe('20px');
+
+    r.rerender(tree({ lockScroll: true, visible: false }));
+    await finishAll();
+    expect(page().getAttribute('style')).toBe(own);
+  } finally {
+    undo();
+    page().removeAttribute('style');
+  }
+});

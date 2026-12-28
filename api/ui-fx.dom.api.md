@@ -106,6 +106,7 @@ export interface FlareModalProps {
     dismissOnBackdrop?: boolean;
     enter?: PresetRef;
     exit?: PresetRef;
+    lockScroll?: boolean;
     onClose(): void;
     visible: boolean;
 }

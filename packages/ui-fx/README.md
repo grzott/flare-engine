@@ -281,7 +281,47 @@ export function DeleteFile(): ReactNode {
   content and ends over the backdrop.
 - Escape closes the modal with or without `dismissOnBackdrop`, which adds nothing for a keyboard.
 
-These five props are on `./dom` only. The `FlareModal` of the `.` entry does not take them.
+These five props and `lockScroll` below are on `./dom` only. The `FlareModal` of the `.` entry does
+not take them.
+
+#### A modal that stops the page from scrolling
+
+The page behind an open `<dialog>` is inert, but it still scrolls. To stop it, set `lockScroll`:
+
+```tsx
+import { FlareModal } from '@flare-engine/ui-fx/dom';
+import type { ReactNode } from 'react';
+
+export function Terms(props: { visible: boolean; onClose(): void }): ReactNode {
+  return (
+    <FlareModal visible={props.visible} onClose={props.onClose} aria-label="Terms" lockScroll>
+      <p>The terms.</p>
+    </FlareModal>
+  );
+}
+```
+
+- The page is held from when the modal shows until its exit has ended, also when the browser closes
+  the dialog itself or the modal unmounts first. Without `lockScroll` the modal sets no style on the
+  page.
+- The scroll position is kept. The root element, `<html>`, gets `overflow-x: hidden` and
+  `overflow-y: hidden`.
+- Where that takes away a scrollbar that took up space, the root element also gets
+  `scrollbar-gutter: stable`, so the space stays and nothing moves. The backdrop does not cover that
+  strip. A browser without `scrollbar-gutter` (Safari before 18.2) gets the width as
+  `padding-right` instead: the page's content stays, and an element that is `position: fixed` to
+  the right edge moves by that width.
+- Of several modals with `lockScroll`, the last to go releases the page. The inline styles the root
+  element had before the first are then put back.
+- The styles are set from script, on `element.style`, so a
+  [Content-Security-Policy](#content-security-policy) does not block them.
+
+What it does not do:
+
+- **Touch scrolling on a phone was not tested.** The end-to-end check of `e2e/run.mjs` for it,
+  `?case=lock`, drives desktop Chromium, Firefox and WebKit with a wheel and the keyboard.
+- A page that scrolls in an element of its own, and not in the viewport, is not held.
+- A rule of your own with `!important` on the root element's `overflow` wins over the lock.
 
 ### Server rendering
 

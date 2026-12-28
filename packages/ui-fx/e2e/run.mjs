@@ -73,7 +73,15 @@
  * document before any toast, when a toast's text is in the wrong region or in both, when a toast
  * with focus inside is dismissed, or when that toast stays once focus has left it.
  *
- * Exit code: 0 when every page of every requested engine passed, these six among them, 1 when
+ * An eighth, `?case=lock`, is a page several viewports tall with a `FlareModal` that has
+ * `lockScroll` (see `runLockPage`). It is scrolled, and the modal opened from the keyboard. It fails
+ * when opening the modal moves the page or anything in it, when a real wheel or the keyboard
+ * scrolls the page behind the open modal, when the page is not where and how it was once the modal
+ * has closed, its root element's `style` attribute included, or when the wheel and the keyboard
+ * do not scroll it again then. How wide the page's scrollbar is in that engine is reported, not
+ * asserted: where it is 0 px, there was no space for the lock to keep.
+ *
+ * Exit code: 0 when every page of every requested engine passed, these seven among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
  */
 import { dirname, resolve } from 'node:path';
@@ -91,7 +99,7 @@ import { runServerPage } from './ssr/page.mjs';
 
 /** @typedef {{ name: string, ok: boolean, detail: string }} ModalCheck */
 /** @typedef {{ engine: string, checks: ModalCheck[], dragClick: string }} ModalPageResult */
-/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack' | 'grid' | 'toast', checks: ModalCheck[] }} ServedPageResult */
+/** @typedef {{ engine: string, page: 'served' | 'rest' | 'stack' | 'grid' | 'toast' | 'lock', checks: ModalCheck[], note?: string }} ServedPageResult */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..');
@@ -1061,6 +1069,187 @@ async function runToastPage(browser, engine, url) {
   return result;
 }
 
+// How far down the lock page is scrolled before its modal opens.
+const LOCK_SCROLL_Y = 400;
+// Long enough for a scroll the wheel or a key started to have moved the page.
+const LOCK_SETTLE_MS = 500;
+// With focus on a button, as it is inside the modal, each of these scrolls a page that can scroll.
+const LOCK_KEYS = ['PageDown', 'ArrowDown', 'End'];
+
+/**
+ * The lock page of the `dom` fixture: a page several viewports tall, scrolled down, whose modal
+ * has `lockScroll`. Opening the modal has to leave the page and everything in it where it was, a
+ * real wheel and the keyboard must not scroll the page behind it, and once Escape has closed it
+ * the page has to be where and how it was, with the `style` attribute of its root element as it
+ * was, and scroll again.
+ *
+ * The engine's scrollbar is measured and reported with the result. Where it takes up no space, as
+ * an overlay scrollbar does not, that the lock keeps that space was not observed.
+ *
+ * @param {import('playwright').Browser} browser
+ * @param {string} engine
+ * @param {string} url
+ * @returns {Promise<ServedPageResult>}
+ */
+async function runLockPage(browser, engine, url) {
+  /** @type {ServedPageResult} */
+  const result = { engine, page: 'lock', checks: [] };
+  const check = (name, ok, detail = '') =>
+    result.checks.push({ name, ok, detail: ok ? '' : detail });
+  /** @type {string[]} */
+  const errors = [];
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'no-preference',
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(MODAL_TIMEOUT_MS);
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(`console error: ${message.text()}`);
+    });
+    page.on('pageerror', (error) => errors.push(`page error: ${error.message}`));
+    await page.addInitScript(recordViolations);
+
+    const response = await page.goto(`${url}?case=lock`);
+    await page.getByTestId('opener').waitFor({ state: 'attached' });
+    await page.evaluate((y) => window.scrollTo(0, y), LOCK_SCROLL_Y);
+
+    /** Where the page is scrolled to, how wide it is, and where its two boxes are. */
+    const read = () =>
+      page.evaluate(() => {
+        const boxOf = (id) => {
+          const box = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+          return box === undefined
+            ? null
+            : [box.left, box.top, box.width, box.height].map(Math.round);
+        };
+        return {
+          scroll: [Math.round(window.scrollX), Math.round(window.scrollY)],
+          width: document.documentElement.clientWidth,
+          page: boxOf('lock-page'),
+          corner: boxOf('lock-corner'),
+        };
+      });
+    const rootStyle = () => page.evaluate(() => document.documentElement.getAttribute('style'));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const wheel = async () => {
+      await page.mouse.move(500, 450);
+      await page.mouse.wheel(0, 600);
+    };
+    const scrolledOn = () =>
+      page
+        .waitForFunction((y) => window.scrollY > y, LOCK_SCROLL_Y, { timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        );
+
+    const scrollbar = await page.evaluate(
+      () => window.innerWidth - document.documentElement.clientWidth,
+    );
+    result.note = `the scrollbar takes up ${scrollbar} px`;
+    const before = await read();
+    const styleBefore = await rootStyle();
+    check(
+      `the page is scrolled to ${LOCK_SCROLL_Y} px before the modal opens`,
+      before.scroll[1] === LOCK_SCROLL_Y && before.page !== null && before.corner !== null,
+      JSON.stringify(before),
+    );
+
+    // Opened from the keyboard, as on the modal page. The opener is fixed: focusing it scrolls
+    // nothing.
+    await page.getByTestId('opener').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('dialog[data-flare-modal]').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => {
+      const dialog = document.querySelector('dialog[data-flare-modal]');
+      const parts = [dialog?.firstElementChild, dialog?.querySelector('.modal-card')];
+      return parts.every((part) => part?.getAnimations().every((a) => a.playState !== 'running'));
+    });
+    const opened = await read();
+    check(
+      'opening the modal leaves the scroll position, the width of the page and both boxes as they were',
+      same(opened, before),
+      `before ${JSON.stringify(before)}, open ${JSON.stringify(opened)}`,
+    );
+
+    await wheel();
+    await page.waitForTimeout(LOCK_SETTLE_MS);
+    const wheeled = await read();
+    check(
+      'the wheel does not scroll the page behind the open modal',
+      same(wheeled.scroll, before.scroll),
+      `it is at ${JSON.stringify(wheeled.scroll)}, from ${JSON.stringify(before.scroll)}`,
+    );
+
+    for (const key of LOCK_KEYS) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(LOCK_SETTLE_MS);
+      const keyed = await read();
+      check(
+        `${key} does not scroll the page behind the open modal`,
+        same(keyed.scroll, before.scroll),
+        `it is at ${JSON.stringify(keyed.scroll)}, from ${JSON.stringify(before.scroll)}`,
+      );
+    }
+    const stillOpen = await page.evaluate(
+      () => document.querySelector('dialog[data-flare-modal]')?.open === true,
+    );
+    check('the modal is still open after the wheel and the keys', stillOpen);
+
+    await page.keyboard.press('Escape');
+    const closed = await page
+      .waitForFunction(() => document.querySelector('dialog[data-flare-modal]') === null)
+      .then(
+        () => true,
+        () => false,
+      );
+    check('Escape closes the modal', closed, 'the dialog is still in the document');
+    const after = await read();
+    const styleAfter = await rootStyle();
+    check(
+      'after closing, the scroll position, the width of the page and both boxes are as they were',
+      same(after, before),
+      `before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`,
+    );
+    check(
+      'after closing, the root element has the style attribute it had',
+      styleAfter === styleBefore,
+      `it was ${JSON.stringify(styleBefore)}, and is ${JSON.stringify(styleAfter)}`,
+    );
+
+    // The same wheel and the same key do scroll the page now: what stopped them was the lock.
+    await wheel();
+    check(
+      'after closing, the wheel scrolls the page again',
+      await scrolledOn(),
+      `the page is still at ${LOCK_SCROLL_Y} px`,
+    );
+    await page.evaluate((y) => window.scrollTo(0, y), LOCK_SCROLL_Y);
+    await page.waitForFunction((y) => Math.round(window.scrollY) === y, LOCK_SCROLL_Y);
+    await page.keyboard.press('PageDown');
+    check(
+      'after closing, PageDown scrolls the page again',
+      await scrolledOn(),
+      `the page is still at ${LOCK_SCROLL_Y} px`,
+    );
+
+    const policy = await policyProblems(page, response, DOM_POLICY);
+    check(
+      'served under the ./dom policy, with no violation',
+      policy.length === 0,
+      policy.join(' | '),
+    );
+  } catch (error) {
+    check('the page finished', false, String(error).split('\n')[0]);
+  } finally {
+    await context.close();
+  }
+  check('no console errors', errors.length === 0, errors.join(' | '));
+  return result;
+}
+
 /**
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
@@ -1105,7 +1294,8 @@ function servedLine(r) {
   const failed = r.checks.filter((check) => !check.ok).length;
   return (
     `${failed === 0 ? 'PASS' : 'FAIL'}  ${r.engine.padEnd(8)} dom ${r.page.padEnd(6)}  ` +
-    `checks ${r.checks.length - failed}/${r.checks.length}`
+    `checks ${r.checks.length - failed}/${r.checks.length}` +
+    (r.note === undefined ? '' : `  ${r.note}`)
   );
 }
 
@@ -1207,6 +1397,9 @@ async function main() {
             const toast = await runToastPage(browser, engine, url);
             servedResults.push(toast);
             console.log(servedLine(toast));
+            const lock = await runLockPage(browser, engine, url);
+            servedResults.push(lock);
+            console.log(servedLine(lock));
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);

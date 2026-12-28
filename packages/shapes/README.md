@@ -1,6 +1,6 @@
 # @flare-engine/shapes
 
-Procedural 2D shape primitives for [react-native-skia](https://shopify.github.io/react-native-skia/). 12 named atomic shapes + an SVG path escape hatch — designed for fast 2D game prototyping where you compose entities from primitives instead of importing sprite art.
+Procedural 2D shape primitives for [react-native-skia](https://wcandillon.github.io/react-native-skia/). 12 named atomic shapes + an SVG path escape hatch — designed for fast 2D game prototyping where you compose entities from primitives instead of importing sprite art.
 
 ## Why
 

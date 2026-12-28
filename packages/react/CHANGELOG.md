@@ -1,5 +1,70 @@
 # @flare-engine/react
 
+## 0.5.2
+
+### Patch Changes
+
+- 260daea: Fixes to how `GameView` feeds touches to `ctx.input`, to the two on-screen controls, and to what the web scene capture releases.
+
+  **`GameView` no longer leaves a touch held after a two-finger touch.** It routed a pointer-down only from `onResponderGrant` and a pointer-up only from `onResponderRelease`. On react-native-web the responder system sends those for the first finger down and the last finger up, so a second finger was not reported until it moved, and a finger lifted while another stayed down was not reported at all. After a two-finger touch `input.touches` kept a touch nobody was holding. If the first finger lifted first, `input.pointer.isDown` stayed `true` with no finger on the screen. If the second lifted first, later single taps no longer set `input.pointer.justPressed`, because `InputManager` picks a new primary pointer only once it holds no touch. Downs are now routed from `onResponderStart` and ups from `onResponderEnd`, which every finger gets while the `GameView` holds the responder, and when the responder is released every touch still held is lifted. On react-native-web each finger is now reported going down and coming up, in whatever order they lift.
+
+  **On React Native 0.83, a finger still down stops being reported when another finger lifts.** React Native 0.83.6's renderer code, run on touch events shaped as the native side sends them, releases the responder when any finger lifts, where react-native-web waits for the last. `GameView` then lifts every touch it holds, so no touch stays in `input.touches` and the pointer presses again on the next tap. But a finger that stays on the canvas is no longer in `input.touches`, and `input.pointer.isDown` is `false` while it drags, until another touch starts. A one-finger drag therefore ends when a second finger taps and lifts. Before this release the drag stopped being reported in the same way, and the same order also left a touch in `input.touches` with no finger down, and with it a pointer that stayed pressed or that later taps did not press. Taking the responder back for the finger that stays down is not part of this release. React Native 0.88.1 does not do this: on a Pixel 7, with either finger lifting first, the other stayed in `input.touches`, a drag went on after a second finger tapped, and the next tap pressed the pointer again. React Native 0.83 has not been run on a device.
+
+  Three more cases where a touch stayed down are closed with it:
+
+  - The responder taken away with several touches held, as when an ancestor view takes it. Only the touch named in the terminating event was lifted. Now every held touch is lifted, at its last position.
+  - A finger that lands outside the `GameView` while another is held inside it. It is now reported from the moment it lands, like any second finger, where before it was reported once it moved. If it is still down when the last finger inside lifts, it is lifted too, since nothing more arrives for it.
+  - On native, a touch on the canvas while a `VirtualJoystick` is held. React Native calls `onResponderGrant` on the view asking for the responder before the stick refuses to give it up, and nothing follows for that finger, so the pointer stayed pressed. Such a touch is now not reported at all.
+
+  The first two cases were run on react-native-web's responder system. The third was seen by running React Native 0.83.6's renderer code, and on a Pixel 7 with React Native 0.88.1 such a touch is not reported.
+
+  **`VirtualButton` and `VirtualJoystick` report a release when they are unmounted while held.** No touch end reaches a view that was removed mid-gesture, so a button removed while pressed left its last reported state at `isPressed: true`. Each control now releases its state and calls the latest `onStateChange` once at unmount, and only if it was held. For the stick this matters on native, where, from reading React Native's code, a responder removed mid-gesture gets no release. On a Pixel 7 a stick removed while held reported `active: false` as it was removed. react-native-web does terminate a removed responder, so there the stick already reported its release, and it still reports it once: a stick's release no longer calls `onStateChange` when the stick is not held.
+
+  **One limit is now in the TSDoc of `VirtualJoystick`.** The stick and the canvas of a parent `GameView` share one responder. While the stick holds the responder, a touch that starts on the canvas is not delivered to `ctx.input`. While a finger is held on the canvas, a touch that starts on the stick does not move it and is delivered to `ctx.input` instead. Both were run on react-native-web. By the same run of React Native 0.83.6's renderer code, the stick also loses the responder when any other finger lifts: it reports `active: false` until its own finger next moves, when it takes the responder back. With React Native 0.88.1 on a Pixel 7 it stayed held. That behaviour is not new in this release.
+
+  **The TSDoc of `VirtualButton` no longer says it works together with `VirtualJoystick` on Android.** React Native on Android sends every finger of a gesture to the view under the first one. On a Pixel 7, a button pressed while the stick or the canvas was held reported nothing, and while the button was held, a finger landing on the stick or the canvas pressed the button again and its lift released it. That behaviour is not new in this release, and this release does not change it.
+
+  **On the web, the scene capture releases its Skia objects in a browser that has no `Symbol.dispose`.** The capture and the post-processing composite released the frame's snapshot, the frame images leaving the ring, the cached surface and the per-pass shaders only through the object's `Symbol.dispose` method, and did nothing when the runtime does not define that symbol. In a run of 600 captures against stand-ins shaped like react-native-skia's web wrappers, with the symbol taken away, none of the 1201 objects made was released. They are now released through the wrapper's plain `dispose()` there, and through `Symbol.dispose` where it exists, never both. No browser was run for this.
+
+  <!-- symbols-ok: onResponderGrant, onResponderRelease, onResponderStart, onResponderEnd, onStateChange, isPressed, justPressed, Symbol.dispose -->
+
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+- 6be82ea: `GameView` now calls `onReady` once per mounted instance under React StrictMode. In development StrictMode runs a component's mount effect, cleans it up and runs it again, and `GameView` called `onReady` on both runs with the same context, so the systems, entities and loop listeners an app added there were added twice. A `GameView` that is unmounted and mounted again is a new instance with a new context and still gets its own `onReady` call.
+
+  `GameView` also removes its sprite query from the `World` when it unmounts, with `world.removeQuery`. Before, each run of the mount effect left one more query registered on the world, which the world kept updating on every spawn, destroy and component change. Production builds run the mount effect once, so there the only change is that the query is removed at unmount (#1027).
+
+- 5b58d0d: The Skia factory calls now also work with the names and the failure mode of `@shopify/react-native-skia` 3, which renames some factories and throws where version 2 returns `null`. The peer range has not moved, and this is not yet support for version 3: the exported module types still declare the version 2 names, and the two places that call the synchronous `makeNonTextureImage` do not use its asynchronous replacement.
+
+  - A module that has no `Surface.Make` is asked for `Surface.MakeRaster` by `createProceduralAtlas`, `bakeShapeAtlas`, `renderShapesToImage` and the downscale step of `captureView` in `@flare-engine/ui-fx/fx`. One that has no `Image.MakeImageFromEncoded` is asked for `Image.MakeFromEncoded` by `decodeImage`. A module that has the version 2 name is called through it, as before.
+  - A factory that throws gets the outcome its `null` already had. `createProceduralAtlas` and `bakeShapeAtlas` throw the error they threw for `null`, with the same message. `renderShapesToImage` returns `null`. `captureView` resolves `null`. `createSceneSurfaceCache` and `createSceneCapture` return `null` for that frame and ask again on the next, and so does the native capture of `GameView`. `createPostFxRuntime` warns once for that effect and skips its pass. The frame renderer draws a water, fog or fire sprite without its shader and skips a zone background.
+
+  Two things change on version 2, both on native, where `Path.MakeFromSVGString` and `RuntimeEffect.Make` throw already while the web returns `null`:
+
+  - A `PathSpec` whose `d` is malformed is skipped, as it is on the web. Before, it threw out of `drawShape`, so one such path failed the whole `bakeShapeAtlas`. Its cell is still in the atlas, and stays transparent.
+  - A built-in shader that does not compile is skipped by `createPostFxRuntime` and by the frame renderer, as it is on the web. Before, the error left `compile` or the draw call (#835).
+
+  <!-- symbols-ok: Surface.Make, Surface.MakeRaster, Image.MakeImageFromEncoded, Image.MakeFromEncoded, Path.MakeFromSVGString, RuntimeEffect.Make -->
+
+- Updated dependencies [11723ea]
+- Updated dependencies [260daea]
+- Updated dependencies [97f1384]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [260daea]
+- Updated dependencies [260daea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/audio@0.5.2
+  - @flare-engine/assets@0.5.2
+  - @flare-engine/core@0.5.2
+  - @flare-engine/ecs@0.5.2
+  - @flare-engine/input@0.5.2
+  - @flare-engine/render@0.5.2
+  - @flare-engine/scene@0.5.2
+  - @flare-engine/math@0.5.2
+  - @flare-engine/events@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

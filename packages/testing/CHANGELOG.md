@@ -1,5 +1,32 @@
 # @flare-engine/testing
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `serializeScene` now copies component data. A snapshot held the world's own component objects, so when a system changed a component in place, every earlier snapshot of that world changed with it, and `snapshotsEqual` on a before and an after snapshot of the same world returned `true`. A snapshot now keeps the values it was taken with.
+
+  The copy covers plain objects, arrays and typed arrays (a `Buffer` included), at any depth. A function, a class instance, a `Date`, a `Map` or a `Set` is still kept by reference. A value that refers to itself is copied with that shape.
+
+  `snapshotsEqual` now compares values that refer to themselves. It walks each pair of objects once. Before, comparing two such values overflowed the stack unless both snapshots held the very same object, as two snapshots of one world did. Comparing data without such references is unchanged.
+
+  <!-- symbols-ok: Date, Map, Set, Buffer -->
+
+- 3fb709f: New `@flare-engine/testing/alloc` entry with `countAllocations`, a helper that returns how many heap objects a number of consecutive calls of a function create, for testing a hot path that is documented as zero-alloc. It runs under Bun only, because it reads JavaScriptCore's per-type object counts through `bun:jsc` (tested on Bun 1.3.11 and 1.4.5); the package root does not import it, so the other helpers are unaffected in other runners. Warm the path up first, then assert on a short window (200 calls by default). A long window can under-report, and an object the JIT removes because it never leaves its function is not counted (#750).
+- Updated dependencies [260daea]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [7bcc3ba]
+- Updated dependencies [260daea]
+- Updated dependencies [260daea]
+- Updated dependencies [1bd9f3f]
+- Updated dependencies [5b58d0d]
+  - @flare-engine/assets@0.5.2
+  - @flare-engine/core@0.5.2
+  - @flare-engine/ecs@0.5.2
+  - @flare-engine/input@0.5.2
+  - @flare-engine/render@0.5.2
+  - @flare-engine/math@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

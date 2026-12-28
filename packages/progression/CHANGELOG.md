@@ -1,5 +1,13 @@
 # @flare-engine/progression
 
+## 0.5.2
+
+### Patch Changes
+
+- 7bcc3ba: The TSDoc of `createUnlockDag` said that a node whose prerequisite id is not in the graph can never be unlocked. That holds only while `cleared` contains graph ids alone: a requirement is satisfied exactly when its id is in `cleared`, so `isUnlocked(new Set(['ghost']), 'a')` is `true` for a node `a` that requires an unknown `ghost`. The TSDoc now says so. No behaviour changed.
+- Updated dependencies [1bd9f3f]
+  - @flare-engine/math@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes

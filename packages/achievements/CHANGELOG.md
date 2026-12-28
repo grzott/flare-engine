@@ -1,5 +1,12 @@
 # @flare-engine/achievements
 
+## 0.5.2
+
+### Patch Changes
+
+- 72b7b63: `getState` and `getAll` of `createMemoryAchievements` and `createStorageAchievements` now return copies. They returned the objects the provider keeps, so code that changed a returned state changed the provider's: setting `unlocked` on it made the achievement report as unlocked with no `unlockedAt`, and with `createStorageAchievements` the next `unlock` of any id wrote that to the store.
+- 1bd9f3f: The source of every package now compiles under TypeScript's isolatedDeclarations option: each export states its type instead of leaving it inferred. Nothing changes for a consumer. The published `.d.ts` and `.d.mts` files are byte for byte the same as before, and so is the built JavaScript of every package but `@flare-engine/render`. There, six shader sources that shared a hash helper through string interpolation now spell it out, and each exported string holds the same text as before (#829).
+
 ## 0.5.1
 
 ## 0.5.0

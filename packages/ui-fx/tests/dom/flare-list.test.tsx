@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { act, type ReactNode, StrictMode } from 'react';
 import { fade, shatter } from '../../src/core/presets';
-import type { FlareListProps } from '../../src/dom/flare-list';
+import type { FlareListProps, FlareListRowProps } from '../../src/dom/flare-list';
 import { FlareContext, type FlareContextValue } from '../../src/runtime/provider-context';
 import {
   createMounter,
@@ -32,9 +32,7 @@ interface Item {
   id: string;
 }
 
-type ListOptions = Partial<
-  Pick<FlareListProps<Item>, 'as' | 'enter' | 'exit' | 'stagger' | 'animateInitial'>
->;
+type ListOptions = Omit<FlareListProps<Item>, 'items' | 'keyOf' | 'render'>;
 
 const items = (...ids: string[]): Item[] => ids.map((id) => ({ id }));
 const keyOf = (item: Item): string => item.id;
@@ -109,6 +107,195 @@ test.each([
   const r = mount(tree(items('a'), { as }));
   expect(r.container.firstElementChild!.tagName).toBe(container);
   expect(rowOf(r, 'a').tagName).toBe(row);
+});
+
+test('the container takes className, style, aria-* and data-*', () => {
+  const r = mount(
+    tree(items('a'), {
+      className: 'grid',
+      style: { display: 'grid', gap: 8 },
+      'aria-label': 'Projects',
+      'aria-busy': true,
+      'data-testid': 'projects',
+      'data-columns': 3,
+    }),
+  );
+  const list = r.container.firstElementChild as HTMLElement;
+  expect(list.tagName).toBe('UL');
+  expect(list.className).toBe('grid');
+  expect(list.style.display).toBe('grid');
+  expect(list.style.gap).toBe('8px');
+  expect(list.getAttribute('aria-label')).toBe('Projects');
+  expect(list.getAttribute('aria-busy')).toBe('true');
+  expect(list.getAttribute('data-testid')).toBe('projects');
+  expect(list.getAttribute('data-columns')).toBe('3');
+  // The rows are still the container's own children, and take none of it.
+  expect(rows(r)).toEqual(['a']);
+  expect(rowOf(r, 'a').className).toBe('');
+  expect(rowOf(r, 'a').getAttribute('aria-label')).toBeNull();
+});
+
+test('rowProps as an object goes to every row', () => {
+  const onClick = mock(() => {});
+  const r = mount(
+    tree(items('a', 'b'), {
+      rowProps: { className: 'card', style: { padding: 4 }, 'data-kind': 'project', onClick },
+    }),
+  );
+  for (const id of ['a', 'b']) {
+    const row = rowOf(r, id);
+    expect(row.tagName).toBe('LI');
+    expect(row.className).toBe('card');
+    expect(row.style.padding).toBe('4px');
+    expect(row.getAttribute('data-kind')).toBe('project');
+    expect(row.textContent).toBe(id);
+  }
+  act(() => rowOf(r, 'b').click());
+  expect(onClick).toHaveBeenCalledTimes(1);
+});
+
+test('rowProps as a function is called with each item and its key', () => {
+  const rowProps = mock(
+    (item: Item, key: string): FlareListRowProps => ({
+      className: `card card-${item.id}`,
+      'aria-label': `Project ${key}`,
+    }),
+  );
+  const r = mount(tree(items('a', 'b'), { as: 'section', rowProps }));
+  expect(rowOf(r, 'a').tagName).toBe('DIV');
+  expect(rowOf(r, 'a').className).toBe('card card-a');
+  expect(rowOf(r, 'b').className).toBe('card card-b');
+  expect(rowOf(r, 'b').getAttribute('aria-label')).toBe('Project b');
+  expect(rowProps.mock.calls).toContainEqual([{ id: 'a' }, 'a']);
+});
+
+test('an exiting row keeps the rowProps of the item it last had, and is still hidden', async () => {
+  const options: ListOptions = {
+    exit: fade(),
+    rowProps: (item) => ({ className: `card-${item.id}`, 'aria-hidden': false }),
+  };
+  const r = mount(tree(items('a', 'b'), options));
+  const b = rowOf(r, 'b');
+  expect(b.getAttribute('aria-hidden')).toBe('false');
+
+  r.rerender(tree(items('a'), options));
+  expect(b.isConnected).toBe(true);
+  expect(b.className).toBe('card-b');
+  expect(b.getAttribute('aria-hidden')).toBe('true');
+
+  await finishAnimations(waapi.liveOn(b));
+  expect(rows(r)).toEqual(['a']);
+});
+
+test('the type of rowProps has no enter, exit, ref or key', () => {
+  const refused: FlareListRowProps[] = [
+    // @ts-expect-error the list gives a row its enter
+    { enter: fade() },
+    // @ts-expect-error the list gives a row its exit
+    { exit: fade() },
+    // @ts-expect-error a row takes no ref
+    { ref: () => {} },
+    // @ts-expect-error a row has the key of its item
+    { key: 'a' },
+  ];
+  expect(refused).toHaveLength(4);
+});
+
+test('rowProps cannot give a row an enter or an exit the list does not have', () => {
+  // What the type refuses, as a caller without types can still pass it.
+  const hostile: object = { enter: fade(), exit: fade(), className: 'card' };
+  const options: ListOptions = { animateInitial: true, rowProps: hostile as FlareListRowProps };
+  const r = mount(tree(items('a', 'b'), options));
+  expect(rowOf(r, 'a').className).toBe('card');
+  expect(waapi.animations).toHaveLength(0);
+
+  r.rerender(tree(items('a'), options));
+  expect(rows(r)).toEqual(['a']);
+});
+
+test('rowProps cannot replace the enter and the exit of the list', async () => {
+  const hostile: object = { enter: fade({ duration: 5 }), exit: shatter() };
+  const options: ListOptions = {
+    enter: fade({ duration: FADE_MS / 1000 }),
+    exit: fade(),
+    rowProps: hostile as FlareListRowProps,
+  };
+  const r = mount(tree(items('a'), options));
+  r.rerender(tree(items('a', 'b'), options));
+  const b = rowOf(r, 'b');
+  expect(enterMs(b)).toBe(FADE_MS);
+
+  r.rerender(tree(items('a'), options));
+  await settle();
+  // The list's fade plays on the row itself. A shatter would be a run of the FX runtime.
+  expect(fx.runs).toHaveLength(0);
+  expect(b.getAttribute('aria-hidden')).toBe('true');
+  await finishAnimations(waapi.liveOn(b));
+  expect(rows(r)).toEqual(['a']);
+});
+
+test('rowProps cannot give a row a ref or a key', () => {
+  const ref = mock((_node: unknown) => {});
+  const error = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    let render = 0;
+    // A key that changed with every render would mount the row anew each time.
+    const rowProps = (): FlareListRowProps => {
+      const hostile: object = { ref, key: `render-${render++}`, className: 'card' };
+      return hostile as FlareListRowProps;
+    };
+    const r = mount(tree(items('a'), { rowProps }));
+    const a = rowOf(r, 'a');
+    expect(a.className).toBe('card');
+
+    r.rerender(tree(items('a'), { rowProps }));
+    expectSameNode(rowOf(r, 'a'), a);
+    expect(ref).not.toHaveBeenCalled();
+    // React logs an error for a `key` that reaches an element through a spread.
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    error.mockRestore();
+  }
+});
+
+/** What `console.warn` was called with while `body` ran under this `NODE_ENV`. */
+const warningsUnder = (nodeEnv: string, body: () => void): string[] => {
+  const before = process.env.NODE_ENV;
+  process.env.NODE_ENV = nodeEnv;
+  const warn = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    body();
+    return warn.mock.calls.map((call) => String(call[0]));
+  } finally {
+    warn.mockRestore();
+    process.env.NODE_ENV = before;
+  }
+};
+
+test('two items with one key warn in development, once per key, and render the first', () => {
+  const data = [{ id: 'a' }, { id: 'b' }, { id: 'a' }, { id: 'a' }];
+  const warnings = warningsUnder('development', () => {
+    const r = mount(tree(data));
+    expect(rows(r)).toEqual(['a', 'b']);
+    r.rerender(tree([...data]));
+    r.rerender(tree([...data, { id: 'b' }]));
+  });
+  expect(warnings).toHaveLength(2);
+  expect(warnings[0]).toContain('FlareList');
+  expect(warnings[0]).toContain('"a"');
+  expect(warnings[1]).toContain('"b"');
+});
+
+test('StrictMode: a shared key still warns once', () => {
+  const warnings = warningsUnder('development', () => {
+    mount(<StrictMode>{tree(items('a', 'a'))}</StrictMode>);
+  });
+  expect(warnings).toHaveLength(1);
+});
+
+test('a shared key does not warn in production, and items with their own keys never do', () => {
+  expect(warningsUnder('production', () => void mount(tree(items('a', 'a'))))).toEqual([]);
+  expect(warningsUnder('development', () => void mount(tree(items('a', 'b'))))).toEqual([]);
 });
 
 test('the rows of the first render do not enter, unless animateInitial is set', () => {

@@ -1,0 +1,7 @@
+/* For `?case=grid`, as a file of the page's own origin: the policy of `./dom` takes no inline style
+   sheet. The class is all that lays the list out. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 200px);
+  gap: 16px;
+}

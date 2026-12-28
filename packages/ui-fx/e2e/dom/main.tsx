@@ -453,7 +453,32 @@ function StackCase(): ReactNode {
   );
 }
 
+const CARDS: readonly string[] = ['one', 'two', 'three', 'four', 'five', 'six'];
+
+/**
+ * The page of `?case=grid`: a `FlareList` of six cards whose container has the class of
+ * `public/grid.css`, a grid of three columns, and an `aria-label`. Nothing here styles the
+ * container. `run.mjs` reads where the rows are.
+ */
+function GridCase(): ReactNode {
+  return (
+    <FlareProvider>
+      <FlareList
+        items={CARDS}
+        keyOf={keyOfRow}
+        render={(card) => <span style={BOX}>{card}</span>}
+        className="card-grid"
+        // The name `run.mjs` looks the list up by.
+        aria-label="Projects"
+        data-testid="grid"
+        rowProps={(card) => ({ 'data-testid': 'grid-row', 'data-card': card })}
+      />
+    </FlareProvider>
+  );
+}
+
 const CASES: Record<string, () => ReactNode> = {
+  grid: GridCase,
   modal: ModalCase,
   rest: RestCase,
   stack: StackCase,

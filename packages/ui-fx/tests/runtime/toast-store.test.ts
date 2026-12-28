@@ -74,6 +74,16 @@ test('a record carries the message and the options the toaster needs', () => {
   ]);
 });
 
+test('a record says whether its toast is assertive, and an update can change that', () => {
+  const store = createToastStore();
+  store.show('Not saved', { id: 'a', assertive: true });
+  store.show('Saved', { id: 'b' });
+  expect(store.snapshot().map((record) => record.assertive)).toEqual([true, undefined]);
+
+  store.show('Saved', { id: 'a' });
+  expect(store.snapshot()[0]!.assertive).toBeUndefined();
+});
+
 test('standby appends, and is the default', () => {
   const store = createToastStore();
   store.show('a', { id: 'a' });

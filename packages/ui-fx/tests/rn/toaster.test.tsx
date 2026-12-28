@@ -101,6 +101,14 @@ test('the toasts are drawn in the provider’s overlay layer, which lets touches
   expect(rn.props(hostOf('a')).accessibilityLiveRegion).toBe('polite');
 });
 
+test('an assertive toast is an assertive live region, and any other a polite one', () => {
+  mountToaster();
+  show('failed', { assertive: true });
+  show('sent', { assertive: false });
+  expect(rn.props(hostOf('failed')).accessibilityLiveRegion).toBe('assertive');
+  expect(rn.props(hostOf('sent')).accessibilityLiveRegion).toBe('polite');
+});
+
 test('without a provider the toasts are drawn in place', () => {
   const r = mount(<FlareToaster store={store} duration={Number.POSITIVE_INFINITY} />);
   show('a');

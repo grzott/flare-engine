@@ -19,6 +19,11 @@ export interface ToastOptions {
   enter?: PresetRef;
   exit?: PresetRef;
   queue?: ToastQueueMode;
+  /**
+   * Whether assistive technology is told at once, interrupting what it is reading: for an error,
+   * or anything else that cannot wait. Left out or `false`, the toast is read when it next pauses.
+   */
+  assertive?: boolean;
 }
 
 /** One toast in a store. A record is never mutated: an update replaces it. */
@@ -28,6 +33,8 @@ export interface ToastRecord {
   duration: number | undefined;
   enter: PresetRef | undefined;
   exit: PresetRef | undefined;
+  /** Optional, unlike the rest: a store of an app's own that leaves it out still makes records. */
+  assertive?: boolean | undefined;
 }
 
 /**
@@ -73,6 +80,7 @@ export function createToastStore(): ToastStore {
         duration: o?.duration,
         enter: o?.enter,
         exit: o?.exit,
+        assertive: o?.assertive,
       };
       const at = records.findIndex((r) => r.id === id);
       if (at !== -1) {

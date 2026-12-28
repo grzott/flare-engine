@@ -56,7 +56,7 @@ function Toast(props: ToastProps): ReactNode {
     >
       <ListRow isPresent={present} release={entry.release}>
         <FlareView
-          accessibilityLiveRegion="polite"
+          accessibilityLiveRegion={record.assertive ? 'assertive' : 'polite'}
           enter={record.enter ?? enter}
           exit={record.exit ?? exit}
           onTouchStart={countdown.pause}

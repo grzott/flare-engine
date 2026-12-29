@@ -26,10 +26,10 @@ jobs:
        startsWith(github.event.pull_request.head.ref, 'claude/'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Every step works as the bot, through BOT_TOKEN. The workflow token reaches the session too, and
+    # it writes as github-actions[bot], so it stays read-only.
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
     env:
       GH_TOKEN: ${{ secrets.BOT_TOKEN }}
       GH_REPO: ${{ github.repository }}

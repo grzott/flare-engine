@@ -24,8 +24,8 @@ D19, D20). Evidence: `docs/plans/_local/post-flip-audit-2026-10/audit-engine-hea
   the owner runs (`AGENTS.md`; the A2 harness change has not landed).
 - Commits: Conventional Commits, ≤72 chars, no body, no `Co-Authored-By` trailer.
 - Bun only on the command line; npmjs.com steps are owner actions in a browser.
-- A release never runs with `FLARE_PERF_ALLOW_STALE=1`; `release.yml` and `bun run release` both run
-  `check:perf-freshness`.
+- A release never runs with `FLARE_PERF_ALLOW_STALE=1`; `bun run release` runs `check:perf-freshness`
+  before `changeset publish`, so stale captures block a publish, not the version PR.
 - Order: Task 1 before Monday 2026-11-02 (Dependabot's next run); Task 4 before ~2026-11-19 (perf
   baselines go stale); everything before 2026-12-01.
 - Every backticked name in a changeset must resolve to a real exported symbol (`check:changeset-symbols`);
@@ -36,8 +36,9 @@ D19, D20). Evidence: `docs/plans/_local/post-flip-audit-2026-10/audit-engine-hea
 1. **A package missing its trusted-publisher entry** publishes half a release (some packages at
    `0.4.6`, the rest at `0.4.5`). Expected: all 42 configured before the proof release; the run log lists
    42 published packages. Pinned in Task 2 Step 1 and Task 4 Step 6.
-2. **Perf lanes stale at release time** make `release.yml` fail at `check:perf-freshness` and publish
-   nothing. Expected: the proof release ships before ~11-19 or after a recapture. Pinned in Task 4 Step 4.
+2. **Perf lanes stale at release time** make `bun run release` fail at `check:perf-freshness` and
+   publish nothing; the version PR still updates. Expected: the proof release ships before ~11-19 or after
+   a recapture. Pinned in Task 4 Step 4.
 3. **`sharp` 0.35 changing an API `pack-atlas.ts` uses** (`metadata()`, the `sharp({ create })`
    pipeline) or its Node floor exceeding the CLI's `engines.node >=20`. Pinned in Task 3 Steps 2–3.
 4. **The Biome exclusion silently dropping files Biome lints today.** Expected: the "Checked N files"

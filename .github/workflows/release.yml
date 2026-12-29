@@ -57,12 +57,13 @@ jobs:
       # B19: a publish must not be able to bypass the perf gate. ci.yml runs on
       # the same push, but a red CI does not stop this workflow — the two are
       # independent jobs, so the gate is repeated on the path that ships bytes
-      # to consumers.
+      # to consumers. check:perf-freshness is not a step here: `bun run release`
+      # runs it before `changeset publish`, so stale captures block a publish
+      # and not the version PR.
       - run: bun run check:perf
         env:
           FLARE_PERF_BASE_REF: ${{ github.event.before }}
       - run: bun run check:perf-bytes
-      - run: bun run check:perf-freshness
 
       # No NPM_TOKEN: npm trusted publishing authenticates through the
       # `id-token: write` permission above. changesets/action v1 writes no

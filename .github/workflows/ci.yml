@@ -95,7 +95,7 @@ jobs:
 
       # B24 keystone: do the published numbers still describe HEAD? Informational
       # on main and skipped on PRs: a cloud agent cannot re-capture perf lanes, so
-      # the blocking gate is release.yml (and `bun run release`), not every PR.
+      # the blocking gate is the publish (`bun run release`), not every PR.
       - run: bun run check:perf-freshness
         if: github.event_name == 'push'
         continue-on-error: true

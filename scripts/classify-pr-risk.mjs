@@ -9,6 +9,8 @@
  *   - it deletes or renames a file;
  *   - it touches a held path (harness, workflows, agent rules, licences,
  *     release metadata, the gates themselves);
+ *   - it touches the source of a package that guards a player's save data or
+ *     purchases, where a wrong change of behaviour can lose either;
  *   - a changed line under an export-scope glob starts with `export` — the
  *     cheap, conservative proxy for "the public API moved";
  *   - anyone but a dependency bot changes a manifest or the lockfile;
@@ -21,8 +23,9 @@
  *     merge gate does not trust labels, which any collaborator can remove).
  *
  * BE HONEST ABOUT THE LIMIT: an exported interface's member changes on a line
- * without the `export` keyword, so it classifies as `auto`. The review agent
- * owns that class: its `held` verdict holds the PR through risk-gate.mjs.
+ * without the `export` keyword, so outside the held source globs it classifies
+ * as `auto`. The review agent owns that class: its `held` verdict holds the PR
+ * through risk-gate.mjs.
  *
  * CLI: bun scripts/classify-pr-risk.mjs --base <sha> --head <sha>
  *        [--labels a,b] [--author login] [--policy .github/risk-policy.json]
@@ -81,6 +84,7 @@ export function readChangesetFrontmatter(source) {
 export function classifyPrRisk(input, policy) {
   const reasons = [];
   const held = policy.heldGlobs.map((g) => new Bun.Glob(g));
+  const heldSource = policy.heldSourceGlobs.map((g) => new Bun.Glob(g));
   const exportScope = policy.exportScopeGlobs.map((g) => new Bun.Glob(g));
   const manifests = policy.manifestGlobs.map((g) => new Bun.Glob(g));
   const dependencyBot = policy.dependencyBots.includes(input.author);
@@ -91,6 +95,7 @@ export function classifyPrRisk(input, policy) {
     if (f.status === 'D') reasons.push(`deletes ${f.path}`);
     if (f.status === 'R') reasons.push(`renames ${f.path}`);
     if (held.some((g) => g.match(f.path))) reasons.push(`held path ${f.path}`);
+    if (heldSource.some((g) => g.match(f.path))) reasons.push(`held source ${f.path}`);
     // Only a dependency bot may change manifests or the lockfile on green checks, and only
     // through the dependency rules below; anyone else could swap a resolution or an export map.
     if (!dependencyBot && manifests.some((g) => g.match(f.path))) {

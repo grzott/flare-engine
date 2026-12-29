@@ -84,7 +84,8 @@ agents; the architecture, the decisions, the verification and the review are the
   whose `ci` and `risk-gate` checks pass. A written policy
   ([risk-policy.json](.github/risk-policy.json)) sorts each pull request: one it classes as low risk
   merges once CI and an automated review of the diff pass; one that moves the public API, a manifest,
-  the harness, a workflow, a licence or the gate itself is held until the owner approves it.
+  the harness, a workflow, a licence or the gate itself, or changes the source of a package that
+  handles save data or purchases, is held until the owner approves it.
 - **Gates decide green, not the agent.** A gate that cannot be made to fail is not a gate, so each
   one is proven able to redden. The gate script is the authoritative list of what must pass.
 - **One source per fact.** No mirror rows, no duplicate changelogs. Where two documents disagree, one

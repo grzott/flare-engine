@@ -38,6 +38,8 @@ export type ClassifyInput = {
 
 export type RiskPolicy = {
   heldGlobs: string[];
+  /** Package source where a change of behaviour alone, with no `export` line, is held. */
+  heldSourceGlobs: string[];
   manifestGlobs: string[];
   dependencyBots: string[];
   exportScopeGlobs: string[];

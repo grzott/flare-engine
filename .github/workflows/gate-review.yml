@@ -17,7 +17,10 @@ permissions:
 
 jobs:
   rerun-risk-gate:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # The gate reads only the owner's reviews, so nobody else's can change its answer.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.review.user.login == 'grzott'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

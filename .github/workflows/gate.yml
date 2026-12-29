@@ -4,8 +4,8 @@ name: gate
 # requires, pinned to the GitHub Actions app (integration 15368): a personal token cannot create a
 # check run, so the bot cannot forge it. The gate scripts and the review prompt come from the PR's
 # BASE commit, and the bot's token has no `workflow` scope, so an agent PR can change neither this
-# file nor what it runs. The reviewer's verdict reaches the gate only as a comment written by
-# github-actions[bot] — a user the bot cannot write as.
+# file nor what it runs. The reviewer's verdict reaches the gate as an output of the `review` job in
+# the same run, which nothing outside that job can write; the comment it posts is for readers only.
 
 # Owner reviews do not trigger this workflow: a second run would be a second check suite, and a
 # required check that failed in any suite keeps the PR blocked. gate-review.yml re-runs this run's
@@ -34,6 +34,8 @@ jobs:
       contents: read
       pull-requests: write
       issues: write
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
     env:
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
@@ -69,7 +71,8 @@ jobs:
             --model opus
             --allowedTools "Read,Grep,Glob,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
 
-      - name: Publish the verdict as a github-actions comment
+      - name: Hand the verdict to risk-gate and post it as a comment
+        id: verdict
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,8 +85,9 @@ jobs:
             pass|changes|held) ;;
             *) verdict=changes; summary="the reviewer produced no verdict" ;;
           esac
-          printf 'Agent review: **%s** — %s\n\n%s\n\n<!-- flare-review verdict=%s sha=%s -->\n' \
-            "$verdict" "$summary" "$findings" "$verdict" "$HEAD_SHA" > "$RUNNER_TEMP/review.md"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          printf 'Agent review of %s: **%s** — %s\n\n%s\n' \
+            "$HEAD_SHA" "$verdict" "$summary" "$findings" > "$RUNNER_TEMP/review.md"
           gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/review.md"
 
   risk-gate:
@@ -101,6 +105,9 @@ jobs:
       AUTHOR: ${{ github.event.pull_request.user.login }}
       BOT_LOGIN: ${{ vars.BOT_LOGIN }}
       OWNER_LOGIN: grzott
+      # Empty when the review was skipped or cancelled, which the gate reads as no verdict. A re-run
+      # of this job alone keeps the review job's output.
+      REVIEW_VERDICT: ${{ needs.review.outputs.verdict }}
     steps:
       - uses: actions/checkout@v7
         with:

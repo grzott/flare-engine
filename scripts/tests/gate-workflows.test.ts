@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { YAML } from 'bun';
 
-type Step = { id?: string; uses?: string; run?: string };
+type Step = { id?: string; uses?: string; run?: string; with?: Record<string, unknown> };
 type Job = {
   if?: string;
   needs?: string | string[];
@@ -73,4 +73,28 @@ it('gate-review re-runs the gate for reviews by the owner only', () => {
   expect(load('gate-review.yml').jobs['rerun-risk-gate']?.if).toContain(
     "github.event.review.user.login == 'grzott'",
   );
+});
+
+describe('the perf freshness check', () => {
+  it('is no step of the release workflow, where a stale capture would hold back the version PR', () => {
+    const steps = Object.values(load('release.yml').jobs).flatMap((job) => job.steps ?? []);
+    expect(steps.some((step) => step.run === 'bun run check:perf')).toBe(true);
+    expect(steps.filter((step) => step.run?.includes('perf-freshness'))).toEqual([]);
+  });
+
+  it('stops the script that publishes before it reaches changeset publish', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8'),
+    ) as { scripts: Record<string, string> };
+    const release = scripts.release ?? '';
+    const commands = release.split(' && ');
+    expect(release).not.toMatch(/[;|]/);
+    expect(commands).toContain('bun run check:perf-freshness');
+    expect(commands.at(-1)).toBe('changeset publish');
+  });
+
+  it('covers the publish, because the changesets step runs that script', () => {
+    const step = load('release.yml').jobs.release?.steps?.find((s) => s.id === 'changesets');
+    expect(step?.with?.publish).toBe('bun run release');
+  });
 });

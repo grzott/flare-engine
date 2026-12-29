@@ -7,8 +7,8 @@
 # record that SESSION_LOG.md used to hold.
 #
 # check:perf-freshness is deliberately NOT here. A cloud session cannot
-# re-capture the perf lanes, so freshness is a release-time gate (release.yml
-# and `bun run release`), batched for the workstation.
+# re-capture the perf lanes, so freshness is a publish-time gate
+# (`bun run release`), batched for the workstation.
 #
 # CI runs nine more checks that this script leaves out:
 # - check-attribution and check-pr-refs read the PR's title, body and commits, so they need a PR.

@@ -30,6 +30,14 @@
     "scripts/lib/**",
     "scripts/runner/**"
   ],
+  "heldSourceGlobs": [
+    "packages/storage/src/**",
+    "packages/iap/src/**",
+    "packages/iap-revenuecat/src/**",
+    "packages/progression/src/**",
+    "packages/achievements/src/**",
+    "packages/leaderboards/src/**"
+  ],
   "manifestGlobs": ["**/package.json", "bun.lock"],
   "dependencyBots": ["dependabot[bot]"],
   "exportScopeGlobs": ["packages/*/src/**"]

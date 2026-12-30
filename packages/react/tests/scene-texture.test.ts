@@ -466,7 +466,10 @@ describe('createSceneCapture', () => {
       capture.capture({}, 800, 600);
       const opsBefore = stub.ops.length;
 
-      // A resize forces a new allocation; refuse it for two frames running.
+      // A resize forces a new allocation once the new size has been held for two frames;
+      // refuse it for two frames running.
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      expect(capture.capture({}, 640, 480)).toBeNull();
       gate.refuseNext = 2;
       expect(capture.capture({}, 640, 480)).toBeNull();
       expect(capture.capture({}, 640, 480)).toBeNull();
@@ -483,6 +486,99 @@ describe('createSceneCapture', () => {
       expect(cpuAfter.map((i) => i.disposed)).toEqual([true, false, false, false]);
     },
   );
+
+  describe('a new size (#1104)', () => {
+    function setup() {
+      const stub = makeCaptureStub();
+      const { module, requests } = withRefusals(stub.module);
+      return { capture: createSceneCapture(module), requests, stub };
+    }
+
+    it('keeps the old surface for two frames, then builds one at the new size', () => {
+      const { capture, requests, stub } = setup();
+      expect(capture.capture({}, 800, 600)).not.toBeNull();
+      const opsBefore = stub.ops.length;
+
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      // Nothing was drawn, and the image on screen is still held.
+      expect(stub.ops).toHaveLength(opsBefore);
+      expect(stub.images.filter((i) => i.kind === 'cpu').map((i) => i.disposed)).toEqual([false]);
+      expect(requests).toEqual([[800, 600]]);
+
+      expect(capture.capture({}, 640, 480)).not.toBeNull();
+      expect(requests).toEqual([
+        [800, 600],
+        [640, 480],
+      ]);
+      // The new size is the surface's size now: no further hold.
+      expect(capture.capture({}, 640, 480)).not.toBeNull();
+      expect(requests).toHaveLength(2);
+    });
+
+    it('builds the first surface at once', () => {
+      const { capture, requests } = setup();
+      expect(capture.capture({}, 800, 600)).not.toBeNull();
+      expect(requests).toEqual([[800, 600]]);
+    });
+
+    it('builds one surface for a size that changes on every frame of a drag, when it settles', () => {
+      const { capture, requests } = setup();
+      capture.capture({}, 800, 600);
+
+      for (let i = 1; i <= 6; i++) expect(capture.capture({}, 800 + i, 600)).toBeNull();
+      expect(capture.capture({}, 806, 600)).toBeNull();
+      expect(capture.capture({}, 806, 600)).not.toBeNull();
+
+      expect(requests).toEqual([
+        [800, 600],
+        [806, 600],
+      ]);
+    });
+
+    it('holds for 10 frames at most while the size keeps changing', () => {
+      const { capture, requests } = setup();
+      capture.capture({}, 800, 600);
+
+      const built: number[] = [];
+      for (let i = 1; i <= 33; i++) {
+        if (capture.capture({}, 800 + i, 600) !== null) built.push(i);
+      }
+
+      expect(built).toEqual([11, 22, 33]);
+      expect(requests).toHaveLength(4);
+    });
+
+    it('draws at once when the size returns to the surface that is kept', () => {
+      const { capture, requests } = setup();
+      capture.capture({}, 800, 600);
+
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      expect(capture.capture({}, 800, 600)).not.toBeNull();
+      // The earlier frame at the new size does not count towards the next hold.
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      expect(capture.capture({}, 640, 480)).toBeNull();
+      expect(capture.capture({}, 640, 480)).not.toBeNull();
+
+      expect(requests).toEqual([
+        [800, 600],
+        [640, 480],
+      ]);
+    });
+
+    it('does not count a zero-sized frame as a size, and builds at once after dispose()', () => {
+      const { capture, requests } = setup();
+      capture.capture({}, 800, 600);
+
+      expect(capture.capture({}, 0, 0)).toBeNull();
+      expect(capture.capture({}, 800, 600)).not.toBeNull();
+      expect(requests).toHaveLength(1);
+
+      capture.dispose();
+      expect(capture.capture({}, 640, 480)).not.toBeNull();
+      expect(requests).toHaveLength(2);
+    });
+  });
 
   it('nonTextureImage: false — snapshot returned directly, makeNonTextureImage never called', () => {
     const { module, images } = makeCaptureStub();

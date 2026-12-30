@@ -1,6 +1,9 @@
 /**
  * Browser check for `<GameView>` after a lost WebGL context, on react-native-web and RN-Skia's own
- * web backend. The page fills the field red. Two losses are forced, one context at a time:
+ * web backend. The page fills the field red. First the viewport goes through 20 sizes. Each brings
+ * one new scene capture, whose WebGL context must be the only capture context left, and the browser
+ * must drop no context: it keeps 16 for a page and takes the oldest, the on-screen canvas's (#1104).
+ * Then two losses are forced, one context at a time:
  *   - the scene capture's alone, which must bring a new capture and leave the on-screen canvas (#605),
  *   - the on-screen canvas's alone, which must bring a new on-screen canvas (#583, #604).
  * After each the field has to be red again: without the recovery it stays blank for good, while the
@@ -90,6 +93,9 @@ async function shownColour(page) {
 }
 
 const RED = '255,0,0,255';
+const SIZES = 20;
+/** What Chromium logs when it takes a context away because the page holds too many. */
+const TOO_MANY = 'Too many active WebGL contexts';
 
 /**
  * Waits until the field shows red, and says what it showed last when it does not.
@@ -110,9 +116,10 @@ const captureCount = (page) =>
 
 /**
  * @param {import('playwright').Page} page
+ * @param {string[]} dropped The browser's messages about a context it took away, filled as they come.
  * @returns {Promise<string[]>} What failed.
  */
-async function check(page) {
+async function check(page, dropped) {
   /** @type {string[]} */
   const failures = [];
   /** @param {string} name @param {boolean} ok @param {string} detail */
@@ -132,6 +139,36 @@ async function check(page) {
   const onscreen = await page.locator('canvas').elementHandle();
   if (onscreen === null) throw new Error('GameView put no canvas on the page');
 
+  for (let i = 1; i <= SIZES; i++) {
+    await page.setViewportSize({ width: 320 + 8 * i, height: 240 + 6 * i });
+    // Each size has to get its own capture, or the run would not make 20 of them.
+    await page
+      .waitForFunction(
+        (n) => /** @type {E2EPage} */ (Reflect.get(window, '__FLARE_E2E__')).captures.length >= n,
+        atStart + i,
+        { timeout: LIMIT_MS },
+      )
+      .catch(() => {});
+  }
+  const resized = (await captureCount(page)) - atStart;
+  expectThat(
+    `${SIZES} sizes bring ${SIZES} captures`,
+    resized === SIZES,
+    `${resized} new captures`,
+  );
+  const live = await page.evaluate(() =>
+    /** @type {E2EPage} */ (Reflect.get(window, '__FLARE_E2E__')).liveCaptures(),
+  );
+  expectThat('one capture context is left after the sizes', live === 1, `${live} are alive`);
+  expectThat('the browser took no context away', dropped.length === 0, `${dropped.length} taken`);
+  const lost = await onscreen.evaluate(
+    (canvas) => !canvas.isConnected || canvas.getContext('webgl2')?.isContextLost() === true,
+  );
+  expectThat('the on-screen canvas kept its context through the sizes', !lost, 'it was lost');
+  shown = await waitForRed(page);
+  expectThat('the field draws after the sizes', shown === RED, `it shows ${shown}`);
+  const afterSizes = await captureCount(page);
+
   await page.evaluate(() => {
     const e2e = /** @type {E2EPage} */ (Reflect.get(window, '__FLARE_E2E__'));
     const capture = e2e.captures.at(-1);
@@ -142,11 +179,11 @@ async function check(page) {
   await page
     .waitForFunction(
       (n) => /** @type {E2EPage} */ (Reflect.get(window, '__FLARE_E2E__')).captures.length > n,
-      atStart,
+      afterSizes,
       { timeout: LIMIT_MS },
     )
     .catch(() => {});
-  const rebuilt = (await captureCount(page)) - atStart;
+  const rebuilt = (await captureCount(page)) - afterSizes;
   expectThat('a lost capture is rebuilt once', rebuilt === 1, `${rebuilt} new captures`);
   shown = await waitForRed(page);
   expectThat('the field draws after the capture was lost', shown === RED, `it shows ${shown}`);
@@ -183,11 +220,14 @@ async function main() {
     /** @type {string[]} */
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    /** @type {string[]} */
+    const dropped = [];
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text());
+      if (message.text().includes(TOO_MANY)) dropped.push(message.text());
     });
     await page.goto(url);
-    const failures = await check(page);
+    const failures = await check(page, dropped);
     for (const error of errors) console.log(`FAIL  page error: ${error}`);
     return failures.length + errors.length === 0 ? 0 : 1;
   } finally {

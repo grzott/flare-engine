@@ -62,35 +62,84 @@ export function releaseSkiaObject(target: unknown): void {
   }
 }
 
-/** The CanvasKit call through which RN-Skia's web `MakeOffscreen` turns its canvas into a context. */
+/** The CanvasKit calls through which RN-Skia's web `MakeOffscreen` turns its canvas into a context. */
 interface WebGLContextMaker {
   GetWebGLContext(canvas: ContextLossTarget, ...rest: unknown[]): unknown;
+  MakeWebGLContext?(...args: unknown[]): unknown;
+  deleteContext?(handle: unknown): void;
+}
+
+/** The WebGL calls that give a context back to the browser. */
+interface LosableContext {
+  isContextLost?(): boolean;
+  getExtension?(name: string): { loseContext?(): void } | null;
 }
 
 /**
- * A copy of RN-Skia's web surface factory that reports each canvas its `MakeOffscreen` builds.
- *
- * `MakeOffscreen` keeps that canvas in a local and returns only the surface, but passes it to
- * `this.CanvasKit.GetWebGLContext`. The copy inherits everything and overrides only that field, so
- * RN-Skia's own factory and the app's CanvasKit stay as they are. A factory without the field comes
- * back unchanged: its surfaces work, and a loss of their context goes unseen.
+ * What one `MakeOffscreen` call built besides its surface: the canvas, CanvasKit's handle for the
+ * canvas's WebGL context, and the GPU context on that handle.
  */
-function reportCanvases<TFactory extends object>(
+interface CaptureContext {
+  canvas: ContextLossTarget | null;
+  handle: unknown;
+  gpu: unknown;
+}
+
+/**
+ * A copy of RN-Skia's web surface factory that records what each `MakeOffscreen` builds.
+ *
+ * `MakeOffscreen` keeps its canvas, context handle and GPU context in locals and returns only the
+ * surface, but makes them through `this.CanvasKit.GetWebGLContext` and `MakeWebGLContext`. The copy
+ * inherits everything and overrides only those two fields, so RN-Skia's own factory and the app's
+ * CanvasKit stay as they are. A factory without the first field comes back unchanged: its surfaces
+ * work, a loss of their context goes unseen, and nothing of theirs is released here.
+ */
+function reportContexts<TFactory extends object>(
   factory: TFactory,
+  made: CaptureContext,
   onCanvas: (canvas: ContextLossTarget) => void,
-): TFactory {
+): WebGLContextMaker | null {
   const canvasKit = (factory as { CanvasKit?: Partial<WebGLContextMaker> }).CanvasKit;
-  if (typeof canvasKit?.GetWebGLContext !== 'function') return factory;
+  if (typeof canvasKit?.GetWebGLContext !== 'function') return null;
   const maker = canvasKit as WebGLContextMaker;
-  const reporting: WebGLContextMaker = Object.create(maker, {
+  return Object.create(maker, {
     GetWebGLContext: {
       value: (canvas: ContextLossTarget, ...rest: unknown[]): unknown => {
+        made.canvas = canvas;
         onCanvas(canvas);
-        return maker.GetWebGLContext(canvas, ...rest);
+        made.handle = maker.GetWebGLContext(canvas, ...rest);
+        return made.handle;
+      },
+    },
+    MakeWebGLContext: {
+      value: (...args: unknown[]): unknown => {
+        made.gpu = maker.MakeWebGLContext?.(...args);
+        return made.gpu;
       },
     },
   });
-  return Object.create(factory, { CanvasKit: { value: reporting } });
+}
+
+/**
+ * Give back what `made` holds, and empty it. The GPU context makes its handle current to delete
+ * itself, so the handle goes after it, as in `createWebSurface` of `@flare-engine/render-web`.
+ * The browser counts a WebGL context until its canvas is collected or the context is lost, so the
+ * context is lost last. A context that is already lost is left as it is.
+ */
+function releaseContext(maker: WebGLContextMaker | null, made: CaptureContext): void {
+  const { canvas, handle, gpu } = made;
+  made.canvas = null;
+  made.handle = undefined;
+  made.gpu = undefined;
+  (gpu as { delete?(): void } | null | undefined)?.delete?.();
+  if (!handle) return;
+  maker?.deleteContext?.(handle);
+  const getContext = (canvas as { getContext?(type: string): LosableContext | null } | null)
+    ?.getContext;
+  if (typeof getContext !== 'function') return;
+  // A canvas answers with the context it already has, and with null for the other type.
+  const gl = getContext.call(canvas, 'webgl2') ?? getContext.call(canvas, 'webgl');
+  if (gl?.isContextLost?.() === false) gl.getExtension?.('WEBGL_lose_context')?.loseContext?.();
 }
 
 /**
@@ -106,6 +155,10 @@ function reportCanvases<TFactory extends object>(
  *
  * That cap can also take this surface's own context, as can a GPU reset. Everything drawn into it
  * then reads back blank, so the first `acquire` after a loss builds a new surface (#605).
+ *
+ * A new size needs a new surface too, so the cache releases the context of the surface it replaces
+ * (#1104). It does so after the loss watch is off that canvas, or the release would look like a loss
+ * and start a rebuild.
  */
 export function createSceneSurfaceCache<TImage>(
   Skia: SceneSurfaceModuleLike<TImage>,
@@ -113,17 +166,20 @@ export function createSceneSurfaceCache<TImage>(
   let surface: SceneSurfaceLike<TImage> | null = null;
   let currentWidth = 0;
   let currentHeight = 0;
+  const made: CaptureContext = { canvas: null, handle: undefined, gpu: undefined };
 
   const dispose = (): void => {
     lossWatch.detach();
-    if (surface === null) return;
     releaseSkiaObject(surface);
     surface = null;
     currentWidth = 0;
     currentHeight = 0;
+    releaseContext(maker, made);
   };
   const lossWatch = createContextLossWatch(dispose);
-  const factory = reportCanvases(Skia.Surface, lossWatch.attach);
+  const maker = reportContexts(Skia.Surface, made, lossWatch.attach);
+  const factory: SceneSurfaceModuleLike<TImage>['Surface'] =
+    maker === null ? Skia.Surface : Object.create(Skia.Surface, { CanvasKit: { value: maker } });
 
   return {
     acquire(width: number, height: number): SceneSurfaceLike<TImage> | null {
@@ -140,7 +196,11 @@ export function createSceneSurfaceCache<TImage>(
       } catch {
         next = null;
       }
-      if (next === null) return null;
+      if (next === null) {
+        // RN-Skia may have made a context before it gave up.
+        dispose();
+        return null;
+      }
       surface = next;
       currentWidth = width;
       currentHeight = height;
@@ -160,7 +220,8 @@ export interface SceneCapture<TImage> {
   /**
    * Draw `picture` into the reused surface, run `passes` over it in place when
    * a compositor was supplied, and return an image detached from that surface's
-   * GL context. Returns null for a zero-sized viewport.
+   * GL context. Returns null for a zero-sized viewport, and for the frames a new
+   * size is held back; the caller keeps showing the image it has.
    */
   capture(
     picture: unknown,
@@ -234,7 +295,15 @@ export interface SceneCaptureOptions<TImage = SkImageLike> {
  * the chain costs no second surface or WebGL context, and the image RN-Skia's
  * `<Image>` draws is already filtered — no shader node (the per-paint leak of
  * §14) is ever mounted on web.
+ *
+ * **A new size is held back** (#1104). Dragging a window edge gives a new size on most frames, and
+ * each one would cost a surface and a WebGL context. While a surface exists, `capture` returns null
+ * for a different size until that size has come for `RESIZE_STABLE_FRAMES` more frames in a row, and
+ * for at most `RESIZE_MAX_HELD_FRAMES` frames while the size keeps changing. The first surface, and
+ * one rebuilt at the same size after a lost context, are made at once.
  */
+const RESIZE_STABLE_FRAMES = 2;
+const RESIZE_MAX_HELD_FRAMES = 10;
 
 export function createSceneCapture<TImage>(
   Skia: SceneSurfaceModuleLike<TImage>,
@@ -245,6 +314,13 @@ export function createSceneCapture<TImage>(
   const postfx = opts?.postfx ?? null;
   const surfaces = createSceneSurfaceCache(Skia);
   const ring: TImage[] = [];
+  // The size of the surface in use (0 when there is none), then the size waiting to replace it.
+  let surfaceWidth = 0;
+  let surfaceHeight = 0;
+  let nextWidth = 0;
+  let nextHeight = 0;
+  let stableFrames = 0;
+  let heldFrames = 0;
 
   return {
     capture(
@@ -253,7 +329,22 @@ export function createSceneCapture<TImage>(
       height: number,
       passes?: readonly FrameRendererCompiledPass[],
     ): TImage | null {
+      if (width <= 0 || height <= 0) return null;
+      if (surfaceWidth !== 0 && (width !== surfaceWidth || height !== surfaceHeight)) {
+        stableFrames = width === nextWidth && height === nextHeight ? stableFrames + 1 : 0;
+        nextWidth = width;
+        nextHeight = height;
+        if (stableFrames < RESIZE_STABLE_FRAMES && heldFrames < RESIZE_MAX_HELD_FRAMES) {
+          heldFrames++;
+          return null;
+        }
+      }
+      nextWidth = 0;
+      nextHeight = 0;
+      heldFrames = 0;
       const surface = surfaces.acquire(width, height);
+      surfaceWidth = surface === null ? 0 : width;
+      surfaceHeight = height;
       if (surface === null) return null;
 
       surface.getCanvas().drawPicture(picture);
@@ -281,6 +372,9 @@ export function createSceneCapture<TImage>(
         releaseSkiaObject(img);
       }
       ring.length = 0;
+      surfaceWidth = 0;
+      nextWidth = 0;
+      heldFrames = 0;
       surfaces.dispose();
       postfx?.dispose();
     },

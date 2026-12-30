@@ -167,10 +167,12 @@ background processes once read a headline row 23% low and only a human noticing 
 a ~2.5× swing on an i9-13900KF. The capture now reads the active power scheme, records it beside
 `cpuModel` as provenance, and refuses outright to run under Power saver.
 
-**Freshness is mechanically enforced.** `check:perf-freshness` fails CI when any source a suite
+**Freshness is mechanically enforced.** `check:perf-freshness` fails when any source a suite
 measures has changed since the capture commit — comparing reachability, not dates, because a
 sixty-day-old capture against untouched sources still describes the code, and a capture from this
-morning against an edited source does not.
+morning against an edited source does not. It blocks the publish, not a pull request:
+`bun run release` runs it before anything reaches npm, while CI skips it on pull requests and only
+reports it on `main`, because a capture has to be taken again on the benchmark machine.
 
 ### Published figures that were withdrawn
 

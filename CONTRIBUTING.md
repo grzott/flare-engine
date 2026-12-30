@@ -59,9 +59,11 @@ lockfile format, which older Bun releases cannot read.
 8. Push and open a Pull Request. CI runs more than step 5 does — on top of lint / typecheck /
    test / build / typecheck:tests it gates `check:deps`, `check:changeset`, `check:exports`,
    `check:exported-types`, `check:nodenext`, `check:readme`, `check:api`, `check:ts-floor`,
-   `check:perf`, `check:perf-bytes` and `check:perf-freshness`. Run
+   `check:perf` and `check:perf-bytes`. Run
    `bun run check:deps && bun run check:changeset && bun run check:exports && bun run check:exported-types && bun run check:nodenext && bun run check:readme`
-   locally if you want the same answer before pushing.
+   locally if you want the same answer before pushing. `check:perf-freshness` does not run on a
+   pull request: it blocks the publish (`bun run release`) when the benchmark captures no longer
+   match the code.
 
 After a publish, Pan Tvardowski (a private, unreleased consumer game in its own repo) runs a nightly
 `Engine Compat` workflow that is the post-publish drift signal — it floats `@flare-engine/*` to the

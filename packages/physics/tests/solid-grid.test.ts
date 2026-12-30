@@ -4,6 +4,7 @@ import {
   isBlockedAABB,
   isSolidAt,
   moveAndSlideInto,
+  moveAndSlideSweptInto,
   type SolidGrid,
   type SolidTile,
   setSolidAt,
@@ -16,6 +17,14 @@ const TS = 16;
 
 function makeGrid(solidTiles: SolidTile[]): SolidGrid {
   return buildSolidGrid(W, H, TS, solidTiles);
+}
+
+function transpose(solid: Uint8Array, size: number): Uint8Array {
+  const result = new Uint8Array(solid.length);
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) result[col * size + row] = solid[row * size + col]!;
+  }
+  return result;
 }
 
 function countSolid(grid: SolidGrid): number {
@@ -372,6 +381,309 @@ describe('moveAndSlideInto', () => {
     moveAndSlideInto(grid, 8, 8, -16, 0, halfW, halfH, out);
     expect(out.x).toBe(8);
     expect(out.y).toBe(8);
+  });
+});
+
+describe('moveAndSlideInto tests only the destination', () => {
+  // One-tile wall down col 4 (x 64..80). Box of half extent 6 at x = 40.
+  const wall = [...Array(H).keys()].map((row) => ({ row, col: 4 }));
+
+  test('a step longer than a tile plus the box passes through the wall', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideInto(makeGrid(wall), 40, 40, 48, 0, 6, 6, out);
+    expect(out.x).toBe(88);
+  });
+
+  test('a blocked step does not move to contact', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideInto(makeGrid(wall), 40, 40, 20, 0, 6, 6, out);
+    expect(out.x).toBe(40);
+  });
+});
+
+describe('moveAndSlideSweptInto', () => {
+  // One-tile wall down col 4 (x 64..80), every row.
+  const wall = [...Array(H).keys()].map((row) => ({ row, col: 4 }));
+  // The same wall across row 4 (y 64..80), every column.
+  const floor = [...Array(W).keys()].map((col) => ({ row: 4, col }));
+
+  test('a step that would cross the wall stops touching it', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(makeGrid(wall), 40, 40, 48, 0, 6, 6, out);
+    expect(out.x).toBe(58);
+    expect(out.y).toBe(40);
+  });
+
+  test('a step that ends inside the wall moves to contact', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(makeGrid(wall), 40, 40, 20, 0, 6, 6, out);
+    expect(out.x).toBe(58);
+  });
+
+  test('from the other side the box stops against the far edge', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(makeGrid(wall), 120, 40, -100, 0, 6, 6, out);
+    expect(out.x).toBe(86);
+  });
+
+  test('the y axis sweeps the same way, in both directions', () => {
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(makeGrid(floor), 40, 40, 0, 48, 6, 6, out);
+    expect(out.y).toBe(58);
+    moveAndSlideSweptInto(makeGrid(floor), 40, 120, 0, -100, 6, 6, out);
+    expect(out.y).toBe(86);
+    expect(out.x).toBe(40);
+  });
+
+  test('a free move returns the same values as moveAndSlideInto', () => {
+    const grid = makeGrid(wall);
+    const swept = { x: 0, y: 0 };
+    const plain = { x: 0, y: 0 };
+    for (const [dx, dy] of [
+      [3.7, -2.1],
+      [0.1, 0.2],
+      [-20.3, 70.9],
+      [0, 5],
+      [5, 0],
+      [0, 0],
+    ] as const) {
+      moveAndSlideSweptInto(grid, 30.3, 40.7, dx, dy, 6, 6, swept);
+      moveAndSlideInto(grid, 30.3, 40.7, dx, dy, 6, 6, plain);
+      expect(swept).toEqual(plain);
+    }
+  });
+
+  test('a body touching the wall stays put and still slides along it', () => {
+    const grid = makeGrid(wall);
+    const pos = { x: 40, y: 40 };
+    moveAndSlideSweptInto(grid, pos.x, pos.y, 48, 0, 6, 6, pos);
+    for (let i = 0; i < 5; i++) {
+      const y = pos.y;
+      moveAndSlideSweptInto(grid, pos.x, pos.y, 5, 3, 6, 6, pos);
+      expect(pos.x).toBe(58);
+      expect(pos.y).toBe(y + 3);
+    }
+  });
+
+  test('the y sweep uses the x position the x sweep ended at', () => {
+    // Solid tile at row 1, col 1 (x 16..32, y 16..32). The x move to 16 is free; the y move is
+    // blocked only at the new x, and stops with the box bottom on the tile top.
+    const grid = makeGrid([{ row: 1, col: 1 }]);
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, 8, 8, 8, 8, 4, 4, out);
+    expect(out.x).toBe(16);
+    expect(out.y).toBe(12);
+  });
+
+  test('never moves against the input direction', () => {
+    const grid = makeGrid(wall);
+    const out = { x: 0, y: 0 };
+    // 58.00005 is free (the max edge is inside the half-open EDGE) and past the snap position.
+    moveAndSlideSweptInto(grid, 58.00005, 40, 10, 0, 6, 6, out);
+    expect(out.x).toBe(58.00005);
+    moveAndSlideSweptInto(grid, 86.00005, 40, -10, 0, 6, 6, out);
+    expect(out.x).toBeGreaterThanOrEqual(86);
+    expect(out.x).toBeLessThanOrEqual(86.00005);
+    expect(isBlockedAABB(grid, out.x, 40, 6, 6)).toBe(false);
+  });
+
+  test('a box with no extent stops just short of the wall', () => {
+    const grid = makeGrid(wall);
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, 40, 40, 48, 0, 0, 0, out);
+    expect(out.x).toBeLessThan(64);
+    expect(out.x).toBeGreaterThan(63.99);
+    expect(isBlockedAABB(grid, out.x, 40, 0, 0)).toBe(false);
+    moveAndSlideSweptInto(grid, 120, 40, -100, 0, 0, 0, out);
+    expect(out.x).toBe(80);
+  });
+
+  test('a snap that rounds into the tile is nudged out and the body can still slide', () => {
+    // 80 + 0.522 - 0.522 is just under 80 in floating point, so the snapped box reads as blocked.
+    const grid = makeGrid(wall);
+    const half = 0.522;
+    const pos = { x: 120, y: 40 };
+    moveAndSlideSweptInto(grid, pos.x, pos.y, -100, 0, half, half, pos);
+    expect(pos.x).toBeGreaterThanOrEqual(80 + half);
+    expect(pos.x).toBeLessThan(80 + half + 0.001);
+    expect(isBlockedAABB(grid, pos.x, pos.y, half, half)).toBe(false);
+    const x = pos.x;
+    moveAndSlideSweptInto(grid, pos.x, pos.y, -100, 7, half, half, pos);
+    expect(pos.x).toBe(x);
+    expect(pos.y).toBe(47);
+  });
+
+  test('the edge of a solid-outside map stops the box at contact', () => {
+    const grid = makeGrid([]);
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, 80, 80, 500, 500, 6, 6, out);
+    expect(out.x).toBe(W * TS - 6);
+    expect(out.y).toBe(H * TS - 6);
+    moveAndSlideSweptInto(grid, 80, 80, -500, -500, 6, 6, out);
+    expect(out.x).toBe(6);
+    expect(out.y).toBe(6);
+  });
+
+  test('a body that starts inside a wall moves as moveAndSlideInto moves it', () => {
+    const grid = makeGrid(wall);
+    const out = { x: 0, y: 0 };
+    // Start inside the wall; the destination is free, so the body leaves.
+    moveAndSlideSweptInto(grid, 72, 40, 20, 0, 6, 6, out);
+    expect(out.x).toBe(92);
+    // Start inside the wall; the destination is also inside, so the axis does not move.
+    moveAndSlideSweptInto(grid, 72, 40, 2, 5, 6, 6, out);
+    expect(out.x).toBe(72);
+    expect(out.y).toBe(40);
+  });
+
+  test('a delta that is not finite leaves that axis unchanged', () => {
+    const grid = buildSolidGrid(W, H, TS, wall, { outside: 'open' });
+    const out = { x: 0, y: 0 };
+    for (const bad of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+      moveAndSlideSweptInto(grid, 40, 40, bad, 4, 6, 6, out);
+      expect(out.x).toBe(40);
+      expect(out.y).toBe(44);
+      moveAndSlideSweptInto(grid, 40, 40, 4, bad, 6, 6, out);
+      expect(out.x).toBe(44);
+      expect(out.y).toBe(40);
+    }
+  });
+
+  test('a very large delta on an open grid returns at once', () => {
+    const open = buildSolidGrid(W, H, TS, [], { outside: 'open' });
+    const out = { x: 0, y: 0 };
+    const t0 = performance.now();
+    moveAndSlideSweptInto(open, 40, 40, 1e9, -1e9, 6, 6, out);
+    expect(out.x).toBe(40 + 1e9);
+    expect(out.y).toBe(40 - 1e9);
+    moveAndSlideSweptInto(open, 40, 40, 1e300, 0, 6, 6, out);
+    expect(out.x).toBe(1e300);
+    // From far outside, across the whole grid and out the other side.
+    moveAndSlideSweptInto(open, -1e9, 40, 2e9, 0, 6, 6, out);
+    expect(out.x).toBe(1e9);
+    expect(performance.now() - t0).toBeLessThan(250);
+  });
+
+  test('a body coming from far outside an open grid stops at the first wall', () => {
+    const grid = buildSolidGrid(W, H, TS, wall, { outside: 'open' });
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, -1e6, 40, 2e6, 0, 6, 6, out);
+    expect(out.x).toBe(58);
+    moveAndSlideSweptInto(grid, 1e6, 40, -2e6, 0, 6, 6, out);
+    expect(out.x).toBe(86);
+  });
+
+  test('a grid with a tile size that is not positive falls back to the destination test', () => {
+    const grid = buildSolidGrid(W, H, 0, [], { outside: 'open' });
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, 40, 40, 5, 5, 6, 6, out);
+    expect(Number.isFinite(out.x)).toBe(true);
+    expect(Number.isFinite(out.y)).toBe(true);
+  });
+
+  test('never ends blocked and never passes through, for random moves', () => {
+    const grid = makeGrid([...wall, ...floor, { row: 7, col: 7 }, { row: 1, col: 8 }]);
+    let seed = 12345;
+    const rnd = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const out = { x: 0, y: 0 };
+    let moves = 0;
+    while (moves < 20000) {
+      const half = rnd() < 0.1 ? 0 : rnd() * 12;
+      const x = rnd() * W * TS;
+      const y = rnd() * H * TS;
+      if (isBlockedAABB(grid, x, y, half, half)) continue;
+      moves++;
+      const dx = (rnd() - 0.5) * 400;
+      const dy = (rnd() - 0.5) * 400;
+      moveAndSlideSweptInto(grid, x, y, dx, dy, half, half, out);
+      expect(isBlockedAABB(grid, out.x, out.y, half, half)).toBe(false);
+      // The wall column and the floor row span the map, so no move may change side.
+      expect(out.x < 72).toBe(x < 72);
+      expect(out.y < 72).toBe(y < 72);
+      expect(Math.sign(out.x - x) * Math.sign(dx)).toBeGreaterThanOrEqual(0);
+      expect(Math.sign(out.y - y) * Math.sign(dy)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(out.x - x)).toBeLessThanOrEqual(Math.abs(dx));
+      expect(Math.abs(out.y - y)).toBeLessThanOrEqual(Math.abs(dy));
+    }
+  });
+
+  test('a point resting on a wall stays there when the tile size is not a binary fraction', () => {
+    // 5x1 grid of 0.1 tiles, wall in col 1 (x 0.1..0.2).
+    const grid = buildSolidGrid(5, 1, 0.1, [{ row: 0, col: 1 }]);
+    const out = { x: 0, y: 0 };
+    moveAndSlideSweptInto(grid, 0.25, 0.05, -0.15, 0, 0, 0, out);
+    expect(out.x).toBe(0.2);
+    moveAndSlideSweptInto(grid, out.x, 0.05, -0.15, 0, 0, 0, out);
+    expect(out.x).toBe(0.2);
+    // The same on the y axis, wall in row 1.
+    const tall = buildSolidGrid(1, 5, 0.1, [{ row: 1, col: 0 }]);
+    moveAndSlideSweptInto(tall, 0.05, 0.25, 0, -0.15, 0, 0, out);
+    expect(out.y).toBe(0.2);
+    moveAndSlideSweptInto(tall, 0.05, out.y, 0, -0.15, 0, 0, out);
+    expect(out.y).toBe(0.2);
+  });
+
+  test('no box passes a wall on any tile size, from rest against it or from anywhere', () => {
+    const N = 12;
+    const WALL = 6;
+    let seed = 2024;
+    const rnd = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const out = { x: 0, y: 0 };
+    let passed = 0;
+    let blocked = 0;
+    let moves = 0;
+    for (const ts of [0.1, 0.3, 0.7, 1.6, 6.4, 12.8, 16, 1 / 3, 1e-2, 33.3]) {
+      const tiles = [...Array(N).keys()].map((row) => ({ row, col: WALL }));
+      const grid = buildSolidGrid(N, N, ts, tiles, { outside: 'open' });
+      const mid = (WALL + 0.5) * ts;
+      const y = 2.5 * ts;
+      for (const half of [0, 1e-5, 4e-5, 2e-4 * ts, 0.01 * ts, 0.3 * ts, 0.5 * ts, 1.2 * ts]) {
+        for (let i = 0; i < 300; i++) {
+          // Left of the wall, right of it, or resting on one of its faces.
+          const kind = i % 4;
+          let x = kind < 2 ? rnd() * WALL * ts - half : (WALL + 1 + rnd() * 4) * ts + half;
+          if (kind === 1) {
+            moveAndSlideSweptInto(grid, x, y, N * ts, 0, half, half, out);
+            x = out.x;
+          } else if (kind === 3) {
+            moveAndSlideSweptInto(grid, x, y, -N * ts, 0, half, half, out);
+            x = out.x;
+          }
+          if (isBlockedAABB(grid, x, y, half, half)) {
+            blocked++;
+            continue;
+          }
+          const dx = (kind < 2 ? 1 : -1) * (0.05 + rnd() * 9) * ts;
+          moveAndSlideSweptInto(grid, x, y, dx, 0, half, half, out);
+          moves++;
+          if (isBlockedAABB(grid, out.x, y, half, half)) blocked++;
+          if (out.x < mid !== x < mid) passed++;
+          // The same move on the y axis of the transposed grid gives the same result.
+          const ox = out.x;
+          const tGrid: SolidGrid = { ...grid, solid: transpose(grid.solid, N) };
+          moveAndSlideSweptInto(tGrid, y, x, 0, dx, half, half, out);
+          if (out.y !== ox) passed++;
+        }
+      }
+    }
+    expect(moves).toBeGreaterThan(20000);
+    expect(blocked).toBe(0);
+    expect(passed).toBe(0);
+  });
+
+  test('out is the object passed in, and is returned', () => {
+    const grid = makeGrid([]);
+    const pos = { x: 8, y: 8 };
+    const result = moveAndSlideSweptInto(grid, pos.x, pos.y, 4, 4, 4, 4, pos);
+    expect(result).toBe(pos);
+    expect(pos.x).toBe(12);
+    expect(pos.y).toBe(12);
   });
 });
 

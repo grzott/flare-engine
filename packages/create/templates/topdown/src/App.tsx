@@ -4,7 +4,7 @@ import {
   createProceduralAtlas,
   extractColliders,
   isSolidAt,
-  moveAndSlideInto,
+  moveAndSlideSweptInto,
   Position,
   Sprite,
   TilemapRenderer,
@@ -104,7 +104,9 @@ export function App(): React.ReactElement {
         openDoor(groundLayer, grid);
       }
 
-      moveAndSlideInto(grid, pos.x, pos.y, dx, dy, PLAYER_HALF, PLAYER_HALF, pos);
+      // Swept: a long frame cannot carry the player through a wall, and a
+      // blocked move still ends touching it.
+      moveAndSlideSweptInto(grid, pos.x, pos.y, dx, dy, PLAYER_HALF, PLAYER_HALF, pos);
       target.x = pos.x;
       target.y = pos.y;
     });

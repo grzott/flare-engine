@@ -35,6 +35,7 @@ export {
   isBlockedAABB,
   isSolidAt,
   moveAndSlideInto,
+  moveAndSlideSweptInto,
   type SolidGrid,
   type SolidGridOptions,
   type SolidGridOutside,

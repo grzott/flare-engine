@@ -9,6 +9,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import type { ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
+import { type TouchHandlers, useTouchControl } from './touch-router.js';
 
 /** Props for the `<VirtualButton>` component. */
 export interface VirtualButtonProps {
@@ -23,10 +24,15 @@ export interface VirtualButtonProps {
 /**
  * VirtualButton — an on-screen button overlay component.
  *
- * Uses raw `onTouchStart`/`onTouchEnd`, so press and release fire regardless
- * of which ancestor holds the RN responder. In a browser it can be pressed while
- * a `<VirtualJoystick>` is held. On Android it cannot: React Native sends every
- * finger of a gesture to the view under the first one.
+ * Press and release fire regardless of which ancestor holds the RN responder, so
+ * under a `<GameView>` it can be pressed while a `<VirtualJoystick>` or the
+ * canvas is held, and it follows the finger that pressed it: another finger
+ * neither presses it again nor releases it.
+ *
+ * On Android that takes the `<GameView>`. React Native sends every finger of a
+ * gesture to the view under the first one, and `<GameView>` sends each later
+ * finger on to the control at its position. A button outside a `<GameView>`
+ * reports nothing there while another finger is held elsewhere.
  */
 export function VirtualButton({
   onStateChange,
@@ -64,17 +70,21 @@ export function VirtualButton({
     [],
   );
 
+  const handlers: TouchHandlers = { down: handlePress, move: ignoreMove, up: handleRelease };
+  const { view, onTouchStart } = useTouchControl(false, handlers);
+  const touchProps =
+    onTouchStart === null
+      ? { onTouchStart: handlePress, onTouchEnd: handleRelease, onTouchCancel: handleRelease }
+      : { onTouchStart };
+
   return (
-    <View
-      style={[styles.button, style]}
-      onTouchStart={handlePress}
-      onTouchEnd={handleRelease}
-      onTouchCancel={handleRelease}
-    >
+    <View ref={view} style={[styles.button, style]} {...touchProps}>
       {children}
     </View>
   );
 }
+
+function ignoreMove(): void {}
 
 const styles = StyleSheet.create({
   button: {

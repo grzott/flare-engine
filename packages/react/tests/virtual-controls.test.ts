@@ -25,6 +25,8 @@ mock.module('react/jsx-dev-runtime', () => ({
 }));
 
 mock.module('react', () => ({
+  createContext: () => ({ Provider: 'Provider' }),
+  useContext: () => null,
   useCallback: (fn: unknown) => fn,
   useRef: (init: unknown) => ({ current: init }),
   useMemo: (fn: () => unknown) => fn(),

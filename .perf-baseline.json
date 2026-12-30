@@ -287,9 +287,9 @@
       "measuredAt": "2026-11-08"
     },
     "@flare-engine/react": {
-      "ceiling": 89000,
-      "measured": 80909,
-      "measuredAt": "2026-11-26"
+      "ceiling": 113880,
+      "measured": 103527,
+      "measuredAt": "2026-12-28"
     },
     "@flare-engine/render": {
       "ceiling": 174836,
@@ -416,6 +416,10 @@
     }
   },
   "reviews": [
+    {
+      "date": "2026-12-28",
+      "reason": "Issue #1076: react ceiling raised 89000 -> 113880 B (measured 103527 x1.1), pending the owner's approval of the PR. On Android GameView now sends each finger of a gesture to the control under it: new src/touch-router.ts (11.7 kB raw, about a third of it comments), and VirtualButton, VirtualJoystick and GameView connect to it. The published 0.5.2, whose src equals main's, packs at 88893 B, 107 B under the old ceiling, so the tarball grows 14634 B. What an app downloads, dist/index.mjs, grows 2149 B gzipped (12499 -> 14648); dist/index.js grows 2153 B, the two source maps with sourcesContent 9885 B and the declarations 105 B. No counter changed, and react is in no bench lane. Added behaviour, not a regression."
+    },
     {
       "date": "2026-07-29",
       "reason": "PERF-5: first population. Counters and ceilings recorded from the honest instrument at b7f5fc7 (PERF-4a); before this the file was `{}` and gated nothing."

@@ -9,6 +9,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
+import { useTouchControl } from './touch-router.js';
 
 /** Props for the `<VirtualJoystick>` component. */
 export interface VirtualJoystickProps {
@@ -40,15 +41,15 @@ interface Finger {
  * Claims the React Native touch responder so children of a parent that
  * also claims the responder (e.g. `<GameView>`) still receive move/end events.
  *
- * The stick and the canvas of a parent `<GameView>` share one responder, so
- * they do not take touches at the same time. While the stick holds the
- * responder, a touch that starts on the canvas is not delivered to
+ * On Android a parent `<GameView>` sends each finger to the control under it, so
+ * the stick, a `<VirtualButton>` and the canvas take touches at the same time, in
+ * any order. A finger that holds the stick is not delivered to `ctx.input`.
+ *
+ * Elsewhere the stick and the canvas of a parent `<GameView>` share one
+ * responder, so they do not take touches at the same time. While the stick
+ * holds the responder, a touch that starts on the canvas is not delivered to
  * `ctx.input`. While a finger is held on the canvas, a touch that starts on
  * the stick does not move it and is delivered to `ctx.input` instead.
- *
- * By React Native 0.83's responder code, the stick loses the responder when any
- * other finger lifts and reports `active: false` until its own finger moves. On
- * a Pixel 7 with React Native 0.88 it stays held.
  */
 export function VirtualJoystick({
   config,
@@ -131,10 +132,27 @@ export function VirtualJoystick({
     [],
   );
 
+  const { view, onTouchStart } = useTouchControl(true, {
+    down: moveTo,
+    move: moveTo,
+    up: handleRelease,
+  });
+  // The stick still takes the responder when it is routed, so that the container does not.
+  const touchProps =
+    onTouchStart === null
+      ? {
+          onResponderGrant: handleGrant,
+          onResponderMove: handleMove,
+          onResponderRelease: handleRelease,
+          onResponderTerminate: handleRelease,
+        }
+      : { onTouchStart };
+
   const maxRadius = config?.maxRadius ?? 50;
 
   return (
     <View
+      ref={view}
       style={[
         styles.center,
         ...(base ? [] : [styles.baseBg]),
@@ -148,11 +166,8 @@ export function VirtualJoystick({
       onLayout={handleLayout}
       onStartShouldSetResponder={returnTrue}
       onMoveShouldSetResponder={returnTrue}
-      onResponderGrant={handleGrant}
-      onResponderMove={handleMove}
-      onResponderRelease={handleRelease}
-      onResponderTerminate={handleRelease}
       onResponderTerminationRequest={returnFalse}
+      {...touchProps}
     >
       {base ? (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">

@@ -40,8 +40,8 @@
 
 | API                      | Description                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------- |
-| `EventEmitter<EventMap>` | `on`, `once`, `off`, `emit`, `removeAll`. Returns `Unsubscribe` function. A `once()` subscription is removed only through its `Unsubscribe`: `off(event, handler)` does not find it. |
-| `Signal<T>`              | Single-event emitter. `add`, `remove`, `emit`, `once`. `emit()` iterates the handler set live, with no per-emit copy; a removal during an emit is deferred until it ends. A `once()` subscription is removed only through its `Unsubscribe`: `remove(handler)` does not find it. |
+| `EventEmitter<EventMap>` | `on`, `once`, `off`, `emit`, `removeAll`. Returns `Unsubscribe` function. A `once()` subscription is removed only through its `Unsubscribe`: `off(event, handler)` does not find it. A `once()` called during an emit first fires in the next emit that starts afterwards, so a handler that subscribes itself again with `once()` runs once per emit. |
+| `Signal<T>`              | Single-event emitter. `add`, `remove`, `emit`, `once`. `emit()` iterates the handler set live, with no per-emit copy; a removal during an emit is deferred until it ends. A `once()` subscription is removed only through its `Unsubscribe`: `remove(handler)` does not find it. A `once()` called during an emit first fires in the next emit that starts afterwards, so a handler that subscribes itself again with `once()` runs once per emit. |
 
 ---
 

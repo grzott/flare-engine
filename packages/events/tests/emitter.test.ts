@@ -144,6 +144,56 @@ describe('EventEmitter.once', () => {
     expect(() => em.emit('ping')).not.toThrow();
     expect(count).toBe(1);
   });
+
+  it('a once() re-armed from its own handler runs once per emit', () => {
+    const em = new EventEmitter<TestEvents>();
+    let calls = 0;
+    const tick = () => {
+      calls++;
+      // Ends the run if the emit keeps visiting the re-armed handler.
+      if (calls > 10) throw new Error('once() re-armed in its handler ran again in the same emit');
+      em.once('ping', tick);
+    };
+    em.once('ping', tick);
+    em.emit('ping');
+    expect(calls).toBe(1);
+    em.emit('ping');
+    expect(calls).toBe(2);
+  });
+
+  it('a once() added by another handler during an emit waits for the next emit', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    let armed = false;
+    em.on('ping', () => {
+      if (armed) return;
+      armed = true;
+      em.once('ping', () => {
+        count++;
+      });
+    });
+    em.emit('ping');
+    expect(count).toBe(0);
+    em.emit('ping');
+    expect(count).toBe(1);
+    em.emit('ping');
+    expect(count).toBe(1);
+  });
+
+  it('a once() added during an emit fires in a nested emit that starts after it', () => {
+    const em = new EventEmitter<TestEvents>();
+    let count = 0;
+    em.on('ping', () => {
+      em.once('update', () => {
+        count++;
+      });
+      em.emit('update', 0);
+    });
+    em.emit('ping');
+    expect(count).toBe(1);
+    em.emit('update', 0);
+    expect(count).toBe(1);
+  });
 });
 
 describe('EventEmitter.off', () => {

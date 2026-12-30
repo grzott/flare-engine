@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import type { ProductCatalog } from '@flare-engine/iap';
 import type {
   RevenueCatCustomerInfo,
   RevenueCatEntitlement,
@@ -283,7 +284,8 @@ describe('createRevenueCatProvider', () => {
       expect(purchased.transaction?.raw).toBe(info);
     });
 
-    test('restore maps active entitlements, then non-subscription transactions', async () => {
+    // Was two results, ids 'typed_ent' and 'txn_typed', for the one purchase of `typed_sku`.
+    test('restore maps an active entitlement and its one-time transaction to one result', async () => {
       restoreMock.mockImplementationOnce(async () => info);
 
       const provider = createRevenueCatProvider(testConfig);
@@ -291,12 +293,32 @@ describe('createRevenueCatProvider', () => {
 
       expect(
         restored.map((r) => [r.status, r.transaction?.id, r.transaction?.purchasedAt]),
+      ).toEqual([['purchased', 'txn_typed', 1700000000000]]);
+      expect(restored[0]?.transaction?.raw).toBe(entitlement);
+    });
+
+    test('restore maps active entitlements, then non-subscription transactions', async () => {
+      const otherTx: RevenueCatNonSubscriptionTransaction = {
+        ...tx,
+        transactionIdentifier: 'txn_other',
+        productIdentifier: 'other_sku',
+      };
+      restoreMock.mockImplementationOnce(async () => ({
+        entitlements: { active: { typed_ent: entitlement } },
+        nonSubscriptionTransactions: [otherTx],
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const restored = await provider.restore();
+
+      expect(
+        restored.map((r) => [r.status, r.transaction?.id, r.transaction?.purchasedAt]),
       ).toEqual([
-        ['purchased', 'typed_ent', 1700000000000],
-        ['purchased', 'txn_typed', 1700000001000],
+        ['purchased', 'typed_sku:1700000000000', 1700000000000],
+        ['purchased', 'txn_other', 1700000001000],
       ]);
       expect(restored[0]?.transaction?.raw).toBe(entitlement);
-      expect(restored[1]?.transaction?.raw).toBe(tx);
+      expect(restored[1]?.transaction?.raw).toBe(otherTx);
     });
   });
 
@@ -389,7 +411,8 @@ describe('createRevenueCatProvider', () => {
     expect(configureMock).toHaveBeenCalledTimes(2);
   });
 
-  test('purchase with no store transaction: id falls back to originalPurchaseDate, purchasedAt to now', async () => {
+  // The id was `originalPurchaseDate` here: one string for every purchase by that user.
+  test('purchase with no store transaction and no entitlement: id is the product id and the current time, purchasedAt is now', async () => {
     const customerInfo: RevenueCatCustomerInfo = {
       originalPurchaseDate: '2024-01-01T00:00:00Z',
       entitlements: { all: {}, active: {} },
@@ -403,14 +426,16 @@ describe('createRevenueCatProvider', () => {
     const after = Date.now();
 
     expect(result.status).toBe('purchased');
-    expect(result.transaction?.id).toBe('2024-01-01T00:00:00Z');
+    expect(result.transaction?.id).toMatch(/^x:\d+$/);
+    expect(Number(result.transaction?.id.slice(2))).toBeGreaterThanOrEqual(before);
+    expect(Number(result.transaction?.id.slice(2))).toBeLessThanOrEqual(after);
     expect(result.transaction?.productId).toBe('x');
     expect(result.transaction?.purchasedAt).toBeGreaterThanOrEqual(before);
     expect(result.transaction?.purchasedAt).toBeLessThanOrEqual(after);
     expect(result.transaction?.raw).toBe(customerInfo);
   });
 
-  test('purchase with no store transaction and no originalPurchaseDate: id is the current time as a string', async () => {
+  test('purchase with no store transaction and no originalPurchaseDate: id is the product id and the current time', async () => {
     purchaseMock.mockImplementationOnce(async () => ({
       customerInfo: {
         originalPurchaseDate: null,
@@ -425,9 +450,9 @@ describe('createRevenueCatProvider', () => {
     const after = Date.now();
 
     expect(result.status).toBe('purchased');
-    expect(result.transaction?.id).toMatch(/^\d+$/);
-    expect(Number(result.transaction?.id)).toBeGreaterThanOrEqual(before);
-    expect(Number(result.transaction?.id)).toBeLessThanOrEqual(after);
+    expect(result.transaction?.id).toMatch(/^x:\d+$/);
+    expect(Number(result.transaction?.id.slice(2))).toBeGreaterThanOrEqual(before);
+    expect(Number(result.transaction?.id.slice(2))).toBeLessThanOrEqual(after);
   });
 
   test('purchase returns { status: cancelled } when userCancelled is true', async () => {
@@ -749,7 +774,8 @@ describe('createRevenueCatProvider', () => {
     const after = Date.now();
 
     expect(results).toHaveLength(1);
-    expect(results[0]?.transaction?.id).toBe('premium');
+    // Was the entitlement identifier, 'premium'.
+    expect(results[0]?.transaction?.id).toMatch(/^x:\d+$/);
     expect(results[0]?.transaction?.purchasedAt).toBeGreaterThanOrEqual(before);
     expect(results[0]?.transaction?.purchasedAt).toBeLessThanOrEqual(after);
   });
@@ -832,5 +858,313 @@ describe('createRevenueCatProvider', () => {
     const prod2 = received.find((r) => r.productId === 'prod2');
     expect(prod1?.purchasedAt).toBe(1700000000000);
     expect(prod2?.purchasedAt).toBe(1700000001000);
+  });
+
+  describe('transactions are store transactions', () => {
+    const catalog: ProductCatalog = {
+      entries: [
+        { productId: 'gems', grants: [], type: 'consumable' },
+        { productId: 'skin', grants: ['skin'], type: 'non-consumable' },
+        { productId: 'untyped', grants: ['untyped'] },
+      ],
+    };
+    const history = (
+      transactionIdentifier: string,
+      productIdentifier: string,
+    ): RevenueCatNonSubscriptionTransaction => ({
+      transactionIdentifier,
+      productIdentifier,
+      purchaseDateMillis: 1700000000000,
+    });
+    const subscribed = (latestPurchaseDateMillis: number): RevenueCatCustomerInfo => ({
+      originalPurchaseDate: '2024-01-01T00:00:00Z',
+      entitlements: {
+        active: {
+          premium: { identifier: 'premium', productIdentifier: 'sub', latestPurchaseDateMillis },
+        },
+      },
+      nonSubscriptionTransactions: [],
+    });
+
+    async function subscribe(
+      provider: ReturnType<typeof createRevenueCatProvider>,
+    ): Promise<{ ids: string[]; fire: (info: RevenueCatCustomerInfo) => void }> {
+      const ids: string[] = [];
+      const before = addListenerMock.mock.calls.length;
+      provider.onTransaction((tx) => ids.push(tx.id));
+      await waitFor(() => addListenerMock.mock.calls.length > before);
+      return { ids, fire: addListenerMock.mock.calls[before]![0] };
+    }
+
+    // Paid content first: a filter that guesses must keep, never drop.
+    test('restore with a catalog keeps every product the catalog does not mark consumable', async () => {
+      restoreMock.mockImplementationOnce(async () => ({
+        entitlements: {
+          active: {
+            vip: { identifier: 'vip', productIdentifier: 'gems', latestPurchaseDateMillis: 5 },
+          },
+        },
+        nonSubscriptionTransactions: [
+          history('t_unknown', 'not_in_catalog'),
+          history('t_untyped', 'untyped'),
+          history('t_skin', 'skin'),
+        ],
+      }));
+
+      const provider = createRevenueCatProvider({ ...testConfig, catalog });
+      const restored = await provider.restore();
+
+      expect(restored.map((r) => [r.status, r.transaction?.productId])).toEqual([
+        // An active entitlement is returned whatever type its product has.
+        ['purchased', 'gems'],
+        ['purchased', 'not_in_catalog'],
+        ['purchased', 'untyped'],
+        ['purchased', 'skin'],
+      ]);
+    });
+
+    test('restore without a catalog still returns the whole one-time history', async () => {
+      restoreMock.mockImplementationOnce(async () => ({
+        nonSubscriptionTransactions: [history('t_gems', 'gems'), history('t_skin', 'skin')],
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const restored = await provider.restore();
+
+      expect(restored.map((r) => r.transaction?.id)).toEqual(['t_gems', 't_skin']);
+    });
+
+    test('restore with a catalog leaves out a consumable in the history', async () => {
+      restoreMock.mockImplementationOnce(async () => ({
+        nonSubscriptionTransactions: [
+          history('t_gems_1', 'gems'),
+          history('t_skin', 'skin'),
+          history('t_gems_2', 'gems'),
+        ],
+      }));
+
+      const provider = createRevenueCatProvider({ ...testConfig, catalog });
+      const restored = await provider.restore();
+
+      expect(restored.map((r) => [r.transaction?.id, r.transaction?.productId])).toEqual([
+        ['t_skin', 'skin'],
+      ]);
+    });
+
+    test('restore returns a one-time product once when an entitlement also lists it', async () => {
+      const tx = history('t_skin', 'skin');
+      restoreMock.mockImplementationOnce(async () => ({
+        entitlements: {
+          active: {
+            skin_ent: {
+              identifier: 'skin_ent',
+              productIdentifier: 'skin',
+              latestPurchaseDateMillis: 1700000000000,
+            },
+          },
+        },
+        nonSubscriptionTransactions: [tx],
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const restored = await provider.restore();
+
+      expect(restored.map((r) => [r.transaction?.id, r.transaction?.productId])).toEqual([
+        ['t_skin', 'skin'],
+      ]);
+    });
+
+    test('onTransaction: two updates with the same active set emit once', async () => {
+      const { ids, fire } = await subscribe(createRevenueCatProvider(testConfig));
+
+      fire(subscribed(1700000000000));
+      fire(subscribed(1700000000000));
+
+      expect(ids).toEqual(['sub:1700000000000']);
+    });
+
+    test('onTransaction: a renewal, with a later purchase date, emits again', async () => {
+      const { ids, fire } = await subscribe(createRevenueCatProvider(testConfig));
+
+      fire(subscribed(1700000000000));
+      fire(subscribed(1702592000000));
+      fire(subscribed(1702592000000));
+
+      expect(ids).toEqual(['sub:1700000000000', 'sub:1702592000000']);
+    });
+
+    test('onTransaction: a second subscriber still receives the owned set', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+      const first = await subscribe(provider);
+      first.fire(subscribed(1700000000000));
+
+      const second = await subscribe(provider);
+      first.fire(subscribed(1700000000000));
+      second.fire(subscribed(1700000000000));
+
+      expect(first.ids).toEqual(['sub:1700000000000']);
+      expect(second.ids).toEqual(['sub:1700000000000']);
+    });
+
+    test('onTransaction: an entitlement with no purchase date emits once', async () => {
+      const { ids, fire } = await subscribe(createRevenueCatProvider(testConfig));
+      const info: RevenueCatCustomerInfo = {
+        entitlements: { active: { premium: { identifier: 'premium', productIdentifier: 'sub' } } },
+      };
+
+      fire(info);
+      fire(info);
+
+      expect(ids).toHaveLength(1);
+      expect(ids[0]).toMatch(/^sub:\d+$/);
+    });
+
+    test('onTransaction: a transaction whose callback threw is reported again', async () => {
+      const received: string[] = [];
+      let fail = true;
+      const provider = createRevenueCatProvider(testConfig);
+      provider.onTransaction((tx) => {
+        if (fail) throw new Error('save failed');
+        received.push(tx.id);
+      });
+      await waitFor(() => addListenerMock.mock.calls.length > 0);
+      const fire = addListenerMock.mock.calls[0]![0];
+
+      expect(() => fire(subscribed(1700000000000))).toThrow('save failed');
+      fail = false;
+      fire(subscribed(1700000000000));
+      fire(subscribed(1700000000000));
+
+      expect(received).toEqual(['sub:1700000000000']);
+    });
+
+    test('onTransaction with a catalog reports an owned non-consumable that has no entitlement, once', async () => {
+      const received: [string, string, number][] = [];
+      const provider = createRevenueCatProvider({ ...testConfig, catalog });
+      provider.onTransaction((tx) => received.push([tx.id, tx.productId, tx.purchasedAt]));
+      await waitFor(() => addListenerMock.mock.calls.length > 0);
+      const fire = addListenerMock.mock.calls[0]![0];
+      const info: RevenueCatCustomerInfo = {
+        entitlements: { active: {} },
+        nonSubscriptionTransactions: [
+          history('t_gems', 'gems'),
+          history('t_skin', 'skin'),
+          history('t_untyped', 'untyped'),
+          history('t_unknown', 'not_in_catalog'),
+        ],
+      };
+
+      fire(info);
+      fire(info);
+
+      // A consumable, or a product of unknown type, in the history is never reported here: it
+      // would be credited again at every launch.
+      expect(received).toEqual([['t_skin', 'skin', 1700000000000]]);
+    });
+
+    test('onTransaction without a catalog reports no history entry', async () => {
+      const { ids, fire } = await subscribe(createRevenueCatProvider(testConfig));
+
+      fire({ nonSubscriptionTransactions: [history('t_skin', 'skin')] });
+
+      expect(ids).toEqual([]);
+    });
+
+    test('onTransaction reports a one-time product once when an entitlement also lists it', async () => {
+      const { ids, fire } = await subscribe(createRevenueCatProvider({ ...testConfig, catalog }));
+
+      fire({
+        entitlements: {
+          active: {
+            skin_ent: {
+              identifier: 'skin_ent',
+              productIdentifier: 'skin',
+              latestPurchaseDateMillis: 1700000000000,
+            },
+          },
+        },
+        nonSubscriptionTransactions: [history('t_skin', 'skin')],
+      });
+
+      expect(ids).toEqual(['t_skin']);
+    });
+
+    test('two purchases of a subscription get different ids', async () => {
+      purchaseMock.mockImplementationOnce(async () => ({
+        customerInfo: subscribed(1700000000000),
+      }));
+      purchaseMock.mockImplementationOnce(async () => ({
+        customerInfo: subscribed(1702592000000),
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const first = await provider.purchase('sub');
+      const second = await provider.purchase('sub');
+
+      expect(first.transaction?.id).toBe('sub:1700000000000');
+      expect(first.transaction?.purchasedAt).toBe(1700000000000);
+      expect(second.transaction?.id).toBe('sub:1702592000000');
+    });
+
+    test('purchase of an Android plan id is matched to its entitlement by product and plan', async () => {
+      const info: RevenueCatCustomerInfo = {
+        entitlements: {
+          active: {
+            other: {
+              identifier: 'other',
+              productIdentifier: 'sub',
+              productPlanIdentifier: 'yearly',
+              latestPurchaseDateMillis: 1,
+            },
+            premium: {
+              identifier: 'premium',
+              productIdentifier: 'sub',
+              productPlanIdentifier: 'monthly',
+              latestPurchaseDateMillis: 1700000000000,
+            },
+          },
+        },
+      };
+      getProductsMock.mockImplementationOnce(async () => [
+        { ...storeProducts[1]!, identifier: 'sub:monthly' },
+      ]);
+      purchaseMock.mockImplementationOnce(async () => ({ customerInfo: info }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const result = await provider.purchase('sub:monthly');
+
+      // The same id `onTransaction` reports for this entitlement.
+      expect(result.transaction?.id).toBe('sub:1700000000000');
+      expect(result.transaction?.productId).toBe('sub:monthly');
+    });
+
+    test("purchase prefers the store transaction the SDK's purchase result carries", async () => {
+      purchaseMock.mockImplementationOnce(async () => ({
+        customerInfo: subscribed(1700000000000),
+        transaction: {
+          transactionIdentifier: 'store_tx_1',
+          productIdentifier: 'sub',
+          purchaseDate: '2023-11-14T22:13:20.000Z',
+        },
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const result = await provider.purchase('sub');
+
+      expect(result.transaction?.id).toBe('store_tx_1');
+      expect(result.transaction?.purchasedAt).toBe(1700000000000);
+    });
+
+    test('purchase ignores a purchase-result transaction with no id', async () => {
+      purchaseMock.mockImplementationOnce(async () => ({
+        customerInfo: subscribed(1700000000000),
+        transaction: null,
+      }));
+
+      const provider = createRevenueCatProvider(testConfig);
+      const result = await provider.purchase('sub');
+
+      expect(result.transaction?.id).toBe('sub:1700000000000');
+    });
   });
 });

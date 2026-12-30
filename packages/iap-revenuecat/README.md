@@ -34,7 +34,7 @@ export function App() {
 }
 ```
 
-`react-native-purchases` is a **peer dependency** and is never bundled into this package. The SDK is lazy-imported on first use, so platforms without it (e.g. web) are unaffected until `getProducts`, `purchase`, or `restore` is called.
+`react-native-purchases` is a **peer dependency** and is never bundled into this package. The SDK is lazy-imported on first use, so platforms without it (e.g. web) are unaffected until `getProducts`, `purchase`, `restore` or `getOwnedProductIds` is called.
 
 ## Product categories
 
@@ -56,9 +56,30 @@ a user action, such as a "Restore purchases" button: it can show the store's sig
 transfer purchases from another app user id. See
 [Restoring purchases](https://www.revenuecat.com/docs/getting-started/restoring-purchases).
 
-`EntitlementStore.restoreOnBoot(provider)` from `@flare-engine/iap` calls `restore()`, so with this
-adapter it runs that restore each time the app calls it at launch. `attachProvider(provider)` does
-not restore: it grants from the customer info updates RevenueCat sends.
+Keep that button: it is the one path that reaches every purchase of the store account.
+
+## Reading what the player owns at launch
+
+`getOwnedProductIds()` reads the customer info with `Purchases.getCustomerInfo()`. It shows no
+store prompt and never calls `restorePurchases()`, so it is safe at launch.
+`EntitlementStore.restoreOnBoot(provider)` from `@flare-engine/iap` uses it with this adapter.
+`attachProvider(provider)` does not read: it grants from the customer info updates RevenueCat sends.
+
+After a reinstall an anonymous app user id is new and owns nothing yet. So when you set no
+`appUserId` and the customer info shows nothing owned, the adapter calls `Purchases.syncPurchases()`
+once, which sends the purchases on the device to RevenueCat without a prompt, and reads again. With
+an `appUserId` it does not sync: the customer info of that id is already complete. An empty
+`appUserId` counts as none, and the SDK is then configured with an anonymous id. Reads started
+together share one sync.
+
+The result is the product ids of the active entitlements, the active subscriptions and the one-time
+purchases in the history, without the products your `catalog` types `'consumable'`. On Android a
+subscription is listed by its product id and as `product:plan`. When the read or the sync fails,
+the error goes to `onError` and the result is `null`, not an empty list, and `restoreOnBoot` then
+changes nothing.
+
+The sync finds only what the device's store data holds. A purchase it misses comes back when the
+player uses the restore button.
 
 ## Transactions and consumables
 

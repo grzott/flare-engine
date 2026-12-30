@@ -34,13 +34,13 @@ export interface EntitlementStore {
   /** Current entitlement set as a new sorted array. */
   snapshot(): readonly EntitlementKey[];
   /**
-   * Call `provider.restore()` and grant everything it returns.
+   * Grant what the player owns, at launch. It only grants: a read that fails or comes back
+   * empty takes nothing away.
    *
-   * This is the call a "Restore purchases" button makes, so at launch it does whatever the
-   * provider's `restore()` does. With `@flare-engine/iap-revenuecat` that is
-   * `Purchases.restorePurchases()`, which RevenueCat says to call only from a user action: it can
-   * show the store's sign-in prompt and can move purchases between app user ids. Call it at
-   * launch only with a provider whose `restore()` is safe there.
+   * With a provider that has `getOwnedProductIds`, it grants those products and never calls
+   * `restore()`. Otherwise it calls `provider.restore()`, the call a "Restore purchases" button
+   * makes, which a store may answer with a sign-in prompt: call it at launch only with a
+   * provider whose `restore()` is safe there.
    */
   restoreOnBoot(provider: IAPProvider): Promise<void>;
   /**
@@ -88,6 +88,12 @@ export function createEntitlementStore(
   }
 
   async function restoreOnBoot(provider: IAPProvider): Promise<void> {
+    if (provider.getOwnedProductIds) {
+      // `null` means the provider could not tell, and grants nothing.
+      const owned = (await provider.getOwnedProductIds()) ?? [];
+      for (let i = 0; i < owned.length; i++) grantProduct(owned[i]!);
+      return;
+    }
     const results = await provider.restore();
     for (let i = 0; i < results.length; i++) {
       const r = results[i];

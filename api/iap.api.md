@@ -60,6 +60,7 @@ export const IAPContext: Context<IAPProvider>;
 
 // @public
 export interface IAPProvider {
+    getOwnedProductIds?(): Promise<readonly ProductId[] | null>;
     getProducts(ids: readonly ProductId[]): Promise<readonly Product[]>;
     onTransaction(cb: (tx: Transaction) => void): Unsubscribe;
     purchase(id: ProductId): Promise<PurchaseResult>;

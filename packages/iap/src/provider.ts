@@ -51,6 +51,11 @@ export interface IAPProvider {
    * `null` when the provider could not tell; an empty array only when the player owns nothing.
    */
   getOwnedProductIds?(): Promise<readonly ProductId[] | null>;
+  /**
+   * Calls `cb` with every product the player owns, each time the provider learns it. `complete`
+   * is false when the list may miss a product the player owns: grant from it, take nothing away.
+   */
+  onOwnedChange?(cb: (owned: readonly ProductId[], complete: boolean) => void): Unsubscribe;
 }
 
 /** Default no-op provider. Returns empty/cancelled results; never emits. */

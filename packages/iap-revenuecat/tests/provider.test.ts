@@ -1424,5 +1424,308 @@ describe('createRevenueCatProvider', () => {
 
       expect(await provider.getOwnedProductIds?.()).toEqual(['gems']);
     });
+
+    test('a one-time product whose entitlement is listed but no longer active is not owned', async () => {
+      getCustomerInfoMock.mockImplementation(async () => ({
+        entitlements: {
+          active: {},
+          all: { full: { identifier: 'full', productIdentifier: 'full_game' } },
+        },
+        nonSubscriptionTransactions: [
+          { transactionIdentifier: 't1', productIdentifier: 'full_game' },
+          { transactionIdentifier: 't2', productIdentifier: 'soundtrack' },
+        ],
+      }));
+      const provider = createRevenueCatProvider({ ...testConfig, appUserId: 'player-1' });
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['soundtrack']);
+    });
+
+    test('restore leaves the same product out, so a restore button does not grant it back', async () => {
+      restoreMock.mockImplementationOnce(async () => ({
+        entitlements: {
+          active: {},
+          all: { full: { identifier: 'full', productIdentifier: 'full_game' } },
+        },
+        nonSubscriptionTransactions: [
+          { transactionIdentifier: 't1', productIdentifier: 'full_game' },
+          { transactionIdentifier: 't2', productIdentifier: 'soundtrack' },
+        ],
+      }));
+      const provider = createRevenueCatProvider(testConfig);
+
+      const results = await provider.restore();
+
+      expect(results.map((r) => r.transaction?.productId)).toEqual(['soundtrack']);
+    });
+
+    test('a one-time product with an ended entitlement and an active one is owned', async () => {
+      getCustomerInfoMock.mockImplementation(async () => ({
+        entitlements: {
+          active: { full: { identifier: 'full', productIdentifier: 'full_game' } },
+          all: {
+            full: { identifier: 'full', productIdentifier: 'full_game' },
+            trial: { identifier: 'trial', productIdentifier: 'full_game' },
+          },
+        },
+        nonSubscriptionTransactions: [
+          { transactionIdentifier: 't1', productIdentifier: 'full_game' },
+        ],
+      }));
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['full_game']);
+    });
+  });
+
+  describe('onOwnedChange: the whole owned set in one call', () => {
+    type OwnedCall = [readonly string[], boolean];
+
+    async function subscribe(config: Parameters<typeof createRevenueCatProvider>[0]) {
+      const provider = createRevenueCatProvider(config);
+      const calls: OwnedCall[] = [];
+      const stop = provider.onOwnedChange?.((owned, complete) => {
+        calls.push([owned, complete]);
+      });
+      await waitFor(() => addListenerMock.mock.calls.length > 0);
+      const listener = addListenerMock.mock.calls[0]![0];
+      return { provider, calls, stop, listener };
+    }
+
+    const twoOwned: RevenueCatCustomerInfo = {
+      entitlements: {
+        active: {
+          premium: { identifier: 'premium', productIdentifier: 'sub' },
+          full: { identifier: 'full', productIdentifier: 'full_game' },
+        },
+      },
+      nonSubscriptionTransactions: [
+        { transactionIdentifier: 't1', productIdentifier: 'soundtrack' },
+      ],
+    };
+
+    test('one update is one call with every owned product, not one call per entitlement', async () => {
+      const { calls, listener } = await subscribe({ ...testConfig, appUserId: 'player-1' });
+
+      listener(twoOwned);
+
+      expect(calls).toEqual([[['sub', 'full_game', 'soundtrack'], true]]);
+    });
+
+    test('with an appUserId an update that shows nothing owned is complete', async () => {
+      const { calls, listener } = await subscribe({ ...testConfig, appUserId: 'player-1' });
+
+      listener(emptyCustomerInfo);
+
+      expect(calls).toEqual([[[], true]]);
+    });
+
+    test('anonymous id, before any read: no update is complete', async () => {
+      const { calls, listener } = await subscribe(testConfig);
+
+      listener(emptyCustomerInfo);
+      listener(twoOwned);
+
+      expect(calls.map(([, complete]) => complete)).toEqual([false, false]);
+    });
+
+    test('anonymous id, after a read: complete only when the customer info shows a history', async () => {
+      const { provider, calls, listener } = await subscribe(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+      // The read reports what it found: nothing, and no history, so not complete.
+      expect(calls).toEqual([[[], false]]);
+
+      listener(emptyCustomerInfo);
+      listener(twoOwned);
+      listener({
+        entitlements: {
+          active: {},
+          all: { premium: { identifier: 'premium', productIdentifier: 'sub' } },
+        },
+      });
+
+      expect(calls.slice(1)).toEqual([
+        [[], false],
+        [['sub', 'full_game', 'soundtrack'], true],
+        [[], true],
+      ]);
+    });
+
+    test('anonymous id, after a restore: an update with a history is complete', async () => {
+      const { provider, calls, listener } = await subscribe(testConfig);
+
+      await provider.restore();
+      listener(twoOwned);
+
+      expect(calls).toEqual([[['sub', 'full_game', 'soundtrack'], true]]);
+    });
+
+    test('anonymous id, a read that finds something and so does not sync: it may be a part of what the player owns, so no list is complete', async () => {
+      const onlyNew: RevenueCatCustomerInfo = {
+        nonSubscriptionTransactions: [{ transactionIdentifier: 't9', productIdentifier: 'new' }],
+      };
+      getCustomerInfoMock.mockImplementation(async () => onlyNew);
+      const { provider, calls, listener } = await subscribe(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['new']);
+      listener(onlyNew);
+      listener(twoOwned);
+
+      expect(syncPurchasesMock).not.toHaveBeenCalled();
+      expect(calls.map(([, complete]) => complete)).toEqual([false, false, false]);
+
+      // A restore brings the purchases on the device to the id; lists are complete after it.
+      await provider.restore();
+      listener(twoOwned);
+      expect(calls[3]).toEqual([['sub', 'full_game', 'soundtrack'], true]);
+    });
+
+    test('an empty appUserId is an anonymous id: an update before any sync is not complete', async () => {
+      const { calls, listener } = await subscribe({ ...testConfig, appUserId: '' });
+
+      listener(emptyCustomerInfo);
+      listener(twoOwned);
+
+      expect(calls.map(([, complete]) => complete)).toEqual([false, false]);
+    });
+
+    describe('an Android subscription the catalog holds as product:plan', () => {
+      const plans: ProductCatalog = {
+        entries: [
+          { productId: 'pass:monthly', grants: ['pass'] },
+          { productId: 'pass:yearly', grants: ['pass_plus'] },
+        ],
+      };
+      const config = { ...testConfig, appUserId: 'player-1', catalog: plans };
+      const active = { pass: { identifier: 'pass', productIdentifier: 'pass' } };
+
+      test('customer info that names the product but no plan is not complete', async () => {
+        const { calls, listener } = await subscribe(config);
+
+        listener({ entitlements: { active } });
+
+        expect(calls).toEqual([[['pass'], false]]);
+      });
+
+      test('with the plan named by the entitlement or by the active subscriptions it is complete', async () => {
+        const { calls, listener } = await subscribe(config);
+
+        listener({
+          entitlements: {
+            active: { pass: { ...active.pass, productPlanIdentifier: 'monthly' } },
+          },
+        });
+        listener({ entitlements: { active }, activeSubscriptions: ['pass:monthly'] });
+
+        expect(calls).toEqual([
+          [['pass', 'pass:monthly'], true],
+          [['pass:monthly', 'pass'], true],
+        ]);
+      });
+
+      test('a catalog that holds the bare product id is complete without a plan', async () => {
+        const { calls, listener } = await subscribe({
+          ...config,
+          catalog: { entries: [{ productId: 'pass', grants: ['pass'] }] },
+        });
+
+        listener({ entitlements: { active } });
+
+        expect(calls).toEqual([[['pass'], true]]);
+      });
+    });
+
+    describe('a product bought through purchase()', () => {
+      const listsX: RevenueCatCustomerInfo = {
+        nonSubscriptionTransactions: [{ transactionIdentifier: 't1', productIdentifier: 'x' }],
+      };
+
+      test('counts as owned until a customer info lists it, so an update older than the purchase takes nothing away', async () => {
+        const { provider, calls, listener } = await subscribe({
+          ...testConfig,
+          appUserId: 'player-1',
+        });
+
+        expect((await provider.purchase('x')).status).toBe('purchased');
+        listener(emptyCustomerInfo);
+        listener(listsX);
+        // Listed once, then gone: now the store says it is no longer owned.
+        listener(emptyCustomerInfo);
+
+        expect(calls).toEqual([
+          [['x'], true],
+          [['x'], true],
+          [[], true],
+        ]);
+      });
+
+      test('the launch read counts it as owned too', async () => {
+        const provider = createRevenueCatProvider({ ...testConfig, appUserId: 'player-1' });
+
+        await provider.purchase('x');
+
+        expect(await provider.getOwnedProductIds?.()).toEqual(['x']);
+      });
+
+      test('a consumable, a cancelled purchase and a failed one are not kept', async () => {
+        const { provider, calls, listener } = await subscribe({
+          ...testConfig,
+          appUserId: 'player-1',
+          catalog: { entries: [{ productId: 'x', grants: [], type: 'consumable' }] },
+        });
+
+        await provider.purchase('x');
+        purchaseMock.mockImplementationOnce(async () => {
+          throw { userCancelled: true };
+        });
+        expect((await provider.purchase('sub')).status).toBe('cancelled');
+        purchaseMock.mockImplementationOnce(async () => {
+          throw new Error('declined');
+        });
+        expect((await provider.purchase('sub')).status).toBe('failed');
+        listener(emptyCustomerInfo);
+
+        expect(calls).toEqual([[[], true]]);
+      });
+    });
+
+    test('a read that fails reports nothing and leaves later updates not complete', async () => {
+      getCustomerInfoMock.mockImplementation(async () => {
+        throw new Error('network');
+      });
+      const { provider, calls, listener } = await subscribe(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toBeNull();
+      listener(twoOwned);
+
+      expect(calls).toEqual([[['sub', 'full_game', 'soundtrack'], false]]);
+    });
+
+    test('a subscriber that throws does not turn a good read into a failed one', async () => {
+      const errors: unknown[] = [];
+      const provider = createRevenueCatProvider({
+        ...testConfig,
+        onError: (err) => errors.push(err),
+      });
+      const boom = new Error('listener failed');
+      provider.onOwnedChange?.(() => {
+        throw boom;
+      });
+
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+      expect(errors).toEqual([boom]);
+    });
+
+    test('unsubscribing removes the listener and stops the calls from a read', async () => {
+      const { provider, calls, stop, listener } = await subscribe(testConfig);
+
+      stop?.();
+      await waitFor(() => removeListenerMock.mock.calls.length > 0);
+      expect(removeListenerMock.mock.calls[0]?.[0]).toBe(listener);
+
+      await provider.getOwnedProductIds?.();
+      expect(calls).toEqual([]);
+    });
   });
 });

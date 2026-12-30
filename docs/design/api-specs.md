@@ -446,6 +446,16 @@ offscreen surface) and remounts `<Canvas>` under a new `key`. A loss of only the
 context, such as a browser dropping it because the page holds too many, is repaired without a remount:
 the next frame draws into a new offscreen surface. Native is unchanged.
 
+**A new size on web.** A new pixel size needs a new offscreen surface, and RN-Skia's web
+`MakeOffscreen` makes a new WebGL context for each one. When the capture replaces its surface, or is
+disposed, it releases the old surface, its GPU context and CanvasKit's context handle, and then loses
+the old canvas's WebGL context (`WEBGL_lose_context`), so the page holds one capture context however
+often the size changes. It does this after its loss listeners are off that canvas, so the release is
+not taken for a loss. While the size is changing, as when a window edge is dragged, the capture keeps
+its surface and `GameView` keeps showing the last image, scaled to cover the new layout: a new surface is
+built once the new size has come for two more frames in a row, or after 10 held frames while the size
+keeps changing. The first surface, and one rebuilt after a lost context, are built at once.
+
 | API                     | Description                                                                                                       |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `<GameView>`            | Root component. Skia Canvas + game loop + input. Props: `config`, `onReady`, `style`, `children`, `safeArea?`. If `safeArea` is omitted, insets are read via `useContext` from `react-native-safe-area-context` (a required peer dep — a project without it fails to resolve at runtime) and fall back to `{ top: 0, right: 0, bottom: 0, left: 0 }` when no `<SafeAreaProvider>` ancestor is mounted. Unlike `useSafeAreaInsets()`, this never throws. `GameConfig.onRenderPostFx` is typed as `PostFxRenderHook` (receives `bridge` as 3rd arg). **Multi-touch:** every finger reaches `InputManager` with its real `identifier` as the pointer id and its position on the canvas, also when it landed on a child. **On Android** React Native sends every finger of a gesture to the view under the first one, so GameView follows the touch events that bubble to its container and sends each later finger to the `<VirtualJoystick>` or `<VirtualButton>` at its page position. Position alone decides there, so a later finger also reaches a control that another view covers. The first finger goes to the view Android picked. A finger that holds a stick is not delivered to `ctx.input`; one on a button is. A gesture that starts on a view of the app's own that takes the responder, such as a `Pressable`, is left to it. **Elsewhere** GameView holds the RN responder for its container: downs come from `onResponderStart`, ups from `onResponderEnd`, and every touch still held is lifted when the responder is released or taken away. There `<VirtualJoystick>` shares the responder: while the stick holds it, a touch that starts on the canvas is not delivered to `ctx.input`; while a finger is held on the canvas, a touch that starts on the stick does not move it and is delivered to `ctx.input` instead. |

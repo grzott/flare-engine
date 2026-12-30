@@ -32,6 +32,7 @@ export type GateDecision = {
   labelsToAdd: string[];
   labelsToRemove: string[];
   requestOwnerReview: boolean;
+  ownerAuthored: boolean;
 };
 
 export declare function decideGate(input: GateInput): GateDecision;

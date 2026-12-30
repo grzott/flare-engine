@@ -22,6 +22,7 @@ import { classifyPrRisk, collectInput } from './classify-pr-risk.mjs';
 
 const DEPENDENCY_BOT = 'dependabot[bot]';
 const REVIEW_VERDICTS = ['pass', 'changes', 'held'];
+const WORKFLOW_REASON = 'held path .github/workflows/';
 
 export function readReviewVerdict(value) {
   return REVIEW_VERDICTS.includes(value) ? value : null;
@@ -32,7 +33,16 @@ export function readReviewVerdict(value) {
 export function gateMessage(decision) {
   if (decision.pass) return { title: `Pass: ${decision.summary}`, body: decision.summary };
   if (decision.risk === 'held') {
-    return { title: 'Held: approve this PR to merge', body: decision.reasons.join('; ') };
+    const body = decision.reasons.join('; ');
+    // GitHub lets nobody approve their own PR, so "approve this PR" is the wrong advice for the
+    // owner's. Its way to green is a PR opened by the bot; a workflow file is the one change the
+    // bot cannot push.
+    if (decision.ownerAuthored) {
+      return decision.reasons.some((reason) => reason.startsWith(WORKFLOW_REASON))
+        ? { title: 'Owner-authored workflow change: merge as admin', body }
+        : { title: 'Owner-authored: reopen from the bot lane', body };
+    }
+    return { title: 'Held: approve this PR to merge', body };
   }
   if (decision.summary === 'review requested changes') {
     return { title: 'Blocked: the review asked for changes', body: decision.summary };
@@ -80,6 +90,7 @@ export function decideGate(input) {
     summary,
     labelsToAdd: input.labels.includes(wanted) ? [] : [wanted],
     labelsToRemove: input.labels.includes(stale) ? [stale] : [],
+    ownerAuthored: input.author === input.ownerLogin,
     requestOwnerReview:
       !pass &&
       risk === 'held' &&

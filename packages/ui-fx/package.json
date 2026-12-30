@@ -132,7 +132,7 @@
     "@happy-dom/global-registrator": "^21.0.4",
     "@legendapp/list": "^3.7.2",
     "@shopify/flash-list": "^2.3.3",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "canvaskit-wasm": "^0.42.0",
     "modern-screenshot": "^4.6.0",

@@ -298,6 +298,104 @@ describe('SceneManager — stack', () => {
   });
 });
 
+describe('SceneManager — push of a scene that is already on the stack', () => {
+  it('a second push of the top scene on a later frame adds nothing', async () => {
+    const { mgr, log, instances } = setup(['game', 'pause']);
+    await mgr.go('game');
+    await mgr.push('pause');
+    mgr.update(1 / 60);
+    log.length = 0;
+
+    await mgr.push('pause', 'again', { overlay: true });
+    expect(mgr.stackSize).toBe(2);
+    expect(log).toEqual([]);
+    expect(mgr.current).toBe(instances.pause[0]);
+    expect(instances.pause.length).toBe(1);
+
+    mgr.pop();
+    expect(log).toEqual(['pause:exit', 'pause:destroy', 'game:enter']);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current).toBe(instances.game[0]);
+
+    log.length = 0;
+    mgr.update(1 / 60);
+    expect(log).toEqual([`game:update:${1 / 60}`, 'game:draw']);
+  });
+
+  it('a push of a scene lower on the stack adds nothing', async () => {
+    const { mgr, log, instances } = setup(['game', 'pause', 'settings']);
+    await mgr.go('game');
+    await mgr.push('pause');
+    await mgr.push('settings');
+    log.length = 0;
+
+    await mgr.push('pause', 'again');
+    expect(mgr.stackSize).toBe(3);
+    expect(log).toEqual([]);
+    expect(mgr.current).toBe(instances.settings[0]);
+
+    mgr.pop();
+    expect(log).toEqual(['settings:exit', 'settings:destroy', 'pause:enter']);
+    expect(mgr.stackSize).toBe(2);
+    expect(mgr.current).toBe(instances.pause[0]);
+
+    log.length = 0;
+    mgr.pop();
+    expect(log).toEqual(['pause:exit', 'pause:destroy', 'game:enter']);
+    expect(mgr.current).toBe(instances.game[0]);
+  });
+
+  it('a push of the only scene on the stack adds nothing', async () => {
+    const { mgr, log } = setup(['game']);
+    await mgr.go('game');
+    log.length = 0;
+
+    await mgr.push('game');
+    expect(mgr.stackSize).toBe(1);
+    expect(log).toEqual([]);
+  });
+
+  describe('dev warning', () => {
+    let warnSpy: Mock<typeof console.warn>;
+    let original: unknown;
+
+    beforeEach(() => {
+      original = globals.__DEV__;
+      warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+      globals.__DEV__ = original;
+    });
+
+    it('warns with the scene name when __DEV__ is true', async () => {
+      globals.__DEV__ = true;
+      const { mgr } = setup(['game', 'pause']);
+      await mgr.go('game');
+      await mgr.push('pause');
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      await mgr.push('pause');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const msg = warnSpy.mock.calls[0]![0] as string;
+      expect(msg).toContain('[SceneManager]');
+      expect(msg).toContain("push('pause')");
+    });
+
+    it('does not warn when __DEV__ is false', async () => {
+      globals.__DEV__ = false;
+      const { mgr } = setup(['game', 'pause']);
+      await mgr.go('game');
+      await mgr.push('pause');
+
+      await mgr.push('pause');
+      expect(mgr.stackSize).toBe(2);
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe('SceneManager — kept pop', () => {
   it('pop({ keep: true }) logs exit without destroy and the next push enters only', async () => {
     const { mgr, log } = setup(['a', 'b']);
@@ -439,8 +537,11 @@ describe('SceneManager — kept pop', () => {
     expect(instances.length).toBe(2);
     expect(mgr.current).toBe(instances[1]);
     log.length = 0;
+    // The fresh instance is on the stack, so a push of it adds nothing and does not preload or init it again
     await mgr.push('b');
-    expect(log).toEqual(['b:exit', 'b:enter']);
+    expect(log).toEqual([]);
+    expect(mgr.stackSize).toBe(1);
+    expect(instances.length).toBe(2);
   });
 
   it('destroy() destroys a kept instance and the next go re-inits it', async () => {
@@ -751,9 +852,12 @@ describe('SceneManager — restart', () => {
     mgr.update(1.0); // 'in' done
     expect(initCounts[1]).toBe(1);
 
-    // push(sameScene) must short-circuit via _initIfNeeded — fix keeps it in _initialized
+    // push(sameScene) adds nothing: the restarted instance is already on the stack
     await mgr.push('game');
     expect(initCounts[1]).toBe(1);
+    expect(instances.length).toBe(2);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current).toBe(instances[1]);
   });
 });
 
@@ -2165,16 +2269,17 @@ describe('SceneManager — overlapping instant go() / push()', () => {
     expect(mgr.current?.name).toBe('pause');
   });
 
-  it('two push() calls in one tick of a scene that is already stacked add it once', async () => {
+  it('two push() calls in one tick of a scene that is already stacked add nothing', async () => {
     const mgr = new SceneManager();
     const log: string[] = [];
-    registerLoading(mgr, 'game', log);
+    const games = registerLoading(mgr, 'game', log);
     await mgr.go('game');
     log.length = 0;
 
     await Promise.all([mgr.push('game'), mgr.push('game')]);
-    expect(log).toEqual(['game0:exit', 'game0:enter']);
-    expect(mgr.stackSize).toBe(2);
+    expect(log).toEqual([]);
+    expect(mgr.stackSize).toBe(1);
+    expect(mgr.current).toBe(games[0]);
   });
 
   it('a go() and an overlay push() in one tick run each onInit right before its own onEnter', async () => {

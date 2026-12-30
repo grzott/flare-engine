@@ -63,7 +63,7 @@ Keep that button: it is the one path that reaches every purchase of the store ac
 `getOwnedProductIds()` reads the customer info with `Purchases.getCustomerInfo()`. It shows no
 store prompt and never calls `restorePurchases()`, so it is safe at launch.
 `EntitlementStore.restoreOnBoot(provider)` from `@flare-engine/iap` uses it with this adapter.
-`attachProvider(provider)` does not read: it grants from the customer info updates RevenueCat sends.
+`attachProvider(provider)` does not read: it follows the customer info updates RevenueCat sends.
 
 After a reinstall an anonymous app user id is new and owns nothing yet. So when you set no
 `appUserId` and the customer info shows nothing owned, the adapter calls `Purchases.syncPurchases()`
@@ -73,13 +73,53 @@ an `appUserId` it does not sync: the customer info of that id is already complet
 together share one sync.
 
 The result is the product ids of the active entitlements, the active subscriptions and the one-time
-purchases in the history, without the products your `catalog` types `'consumable'`. On Android a
+purchases in the history, without the products your `catalog` types `'consumable'`. A one-time
+product is also left out when RevenueCat lists its entitlement as no longer active, as after a
+refund. On Android a
 subscription is listed by its product id and as `product:plan`. When the read or the sync fails,
 the error goes to `onError` and the result is `null`, not an empty list, and `restoreOnBoot` then
 changes nothing.
 
 The sync finds only what the device's store data holds. A purchase it misses comes back when the
 player uses the restore button.
+
+## Expiry and refunds
+
+Entitlements you save are a cache; RevenueCat is the source of truth. The provider has
+`onOwnedChange`, so `EntitlementStore.attachProvider(provider)` gets the whole owned set in one
+call for each customer info update and after each `getOwnedProductIds()` read. The store grants
+what is owned and revokes what is not: a lapsed subscription, or a refunded product whose
+entitlement is no longer active. It revokes nothing when a read fails. `restore()` leaves such a
+refunded product out too, so the restore button does not grant it back.
+
+The provider marks a list as complete only when a missing product can be trusted to be gone:
+
+- With an `appUserId`, every list is complete. An empty `appUserId` counts as none.
+- With an anonymous id, a list is complete only after the purchases on the device have reached
+  the id, through the sync of a `getOwnedProductIds()` read or through a `restore()`, and only
+  when the customer info shows the id has a history: something owned, or an entitlement it once
+  had. A new anonymous id after a reinstall shows neither, so nothing saved is taken away from it.
+- When your `catalog` holds an Android subscription as `product:plan` and the customer info names
+  the product but no plan, the list is not complete.
+
+A list that is not complete only grants. So with an anonymous id, call
+`restoreOnBoot(provider)` at launch and attach the provider before it; without a read, nothing is
+ever revoked.
+
+The read syncs only when it finds nothing owned. When it finds something, that may be a part of
+what the player owns, as on a new id that has made one purchase since a reinstall. The lists then
+stay not complete until a `restore()`. So for an anonymous player who still owns something else, a
+lapsed or refunded product is revoked only after the restore button is used.
+
+A product bought through `purchase()` counts as owned until a customer info lists it. An update
+that is older than the purchase does not take it away.
+
+Attach a RevenueCat entitlement to every product that can be refunded or can expire. A one-time
+product with no entitlement stays owned while it is in the purchase history, and this adapter does
+not know whether RevenueCat removes a refunded purchase from that history.
+
+Customer info can be a few minutes old when the app starts. With an `appUserId`, a purchase made
+on another device moments ago can be missing from the first update and come back with the next.
 
 ## Transactions and consumables
 

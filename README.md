@@ -167,8 +167,9 @@ agents, and the architecture, decisions, gates and review are the author's. Scop
 work from a written queue and are instructed never to commit; the coordinating session does, after
 the gate. Where that work can go is enforced in the harness, not by convention: an agent's push is
 refused unless it targets a `claude/*` branch, and `main` takes changes only through pull requests
-whose `ci` and `risk-gate` checks pass. A pull request that moves the public API, a manifest, a
-workflow, a licence or the gate itself is held until the owner approves it
+whose `ci` and `risk-gate` checks pass. A pull request that moves the public API, a manifest, the
+harness, a workflow, a licence or the gate itself, or changes the source of a package that handles
+save data or purchases, is held until the owner approves it
 ([risk-policy.json](.github/risk-policy.json)). A gate is only accepted once it has been proven able
 to fail.
 

@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { buildSolidGrid, isBlockedAABB, isSolidAt, moveAndSlideInto } from '@flare-engine/physics';
+import {
+  buildSolidGrid,
+  isBlockedAABB,
+  isSolidAt,
+  moveAndSlideSweptInto,
+} from '@flare-engine/physics';
 import { extractColliders, getTileAt } from '@flare-engine/tilemap';
 import {
   buildTiledMapJson,
@@ -158,35 +163,39 @@ describe('collision: wall, rock, and door', () => {
     expect(isBlockedAABB(grid, ROCK_X, ROCK_Y, PLAYER_HALF, PLAYER_HALF)).toBe(true);
   });
 
-  test('moveAndSlideInto: closed door blocks approach; opening it lets the same move through', () => {
+  test('moveAndSlideSweptInto: closed door blocks approach; opening it lets the same move through', () => {
     // Just south of the door tile (row=8 spans y=128..144), moving north (dy<0).
     const { groundLayer, grid } = setup();
     const startX = DOOR_WORLD_X;
     const startY = 150;
 
     const blocked = { x: startX, y: startY };
-    moveAndSlideInto(grid, startX, startY, 0, -10, PLAYER_HALF, PLAYER_HALF, blocked);
-    expect(blocked.y).toBe(startY); // door still closed — no movement
+    moveAndSlideSweptInto(grid, startX, startY, 0, -10, PLAYER_HALF, PLAYER_HALF, blocked);
+    expect(blocked.y).toBe(startY); // door still closed, and the box already touches it
 
     openDoor(groundLayer, grid);
 
     const opened = { x: startX, y: startY };
-    moveAndSlideInto(grid, startX, startY, 0, -10, PLAYER_HALF, PLAYER_HALF, opened);
+    moveAndSlideSweptInto(grid, startX, startY, 0, -10, PLAYER_HALF, PLAYER_HALF, opened);
     expect(opened.y).toBe(startY - 10); // door open — the same move now succeeds
   });
 
-  test('moveAndSlideInto: blocks x-movement into a wall; allows y-movement into open space', () => {
+  test('moveAndSlideSweptInto: stops x-movement at a wall; allows y-movement into open space', () => {
     const { grid } = setup();
 
     // House right side wall is col=7 (x starts at 112). Approach from just west of it.
     const wallBlockX = 105;
     const out1 = { x: wallBlockX, y: WALL_Y + 32 };
-    moveAndSlideInto(grid, wallBlockX, WALL_Y + 32, 10, 0, PLAYER_HALF, PLAYER_HALF, out1);
-    expect(out1.x).toBe(wallBlockX); // x unchanged — wall blocks it
+    moveAndSlideSweptInto(grid, wallBlockX, WALL_Y + 32, 10, 0, PLAYER_HALF, PLAYER_HALF, out1);
+    expect(out1.x).toBe(112 - PLAYER_HALF); // stops touching the wall
+
+    // A step long enough to end past the one-tile wall is stopped at it too.
+    moveAndSlideSweptInto(grid, wallBlockX, WALL_Y + 32, 40, 0, PLAYER_HALF, PLAYER_HALF, out1);
+    expect(out1.x).toBe(112 - PLAYER_HALF);
 
     // PLAYER_START position with dy=2 stays on open field grass -> movement applies
     const out2 = { x: PLAYER_X, y: PLAYER_Y };
-    moveAndSlideInto(grid, PLAYER_X, PLAYER_Y, 0, 2, PLAYER_HALF, PLAYER_HALF, out2);
+    moveAndSlideSweptInto(grid, PLAYER_X, PLAYER_Y, 0, 2, PLAYER_HALF, PLAYER_HALF, out2);
     expect(out2.x).toBe(PLAYER_X); // x unchanged — no dx
     expect(out2.y).toBe(PLAYER_Y + 2); // y advances
   });

@@ -10,6 +10,9 @@ export type EventMap = Record<string, (...args: never[]) => void>;
  * Emit semantics (shared with Signal):
  * - A handler **added** during an emit runs in that **same** emit — the listener
  *   set is iterated live (no per-emit snapshot allocation).
+ *   Exception: a `once` handler added during an emit waits for the next emit
+ *   that starts after it was added, which may be a nested one. So a handler that
+ *   subscribes itself again with `once` runs once per emit.
  * - A handler **removed** during an emit still runs for that emit (and any nested
  *   emit); the removal takes effect once the outermost emit completes.
  *   Exception: a `once` handler is guarded independently of deferred removal and
@@ -27,6 +30,9 @@ export class EventEmitter<E extends EventMap> {
   private listeners = new Map<keyof E, Set<E[keyof E]>>();
   private emitDepth = 0;
   private pendingRemove: Array<{ event: keyof E; handler: E[keyof E] }> = [];
+  // Shared counter for emit starts and once() calls; `current` is the innermost running emit.
+  private seq = 0;
+  private current = 0;
 
   /** Subscribe to an event. Returns unsubscribe function. */
   on<K extends keyof E>(event: K, handler: E[K]): Unsubscribe {
@@ -46,11 +52,15 @@ export class EventEmitter<E extends EventMap> {
   /**
    * Subscribe to an event once. Returns unsubscribe function, which is the only
    * way to remove the subscription before it fires: `off(event, handler)` does
-   * not find it.
+   * not find it. Called during an emit, it first fires in the next emit that
+   * starts afterwards.
    */
   once<K extends keyof E>(event: K, handler: E[K]): Unsubscribe {
     let fired = false;
+    const born = ++this.seq;
     const wrapper = ((...args: never[]) => {
+      // Added during the emit that is calling it: wait for a later one.
+      if (this.current < born) return;
       // Deferred removal keeps the wrapper in the live set until the outermost emit ends.
       if (fired) return;
       fired = true;
@@ -84,6 +94,8 @@ export class EventEmitter<E extends EventMap> {
   emit<K extends keyof E>(event: K, ...args: Parameters<E[K]>): void {
     const set = this.listeners.get(event);
     if (!set) return;
+    const outer = this.current;
+    this.current = ++this.seq;
     this.emitDepth++;
     try {
       for (const handler of set) {
@@ -91,6 +103,7 @@ export class EventEmitter<E extends EventMap> {
         (handler as Function)(...args);
       }
     } finally {
+      this.current = outer;
       this.emitDepth--;
       // Flush deferred removes only when the outermost emit has unwound (rare path).
       if (this.emitDepth === 0 && this.pendingRemove.length > 0) {

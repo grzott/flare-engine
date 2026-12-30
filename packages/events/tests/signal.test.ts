@@ -115,6 +115,60 @@ describe('Signal.once', () => {
     expect(() => signal.emit()).not.toThrow();
     expect(count).toBe(1);
   });
+
+  it('a once() re-armed from its own handler runs once per emit', () => {
+    const signal = new Signal<void>();
+    let calls = 0;
+    const tick = () => {
+      calls++;
+      // Ends the run if the emit keeps visiting the re-armed handler.
+      if (calls > 10) throw new Error('once() re-armed in its handler ran again in the same emit');
+      signal.once(tick);
+    };
+    signal.once(tick);
+    signal.emit();
+    expect(calls).toBe(1);
+    signal.emit();
+    expect(calls).toBe(2);
+  });
+
+  it('a once() added by another handler during an emit waits for the next emit', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    let armed = false;
+    signal.add(() => {
+      if (armed) return;
+      armed = true;
+      signal.once(() => {
+        count++;
+      });
+    });
+    signal.emit();
+    expect(count).toBe(0);
+    signal.emit();
+    expect(count).toBe(1);
+    signal.emit();
+    expect(count).toBe(1);
+  });
+
+  it('a once() added during an emit fires in a nested emit that starts after it', () => {
+    const signal = new Signal<void>();
+    let count = 0;
+    let nested = false;
+    signal.add(() => {
+      if (nested) return;
+      nested = true;
+      signal.once(() => {
+        count++;
+      });
+      signal.emit();
+      expect(count).toBe(1);
+    });
+    signal.emit();
+    expect(count).toBe(1);
+    signal.emit();
+    expect(count).toBe(1);
+  });
 });
 
 describe('Signal.remove', () => {

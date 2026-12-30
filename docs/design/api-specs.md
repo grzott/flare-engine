@@ -118,7 +118,7 @@
 | `VirtualJoystick` | Data functions only: `createJoystickState`, `updateJoystick`, `releaseJoystick`. `deadZone`, `maxRadius`, `direction: Vec2`, `magnitude`. RN component lives in `@flare-engine/react`. |
 | `VirtualButton`   | Data functions only: `createButtonState`, `pressButton`, `releaseButton`. `isPressed`, `justPressed`, `justReleased`. RN component lives in `@flare-engine/react`. |
 
-Polling model + signals. Screen-space coords; use `camera.screenToWorldInto()` for world coords. Virtual controls render as RN Views overlaid on the Skia canvas. Per-frame edge flags use two deliberate shapes: per-thing boolean fields (`Pointer`/`VirtualButtonState`/`GamepadButtonState` all `justPressed`/`justReleased`) for state already held by reference, and keyed query functions (`KeyboardState.wasPressed`/`wasReleased(code)`, `wasButtonPressed`/`wasButtonReleased(state, button)`) for state addressed by an id.
+Polling model + signals. Screen-space coords; use `camera.screenToWorldInto()` for world coords. Virtual controls render as RN Views overlaid on the Skia canvas. Per-frame edge flags use two deliberate shapes: per-thing boolean fields (`Pointer`/`VirtualButtonState`/`GamepadButtonState` all `justPressed`/`justReleased`) for state already held by reference, and keyed query functions (`KeyboardState.wasPressed`/`wasReleased(code)`, `wasButtonPressed`/`wasButtonReleased(state, button)`) for state addressed by an id. Edge flags last one rendered frame: read them in `onUpdate`, not in `onFixedUpdate`, which runs zero or more times per frame and can miss an edge or see it twice.
 
 ### `@flare-engine/physics`
 

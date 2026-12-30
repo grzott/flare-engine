@@ -193,6 +193,14 @@ and input, and `onPreRender` to draw the frame. Nothing interpolates on its own:
 `alpha`, the fraction of a fixed step left in the accumulator (0 when no `fixedDt` was configured),
 for the caller to blend the previous and current physics state with in `onPreRender`.
 
+Input edge flags (`justPressed`, `justReleased`, `wasPressed`, `wasReleased` and the gamepad edges)
+are per rendered frame: `input.update()` clears them once, in `onLateUpdate`. Read them in
+`onUpdate`. `onFixedUpdate` runs 0-N times before that, so a reader there misses an edge on a frame
+with no fixed step and sees it twice on a frame with two. Fixed-step logic that needs an edge stores
+it in `onUpdate` and consumes it in the next fixed step; held state such as `isDown` is safe in
+both. The pattern is in
+[`packages/input/README.md`](../../packages/input/README.md#edges-and-the-fixed-step).
+
 ---
 
 ## Rendering Pipeline (per frame)

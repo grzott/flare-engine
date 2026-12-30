@@ -41,6 +41,35 @@ function frame(): void {
 
 `update()` goes at the end of the frame. Events arrive between frames, so calling it before game logic clears `justPressed`, `wasPressed` and the gamepad edges before anything reads them. `<GameView>` and `createHeadlessContext` already call it after the frame's updates.
 
+### Edges and the fixed step
+
+Edge flags (`justPressed`, `justReleased`, `wasPressed`, `wasReleased` and the gamepad edges) last one rendered frame. Read them in `onUpdate`, which runs once per frame, so it sees every edge exactly once. Do not read them in `onFixedUpdate`: it runs zero or more times per frame, before `onUpdate`. A frame with no fixed step clears the edge before a fixed step has seen it, and a frame with two fixed steps shows the same edge to both. This happens on any display that refreshes faster than the fixed rate, for example a 120 Hz screen with the default `fixedDt` of 1/60 s. Held state (`isDown`, `isPressed`, axes) is safe to read in either place.
+
+When fixed-step logic needs an edge, store it in `onUpdate` and consume it in the next fixed step:
+
+```ts
+import { GameLoop } from '@flare-engine/core';
+import { InputManager } from '@flare-engine/input';
+
+const loop = new GameLoop({ fixedDt: 1 / 60 });
+const input = new InputManager();
+let jumpQueued = false;
+
+loop.onUpdate.add(() => {
+  // Once per rendered frame: the edge is visible here exactly once.
+  if (input.keyboard.wasPressed('Space')) jumpQueued = true;
+});
+
+loop.onFixedUpdate.add(() => {
+  // Zero or more times per frame: read the stored flag, not the edge.
+  if (!jumpQueued) return;
+  jumpQueued = false;
+  // start the jump in this fixed step
+});
+
+loop.onLateUpdate.add(() => input.update()); // <GameView> already does this
+```
+
 ### Platform coverage
 
 `KeyboardState` and `KeyBindings` are platform-neutral (mobile + web):

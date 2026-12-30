@@ -19,7 +19,7 @@ export interface CatalogEntry {
   readonly grants: readonly EntitlementKey[];
   // Derived from `Product.type` rather than a named alias: an alias both interfaces
   // mention would have to be exported from the entry, i.e. a new public symbol.
-  /** Product type — hint for UI rendering; not used for entitlement logic. */
+  /** Product type — a UI hint the entitlement store ignores. An adapter may read it. */
   readonly type?: NonNullable<Product['type']>;
   /** Optional free-form label (localization key or display string). */
   readonly label?: string;

@@ -1,5 +1,9 @@
 import { mock } from 'bun:test';
-import type { RevenueCatCustomerInfo, RevenueCatStoreProduct } from '../../src/index.js';
+import type {
+  RevenueCatCustomerInfo,
+  RevenueCatPurchasesModule,
+  RevenueCatStoreProduct,
+} from '../../src/index.js';
 
 // The mocks are annotated with the package's exported SDK shapes. Left to inference, their return
 // types froze whichever object literal was written first (one entitlement key, an empty
@@ -56,7 +60,7 @@ export const getProductsMock = mock(
   },
 );
 export const purchaseMock = mock(
-  async (_product: unknown): Promise<{ customerInfo: RevenueCatCustomerInfo }> => ({
+  async (_product: unknown): ReturnType<RevenueCatPurchasesModule['purchaseStoreProduct']> => ({
     customerInfo: {
       originalPurchaseDate: '2024-01-01T00:00:00Z',
       entitlements: { all: {}, active: {} },

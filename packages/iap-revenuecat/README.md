@@ -12,11 +12,17 @@ bun add @flare-engine/iap-revenuecat react-native-purchases
 
 ```tsx
 import { createRevenueCatProvider } from '@flare-engine/iap-revenuecat';
-import { IAPContext } from '@flare-engine/iap';
+import { createProductCatalog, IAPContext } from '@flare-engine/iap';
+
+const catalog = createProductCatalog([
+  { productId: 'game.full', grants: ['full_game'], type: 'non-consumable' },
+  { productId: 'gems.100', grants: [], type: 'consumable' },
+]);
 
 const provider = createRevenueCatProvider({
   apiKeyIos: 'appl_...',
   apiKeyAndroid: 'goog_...',
+  catalog,
 });
 
 export function App() {
@@ -53,6 +59,27 @@ transfer purchases from another app user id. See
 `EntitlementStore.restoreOnBoot(provider)` from `@flare-engine/iap` calls `restore()`, so with this
 adapter it runs that restore each time the app calls it at launch. `attachProvider(provider)` does
 not restore: it grants from the customer info updates RevenueCat sends.
+
+## Transactions and consumables
+
+Credit a consumable only from the `purchase()` result. `restore()` and `onTransaction` report what
+the player owns, not each purchase.
+
+Pass your `catalog` in the config and give each entry a `type`:
+
+- `restore()` returns the active entitlements and the one-time purchases in the history, without
+  the products typed `'consumable'`. A product that is not in the catalog, or has no `type`, is
+  returned. Without a catalog, `restore()` returns the whole one-time history, consumables
+  included, because the adapter cannot tell them apart.
+- `onTransaction` reports each active entitlement, and each owned product typed
+  `'non-consumable'` that has no RevenueCat entitlement. Each is reported once per subscription to
+  `onTransaction`, so again after a restart, and a store subscription again when it renews.
+
+`Transaction.id` is the store's transaction id where the SDK gives one: for a one-time purchase,
+and from `purchase()` for a subscription. Where it gives none, the id is the product id and the
+entitlement's latest purchase date, such as `premium_monthly:1700000000000`. `restore()` and
+`onTransaction` use that form for a subscription, so one subscription purchase has one id from
+`purchase()` and another from them.
 
 ## Env-gated fallback
 

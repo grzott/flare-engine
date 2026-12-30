@@ -9,6 +9,7 @@ import type {
 import type {
   RevenueCatConfig,
   RevenueCatCustomerInfo,
+  RevenueCatEntitlement,
   RevenueCatNonSubscriptionTransaction,
   RevenueCatPurchasesModule,
   RevenueCatStoreProduct,
@@ -46,36 +47,7 @@ function mapProduct(p: RevenueCatStoreProduct): Product {
   };
 }
 
-function mapRestoreResults(info: RevenueCatCustomerInfo): readonly PurchaseResult[] {
-  const results: PurchaseResult[] = [];
-
-  for (const ent of Object.values(info.entitlements?.active ?? {})) {
-    results.push({
-      status: 'purchased',
-      transaction: {
-        id: ent.identifier,
-        productId: ent.productIdentifier,
-        purchasedAt: ent.latestPurchaseDateMillis ?? Date.now(),
-        raw: ent,
-      },
-    });
-  }
-
-  for (const tx of info.nonSubscriptionTransactions ?? []) {
-    results.push({
-      status: 'purchased',
-      transaction: {
-        id: tx.transactionIdentifier,
-        productId: tx.productIdentifier,
-        purchasedAt:
-          tx.purchaseDateMillis ?? parsePurchaseDateMillis(tx.purchaseDate) ?? Date.now(),
-        raw: tx,
-      },
-    });
-  }
-
-  return results;
-}
+type CatalogType = NonNullable<Product['type']>;
 
 function findPurchaseTx(
   info: RevenueCatCustomerInfo,
@@ -88,6 +60,93 @@ function findPurchaseTx(
   return undefined;
 }
 
+function txMillis(tx: RevenueCatNonSubscriptionTransaction | undefined): number | undefined {
+  return tx?.purchaseDateMillis ?? parsePurchaseDateMillis(tx?.purchaseDate);
+}
+
+function entitlementMillis(ent: RevenueCatEntitlement): number | undefined {
+  return ent.latestPurchaseDateMillis ?? parsePurchaseDateMillis(ent.latestPurchaseDate);
+}
+
+// The one id rule for an entitlement, shared by purchase, restore and onTransaction: the store
+// transaction of its one-time product when the history holds one, else the product id and the
+// entitlement's latest purchase date, which a renewal moves. Undefined when the entitlement
+// carries no date; the caller then has nothing stable to build an id from.
+function entitlementTxId(
+  info: RevenueCatCustomerInfo,
+  ent: RevenueCatEntitlement,
+): string | undefined {
+  const tx = findPurchaseTx(info, ent.productIdentifier);
+  if (tx) return tx.transactionIdentifier;
+  const at = entitlementMillis(ent);
+  return at === undefined ? undefined : `${ent.productIdentifier}:${at}`;
+}
+
+// The active entitlement a purchased product unlocked. Play sells a subscription as
+// `product:plan`, while the entitlement names the bare product and, where the SDK reports it,
+// the plan apart. Of several matches the latest purchase wins.
+function findEntitlement(
+  info: RevenueCatCustomerInfo,
+  productId: string,
+): RevenueCatEntitlement | undefined {
+  let found: RevenueCatEntitlement | undefined;
+  for (const ent of Object.values(info.entitlements?.active ?? {})) {
+    const product = ent.productIdentifier;
+    const plan = ent.productPlanIdentifier;
+    const matches =
+      productId === product ||
+      (plan ? productId === `${product}:${plan}` : productId.startsWith(`${product}:`));
+    if (!matches) continue;
+    if (found === undefined || (entitlementMillis(ent) ?? 0) > (entitlementMillis(found) ?? 0)) {
+      found = ent;
+    }
+  }
+  return found;
+}
+
+function mapRestoreResults(
+  info: RevenueCatCustomerInfo,
+  typeOf: (productId: string) => CatalogType | undefined,
+): readonly PurchaseResult[] {
+  const results: PurchaseResult[] = [];
+  const ids = new Set<string>();
+
+  // An active entitlement is always returned, whatever type the catalog gives its product.
+  for (const ent of Object.values(info.entitlements?.active ?? {})) {
+    const id = entitlementTxId(info, ent) ?? `${ent.productIdentifier}:${Date.now()}`;
+    if (ids.has(id)) continue;
+    ids.add(id);
+    results.push({
+      status: 'purchased',
+      transaction: {
+        id,
+        productId: ent.productIdentifier,
+        purchasedAt: entitlementMillis(ent) ?? Date.now(),
+        raw: ent,
+      },
+    });
+  }
+
+  // Only a product the catalog types as consumable is left out. An unknown or untyped product
+  // stays: dropping it could withhold something the player paid for.
+  for (const tx of info.nonSubscriptionTransactions ?? []) {
+    if (typeOf(tx.productIdentifier) === 'consumable') continue;
+    if (ids.has(tx.transactionIdentifier)) continue;
+    ids.add(tx.transactionIdentifier);
+    results.push({
+      status: 'purchased',
+      transaction: {
+        id: tx.transactionIdentifier,
+        productId: tx.productIdentifier,
+        purchasedAt: txMillis(tx) ?? Date.now(),
+        raw: tx,
+      },
+    });
+  }
+
+  return results;
+}
+
 export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider {
   // Per-instance cache so multiple providers are independent (and tests are isolated).
   let sdkCache: RevenueCatPurchasesModule | null = null;
@@ -97,6 +156,15 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
   // restore])) all pass the guard and double-call Purchases.configure (which RevenueCat
   // rejects). A shared promise makes configure run exactly once for all in-flight callers.
   let configurePromise: Promise<RevenueCatPurchasesModule> | null = null;
+
+  // The catalog is read through its plain `entries`, so `@flare-engine/iap` stays a type-only
+  // import here.
+  function catalogType(productId: string): CatalogType | undefined {
+    for (const entry of config.catalog?.entries ?? []) {
+      if (entry.productId === productId) return entry.type;
+    }
+    return undefined;
+  }
 
   // Lazy-import keeps react-native-purchases off the module graph on platforms
   // (e.g., web) where it is not installed or not needed.
@@ -182,18 +250,23 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
         if (!product) {
           return { status: 'failed', error: new Error(`Product not found: ${id}`) };
         }
-        const { customerInfo } = await Purchases.purchaseStoreProduct(product);
-        const tx = findPurchaseTx(customerInfo, id);
+        const { customerInfo, transaction } = await Purchases.purchaseStoreProduct(product);
+        // The store's own transaction id first: from the purchase result, which carries one
+        // for subscriptions too, else from the one-time history. The fallbacks are not store
+        // ids: the entitlement's id rule, then the product id and the current time.
+        const tx = transaction?.transactionIdentifier
+          ? transaction
+          : findPurchaseTx(customerInfo, id);
+        const ent = tx ? undefined : findEntitlement(customerInfo, id);
         return {
           status: 'purchased',
           transaction: {
-            // Prefer the store's real transaction id; the date fallback is a documented
-            // best-effort only when the SDK surface exposes no transaction id (not a real id).
             id:
-              tx?.transactionIdentifier ?? customerInfo.originalPurchaseDate ?? String(Date.now()),
+              tx?.transactionIdentifier ??
+              (ent && entitlementTxId(customerInfo, ent)) ??
+              `${id}:${Date.now()}`,
             productId: id,
-            purchasedAt:
-              tx?.purchaseDateMillis ?? parsePurchaseDateMillis(tx?.purchaseDate) ?? Date.now(),
+            purchasedAt: txMillis(tx) ?? (ent && entitlementMillis(ent)) ?? Date.now(),
             raw: customerInfo,
           },
         };
@@ -217,7 +290,7 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
       try {
         const Purchases = await ensureConfigured();
         const info = await Purchases.restorePurchases();
-        return mapRestoreResults(info);
+        return mapRestoreResults(info, catalogType);
       } catch (err) {
         config.onError?.(err);
         return [];
@@ -227,18 +300,39 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
     onTransaction(cb: (tx: Transaction) => void): Unsubscribe {
       let cancelled = false;
       let registered: ((info: RevenueCatCustomerInfo) => void) | null = null;
+      // Per subscription, not per provider: a second subscriber must still get the owned set.
+      // An id is marked only after `cb` returned, so one whose callback threw comes again.
+      const reported = new Set<string>();
 
       getSDK()
         .then((Purchases) => {
           if (cancelled) return; // pre-resolution unsubscribe → never register
           const listener = (info: RevenueCatCustomerInfo) => {
             for (const ent of Object.values(info.entitlements?.active ?? {})) {
+              const id = entitlementTxId(info, ent);
+              // With no date there is no stable id; the product alone marks it as reported.
+              const key = id ?? `${ent.productIdentifier}:`;
+              if (reported.has(key)) continue;
               cb({
-                id: ent.identifier,
+                id: id ?? `${ent.productIdentifier}:${Date.now()}`,
                 productId: ent.productIdentifier,
-                purchasedAt: ent.latestPurchaseDateMillis ?? Date.now(),
+                purchasedAt: entitlementMillis(ent) ?? Date.now(),
                 raw: info,
               });
+              reported.add(key);
+            }
+            // An owned one-time product with no entitlement, but only when the catalog says it
+            // is not a consumable: a consumable reported here would be credited at every launch.
+            for (const tx of info.nonSubscriptionTransactions ?? []) {
+              if (catalogType(tx.productIdentifier) !== 'non-consumable') continue;
+              if (reported.has(tx.transactionIdentifier)) continue;
+              cb({
+                id: tx.transactionIdentifier,
+                productId: tx.productIdentifier,
+                purchasedAt: txMillis(tx) ?? Date.now(),
+                raw: info,
+              });
+              reported.add(tx.transactionIdentifier);
             }
           };
           registered = listener;

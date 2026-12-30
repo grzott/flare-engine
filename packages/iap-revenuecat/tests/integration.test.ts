@@ -63,6 +63,36 @@ describe('iap-revenuecat integration', () => {
     unsub();
   });
 
+  test('attachProvider with a typed catalog: an owned non-consumable with no RevenueCat entitlement is granted, a consumable in the history is not', async () => {
+    const catalog = createProductCatalog([
+      { productId: 'full_game', grants: ['full_game'], type: 'non-consumable' },
+      { productId: 'gems', grants: ['gem_pack'], type: 'consumable' },
+    ]);
+    const entitlementStore = createEntitlementStore(catalog);
+    let changeCount = 0;
+    entitlementStore.onChange.add(() => {
+      changeCount++;
+    });
+
+    const provider = createRevenueCatProvider({ ...testConfig, catalog });
+    entitlementStore.attachProvider(provider);
+    await waitFor(() => addListenerMock.mock.calls.length > 0);
+
+    const listener = addListenerMock.mock.calls[0]?.[0];
+    const info = {
+      entitlements: { active: {} },
+      nonSubscriptionTransactions: [
+        { transactionIdentifier: 't_gems', productIdentifier: 'gems' },
+        { transactionIdentifier: 't_full', productIdentifier: 'full_game' },
+      ],
+    };
+    listener?.(info);
+    listener?.(info);
+
+    expect(entitlementStore.snapshot()).toEqual(['full_game']);
+    expect(changeCount).toBe(1);
+  });
+
   test('restore-on-boot: 2 prior purchases → both entitled, onChange fires per new grant', async () => {
     restoreMock.mockImplementationOnce(async () => ({
       originalPurchaseDate: '2024-01-01T00:00:00Z',

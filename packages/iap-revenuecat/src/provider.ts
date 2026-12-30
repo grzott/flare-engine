@@ -147,6 +147,32 @@ function mapRestoreResults(
   return results;
 }
 
+// The products the player owns now. A product is left out only when the catalog types it as
+// consumable; anything unknown counts as owned, so a partial catalog withholds nothing. A
+// subscription is named by its bare product id and, on Android, also as `product:plan`, because
+// a catalog may hold either form.
+function ownedProductIds(
+  info: RevenueCatCustomerInfo,
+  typeOf: (productId: string) => CatalogType | undefined,
+): ProductId[] {
+  const owned = new Set<ProductId>();
+  for (const id of info.activeSubscriptions ?? []) {
+    owned.add(id);
+    const plan = id.indexOf(':');
+    if (plan > 0) owned.add(id.slice(0, plan));
+  }
+  for (const ent of Object.values(info.entitlements?.active ?? {})) {
+    owned.add(ent.productIdentifier);
+    if (ent.productPlanIdentifier) {
+      owned.add(`${ent.productIdentifier}:${ent.productPlanIdentifier}`);
+    }
+  }
+  for (const tx of info.nonSubscriptionTransactions ?? []) {
+    if (typeOf(tx.productIdentifier) !== 'consumable') owned.add(tx.productIdentifier);
+  }
+  return [...owned];
+}
+
 export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider {
   // Per-instance cache so multiple providers are independent (and tests are isolated).
   let sdkCache: RevenueCatPurchasesModule | null = null;
@@ -156,6 +182,12 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
   // restore])) all pass the guard and double-call Purchases.configure (which RevenueCat
   // rejects). A shared promise makes configure run exactly once for all in-flight callers.
   let configurePromise: Promise<RevenueCatPurchasesModule> | null = null;
+  // One sync per provider is enough: it only has to bring a reinstall's purchases to a fresh id.
+  let synced = false;
+  // The sync in flight, so that reads started together share it.
+  let syncing: Promise<void> | null = null;
+  // An empty `appUserId` is no id: the SDK is then configured without one.
+  const anonymous = !config.appUserId;
 
   // The catalog is read through its plain `entries`, so `@flare-engine/iap` stays a type-only
   // import here.
@@ -184,7 +216,7 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
         const apiKey = rn.Platform.OS === 'ios' ? config.apiKeyIos : config.apiKeyAndroid;
         // iOS ignores the type, so a second lookup there would only repeat the first.
         lookUpBothCategories = rn.Platform.OS === 'android' && config.productCategory === undefined;
-        Purchases.configure({ apiKey, appUserID: config.appUserId ?? null });
+        Purchases.configure({ apiKey, appUserID: config.appUserId || null });
         return Purchases;
       })();
     }
@@ -294,6 +326,36 @@ export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider 
       } catch (err) {
         config.onError?.(err);
         return [];
+      }
+    },
+
+    // The launch-safe read: `getCustomerInfo`, never `restorePurchases`. A fresh anonymous id
+    // owns nothing after a reinstall until the purchases on the device are synced to it, so an
+    // empty answer for an anonymous id is synced once and read again. With an `appUserId`
+    // nothing is synced: the customer info of that id is complete, and a sync could move another
+    // account's purchases to it. Every failure is `null`, never an empty list.
+    async getOwnedProductIds(): Promise<readonly ProductId[] | null> {
+      try {
+        const Purchases = await ensureConfigured();
+        if (!Purchases.getCustomerInfo) throw new Error('Purchases.getCustomerInfo is missing');
+        let owned = ownedProductIds(await Purchases.getCustomerInfo(), catalogType);
+        if (owned.length === 0 && anonymous && !synced) {
+          if (!Purchases.syncPurchases) throw new Error('Purchases.syncPurchases is missing');
+          syncing ??= Purchases.syncPurchases();
+          const pending = syncing;
+          try {
+            await pending;
+            synced = true;
+          } finally {
+            // A failed sync is not kept: the next read tries again.
+            if (syncing === pending) syncing = null;
+          }
+          owned = ownedProductIds(await Purchases.getCustomerInfo(), catalogType);
+        }
+        return owned;
+      } catch (err) {
+        config.onError?.(err);
+        return null;
       }
     },
 

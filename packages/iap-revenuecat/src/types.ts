@@ -33,6 +33,12 @@ export interface RevenueCatPurchasesModule {
     transaction?: RevenueCatNonSubscriptionTransaction | null;
   }>;
   restorePurchases(): Promise<RevenueCatCustomerInfo>;
+  /** Reads the customer info without a store prompt. Optional, so a module typed before it was
+   *  added still fits; `getOwnedProductIds` cannot tell what is owned without it. */
+  getCustomerInfo?(): Promise<RevenueCatCustomerInfo>;
+  /** Sends the purchases on the device to RevenueCat without a store prompt. Optional, like
+   *  `getCustomerInfo`. */
+  syncPurchases?(): Promise<void>;
   addCustomerInfoUpdateListener(listener: (info: RevenueCatCustomerInfo) => void): void;
   removeCustomerInfoUpdateListener(listener: (info: RevenueCatCustomerInfo) => void): void;
 }
@@ -75,5 +81,7 @@ export interface RevenueCatCustomerInfo {
     all?: Record<string, RevenueCatEntitlement>;
     active?: Record<string, RevenueCatEntitlement>;
   };
+  /** Product ids of the subscriptions that are active now. On Android each is `product:plan`. */
+  activeSubscriptions?: string[];
   nonSubscriptionTransactions?: RevenueCatNonSubscriptionTransaction[];
 }

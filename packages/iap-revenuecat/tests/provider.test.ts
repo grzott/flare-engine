@@ -11,6 +11,8 @@ import {
   addListenerMock,
   clearSdkMocks,
   configureMock,
+  emptyCustomerInfo,
+  getCustomerInfoMock,
   getProductsMock,
   platform,
   purchaseMock,
@@ -18,6 +20,7 @@ import {
   removeListenerMock,
   restoreMock,
   storeProducts,
+  syncPurchasesMock,
   testConfig,
   waitFor,
 } from './support/mock-sdk.js';
@@ -1165,6 +1168,261 @@ describe('createRevenueCatProvider', () => {
       const result = await provider.purchase('sub');
 
       expect(result.transaction?.id).toBe('sub:1700000000000');
+    });
+  });
+
+  describe('getOwnedProductIds: what the player owns, read without a prompt', () => {
+    const premium: RevenueCatEntitlement = {
+      identifier: 'premium',
+      productIdentifier: 'full_game',
+      latestPurchaseDateMillis: 1700000000000,
+    };
+    const ownsFullGame: RevenueCatCustomerInfo = {
+      entitlements: { active: { premium }, all: { premium } },
+      nonSubscriptionTransactions: [],
+    };
+
+    test('reads the customer info and never runs restorePurchases', async () => {
+      getCustomerInfoMock.mockImplementation(async () => ownsFullGame);
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['full_game']);
+
+      expect(configureMock).toHaveBeenCalledTimes(1);
+      expect(getCustomerInfoMock).toHaveBeenCalledTimes(1);
+      expect(syncPurchasesMock).not.toHaveBeenCalled();
+      expect(restoreMock).not.toHaveBeenCalled();
+    });
+
+    test('reinstall with an anonymous id: an empty customer info is synced once, then read again', async () => {
+      getCustomerInfoMock.mockImplementation(async () =>
+        syncPurchasesMock.mock.calls.length > 0 ? ownsFullGame : emptyCustomerInfo,
+      );
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['full_game']);
+
+      expect(configureMock).toHaveBeenCalledWith({ apiKey: 'android-key', appUserID: null });
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(1);
+      expect(getCustomerInfoMock).toHaveBeenCalledTimes(2);
+      expect(restoreMock).not.toHaveBeenCalled();
+    });
+
+    test('anonymous id that owns nothing: an empty list after one sync, and no second sync on a later read', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(1);
+      expect(restoreMock).not.toHaveBeenCalled();
+    });
+
+    test('with an appUserId nothing is synced: an empty customer info is an empty list', async () => {
+      const onError = mock((_err: unknown) => {});
+      const provider = createRevenueCatProvider({ ...testConfig, appUserId: 'user-1', onError });
+
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+
+      expect(syncPurchasesMock).not.toHaveBeenCalled();
+      expect(getCustomerInfoMock).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    test('a failed read is null, not an empty list, and goes to onError', async () => {
+      const failure = new Error('network');
+      getCustomerInfoMock.mockImplementation(async () => {
+        throw failure;
+      });
+      const onError = mock((_err: unknown) => {});
+      const provider = createRevenueCatProvider({ ...testConfig, onError });
+
+      expect(await provider.getOwnedProductIds?.()).toBeNull();
+
+      expect(onError).toHaveBeenCalledWith(failure);
+      expect(restoreMock).not.toHaveBeenCalled();
+    });
+
+    test('a failed sync is null, not the empty list read before it', async () => {
+      const failure = new Error('sync failed');
+      syncPurchasesMock.mockImplementation(async () => {
+        throw failure;
+      });
+      const onError = mock((_err: unknown) => {});
+      const provider = createRevenueCatProvider({ ...testConfig, onError });
+
+      expect(await provider.getOwnedProductIds?.()).toBeNull();
+      expect(onError).toHaveBeenCalledWith(failure);
+
+      // The sync did not happen, so the next read tries it again.
+      syncPurchasesMock.mockImplementation(async () => {});
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(2);
+    });
+
+    test('two reads started together share one sync', async () => {
+      const provider = createRevenueCatProvider(testConfig);
+
+      const reads = await Promise.all([
+        provider.getOwnedProductIds?.(),
+        provider.getOwnedProductIds?.(),
+      ]);
+
+      expect(reads).toEqual([[], []]);
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('two reads started together, the shared sync fails: both are null and the next read syncs again', async () => {
+      syncPurchasesMock.mockImplementation(async () => {
+        throw new Error('sync failed');
+      });
+      const provider = createRevenueCatProvider(testConfig);
+
+      const reads = await Promise.all([
+        provider.getOwnedProductIds?.(),
+        provider.getOwnedProductIds?.(),
+      ]);
+      expect(reads).toEqual([null, null]);
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(1);
+
+      syncPurchasesMock.mockImplementation(async () => {});
+      expect(await provider.getOwnedProductIds?.()).toEqual([]);
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(2);
+    });
+
+    test('an empty appUserId is an anonymous id: configured as one, and an empty customer info is synced', async () => {
+      const full: RevenueCatCustomerInfo = {
+        entitlements: { active: { premium }, all: { premium } },
+      };
+      getCustomerInfoMock.mockImplementation(async () =>
+        syncPurchasesMock.mock.calls.length > 0 ? full : emptyCustomerInfo,
+      );
+      const provider = createRevenueCatProvider({ ...testConfig, appUserId: '' });
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['full_game']);
+
+      expect(configureMock).toHaveBeenCalledWith({ apiKey: 'android-key', appUserID: null });
+      expect(syncPurchasesMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('a failed read after the sync is null', async () => {
+      getCustomerInfoMock.mockImplementation(async () => {
+        if (syncPurchasesMock.mock.calls.length > 0) throw new Error('network');
+        return emptyCustomerInfo;
+      });
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toBeNull();
+    });
+
+    test('a failed configure is null and goes to onError', async () => {
+      const failure = new Error('configure failed');
+      configureMock.mockImplementationOnce(() => {
+        throw failure;
+      });
+      const onError = mock((_err: unknown) => {});
+      const provider = createRevenueCatProvider({ ...testConfig, onError });
+
+      expect(await provider.getOwnedProductIds?.()).toBeNull();
+      expect(onError).toHaveBeenCalledWith(failure);
+    });
+
+    test('an SDK module with no getCustomerInfo: null, and restorePurchases is not used in its place', async () => {
+      const { getCustomerInfo } = purchasesSdk;
+      delete purchasesSdk.getCustomerInfo;
+      try {
+        const onError = mock((_err: unknown) => {});
+        const provider = createRevenueCatProvider({ ...testConfig, onError });
+
+        expect(await provider.getOwnedProductIds?.()).toBeNull();
+
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(restoreMock).not.toHaveBeenCalled();
+      } finally {
+        purchasesSdk.getCustomerInfo = getCustomerInfo;
+      }
+    });
+
+    test('an SDK module with no syncPurchases, anonymous id, empty customer info: null, because a reinstall cannot be ruled out', async () => {
+      const { syncPurchases } = purchasesSdk;
+      delete purchasesSdk.syncPurchases;
+      try {
+        const provider = createRevenueCatProvider(testConfig);
+        expect(await provider.getOwnedProductIds?.()).toBeNull();
+
+        // What the customer info does show is still reported.
+        getCustomerInfoMock.mockImplementation(async () => ownsFullGame);
+        expect(await provider.getOwnedProductIds?.()).toEqual(['full_game']);
+      } finally {
+        purchasesSdk.syncPurchases = syncPurchases;
+      }
+    });
+
+    test('the owned set: active entitlements, active subscriptions and the one-time history', async () => {
+      const proMonthly: RevenueCatEntitlement = {
+        identifier: 'pro',
+        productIdentifier: 'pro',
+        productPlanIdentifier: 'monthly',
+      };
+      const lapsed: RevenueCatEntitlement = { identifier: 'old', productIdentifier: 'old_sub' };
+      getCustomerInfoMock.mockImplementation(async () => ({
+        entitlements: { active: { premium, pro: proMonthly }, all: { premium, lapsed } },
+        activeSubscriptions: ['club:yearly', 'ios_sub'],
+        nonSubscriptionTransactions: [
+          { transactionIdentifier: 't1', productIdentifier: 'full_game' },
+          { transactionIdentifier: 't2', productIdentifier: 'skin' },
+          { transactionIdentifier: 't3', productIdentifier: 'skin' },
+        ],
+      }));
+      const provider = createRevenueCatProvider(testConfig);
+
+      const owned = await provider.getOwnedProductIds?.();
+
+      expect([...(owned ?? [])].sort()).toEqual([
+        'club',
+        'club:yearly',
+        'full_game',
+        'ios_sub',
+        'pro',
+        'pro:monthly',
+        'skin',
+      ]);
+      expect(syncPurchasesMock).not.toHaveBeenCalled();
+    });
+
+    test('with a catalog a consumable in the history is not owned; an untyped or unknown product is', async () => {
+      const catalog: ProductCatalog = {
+        entries: [
+          { productId: 'gems', grants: [], type: 'consumable' },
+          { productId: 'full_game', grants: ['full_game'], type: 'non-consumable' },
+          { productId: 'untyped', grants: ['untyped'] },
+        ],
+      };
+      getCustomerInfoMock.mockImplementation(async () => ({
+        entitlements: { active: {} },
+        nonSubscriptionTransactions: [
+          { transactionIdentifier: 't1', productIdentifier: 'gems' },
+          { transactionIdentifier: 't2', productIdentifier: 'full_game' },
+          { transactionIdentifier: 't3', productIdentifier: 'untyped' },
+          { transactionIdentifier: 't4', productIdentifier: 'not_in_catalog' },
+        ],
+      }));
+      const provider = createRevenueCatProvider({ ...testConfig, catalog });
+
+      expect(await provider.getOwnedProductIds?.()).toEqual([
+        'full_game',
+        'untyped',
+        'not_in_catalog',
+      ]);
+    });
+
+    test('without a catalog the one-time history counts as owned, consumables included', async () => {
+      getCustomerInfoMock.mockImplementation(async () => ({
+        nonSubscriptionTransactions: [{ transactionIdentifier: 't1', productIdentifier: 'gems' }],
+      }));
+      const provider = createRevenueCatProvider(testConfig);
+
+      expect(await provider.getOwnedProductIds?.()).toEqual(['gems']);
     });
   });
 });

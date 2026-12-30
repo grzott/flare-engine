@@ -214,6 +214,88 @@ describe('EntitlementStore', () => {
     expect(changes).toBe(1);
   });
 
+  describe('restoreOnBoot with a provider that can read what the player owns', () => {
+    function ownedReader(
+      read: () => Promise<readonly string[] | null>,
+    ): IAPProvider & { restoreCalls: number } {
+      const provider = {
+        ...NoopIAPProvider,
+        restoreCalls: 0,
+        async restore(): Promise<readonly PurchaseResult[]> {
+          provider.restoreCalls++;
+          return [
+            {
+              status: 'purchased',
+              transaction: { id: 't2', productId: 'game.cosmetic', purchasedAt: 2 },
+            },
+          ];
+        },
+        getOwnedProductIds: read,
+      };
+      return provider;
+    }
+
+    test('a read that could not tell takes nothing away and does not fall back to restore()', async () => {
+      const provider = ownedReader(async () => null);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'gift'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'gift']);
+      expect(changes).toBe(0);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('an empty read takes nothing away', async () => {
+      const provider = ownedReader(async () => []);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'gift'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'gift']);
+      expect(changes).toBe(0);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('a partial read keeps what it does not name', async () => {
+      const provider = ownedReader(async () => ['game.cosmetic']);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'zones.4-8'] });
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'palette.alt', 'zones.4-8']);
+    });
+
+    test('grants the products the read names and never calls restore()', async () => {
+      const provider = ownedReader(async () => ['game.full', 'not.in.catalog']);
+      const store = createEntitlementStore(catalog);
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+      expect(changes).toBe(1);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('a read that rejects takes nothing away, passes the error on and does not call restore()', async () => {
+      const provider = ownedReader(async () => {
+        throw new Error('store unavailable');
+      });
+      const store = createEntitlementStore(catalog, { initial: ['full_game'] });
+
+      await expect(store.restoreOnBoot(provider)).rejects.toThrow('store unavailable');
+
+      expect(store.snapshot()).toEqual(['full_game']);
+      expect(provider.restoreCalls).toBe(0);
+    });
+  });
+
   test('attachProvider grants on transaction + unsubscribes cleanly', () => {
     let listener: ((tx: Transaction) => void) | null = null;
     const provider: IAPProvider = {

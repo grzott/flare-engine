@@ -237,8 +237,8 @@
       "measuredAt": "2026-11-26"
     },
     "@flare-engine/iap-revenuecat": {
-      "ceiling": 17904,
-      "measured": 16276,
+      "ceiling": 19983,
+      "measured": 18166,
       "measuredAt": "2026-12-30"
     },
     "@flare-engine/input": {
@@ -416,6 +416,10 @@
     }
   },
   "reviews": [
+    {
+      "date": "2026-12-30",
+      "reason": "Issue #1079: iap-revenuecat ceiling raised 17904 -> 19983 B (measured 18166 x1.1). The provider gains getOwnedProductIds, the read of what the player owns that is safe at launch: 16276 -> 18166 B. Added behaviour, not a regression."
+    },
     {
       "date": "2026-12-30",
       "reason": "Issue #1108: iap-revenuecat ceiling raised 14655 -> 17904 B (measured 16276 x1.1). restore(), onTransaction and purchase() report store transactions, and the config takes an optional catalog: 13323 -> 16276 B. dist/index.mjs grows 444 B gzipped; the rest is dist/index.js, the two source maps, the two declaration files and the README. Added behaviour, not a regression."

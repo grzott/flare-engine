@@ -17,6 +17,7 @@ Work comes from GitHub issues; each issue becomes one PR. Mechanics, policy and 
 
 1. `/start next` — take the next `status:ready` issue (or `/start <n>` interactively, halting for plan approval), route to builder by scope, gate with `.claude/hooks/verify.sh` (that script is the authoritative list), open one PR on a `claude/*` branch as the agent bot.
 2. `/close` — turn hand-started work into a PR the same way. The PR description (incl. the frictions self-report) is the session record; `SESSION_LOG.md` is frozen.
+   Start a hand session through `scripts/runner/claude-as-bot.sh` so that the bot is the PR author: the owner cannot approve a PR opened under the owner's own account, and `risk-gate` stays red on it. The one exception is a change to `.github/workflows/**`, which the bot's token cannot push: the owner opens that PR and merges it as admin. Decision: [workflow-spikes-2026-11.md](docs/plans/workflow-spikes-2026-11.md#decision-owner-written-work-goes-through-the-bot-lane-2026-12-30-1100).
 3. `/retro` every ~15 PRs — mines merged PR descriptions' frictions into harness recommendations.
 
 ## Boundaries

@@ -165,6 +165,46 @@ describe('gateMessage', () => {
     expect(m.body).toContain('held path AGENTS.md');
   });
 
+  it('sends an owner-authored PR to the bot lane, since its author cannot approve it', () => {
+    const d = decideGate(gate({ author: 'grzott' }));
+    expect(d.pass).toBe(false);
+    expect(d.ownerAuthored).toBe(true);
+    const m = gateMessage(d);
+    expect(m.title).toBe('Owner-authored: reopen from the bot lane');
+    expect(m.body).toContain('not authored by the agent bot');
+  });
+
+  it('gives the bot-lane title to an owner-authored PR on a held path too', () => {
+    const m = gateMessage(decideGate(gate({ author: 'grzott', verdict: held })));
+    expect(m.title).toBe('Owner-authored: reopen from the bot lane');
+    expect(m.body).toContain('held path AGENTS.md');
+  });
+
+  it('names an owner-authored workflow change as an admin merge, not a bot-lane PR', () => {
+    const workflow = {
+      risk: 'held' as const,
+      reasons: ['held path AGENTS.md', 'held path .github/workflows/ci.yml'],
+    };
+    const d = decideGate(gate({ author: 'grzott', verdict: workflow }));
+    expect(d.pass).toBe(false);
+    const m = gateMessage(d);
+    expect(m.title).toBe('Owner-authored workflow change: merge as admin');
+    expect(m.body).toContain('held path .github/workflows/ci.yml');
+  });
+
+  it('keeps the approve title for an author who is neither the owner nor the bot', () => {
+    const d = decideGate(gate({ author: 'someone' }));
+    expect(d.ownerAuthored).toBe(false);
+    expect(gateMessage(d).title).toBe('Held: approve this PR to merge');
+  });
+
+  it('keeps the approve title for a bot PR that changes a workflow', () => {
+    const workflow = { risk: 'held' as const, reasons: ['held path .github/workflows/ci.yml'] };
+    const d = decideGate(gate({ verdict: workflow }));
+    expect(d.ownerAuthored).toBe(false);
+    expect(gateMessage(d).title).toBe('Held: approve this PR to merge');
+  });
+
   it('names an auto PR blocked by its review as needing changes', () => {
     const m = gateMessage(decideGate(gate({ reviewVerdict: 'changes' })));
     expect(m.title).toBe('Blocked: the review asked for changes');

@@ -1,5 +1,30 @@
 # @flare-engine/react
 
+## 0.5.3
+
+### Patch Changes
+
+- d432509: On Android a `VirtualButton`, a `VirtualJoystick` and the canvas of one `GameView` now take touches at the same time, in any order. Before, React Native sent every finger to the view under the first one, so a button did nothing while the stick or the canvas was held. A finger that lands on the stick while the canvas is held now moves the stick and no longer reaches `ctx.input`.
+
+  On Android and iOS `ctx.input` now reports positions on the canvas for a touch that lands on a child of `GameView`. Before, they counted from that child.
+
+- 0e192e0: On the web, `GameView` now releases the WebGL context of its scene capture when the view changes size. Before, each new size left one context behind. A browser keeps a limited number for a page (16 in Chrome) and then takes the oldest away, so resizing a window could blank the game for a moment or break another canvas on the page.
+
+  While the size is changing, as when a window edge is dragged, `GameView` keeps showing the last frame, scaled to the new size, and draws at the new size once it has stayed the same for two frames, or after 10 frames at the latest. Before, it built a new drawing surface on every change.
+
+- Updated dependencies [2acdb11]
+- Updated dependencies [376afbb]
+- Updated dependencies [a78a756]
+  - @flare-engine/events@0.5.3
+  - @flare-engine/scene@0.5.3
+  - @flare-engine/audio@0.5.3
+  - @flare-engine/assets@0.5.3
+  - @flare-engine/core@0.5.3
+  - @flare-engine/ecs@0.5.3
+  - @flare-engine/input@0.5.3
+  - @flare-engine/math@0.5.3
+  - @flare-engine/render@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

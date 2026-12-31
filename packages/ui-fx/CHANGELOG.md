@@ -1,5 +1,48 @@
 # @flare-engine/ui-fx
 
+## 0.5.3
+
+### Patch Changes
+
+- c63898b: `FlareList` of `./dom` takes props for its container and for its rows. `className`, `style` and every `aria-*` and `data-*` prop now go to the container element, so a class alone can lay the rows out, as a CSS grid for one, and the list can carry an `aria-label`. The new `rowProps` goes to the element of each row, the `<li>` or `<div>` around what `render` returns: either one object for every row, or a function of the row's item and key. Its type is the new `FlareListRowProps`, the attributes and handlers of an HTML element and `data-*`. `rowProps` cannot set a row's `enter`, `exit`, `ref` or `key`: the type refuses them and the list drops them. An exiting row is still `aria-hidden`, whatever `rowProps` says.
+
+  In development, `FlareList` now warns in the console when two items have the same key, once per key for each list. Only the first of them gets a row, as before; that is unchanged, and so is production, where nothing is logged.
+
+  `FlareListProps` now extends React's `AriaAttributes`, and every member it gained is optional, so code that compiled against it still does.
+
+  <!-- React's type, named for context; not a Flare export. -->
+  <!-- symbols-ok: AriaAttributes -->
+
+  Widens: ui-fx.dom: interface FlareListProps
+
+- a67479d: `FlareModal` of `./dom` takes `lockScroll`, which keeps the page behind the modal from scrolling. A modal `<dialog>` makes the page behind it inert, but the page still scrolls by wheel and keyboard. With `lockScroll` it does not, from when the modal shows until its exit has ended, whether the exit was asked for, the browser closed the dialog itself, or the modal unmounted first.
+
+  The lock is on the root element, `<html>`, and is set from script on `element.style`, which a strict Content-Security-Policy does not block. It sets `overflow-x: hidden` and `overflow-y: hidden`, which keeps the scroll position. Where that takes away a scrollbar that took up space, it also sets `scrollbar-gutter: stable`, so the space stays; in a browser that does not keep that space it sets the width as `padding-right` instead. In Chromium the kept space makes `vw` units smaller while the page is held, so what is sized in `vw` lays out again when the modal opens and when it has closed; the README says how to avoid that. Of several modals with `lockScroll`, the last to go releases the page, and the inline styles the root element had before the first are then put back.
+
+  `lockScroll` defaults to `false`, and without it the modal sets no style on the page, as before. The `FlareModal` of the `.` entry does not take it. Touch scrolling on a phone was not tested.
+
+- 872af1e: `toast()` takes an `assertive` option, and the `FlareToaster` of `./dom` announces its toasts from live regions that are in the document before any toast is.
+
+  `toast(message, { assertive: true })` is for an error, or anything else that should interrupt what a screen reader is reading. `ToastRecord` carries it as an optional `assertive` member. On native the toast's view gets `accessibilityLiveRegion="assertive"` in place of `"polite"`.
+
+  On `./dom`, `FlareToaster` now renders two elements beside its stack from its first render in the browser, whether or not it has a toast: `[data-flare-toast-region="polite"]` with `role="status"` and `[data-flare-toast-region="assertive"]` with `role="alert"`. They are in `document.body`, or in the modal's dialog for a toaster inside a `FlareModal`, fixed, one pixel in size and clipped, and they take no pointer events. The text of a toast's message is written into the assertive one when the toast is `assertive` and into the polite one otherwise, when the toast shows and each time it is updated, and is removed when the toast is dismissed. Before, each toast was its own `role="status"` element and entered the document together with its text.
+
+  What this changes for a page that already has a `FlareToaster` from `./dom`:
+
+  - A toast element no longer has `role="status"`. A selector or a test that finds a toast by that role now finds the polite region, which holds the same text but not the toast's markup.
+  - The two region elements are in the document for as long as the toaster is mounted. The stack, `[data-flare-toaster]`, is still there only while a toast is.
+  - The region holds the message's text only: the pieces of text in it, joined by spaces. A message with no text, such as an image alone, is not announced.
+
+  The countdown of a toast on `./dom` now also pauses while keyboard focus is inside the toast, as it does while the pointer is over it. It runs on only when neither holds: the pointer leaving does not restart it while focus is still inside, nor does focus leaving while the pointer is still over the toast.
+
+- a78a756: Source layout only: nothing a consumer sees changes.
+
+  The union types `SoundSource`, `EmitterShape`, `JustifyContent` and `SpringSpec` are written so that two versions of the code formatter print them the same way. Three of them carry a new line comment, and `SpringSpec` has its two object shapes on separate lines. The types themselves, the built declaration files and the runtime code are the same as before; only the source maps carry the new source text.
+
+  - @flare-engine/a11y@0.5.3
+  - @flare-engine/math@0.5.3
+  - @flare-engine/render-web@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@flare-engine/a11y",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Accessibility primitives — reduced motion, contrast tokens",
   "keywords": [
     "flare-engine",
@@ -44,8 +44,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@flare-engine/events": "^0.5.2",
-    "@flare-engine/math": "^0.5.2"
+    "@flare-engine/events": "^0.5.3",
+    "@flare-engine/math": "^0.5.3"
   },
   "engines": {
     "node": ">=20"

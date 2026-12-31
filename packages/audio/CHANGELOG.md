@@ -1,5 +1,13 @@
 # @flare-engine/audio
 
+## 0.5.3
+
+### Patch Changes
+
+- a78a756: Source layout only: nothing a consumer sees changes.
+
+  The union types `SoundSource`, `EmitterShape`, `JustifyContent` and `SpringSpec` are written so that two versions of the code formatter print them the same way. Three of them carry a new line comment, and `SpringSpec` has its two object shapes on separate lines. The types themselves, the built declaration files and the runtime code are the same as before; only the source maps carry the new source text.
+
 ## 0.5.2
 
 ### Patch Changes

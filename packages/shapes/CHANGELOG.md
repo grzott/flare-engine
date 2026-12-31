@@ -1,5 +1,12 @@
 # @flare-engine/shapes
 
+## 0.5.3
+
+### Patch Changes
+
+- @flare-engine/assets@0.5.3
+- @flare-engine/math@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

@@ -249,3 +249,9 @@ How each change is made:
      ContextState is react-native-audio-api's type; charCodeAt is String.prototype's; ComponentDef.word
      is the member this ADR decides not to add; FakeContext and DomBufferSourceLike are
      flare-engine-page's own types. -->
+
+<!-- symbols-ok: _resetComponentIds, Query.requiredMask, Query.excludedMask, Query.matches,
+     excludedMask, SystemDef._worldFn, springIn, springOut, springInOut, StatsTracker -->
+<!-- reason: the names rows 1, 3, 4, 5 and 6 removed in 0.5.0. check:changeset-symbols excuses a
+     removal against the newest release tag only. These names resolved at the 0.4.x tags and, by
+     design, exist at no tag from 0.5.0 on. -->

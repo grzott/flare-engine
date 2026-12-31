@@ -119,8 +119,15 @@
  * non-exported identifier named for context) is DECLARED, not silently
  * ignored — an unknown name must be either fixed or acknowledged.
  *
- * Not wired into `.claude/hooks/verify.sh` or CI — ships as a script the
- * owner runs; adding it to the gate sequence is a separate decision.
+ * AN ADR OUTLIVES THE RELEASE IT DESCRIBES. A changeset is deleted by the
+ * release that publishes it, so the baseline always excuses its removals. An
+ * ADR stays, and the baseline moves to each new tag: a name the ADR removed in
+ * 0.5.0 resolved at the 0.4.x tags and at no tag since. Such an ADR lists its
+ * removed names in a `symbols-ok` comment with the reason, as ADR-0004 and
+ * ADR-0012 do, in the pull request that makes the removal.
+ *
+ * Runs in CI (`.github/workflows/ci.yml`, after the build). Not wired into
+ * `.claude/hooks/verify.sh`.
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

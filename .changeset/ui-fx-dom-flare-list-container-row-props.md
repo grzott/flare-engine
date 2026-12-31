@@ -8,4 +8,7 @@ In development, `FlareList` now warns in the console when two items have the sam
 
 `FlareListProps` now extends React's `AriaAttributes`, and every member it gained is optional, so code that compiled against it still does.
 
+<!-- React's type, named for context; not a Flare export. -->
+<!-- symbols-ok: AriaAttributes -->
+
 Widens: ui-fx.dom: interface FlareListProps

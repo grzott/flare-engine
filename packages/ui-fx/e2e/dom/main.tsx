@@ -551,8 +551,59 @@ function ToastCase(): ReactNode {
   );
 }
 
+// Several viewports tall, so the page scrolls, and as wide as the page lets it be.
+const TALL: CSSProperties = { height: 4000, background: 'linear-gradient(#ffffff, #2a6df4)' };
+
+// Fixed, so that focusing it scrolls nothing.
+const LOCK_OPENER: CSSProperties = { position: 'fixed', top: 0, left: 0 };
+
+// Fixed to the right edge of the viewport, which is where a scrollbar that goes moves things.
+const CORNER: CSSProperties = {
+  position: 'fixed',
+  top: 0,
+  right: 0,
+  width: 40,
+  height: 24,
+  background: '#f4a52a',
+};
+
+/**
+ * The page of `?case=lock`: a page several viewports tall, and a button that opens a modal with
+ * `lockScroll`. `run.mjs` scrolls it, opens the modal from the keyboard, and reads where the page
+ * and the two boxes are while a real wheel and the keyboard try to scroll it, and after Escape.
+ */
+function LockCase(): ReactNode {
+  const [visible, setVisible] = useState(false);
+  return (
+    <FlareProvider>
+      <div data-testid="lock-page" style={TALL} />
+      <div data-testid="lock-corner" style={CORNER} />
+      <button
+        type="button"
+        data-testid="opener"
+        style={LOCK_OPENER}
+        onClick={() => setVisible(true)}
+      >
+        {TEXT.open}
+      </button>
+      <FlareModal
+        visible={visible}
+        onClose={() => setVisible(false)}
+        aria-label={TEXT.modalName}
+        className="modal-card"
+        lockScroll
+      >
+        <div data-testid="modal-content" style={CARD}>
+          <button type="button">{TEXT.confirm}</button>
+        </div>
+      </FlareModal>
+    </FlareProvider>
+  );
+}
+
 const CASES: Record<string, () => ReactNode> = {
   grid: GridCase,
+  lock: LockCase,
   modal: ModalCase,
   rest: RestCase,
   stack: StackCase,

@@ -1,9 +1,18 @@
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { PresetRef } from '../core/registry';
 import { ListRow } from '../runtime/list-rows';
 import { MODAL_DEFAULTS, type ModalHandle, useModal } from '../runtime/modal';
 import { FlareContext, type FlareContextValue, useFlareContext } from '../runtime/provider-context';
+import { lockPageScroll, unlockPageScroll } from './scroll-lock';
 import { FlareDiv } from './wrappers';
 
 export interface FlareModalProps {
@@ -49,6 +58,13 @@ export interface FlareModalProps {
    * way out by keyboard. Defaults to `false`.
    */
   dismissOnBackdrop?: boolean;
+  /**
+   * Whether the page behind the modal is kept from scrolling, from when the modal shows until its
+   * exit has ended. The scroll position is kept, and where the page's scrollbar takes up space,
+   * that space stays. Of several modals that lock, the last to go releases the page. Defaults to
+   * `false`.
+   */
+  lockScroll?: boolean;
 }
 
 // The dialog is only the box the modal is laid out in: it fills the viewport and draws nothing.
@@ -87,6 +103,7 @@ interface DialogProps extends Omit<LayersProps, 'dialog'> {
   'aria-label': string | undefined;
   'aria-labelledby': string | undefined;
   'aria-describedby': string | undefined;
+  lockScroll: boolean;
 }
 
 function Layers(props: LayersProps): ReactNode {
@@ -135,6 +152,7 @@ function Dialog(props: DialogProps): ReactNode {
     'aria-label': label,
     'aria-labelledby': labelledBy,
     'aria-describedby': describedBy,
+    lockScroll,
     ...layers
   } = props;
   const { modal } = layers;
@@ -159,6 +177,13 @@ function Dialog(props: DialogProps): ReactNode {
       });
     };
   }, []);
+
+  // For as long as the dialog is mounted, which is until the exit has ended, however it ends.
+  useLayoutEffect(() => {
+    if (!lockScroll) return;
+    lockPageScroll();
+    return unlockPageScroll;
+  }, [lockScroll]);
 
   return (
     <dialog
@@ -204,6 +229,10 @@ function Dialog(props: DialogProps): ReactNode {
  * `onClose`. So does a dialog the browser closed itself, without the exit. With
  * `dismissOnBackdrop` a click on the backdrop closes the modal as Escape does.
  *
+ * The page behind an open dialog is inert but still scrolls. With `lockScroll` it does not, from
+ * when the modal shows until its exit has ended: the root element is given `overflow: hidden`
+ * from script, and its own inline styles are put back afterwards.
+ *
  * The dialog has no name of its own: give it one with `aria-label`, or with `aria-labelledby` and
  * the `id` of its title. `aria-describedby` goes to the dialog too, and `className` to the
  * element around `children`.
@@ -225,6 +254,7 @@ export function FlareModal({
   'aria-describedby': describedBy,
   className,
   dismissOnBackdrop = false,
+  lockScroll = false,
 }: FlareModalProps): ReactNode {
   const modal = useModal(visible, onClose);
   if (!modal.mounted) return null;
@@ -241,6 +271,7 @@ export function FlareModal({
       aria-describedby={describedBy}
       className={className}
       dismissOnBackdrop={dismissOnBackdrop}
+      lockScroll={lockScroll}
     >
       {children}
     </Dialog>

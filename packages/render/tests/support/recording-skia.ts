@@ -69,7 +69,7 @@ export type CanvasMethod =
 
 export type PaintMethod =
   | 'setAlphaf'
-  | 'setColor'
+  | 'setColor' // recorded, but not kept in PaintState
   | 'setColorFilter'
   | 'setShader'
   | 'setImageFilter'

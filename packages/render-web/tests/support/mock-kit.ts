@@ -15,7 +15,7 @@ export type FailStage =
   | 'context'
   | 'grcontext'
   | 'surface'
-  | 'offscreen'
+  | 'offscreen' // throws, as canvaskit-wasm 0.42 does
   | 'offscreen-null';
 
 export interface MockKitOptions {

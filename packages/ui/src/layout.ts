@@ -12,7 +12,7 @@
 
 export type FlexDirection = 'row' | 'column';
 export type JustifyContent =
-  | 'start'
+  | 'start' // the default
   | 'end'
   | 'center'
   | 'space-between'

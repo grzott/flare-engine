@@ -23,8 +23,14 @@ import {
 } from './scenario-contract.js';
 
 export type AggregateOutcome =
-  | { ok: true; report: MicrobenchReport }
-  | { ok: false; problems: string[] };
+  | {
+      ok: true;
+      report: MicrobenchReport;
+    }
+  | {
+      ok: false;
+      problems: string[];
+    };
 
 /**
  * Nearest-rank median, matching harness.percentile's convention so an

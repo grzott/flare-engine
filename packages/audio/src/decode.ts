@@ -29,6 +29,7 @@ export function canDecode<Input = ArrayBuffer>(
 export type SoundSource<Input = ArrayBuffer> =
   | Input
   | ArrayBuffer
+  // A promise of either, such as a `fetch` that reads the file.
   | PromiseLike<Input | ArrayBuffer>;
 
 /** What `decodeSounds` resolves to. Both maps are in the order the sources were given. */

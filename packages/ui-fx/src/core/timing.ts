@@ -38,8 +38,15 @@ import {
  * or as physical `{ stiffness, damping, mass }` (mass defaults to 1).
  */
 export type SpringSpec =
-  | { duration: number; bounce?: number }
-  | { stiffness: number; damping: number; mass?: number };
+  | {
+      duration: number;
+      bounce?: number;
+    }
+  | {
+      stiffness: number;
+      damping: number;
+      mass?: number;
+    };
 
 /** A spring reduced to its natural frequency ω0 (rad/s) and damping ratio ζ. */
 export interface ResolvedSpring {

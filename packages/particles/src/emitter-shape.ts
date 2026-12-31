@@ -56,7 +56,7 @@ export interface EmitterPointShape {
 
 /** Where newly emitted particles are placed, relative to the emitter. */
 export type EmitterShape =
-  | EmitterPointShape
+  | EmitterPointShape // the default
   | EmitterCircleShape
   | EmitterRingShape
   | EmitterRectShape

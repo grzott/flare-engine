@@ -136,6 +136,7 @@ export const PUBLIC_ROW_LABELS: Readonly<Record<string, string>> = {
 
 export type LaneId =
   | 'node-jsc'
+  // The three web lanes run real CanvasKit in a browser.
   | 'web-cpu-raster'
   | 'web-gpu'
   | 'web-android-gpu'

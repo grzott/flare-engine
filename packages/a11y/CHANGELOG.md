@@ -1,5 +1,13 @@
 # @flare-engine/a11y
 
+## 0.5.3
+
+### Patch Changes
+
+- Updated dependencies [2acdb11]
+  - @flare-engine/events@0.5.3
+  - @flare-engine/math@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

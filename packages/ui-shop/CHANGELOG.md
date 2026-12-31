@@ -1,5 +1,16 @@
 # @flare-engine/ui-shop
 
+## 0.5.3
+
+### Patch Changes
+
+- Updated dependencies [e620cf7]
+- Updated dependencies [a51addc]
+- Updated dependencies [ae98432]
+- Updated dependencies [a78a756]
+  - @flare-engine/iap@0.5.3
+  - @flare-engine/ui@0.5.3
+
 ## 0.5.2
 
 ### Patch Changes

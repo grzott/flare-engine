@@ -59,9 +59,11 @@ lockfile format, which older Bun releases cannot read.
 8. Push and open a Pull Request. CI runs more than step 5 does — on top of lint / typecheck /
    test / build / typecheck:tests it gates `check:deps`, `check:changeset`, `check:exports`,
    `check:exported-types`, `check:nodenext`, `check:readme`, `check:api`, `check:ts-floor`,
-   `check:perf`, `check:perf-bytes` and `check:perf-freshness`. Run
+   `check:perf` and `check:perf-bytes`. Run
    `bun run check:deps && bun run check:changeset && bun run check:exports && bun run check:exported-types && bun run check:nodenext && bun run check:readme`
-   locally if you want the same answer before pushing.
+   locally if you want the same answer before pushing. `check:perf-freshness` does not run on a
+   pull request: it blocks the publish (`bun run release`) when the benchmark captures no longer
+   match the code.
 
 After a publish, Pan Tvardowski (a private, unreleased consumer game in its own repo) runs a nightly
 `Engine Compat` workflow that is the post-publish drift signal — it floats `@flare-engine/*` to the
@@ -84,7 +86,8 @@ agents; the architecture, the decisions, the verification and the review are the
   whose `ci` and `risk-gate` checks pass. A written policy
   ([risk-policy.json](.github/risk-policy.json)) sorts each pull request: one it classes as low risk
   merges once CI and an automated review of the diff pass; one that moves the public API, a manifest,
-  the harness, a workflow, a licence or the gate itself is held until the owner approves it.
+  the harness, a workflow, a licence or the gate itself, or changes the source of a package that
+  handles save data or purchases, is held until the owner approves it.
 - **Gates decide green, not the agent.** A gate that cannot be made to fail is not a gate, so each
   one is proven able to redden. The gate script is the authoritative list of what must pass.
 - **One source per fact.** No mirror rows, no duplicate changelogs. Where two documents disagree, one

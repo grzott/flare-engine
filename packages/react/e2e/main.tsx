@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client';
 export interface E2EPage {
   /** Every canvas a scene capture was built on, oldest first. */
   captures: OffscreenCanvas[];
+  /** How many of `captures` still have their WebGL context. */
+  liveCaptures(): number;
   /** Lose the WebGL context of `canvas`, and of no other. */
   lose(canvas: HTMLCanvasElement | OffscreenCanvas): void;
 }
@@ -20,6 +22,10 @@ globalThis.OffscreenCanvas = class extends OffscreenCanvas {
 
 const page: E2EPage = {
   captures,
+  liveCaptures() {
+    return captures.filter((canvas) => canvas.getContext('webgl2')?.isContextLost() === false)
+      .length;
+  },
   lose(canvas) {
     // The context CanvasKit made: a canvas answers with the one it already has.
     const gl = canvas.getContext('webgl2') as WebGL2RenderingContext | null;

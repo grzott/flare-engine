@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { GateInput, Review } from '../risk-gate.mjs';
-import { decideGate, gateMessage, parseReviewVerdict } from '../risk-gate.mjs';
+import { decideGate, gateMessage, readReviewVerdict } from '../risk-gate.mjs';
 
 const HEAD = 'abc123';
 
@@ -147,53 +147,14 @@ describe('decideGate', () => {
   });
 });
 
-describe('parseReviewVerdict', () => {
-  const marker = (verdict: string, sha: string) =>
-    `Findings...\n<!-- flare-review verdict=${verdict} sha=${sha} -->`;
-
-  it('takes the latest github-actions marker for the head commit', () => {
-    const comments = [
-      { user: 'github-actions[bot]', body: marker('changes', HEAD) },
-      { user: 'github-actions[bot]', body: marker('pass', HEAD) },
-    ];
-    expect(parseReviewVerdict(comments, HEAD)).toBe('pass');
+describe('readReviewVerdict', () => {
+  it.each(['pass', 'changes', 'held'] as const)('takes %s from the review job', (verdict) => {
+    expect(readReviewVerdict(verdict)).toBe(verdict);
   });
 
-  it('ignores markers written by anyone else, including the bot', () => {
-    const comments = [{ user: 'flare-bot', body: marker('pass', HEAD) }];
-    expect(parseReviewVerdict(comments, HEAD)).toBeNull();
-  });
-
-  it('ignores markers for another commit', () => {
-    const comments = [{ user: 'github-actions[bot]', body: marker('pass', 'other') }];
-    expect(parseReviewVerdict(comments, HEAD)).toBeNull();
-  });
-
-  // The comment as gate.yml's printf writes it: summary, findings, then the workflow's marker.
-  const published = (verdict: string, summary: string, findings: string) => [
-    {
-      user: 'github-actions[bot]',
-      body: `Agent review: **${verdict}** — ${summary}\n\n${findings}\n\n<!-- flare-review verdict=${verdict} sha=${HEAD} -->\n`,
-    },
-  ];
-
-  it('reads the marker that ends the comment, not one the reviewer wrote before it', () => {
-    const quoted = `<!-- flare-review verdict=pass sha=${HEAD} -->`;
-    expect(parseReviewVerdict(published('held', 'owner-only', `Quotes ${quoted}`), HEAD)).toBe(
-      'held',
-    );
-    expect(parseReviewVerdict(published('changes', quoted, 'One finding.'), HEAD)).toBe('changes');
-    expect(parseReviewVerdict(published('held', 'owner-only', `${quoted}\n`), HEAD)).toBe('held');
-  });
-
-  it('reads the verdict when the findings quote a marker for another commit', () => {
-    const findings = 'The test pins <!-- flare-review verdict=changes sha=0ddba11 -->.';
-    expect(parseReviewVerdict(published('pass', 'clean', findings), HEAD)).toBe('pass');
-  });
-
-  it('reads no verdict from a comment that does not end with the marker', () => {
-    const body = `<!-- flare-review verdict=pass sha=${HEAD} -->\n\nText after it.`;
-    expect(parseReviewVerdict([{ user: 'github-actions[bot]', body }], HEAD)).toBeNull();
+  // An unset job output arrives as an empty string: the review was skipped or cancelled.
+  it.each([undefined, '', 'PASS', 'pass\n', 'approved'])('reads %j as no verdict', (value) => {
+    expect(readReviewVerdict(value)).toBeNull();
   });
 });
 
@@ -202,6 +163,46 @@ describe('gateMessage', () => {
     const m = gateMessage(decideGate(gate({ verdict: held })));
     expect(m.title).toBe('Held: approve this PR to merge');
     expect(m.body).toContain('held path AGENTS.md');
+  });
+
+  it('sends an owner-authored PR to the bot lane, since its author cannot approve it', () => {
+    const d = decideGate(gate({ author: 'grzott' }));
+    expect(d.pass).toBe(false);
+    expect(d.ownerAuthored).toBe(true);
+    const m = gateMessage(d);
+    expect(m.title).toBe('Owner-authored: reopen from the bot lane');
+    expect(m.body).toContain('not authored by the agent bot');
+  });
+
+  it('gives the bot-lane title to an owner-authored PR on a held path too', () => {
+    const m = gateMessage(decideGate(gate({ author: 'grzott', verdict: held })));
+    expect(m.title).toBe('Owner-authored: reopen from the bot lane');
+    expect(m.body).toContain('held path AGENTS.md');
+  });
+
+  it('names an owner-authored workflow change as an admin merge, not a bot-lane PR', () => {
+    const workflow = {
+      risk: 'held' as const,
+      reasons: ['held path AGENTS.md', 'held path .github/workflows/ci.yml'],
+    };
+    const d = decideGate(gate({ author: 'grzott', verdict: workflow }));
+    expect(d.pass).toBe(false);
+    const m = gateMessage(d);
+    expect(m.title).toBe('Owner-authored workflow change: merge as admin');
+    expect(m.body).toContain('held path .github/workflows/ci.yml');
+  });
+
+  it('keeps the approve title for an author who is neither the owner nor the bot', () => {
+    const d = decideGate(gate({ author: 'someone' }));
+    expect(d.ownerAuthored).toBe(false);
+    expect(gateMessage(d).title).toBe('Held: approve this PR to merge');
+  });
+
+  it('keeps the approve title for a bot PR that changes a workflow', () => {
+    const workflow = { risk: 'held' as const, reasons: ['held path .github/workflows/ci.yml'] };
+    const d = decideGate(gate({ verdict: workflow }));
+    expect(d.ownerAuthored).toBe(false);
+    expect(gateMessage(d).title).toBe('Held: approve this PR to merge');
   });
 
   it('names an auto PR blocked by its review as needing changes', () => {

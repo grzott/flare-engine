@@ -109,11 +109,11 @@ The renderer reads a tile's source rect from the tileset's `columns` and tile si
 
 ## Collide against it
 
-`extractColliders(map)` lists every solid tile as a `TileCollider` with its `row` and `col`; `buildSolidGrid` turns that list into a `SolidGrid` - a `Uint8Array` with one cell per tile. Build it once per map load. Each frame, `moveAndSlideInto` applies the x and y moves separately against the grid, drops the blocked axis so diagonal input slides along walls, and writes the result into the `out` object. Pass the entity's own `Position` object as `out` and it moves in place with no allocation.
+`extractColliders(map)` lists every solid tile as a `TileCollider` with its `row` and `col`; `buildSolidGrid` turns that list into a `SolidGrid` - a `Uint8Array` with one cell per tile. Build it once per map load. Each frame, `moveAndSlideSweptInto` applies the x and y moves separately against the grid, stops a blocked axis touching the wall so diagonal input slides along it, and writes the result into the `out` object. Pass the entity's own `Position` object as `out` and it moves in place with no allocation.
 
 ```ts
 import { Position } from '@flare-engine/ecs';
-import { buildSolidGrid, moveAndSlideInto } from '@flare-engine/physics';
+import { buildSolidGrid, moveAndSlideSweptInto } from '@flare-engine/physics';
 import type { GameContextValue } from '@flare-engine/react';
 import { Sprite, type SpriteData } from '@flare-engine/render';
 import { extractColliders, type TilemapData } from '@flare-engine/tilemap';
@@ -140,9 +140,11 @@ ctx.camera.follow(pos);
 ctx.loop.onUpdate.add((dt) => {
   const dx = dir.x * SPEED * dt;
   const dy = dir.y * SPEED * dt;
-  moveAndSlideInto(grid, pos.x, pos.y, dx, dy, PLAYER_HALF, PLAYER_HALF, pos);
+  moveAndSlideSweptInto(grid, pos.x, pos.y, dx, dy, PLAYER_HALF, PLAYER_HALF, pos);
 });
 ```
+
+`moveAndSlideSweptInto` walks each axis one tile at a time, so a step of any length stops at the first wall. `moveAndSlideInto` takes the same arguments and tests each axis once, at its destination. It is safe only while `|dx|` and `|dy|` stay at or below the tile size: a longer step, from a fast body or a long frame, can end on the far side of a wall. A blocked axis also does not move to contact there; it keeps its old value, so the body can rest up to one step short of the wall.
 
 `isBlockedAABB(grid, x, y, halfW, halfH)` is the underlying test when you need a yes/no answer for a box. The map edge counts as a wall by default; build the grid with `{ outside: 'open' }` to let bodies leave it, for seams between adjacent maps.
 
@@ -180,7 +182,7 @@ if (ground === undefined || ground.type !== 'tile') throw new Error('expected a 
 openDoor(ground, grid);
 ```
 
-This is the `topdown` template's `openDoor` in `src/map.ts`. Its `App.tsx` triggers it from `onUpdate`: when `isSolidAt` says the door cell is still solid and the player's box at the intended (pre-collision) position overlaps the door tile, the door opens, and the same frame's `moveAndSlideInto` already passes through. The renderer reads `layer.tiles` every frame, so the open frame shows at once.
+This is the `topdown` template's `openDoor` in `src/map.ts`. Its `App.tsx` triggers it from `onUpdate`: when `isSolidAt` says the door cell is still solid and the player's box at the intended (pre-collision) position overlaps the door tile, the door opens, and the same frame's `moveAndSlideSweptInto` already passes through. The renderer reads `layer.tiles` every frame, so the open frame shows at once.
 
 ---
 
@@ -190,7 +192,7 @@ Everything above except the renderer and the atlas is pure data, so it runs unde
 
 ```ts
 import { expect, test } from 'bun:test';
-import { buildSolidGrid, isBlockedAABB, moveAndSlideInto } from '@flare-engine/physics';
+import { buildSolidGrid, isBlockedAABB, moveAndSlideSweptInto } from '@flare-engine/physics';
 import { extractColliders, type TilemapData } from '@flare-engine/tilemap';
 
 // The 4x3 room from "Parse the map".
@@ -203,8 +205,8 @@ test('walls block, the floor does not', () => {
   expect(isBlockedAABB(grid, 24, 24, 6, 6)).toBe(false); // grass at row 1, col 1
 
   const out = { x: 24, y: 24 };
-  moveAndSlideInto(grid, 24, 24, 0, -10, 6, 6, out);
-  expect(out.y).toBe(24); // the top wall stops the move
+  moveAndSlideSweptInto(grid, 24, 24, 0, -10, 6, 6, out);
+  expect(out.y).toBe(22); // stops touching the top wall (y 0..16)
 });
 ```
 

@@ -214,6 +214,88 @@ describe('EntitlementStore', () => {
     expect(changes).toBe(1);
   });
 
+  describe('restoreOnBoot with a provider that can read what the player owns', () => {
+    function ownedReader(
+      read: () => Promise<readonly string[] | null>,
+    ): IAPProvider & { restoreCalls: number } {
+      const provider = {
+        ...NoopIAPProvider,
+        restoreCalls: 0,
+        async restore(): Promise<readonly PurchaseResult[]> {
+          provider.restoreCalls++;
+          return [
+            {
+              status: 'purchased',
+              transaction: { id: 't2', productId: 'game.cosmetic', purchasedAt: 2 },
+            },
+          ];
+        },
+        getOwnedProductIds: read,
+      };
+      return provider;
+    }
+
+    test('a read that could not tell takes nothing away and does not fall back to restore()', async () => {
+      const provider = ownedReader(async () => null);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'gift'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'gift']);
+      expect(changes).toBe(0);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('an empty read takes nothing away', async () => {
+      const provider = ownedReader(async () => []);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'gift'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'gift']);
+      expect(changes).toBe(0);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('a partial read keeps what it does not name', async () => {
+      const provider = ownedReader(async () => ['game.cosmetic']);
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'zones.4-8'] });
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'palette.alt', 'zones.4-8']);
+    });
+
+    test('grants the products the read names and never calls restore()', async () => {
+      const provider = ownedReader(async () => ['game.full', 'not.in.catalog']);
+      const store = createEntitlementStore(catalog);
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      await store.restoreOnBoot(provider);
+
+      expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+      expect(changes).toBe(1);
+      expect(provider.restoreCalls).toBe(0);
+    });
+
+    test('a read that rejects takes nothing away, passes the error on and does not call restore()', async () => {
+      const provider = ownedReader(async () => {
+        throw new Error('store unavailable');
+      });
+      const store = createEntitlementStore(catalog, { initial: ['full_game'] });
+
+      await expect(store.restoreOnBoot(provider)).rejects.toThrow('store unavailable');
+
+      expect(store.snapshot()).toEqual(['full_game']);
+      expect(provider.restoreCalls).toBe(0);
+    });
+  });
+
   test('attachProvider grants on transaction + unsubscribes cleanly', () => {
     let listener: ((tx: Transaction) => void) | null = null;
     const provider: IAPProvider = {
@@ -242,5 +324,167 @@ describe('EntitlementStore', () => {
 
     unsub();
     expect(listener).toBeNull();
+  });
+
+  describe('reconcile: the store says what is owned', () => {
+    test('a catalog key whose product is no longer owned is revoked, with one onChange', () => {
+      const store = createEntitlementStore(catalog, {
+        initial: ['full_game', 'zones.4-8', 'palette.alt'],
+      });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      store.reconcile(['game.cosmetic']);
+
+      expect(store.snapshot()).toEqual(['palette.alt']);
+      expect(changes).toBe(1);
+    });
+
+    test('a key granted directly stays, also when a catalog product grants the same key', () => {
+      const store = createEntitlementStore(catalog, { initial: ['full_game'] });
+      store.grant('gift');
+      store.grant('palette.alt');
+      store.grant('full_game');
+
+      store.reconcile([]);
+
+      expect(store.snapshot()).toEqual(['full_game', 'gift', 'palette.alt']);
+    });
+
+    test('an initial key the catalog does not know stays', () => {
+      const store = createEntitlementStore(catalog, { initial: ['gift', 'palette.alt'] });
+
+      store.reconcile([]);
+
+      expect(store.snapshot()).toEqual(['gift']);
+    });
+
+    test('grants the owned products and revokes the rest in one onChange', () => {
+      const store = createEntitlementStore(catalog, { initial: ['palette.alt'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      store.reconcile(['game.full', 'not.in.catalog']);
+
+      expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+      expect(changes).toBe(1);
+    });
+
+    test('nothing to change emits nothing', () => {
+      const store = createEntitlementStore(catalog, { initial: ['palette.alt', 'gift'] });
+      let changes = 0;
+      store.onChange.add(() => changes++);
+
+      store.reconcile(['game.cosmetic']);
+
+      expect(store.snapshot()).toEqual(['gift', 'palette.alt']);
+      expect(changes).toBe(0);
+    });
+
+    test('a key that two products grant stays while one of them is owned', () => {
+      const shared = createProductCatalog([
+        { productId: 'pass.monthly', grants: ['pass'] },
+        { productId: 'pass.yearly', grants: ['pass', 'yearly_badge'] },
+      ]);
+      const store = createEntitlementStore(shared, { initial: ['pass', 'yearly_badge'] });
+
+      store.reconcile(['pass.monthly']);
+      expect(store.snapshot()).toEqual(['pass']);
+
+      store.reconcile([]);
+      expect(store.snapshot()).toEqual([]);
+    });
+
+    test('a key that a consumable grants is never revoked: no store lists a consumable as owned', () => {
+      const withConsumable = createProductCatalog([
+        { productId: 'starter_pack', grants: ['starter_skin'], type: 'consumable' },
+        { productId: 'game.full', grants: ['full_game'], type: 'non-consumable' },
+      ]);
+      const store = createEntitlementStore(withConsumable);
+      store.grantProduct('starter_pack');
+      store.grantProduct('game.full');
+
+      store.reconcile([]);
+
+      expect(store.snapshot()).toEqual(['starter_skin']);
+    });
+
+    test('revoke(key) forgets that the key was granted directly', () => {
+      const store = createEntitlementStore(catalog);
+      store.grant('palette.alt');
+      store.revoke('palette.alt');
+      store.grantProduct('game.cosmetic');
+
+      store.reconcile([]);
+
+      expect(store.isEntitled('palette.alt')).toBe(false);
+    });
+  });
+
+  describe('attachProvider with a provider that reports the owned set', () => {
+    type OwnedListener = (owned: readonly string[], complete: boolean) => void;
+
+    function ownedReporter(): IAPProvider & {
+      report: OwnedListener;
+      transactionSubscriptions: number;
+    } {
+      let listener: OwnedListener | null = null;
+      const provider = {
+        ...NoopIAPProvider,
+        transactionSubscriptions: 0,
+        onTransaction() {
+          provider.transactionSubscriptions++;
+          return () => {};
+        },
+        onOwnedChange(cb: OwnedListener) {
+          listener = cb;
+          return () => {
+            listener = null;
+          };
+        },
+        report(owned: readonly string[], complete: boolean) {
+          listener?.(owned, complete);
+        },
+      };
+      return provider;
+    }
+
+    test('a list that may miss owned products only grants: paid content stays', () => {
+      const provider = ownedReporter();
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'zones.4-8'] });
+      store.attachProvider(provider);
+
+      provider.report([], false);
+      expect(store.snapshot()).toEqual(['full_game', 'zones.4-8']);
+
+      provider.report(['game.cosmetic'], false);
+      expect(store.snapshot()).toEqual(['full_game', 'palette.alt', 'zones.4-8']);
+    });
+
+    test('a complete list is reconciled in one onChange, and a direct grant stays', () => {
+      const provider = ownedReporter();
+      const store = createEntitlementStore(catalog, { initial: ['full_game', 'zones.4-8'] });
+      store.grant('gift');
+      let changes = 0;
+      store.onChange.add(() => changes++);
+      store.attachProvider(provider);
+
+      provider.report(['game.cosmetic'], true);
+
+      expect(store.snapshot()).toEqual(['gift', 'palette.alt']);
+      expect(changes).toBe(1);
+      expect(provider.transactionSubscriptions).toBe(0);
+    });
+
+    test('detaching stops the updates', () => {
+      const provider = ownedReporter();
+      const store = createEntitlementStore(catalog, { initial: ['full_game'] });
+      const detach = store.attachProvider(provider);
+
+      detach();
+      provider.report([], true);
+
+      expect(store.isEntitled('full_game')).toBe(true);
+    });
   });
 });

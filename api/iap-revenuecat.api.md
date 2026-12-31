@@ -5,6 +5,7 @@
 ```ts
 
 import { IAPProvider } from '@flare-engine/iap';
+import { ProductCatalog } from '@flare-engine/iap';
 
 // @public
 export function createRevenueCatProvider(config: RevenueCatConfig): IAPProvider;
@@ -14,12 +15,14 @@ export interface RevenueCatConfig {
     apiKeyAndroid: string;
     apiKeyIos: string;
     appUserId?: string;
+    catalog?: ProductCatalog;
     onError?: (err: unknown) => void;
     productCategory?: string;
 }
 
 // @public
 export interface RevenueCatCustomerInfo {
+    activeSubscriptions?: string[];
     entitlements?: {
         all?: Record<string, RevenueCatEntitlement>;
         active?: Record<string, RevenueCatEntitlement>;
@@ -35,6 +38,7 @@ export interface RevenueCatEntitlement {
     latestPurchaseDate?: string;
     latestPurchaseDateMillis?: number;
     productIdentifier: string;
+    productPlanIdentifier?: string | null;
 }
 
 // @public
@@ -52,12 +56,15 @@ export interface RevenueCatPurchasesModule {
         apiKey: string;
         appUserID: string | null;
     }): void;
+    getCustomerInfo?(): Promise<RevenueCatCustomerInfo>;
     getProducts(ids: string[], type?: string): Promise<RevenueCatStoreProduct[]>;
     purchaseStoreProduct(product: RevenueCatStoreProduct): Promise<{
         customerInfo: RevenueCatCustomerInfo;
+        transaction?: RevenueCatNonSubscriptionTransaction | null;
     }>;
     removeCustomerInfoUpdateListener(listener: (info: RevenueCatCustomerInfo) => void): void;
     restorePurchases(): Promise<RevenueCatCustomerInfo>;
+    syncPurchases?(): Promise<void>;
 }
 
 // @public

@@ -26,7 +26,7 @@ onHit.emit(10);
 
 `emit()` iterates the handler set **live** (no per-emit snapshot — this is a hot path):
 
-- A handler **added** during an emit runs in that **same** emit.
+- A handler **added** during an emit runs in that **same** emit. Exception: a `once()` handler added during an emit waits for the next emit that starts after it was added, which may be a nested one. So a handler that subscribes itself again with `once()` runs once per emit.
 - A handler **removed** during an emit still runs for that emit (and any nested emit); the removal takes effect once the outermost emit completes. Exception: a `once()` handler fires at most once, even under a nested emit.
 - `Signal.clear()`, `EventEmitter.removeAll()` and `removeAll(event)` during an emit follow the same rule: they remove every handler subscribed at that moment, so those still run for that emit (and any nested emit) and are gone once the outermost emit completes.
 - **Adding** a handler again during an emit cancels its pending removal (for `EventEmitter`, on the same event): the handler stays subscribed.

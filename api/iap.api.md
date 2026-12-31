@@ -39,6 +39,7 @@ export interface EntitlementStore {
     grantProduct(productId: ProductId): void;
     isEntitled(key: EntitlementKey): boolean;
     readonly onChange: Signal<void>;
+    reconcile(ownedProductIds: readonly ProductId[]): void;
     restoreOnBoot(provider: IAPProvider): Promise<void>;
     revoke(key: EntitlementKey): void;
     snapshot(): readonly EntitlementKey[];
@@ -60,7 +61,9 @@ export const IAPContext: Context<IAPProvider>;
 
 // @public
 export interface IAPProvider {
+    getOwnedProductIds?(): Promise<readonly ProductId[] | null>;
     getProducts(ids: readonly ProductId[]): Promise<readonly Product[]>;
+    onOwnedChange?(cb: (owned: readonly ProductId[], complete: boolean) => void): Unsubscribe;
     onTransaction(cb: (tx: Transaction) => void): Unsubscribe;
     purchase(id: ProductId): Promise<PurchaseResult>;
     restore(): Promise<readonly PurchaseResult[]>;

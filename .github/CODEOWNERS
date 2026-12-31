@@ -21,9 +21,12 @@ docs/design/adr-*.md @grzott
 /turbo.json @grzott
 /.perf-baseline.json @grzott
 api/** @grzott
-scripts/check-*.mjs @grzott
-scripts/classify-pr-risk.mjs @grzott
-scripts/risk-gate.mjs @grzott
-scripts/audit-tarballs.mjs @grzott
-scripts/scan-history.mjs @grzott
+/bunfig.toml @grzott
+/commitlint.config.ts @grzott
+/tsconfig.base.json @grzott
+packages/*/tsconfig.json @grzott
+packages/*/tsdown.config.ts @grzott
+scripts/*.mjs @grzott
+scripts/*.ts @grzott
+scripts/lib/** @grzott
 scripts/runner/** @grzott

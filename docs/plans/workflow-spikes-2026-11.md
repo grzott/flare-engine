@@ -49,5 +49,32 @@ Still open:
 - Steps 6 and 7 (fork PR, bot push to `main`).
 - The runner Bun pin (#45) is unproven until the next runner session that runs the gate.
 - `/start` never removes `status:in-review`, so closed issues keep it (#23–#26).
-- Every PR from the owner's own session is held as "not authored by the agent bot" and merges with
-  the admin bypass, even when the classifier alone would say auto.
+
+### Decision: owner-written work goes through the bot lane (2026-12-30, #1100)
+
+Every PR from the owner's own session was held as "not authored by the agent bot", even when the
+classifier alone would say auto. GitHub lets nobody approve their own PR, so `risk-gate` could not
+pass on such a PR and it merged red through the admin bypass. #1100 has the count.
+
+Decided:
+
+- **Written work goes through the bot lane, hand-started work too.** The session starts through
+  `scripts/runner/claude-as-bot.sh` and ends with `/close`, so the bot is the PR author and the
+  owner signs off with a normal approving review. The gate already reads that review and binds it to
+  the head commit (#1066, #1090 and #1098 went green this way). Pass and fail logic is unchanged.
+- **Workflow files are the exception.** A PR that changes `.github/workflows/**` stays
+  owner-authored and merges through the admin bypass, with `risk-gate` red. The bot's token has no
+  workflow scope and does not get one: with it, an agent PR could rewrite the gate that judges it.
+- **The gate names both cases.** A held owner-authored PR is titled "Owner-authored: reopen from the
+  bot lane", or "Owner-authored workflow change: merge as admin" when it changes a workflow file. A
+  held PR by anyone else keeps "Held: approve this PR to merge". The gate scripts run from the PR's
+  base commit, so the titles show from the first PR after this change is merged.
+
+Rejected: treating the owner as the bot for auto-class PRs (a held one would still have no path); a
+sign-off read from a comment, a label or a dispatch (any process on the owner's credentials can
+write those); showing held as neutral or pending (neutral satisfies a required check, and pending
+needs `checks: write`).
+
+Proof: ten consecutive merged PRs that do not change `.github/workflows/**` show `risk-gate`
+SUCCESS at merge. An owner-authored PR of any other kind resets the count. #590 (admin bypass for
+pull requests only) follows.

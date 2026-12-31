@@ -22,6 +22,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # A new version is offered only once it has been public for a week, so a release that is
+    # withdrawn in its first days never reaches a pull request. Security updates do not wait.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     # The repo's taxonomy (docs/work-tracking.md), not Dependabot's own dependencies/javascript labels.
     labels: ["type:hygiene", "scope:harness"]
@@ -63,6 +67,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # A new version is offered only once it has been public for a week, so a release that is
+    # withdrawn in its first days never reaches a pull request. Security updates do not wait.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels: ["type:hygiene", "scope:harness"]
     ignore:

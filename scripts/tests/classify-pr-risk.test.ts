@@ -2,7 +2,8 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
+import { Glob } from 'bun';
 import type {
   ChangedFile,
   ChangesetLevel,
@@ -25,6 +26,7 @@ const livePolicy: RiskPolicy = JSON.parse(
 // satisfy them. What the live policy holds is pinned by the table at the end of this file.
 const policy: RiskPolicy = {
   heldGlobs: ['**/.claude/**', '**/CLAUDE.md'],
+  heldSourceGlobs: ['packages/saves/src/**'],
   manifestGlobs: ['**/package.json', 'bun.lock'],
   dependencyBots: ['dependabot[bot]'],
   exportScopeGlobs: ['packages/*/src/**'],
@@ -130,6 +132,19 @@ describe('classifyPrRisk', () => {
     );
     expect(verdict.risk).toBe('held');
     expect(verdict.reasons).toContain('held path .claude/hooks/pre-bash-guard.sh');
+  });
+
+  it('held for source under a held source glob, whatever the change, but not for its tests', () => {
+    const source = 'packages/saves/src/store.ts';
+    const verdict = (status: ChangedFile['status'], path = source) =>
+      classifyPrRisk(input({ files: [file(path, status, ['  return a;'])] }), policy);
+    expect(verdict('M')).toEqual({ risk: 'held', reasons: [`held source ${source}`] });
+    expect(verdict('A')).toEqual({ risk: 'held', reasons: [`held source ${source}`] });
+    expect(verdict('D').reasons).toContain(`held source ${source}`);
+    expect(verdict('M', 'packages/saves/tests/store.test.ts')).toEqual({
+      risk: 'auto',
+      reasons: [],
+    });
   });
 
   it('held when an export line changes in package src', () => {
@@ -579,11 +594,24 @@ describe('the live risk policy', () => {
     ['turbo.json', ['turbo.json']],
     ['.perf-baseline.json', ['.perf-baseline.json']],
     ['api/**', ['api/math.api.md', 'api/engine.headless.api.md']],
-    ['scripts/check-*.mjs', ['scripts/check-deps-tiers.mjs']],
-    ['scripts/classify-pr-risk.mjs', ['scripts/classify-pr-risk.mjs']],
-    ['scripts/risk-gate.mjs', ['scripts/risk-gate.mjs']],
-    ['scripts/audit-tarballs.mjs', ['scripts/audit-tarballs.mjs']],
-    ['scripts/scan-history.mjs', ['scripts/scan-history.mjs']],
+    ['bunfig.toml', ['bunfig.toml']],
+    ['commitlint.config.ts', ['commitlint.config.ts']],
+    ['tsconfig.base.json', ['tsconfig.base.json']],
+    ['packages/*/tsconfig.json', ['packages/math/tsconfig.json']],
+    ['packages/*/tsdown.config.ts', ['packages/math/tsdown.config.ts']],
+    [
+      'scripts/*.mjs',
+      [
+        'scripts/check-deps-tiers.mjs',
+        'scripts/classify-pr-risk.mjs',
+        'scripts/risk-gate.mjs',
+        'scripts/audit-tarballs.mjs',
+        'scripts/scan-history.mjs',
+        'scripts/scaffold-e2e.mjs',
+      ],
+    ],
+    ['scripts/*.ts', ['scripts/concretize-workspace-deps.ts']],
+    ['scripts/lib/**', ['scripts/lib/perf-gate.mjs', 'scripts/lib/leak-patterns.mjs']],
     ['scripts/runner/**', ['scripts/runner/loop.sh']],
   ];
 
@@ -602,19 +630,103 @@ describe('the live risk policy', () => {
     expect(HELD.map(([glob]) => glob).sort()).toEqual([...livePolicy.heldGlobs].sort());
   });
 
+  // One row per held source glob: packages that guard a player's save data or purchases.
+  const HELD_SOURCE: [glob: string, path: string][] = [
+    ['packages/storage/src/**', 'packages/storage/src/document-store.ts'],
+    ['packages/iap/src/**', 'packages/iap/src/entitlements.ts'],
+    ['packages/iap-revenuecat/src/**', 'packages/iap-revenuecat/src/provider.ts'],
+    ['packages/progression/src/**', 'packages/progression/src/unlock-dag.ts'],
+    ['packages/achievements/src/**', 'packages/achievements/src/provider.ts'],
+    ['packages/leaderboards/src/**', 'packages/leaderboards/src/provider.ts'],
+  ];
+
+  it.each(HELD_SOURCE)('holds the source under %s (%s)', (glob, path) => {
+    const change = input({ files: [file(path, 'M', ['  return a;'])] });
+    const held: RiskVerdict = { risk: 'held', reasons: [`held source ${path}`] };
+    expect(classifyPrRisk(change, livePolicy)).toEqual(held);
+    expect(classifyPrRisk(change, { ...livePolicy, heldSourceGlobs: [glob] })).toEqual(held);
+  });
+
+  it('has a row above for every held source glob, so a new glob cannot go unpinned', () => {
+    expect(HELD_SOURCE.map(([glob]) => glob).sort()).toEqual(
+      [...livePolicy.heldSourceGlobs].sort(),
+    );
+  });
+
+  // #799 changed what `DocumentStore.load()` does on a failed read, with no `export` line touched.
+  it('holds the files of #799 for the storage source among them', () => {
+    const files = [
+      file('.changeset/errors-crash-payload-message-string.md', 'A'),
+      file('.changeset/input-save-remap-jsdoc-no-throw.md', 'A'),
+      file('.changeset/storage-load-never-throws-finite-number.md', 'A'),
+      file('packages/errors/src/crash-payload.ts', 'M', ['    message = json ?? String(error);']),
+      file('packages/errors/tests/crash-payload.test.ts', 'M'),
+      file('packages/input/src/remap.ts', 'M', [
+        '/** Persist a remap table under the given key. */',
+      ]),
+      file(
+        'packages/storage/src/document-store.ts',
+        'M',
+        ['        await tryPersistRaw(doc);'],
+        ['        await persistRaw(doc);'],
+      ),
+      file('packages/storage/src/schema.ts', 'M', ['  if (!Number.isFinite(input))']),
+      file('packages/storage/tests/document-store.test.ts', 'M'),
+      file('packages/storage/tests/schema.test.ts', 'M'),
+    ];
+    const change = input({ files, changesetLevels: ['patch', 'patch', 'patch'] });
+    expect(classifyPrRisk(change, livePolicy)).toEqual({
+      risk: 'held',
+      reasons: [
+        'held source packages/storage/src/document-store.ts',
+        'held source packages/storage/src/schema.ts',
+      ],
+    });
+  });
+
   it.each([
     'packages/math/src/vec2.ts',
     'packages/math/tests/vec2.test.ts',
+    'packages/storage/tests/document-store.test.ts',
+    'packages/iap/tests/entitlements.test.ts',
+    'packages/iap-revenuecat/tests/provider.test.ts',
+    'packages/progression/tests/unlock-dag.test.ts',
+    'packages/achievements/tests/memory.test.ts',
+    'packages/leaderboards/tests/memory.test.ts',
     'docs/design/architecture.md',
     'docs/plans/roadmap.md',
     'packages/x/README.md',
     'scripts/tests/check-deps-tiers.test.ts',
-    'scripts/sync-labels.mjs',
+    'scripts/github/sync-labels.mjs',
   ])('leaves %s to the checks', (path) => {
     expect(classifyPrRisk(input({ files: [file(path, 'M')] }), livePolicy)).toEqual({
       risk: 'auto',
       reasons: [],
     });
+  });
+});
+
+// CI runs the PR's own copy of a gate script, so a held gate is only as safe as what it imports.
+// The built dists and the benchmark suite that check-perf loads are outside this check.
+describe('what a held script imports', () => {
+  const root = join(import.meta.dir, '..', '..');
+  const globs = livePolicy.heldGlobs.map((glob) => new Glob(glob));
+  const isHeld = (path: string) => globs.some((glob) => glob.match(path));
+  const imports = [...new Glob('scripts/**/*.{mjs,ts}').scanSync({ cwd: root })]
+    .map((path) => path.replaceAll('\\', '/'))
+    .filter(isHeld)
+    .flatMap((path) =>
+      [...readFileSync(join(root, path), 'utf8').matchAll(/\bfrom '(\.{1,2}\/[^']+)'/g)].map(
+        ([, specifier]) => [path, posix.join(posix.dirname(path), specifier ?? '')] as const,
+      ),
+    );
+
+  it('is found by the scan', () => {
+    expect(imports).toContainEqual(['scripts/check-perf.mjs', 'scripts/lib/perf-gate.mjs']);
+  });
+
+  it('is held too', () => {
+    expect(imports.filter(([, target]) => !isHeld(target))).toEqual([]);
   });
 });
 

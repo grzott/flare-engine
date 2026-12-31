@@ -32,13 +32,11 @@ export type GateDecision = {
   labelsToAdd: string[];
   labelsToRemove: string[];
   requestOwnerReview: boolean;
+  ownerAuthored: boolean;
 };
 
 export declare function decideGate(input: GateInput): GateDecision;
 
 export declare function gateMessage(decision: GateDecision): { title: string; body: string };
 
-export declare function parseReviewVerdict(
-  comments: Array<{ user: string; body: string }>,
-  headSha: string,
-): ReviewVerdict | null;
+export declare function readReviewVerdict(value: string | undefined): ReviewVerdict | null;

@@ -1,5 +1,9 @@
 import { mock } from 'bun:test';
-import type { RevenueCatCustomerInfo, RevenueCatStoreProduct } from '../../src/index.js';
+import type {
+  RevenueCatCustomerInfo,
+  RevenueCatPurchasesModule,
+  RevenueCatStoreProduct,
+} from '../../src/index.js';
 
 // The mocks are annotated with the package's exported SDK shapes. Left to inference, their return
 // types froze whichever object literal was written first (one entitlement key, an empty
@@ -56,7 +60,7 @@ export const getProductsMock = mock(
   },
 );
 export const purchaseMock = mock(
-  async (_product: unknown): Promise<{ customerInfo: RevenueCatCustomerInfo }> => ({
+  async (_product: unknown): ReturnType<RevenueCatPurchasesModule['purchaseStoreProduct']> => ({
     customerInfo: {
       originalPurchaseDate: '2024-01-01T00:00:00Z',
       entitlements: { all: {}, active: {} },
@@ -88,6 +92,17 @@ export const restoreMock = mock(
     nonSubscriptionTransactions: [],
   }),
 );
+/** The customer info of an app user id that owns nothing, as a fresh anonymous id has it. */
+export const emptyCustomerInfo: RevenueCatCustomerInfo = {
+  originalPurchaseDate: null,
+  entitlements: { all: {}, active: {} },
+  activeSubscriptions: [],
+  nonSubscriptionTransactions: [],
+};
+export const getCustomerInfoMock = mock(
+  async (): Promise<RevenueCatCustomerInfo> => emptyCustomerInfo,
+);
+export const syncPurchasesMock = mock(async (): Promise<void> => {});
 export const addListenerMock = mock((_listener: (info: RevenueCatCustomerInfo) => void) => {});
 export const removeListenerMock = mock((_listener: (info: RevenueCatCustomerInfo) => void) => {});
 
@@ -96,11 +111,13 @@ export const removeListenerMock = mock((_listener: (info: RevenueCatCustomerInfo
  * before the provider's lazy `import()`, so each test file registers it itself:
  * `mock.module('react-native-purchases', () => ({ default: purchasesSdk }))`.
  */
-export const purchasesSdk = {
+export const purchasesSdk: RevenueCatPurchasesModule = {
   configure: configureMock,
   getProducts: getProductsMock,
   purchaseStoreProduct: purchaseMock,
   restorePurchases: restoreMock,
+  getCustomerInfo: getCustomerInfoMock,
+  syncPurchases: syncPurchasesMock,
   addCustomerInfoUpdateListener: addListenerMock,
   removeCustomerInfoUpdateListener: removeListenerMock,
 };
@@ -110,6 +127,10 @@ export function clearSdkMocks(): void {
   getProductsMock.mockClear();
   purchaseMock.mockClear();
   restoreMock.mockClear();
+  getCustomerInfoMock.mockReset();
+  getCustomerInfoMock.mockImplementation(async () => emptyCustomerInfo);
+  syncPurchasesMock.mockReset();
+  syncPurchasesMock.mockImplementation(async () => {});
   addListenerMock.mockClear();
   removeListenerMock.mockClear();
 }

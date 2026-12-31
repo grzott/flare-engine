@@ -46,6 +46,16 @@ export interface IAPProvider {
   purchase(id: ProductId): Promise<PurchaseResult>;
   restore(): Promise<readonly PurchaseResult[]>;
   onTransaction(cb: (tx: Transaction) => void): Unsubscribe;
+  /**
+   * The products the player owns now, read without a store prompt, so it is safe at launch.
+   * `null` when the provider could not tell; an empty array only when the player owns nothing.
+   */
+  getOwnedProductIds?(): Promise<readonly ProductId[] | null>;
+  /**
+   * Calls `cb` with every product the player owns, each time the provider learns it. `complete`
+   * is false when the list may miss a product the player owns: grant from it, take nothing away.
+   */
+  onOwnedChange?(cb: (owned: readonly ProductId[], complete: boolean) => void): Unsubscribe;
 }
 
 /** Default no-op provider. Returns empty/cancelled results; never emits. */

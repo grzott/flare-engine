@@ -47,6 +47,8 @@ const refStore: Array<{ current: unknown }> = [];
 let refCallCount = 0;
 
 mock.module('react', () => ({
+  createContext: () => ({ Provider: 'Provider' }),
+  useContext: () => null,
   useRef(init: unknown) {
     const idx = refCallCount++;
     if (!refStore[idx]) refStore[idx] = { current: init };

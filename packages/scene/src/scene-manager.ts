@@ -49,8 +49,8 @@ export class SceneManager {
    */
   private _arriving = new Map<Scene, Promise<void>>();
   /**
-   * Scenes a `push()` has taken and not yet landed or dropped. An initialized scene (kept, or
-   * already stacked) is never in `_arriving`, but its push still lands one microtask later.
+   * Scenes a `push()` has taken and not yet landed or dropped. A kept scene is already
+   * initialized, so it is never in `_arriving`, but its push still lands one microtask later.
    */
   private _pushing = new Set<Scene>();
   /** Bumped by every `go()` and `destroy()`; a call that awaited a preload compares it. */
@@ -186,6 +186,12 @@ export class SceneManager {
    * that call does, and its `data` and `options` are not used. Every `push()`
    * waits at least one microtask, so this covers two calls in one tick for a
    * scene popped with `keep: true` as well.
+   *
+   * A `push()` of a scene that is already on the stack, on top or lower, adds
+   * nothing: no scene gets a lifecycle call, the stack is unchanged, and `data`
+   * and `options` are not used. It warns in development. To enter a stacked
+   * scene again, `pop()` down to it, or `go()` to it for a fresh instance.
+   *
    * A `go()` or `destroy()` during the preload supersedes the push: the pushed
    * scene gets `onDestroy` (never `onInit` / `onEnter`), and when the preload
    * settles the scene below gets `onEnter()` with no data if it is still current.
@@ -201,6 +207,13 @@ export class SceneManager {
     if (this._refusedByPendingGo()) return;
     const scene = this._getOrCreate(name);
     if (!scene) return;
+
+    if (this._stack.includes(scene)) {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.warn(`[SceneManager] push('${name}') ignored: the scene is already on the stack`);
+      }
+      return;
+    }
 
     const arriving = this._arriving.get(scene);
     if (arriving !== undefined) {

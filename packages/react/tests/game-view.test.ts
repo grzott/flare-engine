@@ -393,6 +393,10 @@ describe('GameView — high-DPI scene texture', () => {
 
     rig.env.pixelRatio = 2;
     rig.fireDimensionsChange();
+    // A new size keeps the old surface for two frames (#1104).
+    rig.tick();
+    rig.tick();
+    expect(rig.run.makeOffscreenCalls).toHaveLength(1);
     rig.tick();
     // An unchanged ratio keeps the reallocated surface.
     rig.tick();

@@ -8,10 +8,60 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# A job gets a read-only token unless it asks for more itself.
+permissions:
+  contents: read
+
 jobs:
+  # Lint, types, build, tests and the perf gate. The whole dependency tree runs here, so this job
+  # has a read-only token and no secret, and cannot ask npm for a publish token.
+  verify:
+    if: ${{ vars.ENABLE_RELEASE == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Full history: check:perf compares with the commit this push started from.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run test
+      - run: bun run check:exports
+      - run: bun run check:exported-types
+      - run: bun run check:nodenext
+
+      # B19: a publish must not be able to bypass the perf gate. ci.yml runs on
+      # the same push, but a red CI does not stop this workflow — the two are
+      # independent jobs, so the gate is repeated on the path that ships bytes
+      # to consumers. check:perf-freshness is not a step here: `bun run release`
+      # runs it before `changeset publish`, so stale captures block a publish
+      # and not the version PR.
+      - run: bun run check:perf
+        env:
+          FLARE_PERF_BASE_REF: ${{ github.event.before }}
+      - run: bun run check:perf-bytes
+
   release:
     # Opt-in: off until the flip (docs/plans/flip-runbook.md). Every package
     # publishes from this job once `ENABLE_RELEASE` is set to 'true'.
+    # The only job that can write or publish. It runs after `verify` is green and has no lint,
+    # test or check step of its own: it installs, and the changesets step does the rest.
+    needs: verify
     if: ${{ vars.ENABLE_RELEASE == 'true' }}
     runs-on: ubuntu-latest
     permissions:
@@ -28,7 +78,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.3.11
 
@@ -46,30 +96,14 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - run: bun run lint
-      - run: bun run typecheck
-      - run: bun run build
-      - run: bun run test
-      - run: bun run check:exports
-      - run: bun run check:exported-types
-      - run: bun run check:nodenext
-
-      # B19: a publish must not be able to bypass the perf gate. ci.yml runs on
-      # the same push, but a red CI does not stop this workflow — the two are
-      # independent jobs, so the gate is repeated on the path that ships bytes
-      # to consumers.
-      - run: bun run check:perf
-        env:
-          FLARE_PERF_BASE_REF: ${{ github.event.before }}
-      - run: bun run check:perf-bytes
-      - run: bun run check:perf-freshness
-
+      # No build step: `bun run release` builds the packages before it publishes, and
+      # `bun run version` needs no build.
       # No NPM_TOKEN: npm trusted publishing authenticates through the
       # `id-token: write` permission above. changesets/action v1 writes no
       # .npmrc token when NPM_TOKEN is unset and an OIDC token is available.
       - name: Create release PR or publish to npm
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           publish: bun run release
           version: bun run version

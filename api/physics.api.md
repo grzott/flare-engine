@@ -131,6 +131,9 @@ export function maskStripStop(m: MaskShape, p: MaskPose, x0: number, y0: number,
 export function moveAndSlideInto(grid: SolidGrid, x: number, y: number, dx: number, dy: number, halfW: number, halfH: number, out: Vec2): Vec2;
 
 // @public
+export function moveAndSlideSweptInto(grid: SolidGrid, x: number, y: number, dx: number, dy: number, halfW: number, halfH: number, out: Vec2): Vec2;
+
+// @public
 export interface Overlap {
     depth: number;
     x: number;

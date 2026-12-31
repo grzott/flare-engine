@@ -7,9 +7,8 @@
  *
  *   1. the classify-pr-risk verdict (scripts run from the PR's BASE commit, so a
  *      PR cannot weaken the rules that judge it);
- *   2. the agent reviewer's verdict, read only from the marker that ends a comment
- *      written by `github-actions[bot]` for the current head commit (the bot account
- *      cannot write as that user; deleting the comment only fails the gate);
+ *   2. the agent reviewer's verdict, which gate.yml passes in from the `review` job of the
+ *      same run (`REVIEW_VERDICT`); comments are never read, since other jobs can post them;
  *   3. the owner's approval of the current head commit.
  *
  * Auto PRs pass on a `pass` review; held PRs pass only on the owner's approval,
@@ -22,19 +21,11 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { classifyPrRisk, collectInput } from './classify-pr-risk.mjs';
 
 const DEPENDENCY_BOT = 'dependabot[bot]';
-const REVIEW_AUTHOR = 'github-actions[bot]';
-// Anchored to the end: the workflow writes its marker last, after the reviewer's own text, so a
-// marker quoted in the summary or the findings is never the one read.
-const MARKER = /<!-- flare-review verdict=(pass|changes|held) sha=([0-9a-f]+) -->\s*$/;
+const REVIEW_VERDICTS = ['pass', 'changes', 'held'];
+const WORKFLOW_REASON = 'held path .github/workflows/';
 
-export function parseReviewVerdict(comments, headSha) {
-  let verdict = null;
-  for (const c of comments) {
-    if (c.user !== REVIEW_AUTHOR) continue;
-    const m = MARKER.exec(c.body);
-    if (m && m[2] === headSha) verdict = m[1];
-  }
-  return verdict;
+export function readReviewVerdict(value) {
+  return REVIEW_VERDICTS.includes(value) ? value : null;
 }
 
 // A blocked gate is a red check either way; the title is what tells "waiting for you" apart
@@ -42,7 +33,16 @@ export function parseReviewVerdict(comments, headSha) {
 export function gateMessage(decision) {
   if (decision.pass) return { title: `Pass: ${decision.summary}`, body: decision.summary };
   if (decision.risk === 'held') {
-    return { title: 'Held: approve this PR to merge', body: decision.reasons.join('; ') };
+    const body = decision.reasons.join('; ');
+    // GitHub lets nobody approve their own PR, so "approve this PR" is the wrong advice for the
+    // owner's. Its way to green is a PR opened by the bot; a workflow file is the one change the
+    // bot cannot push.
+    if (decision.ownerAuthored) {
+      return decision.reasons.some((reason) => reason.startsWith(WORKFLOW_REASON))
+        ? { title: 'Owner-authored workflow change: merge as admin', body }
+        : { title: 'Owner-authored: reopen from the bot lane', body };
+    }
+    return { title: 'Held: approve this PR to merge', body };
   }
   if (decision.summary === 'review requested changes') {
     return { title: 'Blocked: the review asked for changes', body: decision.summary };
@@ -90,6 +90,7 @@ export function decideGate(input) {
     summary,
     labelsToAdd: input.labels.includes(wanted) ? [] : [wanted],
     labelsToRemove: input.labels.includes(stale) ? [stale] : [],
+    ownerAuthored: input.author === input.ownerLogin,
     requestOwnerReview:
       !pass &&
       risk === 'held' &&
@@ -131,9 +132,6 @@ if (import.meta.main) {
     const [user, state, commitId] = row.split('\t');
     return { user, state, commitId };
   });
-  const comments = JSON.parse(gh(['--paginate', '--slurp', `repos/${repo}/issues/${pr}/comments`]))
-    .flat()
-    .map((c) => ({ user: c.user.login, body: c.body ?? '' }));
   const requestedReviewers = lines(
     gh([`repos/${repo}/pulls/${pr}/requested_reviewers`, '--jq', '.users[].login']),
   );
@@ -147,7 +145,7 @@ if (import.meta.main) {
     ownerLogin,
     headSha,
     reviews,
-    reviewVerdict: parseReviewVerdict(comments, headSha),
+    reviewVerdict: readReviewVerdict(env.REVIEW_VERDICT),
     labels,
     requestedReviewers,
   });

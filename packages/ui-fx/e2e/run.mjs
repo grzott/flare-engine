@@ -79,7 +79,9 @@
  * scrolls the page behind the open modal, when the page is not where and how it was once the modal
  * has closed, its root element's `style` attribute included, or when the wheel and the keyboard
  * do not scroll it again then. How wide the page's scrollbar is in that engine is reported, not
- * asserted: where it is 0 px, there was no space for the lock to keep.
+ * asserted: where it is 0 px, there was no space for the lock to keep. Headless builds hide their
+ * scrollbars, so Chromium runs the page a second time, launched with its scrollbars shown, and
+ * there a scrollbar that takes up no space fails the page.
  *
  * Exit code: 0 when every page of every requested engine passed, these seven among them, 1 when
  * a page failed, 2 when nothing failed but an engine did not launch.
@@ -1089,9 +1091,10 @@ const LOCK_KEYS = ['PageDown', 'ArrowDown', 'End'];
  * @param {import('playwright').Browser} browser
  * @param {string} engine
  * @param {string} url
+ * @param {boolean} [shown]  Whether the browser was launched with its scrollbars shown.
  * @returns {Promise<ServedPageResult>}
  */
-async function runLockPage(browser, engine, url) {
+async function runLockPage(browser, engine, url, shown = false) {
   /** @type {ServedPageResult} */
   const result = { engine, page: 'lock', checks: [] };
   const check = (name, ok, detail = '') =>
@@ -1126,7 +1129,8 @@ async function runLockPage(browser, engine, url) {
         };
         return {
           scroll: [Math.round(window.scrollX), Math.round(window.scrollY)],
-          width: document.documentElement.clientWidth,
+          // Not `clientWidth`: in Chromium that grows although the lock keeps the gutter.
+          width: Math.round(document.documentElement.getBoundingClientRect().width),
           page: boxOf('lock-page'),
           corner: boxOf('lock-corner'),
         };
@@ -1148,7 +1152,14 @@ async function runLockPage(browser, engine, url) {
     const scrollbar = await page.evaluate(
       () => window.innerWidth - document.documentElement.clientWidth,
     );
-    result.note = `the scrollbar takes up ${scrollbar} px`;
+    result.note = `the scrollbar takes up ${scrollbar} px${shown ? ', scrollbars shown' : ''}`;
+    if (shown) {
+      check(
+        'the scrollbar takes up space, so there is space for the lock to keep',
+        scrollbar > 0,
+        `it takes up ${scrollbar} px`,
+      );
+    }
     const before = await read();
     const styleBefore = await rootStyle();
     check(
@@ -1254,9 +1265,15 @@ async function runLockPage(browser, engine, url) {
  * @param {string} engine
  * @param {string | undefined} channel  A browser installed on the machine, in place of the build
  *   Playwright downloads.
+ * @param {boolean} [scrollbars]  Chromium only: without the `--hide-scrollbars` Playwright adds.
  */
-function launch(engine, channel) {
-  return ENGINES[engine].launch({ headless: true, args: LAUNCH_ARGS[engine], channel });
+function launch(engine, channel, scrollbars = false) {
+  return ENGINES[engine].launch({
+    headless: true,
+    args: LAUNCH_ARGS[engine],
+    channel,
+    ignoreDefaultArgs: scrollbars ? ['--hide-scrollbars'] : undefined,
+  });
 }
 
 /** @param {PageResult} r */
@@ -1347,6 +1364,7 @@ async function main() {
 
     for (const engine of engines) {
       let browser;
+      let channel;
       let build = "Playwright's build";
       try {
         browser = await launch(engine, undefined);
@@ -1357,6 +1375,7 @@ async function main() {
         if (engine === 'chromium') {
           try {
             browser = await launch(engine, 'chrome');
+            channel = 'chrome';
             build = 'the system Google Chrome, as Playwright has no Chromium here';
           } catch (second) {
             console.log(`chromium: no system Google Chrome either\n${String(second)}`);
@@ -1400,6 +1419,16 @@ async function main() {
             const lock = await runLockPage(browser, engine, url);
             servedResults.push(lock);
             console.log(servedLine(lock));
+            if (engine === 'chromium') {
+              const withScrollbars = await launch(engine, channel, true);
+              try {
+                const shown = await runLockPage(withScrollbars, engine, url, true);
+                servedResults.push(shown);
+                console.log(servedLine(shown));
+              } finally {
+                await withScrollbars.close();
+              }
+            }
           }
           for (const rasterizer of RASTERIZER) {
             const result = await runPage(browser, engine, fixture, url, rasterizer);

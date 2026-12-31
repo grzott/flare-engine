@@ -307,10 +307,12 @@ export function Terms(props: { visible: boolean; onClose(): void }): ReactNode {
 - The scroll position is kept. The root element, `<html>`, gets `overflow-x: hidden` and
   `overflow-y: hidden`.
 - Where that takes away a scrollbar that took up space, the root element also gets
-  `scrollbar-gutter: stable`, so the space stays and nothing moves. The backdrop does not cover that
-  strip. A browser without `scrollbar-gutter` (Safari before 18.2) gets the width as
-  `padding-right` instead: the page's content stays, and an element that is `position: fixed` to
-  the right edge moves by that width.
+  `scrollbar-gutter: stable`, so the space stays, and the page's content and its fixed elements stay
+  where they are. What is sized in `vw` can still change in Chromium, see below. The backdrop does
+  not cover that strip. A browser that does not keep the gutter gets the width as `padding-right`
+  instead: the page's content stays, and an element that is `position: fixed` to the right edge
+  moves by that width. That is Safari before 18.2, which has no `scrollbar-gutter`, and WebKit 27.2
+  as tested, which has it but drops it with `overflow: hidden`.
 - Of several modals with `lockScroll`, the last to go releases the page. The inline styles the root
   element had before the first are then put back.
 - The styles are set from script, on `element.style`, so a
@@ -318,6 +320,17 @@ export function Terms(props: { visible: boolean; onClose(): void }): ReactNode {
 
 What it does not do:
 
+- **A page whose `<html>` is itself sized in `vw` is padded in Chromium.** With a width or a margin
+  such as `max-width: 80vw`, an element fixed to the right edge moves by the width of the scrollbar
+  while the page is held. The page's content stays, and all is put back afterwards.
+- **It does not keep `vw` units the same in Chromium.** There the kept gutter makes them smaller: with
+  the 15 px scrollbar of Chromium on Windows and a viewport 1000 px wide, `50vw` is 500 px before the
+  modal opens, 492.5 px while the page is held, and 500 px afterwards. What is sized in `vw` lays out
+  again both times. It does not change if your own style sheet gives `<html>`
+  `scrollbar-gutter: stable` or `overflow-y: scroll`, nor where a `::-webkit-scrollbar` rule sets the
+  width of the scrollbar.
+- A page that also scrolls sideways, and is scrolled to its right end, moves by up to the width of the
+  scrollbar and stays there.
 - **Touch scrolling on a phone was not tested.** The end-to-end check of `e2e/run.mjs` for it,
   `?case=lock`, drives desktop Chromium, Firefox and WebKit with a wheel and the keyboard.
 - A page that scrolls in an element of its own, and not in the viewport, is not held.

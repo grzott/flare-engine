@@ -595,16 +595,28 @@ const locked = (): boolean =>
   page().style.getPropertyValue('overflow-y') === 'hidden';
 
 /**
- * Gives the root element the width of a page whose scrollbar is 15 px wide: 985 while the page
- * scrolls, or while what `keepsGutter` answers holds, and 1000 otherwise. Returns what undoes it.
+ * Gives the root element the widths of a page whose scrollbar is 15 px wide. Its box is 985 wide
+ * while the page scrolls, or while what `keepsGutter` answers holds, and 1000 otherwise. Its
+ * `clientWidth` is the same, unless `clientWidthSeesGutter` is `false`: then it is 1000 whenever
+ * the page is locked, as in Chromium, which leaves a kept gutter out of the box but not out of
+ * `clientWidth`. Returns what undoes it.
  */
-const withScrollbar = (keepsGutter: (style: CSSStyleDeclaration) => boolean): (() => void) => {
+const withScrollbar = (
+  keepsGutter: (style: CSSStyleDeclaration) => boolean,
+  clientWidthSeesGutter = true,
+): (() => void) => {
+  const box = (): number => (!locked() || keepsGutter(page().style) ? 985 : 1000);
   Object.defineProperty(page(), 'clientWidth', {
     configurable: true,
-    get: () => (!locked() || keepsGutter(page().style) ? 985 : 1000),
+    get: () => (locked() && !clientWidthSeesGutter ? 1000 : box()),
+  });
+  Object.defineProperty(page(), 'getBoundingClientRect', {
+    configurable: true,
+    value: () => new DOMRect(0, 0, box(), 900),
   });
   return () => {
     Reflect.deleteProperty(page(), 'clientWidth');
+    Reflect.deleteProperty(page(), 'getBoundingClientRect');
   };
 };
 
@@ -798,6 +810,74 @@ test('where the scrollbar takes up space, lockScroll keeps that space as a stabl
     expect(pageStyles()).toEqual([null, null]);
   } finally {
     undo();
+  }
+});
+
+test('lockScroll keeps the gutter where clientWidth does not show it, as in Chromium', async () => {
+  const stable = (style: CSSStyleDeclaration): boolean =>
+    style.getPropertyValue('scrollbar-gutter').startsWith('stable');
+  const undo = withScrollbar(stable, false);
+  try {
+    const r = mount(tree({ lockScroll: true }));
+    expect(locked()).toBe(true);
+    expect(page().clientWidth).toBe(1000);
+    expect(page().getBoundingClientRect().width).toBe(985);
+    expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('stable');
+    expect(page().style.getPropertyValue('padding-right')).toBe('');
+
+    r.rerender(tree({ lockScroll: true, visible: false }));
+    await finishAll();
+    expect(pageStyles()).toEqual([null, null]);
+  } finally {
+    undo();
+  }
+});
+
+test('lockScroll leaves a page alone that keeps a gutter of its own on both edges', async () => {
+  page().style.setProperty('scrollbar-gutter', 'stable both-edges');
+  const own = page().getAttribute('style');
+  const undo = withScrollbar(
+    (style) => style.getPropertyValue('scrollbar-gutter') === 'stable both-edges',
+    false,
+  );
+  try {
+    const r = mount(tree({ lockScroll: true }));
+    expect(locked()).toBe(true);
+    expect(page().getBoundingClientRect().width).toBe(985);
+    expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('stable both-edges');
+    expect(page().style.getPropertyValue('padding-right')).toBe('');
+
+    r.rerender(tree({ lockScroll: true, visible: false }));
+    await finishAll();
+    expect(page().getAttribute('style')).toBe(own);
+  } finally {
+    undo();
+    page().removeAttribute('style');
+  }
+});
+
+test('lockScroll pads a centred page of a set width, whose box moves but does not grow', async () => {
+  // As WebKit does with `html { max-width: 800px; margin: 0 auto }`: it drops the gutter.
+  Object.defineProperty(page(), 'clientWidth', {
+    configurable: true,
+    get: () => (locked() ? 1000 : 985),
+  });
+  Object.defineProperty(page(), 'getBoundingClientRect', {
+    configurable: true,
+    value: () => new DOMRect(locked() ? 100 : 92.5, 0, 800, 900),
+  });
+  try {
+    const r = mount(tree({ lockScroll: true }));
+    expect(locked()).toBe(true);
+    expect(page().style.getPropertyValue('scrollbar-gutter')).toBe('');
+    expect(page().style.getPropertyValue('padding-right')).toBe('15px');
+
+    r.rerender(tree({ lockScroll: true, visible: false }));
+    await finishAll();
+    expect(pageStyles()).toEqual([null, null]);
+  } finally {
+    Reflect.deleteProperty(page(), 'clientWidth');
+    Reflect.deleteProperty(page(), 'getBoundingClientRect');
   }
 });
 

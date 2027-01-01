@@ -12,6 +12,16 @@ export interface CrashTransport {
    * Transports with nothing to tear down leave it undefined.
    */
   close?(): Promise<void>;
+  /**
+   * Resolve once every reported payload has been handed on, or after
+   * `timeoutMs`. Never rejects.
+   */
+  flush?(timeoutMs: number): Promise<void>;
+  /**
+   * Do the slow part of the first `report()` now. Never rejects. It can start
+   * the sink: call it only once reporting is allowed.
+   */
+  preload?(): Promise<void>;
 }
 
 /**
@@ -24,12 +34,13 @@ export function reportSafely(
   transport: CrashTransport,
   payload: CrashPayload,
   stage: 'reporting' | 'draining',
-): void {
+): Promise<void> | undefined {
   const onFailure = (err: unknown): void => {
     console.error(`[@flare-engine/errors] transport threw while ${stage}`, err);
   };
   try {
-    void Promise.resolve(transport.report(payload)).catch(onFailure);
+    const result = transport.report(payload);
+    if (result) return Promise.resolve(result).catch(onFailure);
   } catch (err) {
     onFailure(err);
   }

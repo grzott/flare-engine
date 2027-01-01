@@ -19,4 +19,5 @@ declare module '@sentry/react-native' {
     sendClientReports?: boolean;
   }): void;
   export function close(): Promise<void>;
+  export function flush(timeout?: number): Promise<boolean>;
 }

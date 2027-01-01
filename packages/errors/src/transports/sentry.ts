@@ -154,5 +154,16 @@ export function createSentryTransport(opts: SentryTransportOptions): CrashTransp
       }
       return closing;
     },
+    async flush(timeoutMs) {
+      try {
+        const sdk = mod ?? (await loading);
+        if (sdk && !closed) await sdk.flush(timeoutMs);
+      } catch {
+        console.error('[@flare-engine/errors] Sentry flush failed');
+      }
+    },
+    async preload() {
+      if (!loadFailed && !closed) await load();
+    },
   };
 }

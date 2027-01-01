@@ -114,7 +114,7 @@ export function installGlobalErrorCapture(
   const pending: CrashPayload[] = [];
   let installed = true;
 
-  const emit = (error: unknown, extra?: Record<string, unknown>): void => {
+  const emit = (error: unknown, extra?: Record<string, unknown>) => {
     let payload: CrashPayload;
     try {
       payload = createCrashPayload(error, extra ? { ...context, ...extra } : { ...context });
@@ -129,7 +129,7 @@ export function installGlobalErrorCapture(
       if (pending.length < bufferSize) pending.push(payload);
       return;
     }
-    reportSafely(transport, payload, 'reporting');
+    return reportSafely(transport, payload, 'reporting');
   };
 
   const onError = (event: unknown): void => {
@@ -156,9 +156,32 @@ export function installGlobalErrorCapture(
       previousHandler?.(error, isFatal);
       return;
     }
-    emit(error, { source: 'errorUtils', isFatal: isFatal ?? false });
-    // Chain, so the platform's own reporting still happens.
-    previousHandler?.(error, isFatal);
+    const reported = emit(error, { source: 'errorUtils', isFatal: isFatal ?? false });
+    const sink = transport;
+    // Chain, so the platform's own reporting still happens. On a fatal that
+    // ends the process, so the transport gets 2 s first.
+    if (isFatal !== true || !previousHandler || !sink || !(reported || sink.flush)) {
+      previousHandler?.(error, isFatal);
+      return;
+    }
+    let chained = false;
+    const chainOnce = (): void => {
+      if (chained) return;
+      chained = true;
+      clearTimeout(timer);
+      try {
+        previousHandler(error, isFatal);
+      } catch (err) {
+        console.error('[@flare-engine/errors] previous handler threw', err);
+      }
+    };
+    const timer = setTimeout(chainOnce, 2000);
+    void Promise.resolve(reported)
+      .then(() => sink.flush?.(2000))
+      .catch((err: unknown) => {
+        console.error('[@flare-engine/errors] transport threw while flushing', err);
+      })
+      .then(chainOnce);
   };
   errorUtils?.setGlobalHandler(handler);
 

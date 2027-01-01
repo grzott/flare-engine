@@ -99,6 +99,13 @@ can add a capture path through this transport without the engine opting it in.
   Note, 2026-12-23: on React Native `installGlobalErrorCapture` captures uncaught errors only.
   Unhandled promise rejections do not go through the `ErrorUtils` global handler there (checked
   against the react-native 0.83.6 sources), so they are captured on web only.
+  Note, 2026-12-29: with `enableNativeCrashHandling: false` nothing on the native side keeps a fatal
+  JS error for the next launch, so the report must leave through the transport before the process
+  ends. `installGlobalErrorCapture` used to call the previous `ErrorUtils` handler, which ends the
+  process on a fatal, in the same tick as `report()`, while the transport was still importing the
+  SDK. It now waits on a fatal for the report and for the transport's new optional `flush()`, 2
+  seconds at most, before it calls that handler. Whether a fatal was in fact lost on a device
+  before this change was not measured when the note was written.
 - **Residual — Android 11+ ANR.** sentry-java's `AnrIntegrationFactory` returns `AnrV2Integration`
   for API ≥ 30 (Android 11); it implements the integration interface directly rather than
   subclassing `AnrIntegration`, so the RN SDK's `instanceof AnrIntegration` removal under
@@ -106,7 +113,9 @@ can add a capture path through this transport without the engine opting it in.
   `ApplicationExitInfo`, gated only on the native option behind `isAnrEnabled`, which the RN JS
   options do not expose (no `anrEnabled` key in 8.31.0 `RNSentryStart.java`). The engine cannot
   switch it off. Because the transport inits lazily on the first consented `report()`, this can only
-  fire after consent was given in that process. Consumer mitigation: the `io.sentry.anr.enable`
+  fire after consent was given in that process. Since 2026-12-29 the transport also has an optional
+  `preload()`, which runs the same `init` ahead of the first report; the statement holds only if
+  the consumer calls `preload()` after consent, which its documentation requires. Consumer mitigation: the `io.sentry.anr.enable`
   manifest meta-data set to `false`
   ([Sentry Android docs](https://docs.sentry.io/platforms/android/configuration/app-not-respond/));
   whether manifest meta-data applies under the RN SDK's programmatic native init is **unverified**.

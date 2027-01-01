@@ -23,6 +23,8 @@ export interface CrashPayload {
 // @public
 export interface CrashTransport {
     close?(): Promise<void>;
+    flush?(timeoutMs: number): Promise<void>;
+    preload?(): Promise<void>;
     report(payload: CrashPayload): void | Promise<void>;
 }
 

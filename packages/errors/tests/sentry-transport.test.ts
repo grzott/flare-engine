@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createCrashPayload } from '../src/crash-payload.js';
+import { installGlobalErrorCapture } from '../src/global-capture.js';
 import { createConsoleTransport, createNoopTransport } from '../src/transport.js';
 import { createSentryTransport } from '../src/transports/sentry.js';
 
@@ -70,6 +71,16 @@ describe('createSentryTransport', () => {
     }
   });
 
+  test('noop paths leave flush and preload undefined', () => {
+    for (const t of [
+      createSentryTransport({}),
+      createSentryTransport({ dsn: 'https://key@sentry.io/123', enabled: false }),
+    ]) {
+      expect(t.flush).toBeUndefined();
+      expect(t.preload).toBeUndefined();
+    }
+  });
+
   test('noop paths leave close undefined', () => {
     expect(createSentryTransport({}).close).toBeUndefined();
     expect(createSentryTransport({ dsn: 'https://key@sentry.io/1', enabled: false }).close).toBe(
@@ -89,6 +100,8 @@ describe('createSentryTransport', () => {
     const initResolved: FakeIntegration[][] = [];
     let closeCalls = 0;
     let closeImpl: () => Promise<void> = () => Promise.resolve();
+    const flushCalls: Array<{ timeout: unknown; capturedBefore: number }> = [];
+    let flushImpl: () => Promise<boolean> = () => Promise.resolve(true);
     let importGate: Promise<void> | null = null;
 
     const fakeSentry = {
@@ -105,6 +118,10 @@ describe('createSentryTransport', () => {
         closeCalls++;
         return closeImpl();
       },
+      flush(timeout?: number) {
+        flushCalls.push({ timeout, capturedBefore: captured.length });
+        return flushImpl();
+      },
     };
 
     beforeAll(() => {
@@ -120,6 +137,8 @@ describe('createSentryTransport', () => {
       initResolved.length = 0;
       closeCalls = 0;
       closeImpl = () => Promise.resolve();
+      flushCalls.length = 0;
+      flushImpl = () => Promise.resolve(true);
       importGate = null;
     });
 
@@ -362,6 +381,97 @@ describe('createSentryTransport', () => {
       } finally {
         log.mockRestore();
       }
+    });
+
+    test('preload() loads and starts the SDK once and sends nothing', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/20' });
+
+      await expect(t.preload?.()).resolves.toBeUndefined();
+      expect(initCalls.length).toBe(1);
+      expect(captured.length).toBe(0);
+
+      await t.preload?.();
+      await t.report(createCrashPayload(new Error('after preload')));
+      expect(initCalls.length).toBe(1);
+      expect(captured.length).toBe(1);
+    });
+
+    test('preload() after close() never calls init', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/21' });
+      await t.close?.();
+
+      await expect(t.preload?.()).resolves.toBeUndefined();
+      expect(initCalls.length).toBe(0);
+    });
+
+    test('flush() before anything was reported starts no SDK and resolves', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/22' });
+
+      await expect(t.flush?.(50)).resolves.toBeUndefined();
+      expect(initCalls.length).toBe(0);
+      expect(flushCalls.length).toBe(0);
+    });
+
+    test('flush() right after the first report() runs once that report reached the SDK', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/23' });
+
+      const reported = t.report(createCrashPayload(new Error('first of the session')));
+      await t.flush?.(1500);
+      await reported;
+
+      expect(initCalls.length).toBe(1);
+      expect(flushCalls).toEqual([{ timeout: 1500, capturedBefore: 1 }]);
+    });
+
+    test('a rejecting SDK flush is logged and flush() resolves', async () => {
+      const log = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        flushImpl = () => Promise.reject(new Error('native refused'));
+        const t = createSentryTransport({ dsn: 'https://key@sentry.io/24' });
+        await t.report(createCrashPayload(new Error('x')));
+
+        await expect(t.flush?.(50)).resolves.toBeUndefined();
+        expect(flushCalls.length).toBe(1);
+        expect(log.mock.calls).toEqual([['[@flare-engine/errors] Sentry flush failed']]);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    test('flush() after close() does not reach the SDK', async () => {
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/26' });
+      await t.report(createCrashPayload(new Error('x')));
+      await t.close?.();
+
+      await expect(t.flush?.(50)).resolves.toBeUndefined();
+      expect(flushCalls.length).toBe(0);
+    });
+
+    test('a fatal that is the first error of the session is captured and flushed before the previous handler runs', async () => {
+      const order: string[] = [];
+      let handler: ((error: unknown, isFatal?: boolean) => void) | undefined = () => {
+        order.push(`previous:captured=${captured.length},flushed=${flushCalls.length}`);
+      };
+      const t = createSentryTransport({ dsn: 'https://key@sentry.io/27' });
+      installGlobalErrorCapture(
+        {
+          ErrorUtils: {
+            getGlobalHandler: () => handler,
+            setGlobalHandler(next) {
+              handler = next;
+            },
+          },
+        },
+        { transport: t },
+      );
+
+      handler?.(new Error('cold start'), true);
+      expect(order).toEqual([]);
+      await flush();
+
+      expect(initCalls.length).toBe(1);
+      expect(order).toEqual(['previous:captured=1,flushed=1']);
+      expect(flushCalls).toEqual([{ timeout: 2000, capturedBefore: 1 }]);
     });
   });
 });

@@ -9,7 +9,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GestureResponderEvent, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
-import { useTouchControl } from './touch-router.js';
+import { isDown, useTouchControl } from './touch-router.js';
 
 /** Props for the `<VirtualJoystick>` component. */
 export interface VirtualJoystickProps {
@@ -50,6 +50,9 @@ interface Finger {
  * holds the responder, a touch that starts on the canvas is not delivered to
  * `ctx.input`. While a finger is held on the canvas, a touch that starts on
  * the stick does not move it and is delivered to `ctx.input` instead.
+ *
+ * The stick is released when the finger that took it lifts, also while another
+ * finger stays on it. That one does not take the stick over.
  */
 export function VirtualJoystick({
   config,
@@ -109,10 +112,20 @@ export function VirtualJoystick({
 
   const handleRelease = useCallback(() => {
     const wasActive = stateRef.current.active;
+    fingerRef.current.id = null;
     releaseJoystick(stateRef.current);
     if (wasActive) onStateChange?.(stateRef.current);
     setKnob((prev) => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
   }, [onStateChange]);
+
+  // The responder is released only once the last finger on the stick lifts.
+  const handleEnd = useCallback(
+    (e: GestureResponderEvent) => {
+      const { id } = fingerRef.current;
+      if (id !== null && !isDown(e.nativeEvent, id)) handleRelease();
+    },
+    [handleRelease],
+  );
 
   const onStateChangeRef = useRef(onStateChange);
   useEffect(() => {
@@ -143,6 +156,7 @@ export function VirtualJoystick({
       ? {
           onResponderGrant: handleGrant,
           onResponderMove: handleMove,
+          onResponderEnd: handleEnd,
           onResponderRelease: handleRelease,
           onResponderTerminate: handleRelease,
         }

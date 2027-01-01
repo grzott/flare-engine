@@ -290,6 +290,13 @@ export function changedTouches(event: TouchEventData): readonly TouchEventData[]
   return event.changedTouches.length === 0 ? [event] : event.changedTouches;
 }
 
+/** Whether finger `id` is among those the event lists as on the screen, which a lifted one is not. */
+export function isDown(event: TouchEventData, id: TouchEventData['identifier'] | null): boolean {
+  const touches = event.touches;
+  for (let i = 0; i < touches.length; i++) if (touches[i]?.identifier === id) return true;
+  return false;
+}
+
 /** What `useTouchControl` gives a control under a `TouchRouter`. */
 export interface RoutedControl {
   /** Goes on the control's outer view. */

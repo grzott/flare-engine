@@ -165,6 +165,21 @@ function touchAt(x: number, y: number): unknown {
   return { nativeEvent: { ...touch, touches: [touch] } };
 }
 
+type TouchProp = (e: unknown) => void;
+
+/** A touch event about finger `id`, with the fingers in `down` on the screen after it. */
+function touchEvent(id: number, down: readonly number[]): unknown {
+  const touch = { identifier: id };
+  const touches = down.map((identifier) => ({ identifier }));
+  return { nativeEvent: { ...touch, changedTouches: [touch], touches } };
+}
+
+/** Finger `id` lands while the fingers in `others` are down. */
+const landing = (id: number, ...others: number[]): unknown => touchEvent(id, [...others, id]);
+
+/** Finger `id` lifts and the fingers in `others` stay down. */
+const lifting = (id: number, ...others: number[]): unknown => touchEvent(id, others);
+
 // ---------------------------------------------------------------------------
 // VirtualJoystick — refuses responder termination (CW7-1)
 // ---------------------------------------------------------------------------
@@ -267,15 +282,15 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 
   it('calling onTouchStart fires press — button pressed independently of responder (fail-old: onTouchStart absent)', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
+    handler<TouchProp>('onTouchStart')(landing(1));
 
     expect(buttonStates).toEqual([{ isPressed: true, justPressed: true, justReleased: false }]);
   });
 
   it('calling onTouchEnd fires release with the release edge set', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
-    handler<() => void>('onTouchEnd')();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchEnd')(lifting(1));
 
     expect(buttonStates).toHaveLength(2);
     expect(buttonStates[1]).toEqual({ isPressed: false, justPressed: false, justReleased: true });
@@ -283,8 +298,8 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 
   it('onTouchCancel releases a pressed button', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
-    handler<() => void>('onTouchCancel')();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchCancel')(lifting(1));
 
     expect(buttonStates).toHaveLength(2);
     expect(buttonStates[1]).toEqual({ isPressed: false, justPressed: false, justReleased: true });
@@ -292,12 +307,85 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 
   it('a press after a release carries a fresh press edge and no stale release edge', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
-    handler<() => void>('onTouchEnd')();
-    handler<() => void>('onTouchStart')();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchEnd')(lifting(1));
+    handler<TouchProp>('onTouchStart')(landing(1));
 
     expect(buttonStates).toHaveLength(3);
     expect(buttonStates[2]).toEqual({ isPressed: true, justPressed: true, justReleased: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two fingers on one control with no router: iOS, the web, or outside a GameView.
+// ---------------------------------------------------------------------------
+
+describe('VirtualButton — a second finger, without a router', () => {
+  const PRESSED = { isPressed: true, justPressed: true, justReleased: false };
+  const RELEASED = { isPressed: false, justPressed: false, justReleased: true };
+
+  it('neither presses the button again nor releases it', () => {
+    renderButton();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchStart')(landing(2, 1));
+    handler<TouchProp>('onTouchEnd')(lifting(2, 1));
+    expect(buttonStates).toEqual([PRESSED]);
+
+    handler<TouchProp>('onTouchEnd')(lifting(1));
+    expect(buttonStates).toEqual([PRESSED, RELEASED]);
+  });
+
+  it('does not keep the button pressed once the finger that pressed it lifts', () => {
+    renderButton();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchStart')(landing(2, 1));
+    handler<TouchProp>('onTouchEnd')(lifting(1, 2));
+    expect(buttonStates).toEqual([PRESSED, RELEASED]);
+
+    handler<TouchProp>('onTouchEnd')(lifting(2));
+    expect(buttonStates).toHaveLength(2);
+  });
+
+  it('presses again for a new finger when the end of the last one never came', () => {
+    renderButton();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchStart')(landing(2));
+    expect(buttonStates).toEqual([PRESSED, { ...PRESSED, justPressed: false }]);
+
+    handler<TouchProp>('onTouchEnd')(lifting(2));
+    expect(buttonStates[2]).toEqual(RELEASED);
+  });
+});
+
+describe('VirtualJoystick — a second finger, without a router', () => {
+  function held(): void {
+    renderJoystick();
+    layout(100, 100);
+    handler<TouchProp>('onResponderGrant')(touchAt(80, 50));
+  }
+
+  it('releases the stick when its own finger lifts and the other stays on it', () => {
+    held();
+    handler<TouchProp>('onResponderEnd')(lifting(1, 2));
+    expect(joystickStates.map((s) => s.active)).toEqual([true, false]);
+
+    // The other finger is the last to lift, and only then does the responder end.
+    handler<TouchProp>('onResponderEnd')(lifting(2));
+    handler<TouchProp>('onResponderRelease')(lifting(2));
+    expect(joystickStates).toHaveLength(2);
+  });
+
+  it('stays held when the other finger lifts', () => {
+    held();
+    handler<TouchProp>('onResponderEnd')(lifting(2, 1));
+    expect(joystickStates.map((s) => s.active)).toEqual([true]);
+  });
+
+  it('is not moved by a later finger that gets the identifier of the one that lifted', () => {
+    held();
+    handler<TouchProp>('onResponderEnd')(lifting(1, 2));
+    handler<TouchProp>('onResponderMove')(touchAt(20, 50));
+    expect(joystickStates).toHaveLength(2);
   });
 });
 
@@ -309,7 +397,7 @@ describe('VirtualButton — raw touch events (CW7-1)', () => {
 describe('VirtualButton — unmounted while pressed', () => {
   it('reports the release', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
+    handler<TouchProp>('onTouchStart')(landing(1));
 
     unmount();
 
@@ -321,7 +409,7 @@ describe('VirtualButton — unmounted while pressed', () => {
     const first: VirtualButtonState[] = [];
     const latest: VirtualButtonState[] = [];
     renderButton({ onStateChange: (s) => first.push({ ...s }) });
-    handler<() => void>('onTouchStart')();
+    handler<TouchProp>('onTouchStart')(landing(1));
     rerenderButton({ onStateChange: (s) => latest.push({ ...s }) });
 
     unmount();
@@ -332,8 +420,8 @@ describe('VirtualButton — unmounted while pressed', () => {
 
   it('reports nothing when it was not pressed', () => {
     renderButton();
-    handler<() => void>('onTouchStart')();
-    handler<() => void>('onTouchEnd')();
+    handler<TouchProp>('onTouchStart')(landing(1));
+    handler<TouchProp>('onTouchEnd')(lifting(1));
 
     unmount();
 

@@ -1,5 +1,11 @@
 # @flare-engine/localization
 
+## 0.5.4
+
+### Patch Changes
+
+- @flare-engine/events@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

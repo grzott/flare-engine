@@ -1,5 +1,12 @@
 # @flare-engine/devtools
 
+## 0.5.4
+
+### Patch Changes
+
+- @flare-engine/core@0.5.4
+- @flare-engine/ecs@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

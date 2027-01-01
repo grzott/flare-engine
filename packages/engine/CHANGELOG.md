@@ -1,5 +1,31 @@
 # @flare-engine/engine
 
+## 0.5.4
+
+### Patch Changes
+
+- Updated dependencies [853a099]
+- Updated dependencies [b5102f2]
+- Updated dependencies [706163d]
+- Updated dependencies [589be6b]
+  - @flare-engine/tilemap@0.5.4
+  - @flare-engine/react@0.5.4
+  - @flare-engine/scene@0.5.4
+  - @flare-engine/animation@0.5.4
+  - @flare-engine/assets@0.5.4
+  - @flare-engine/audio@0.5.4
+  - @flare-engine/core@0.5.4
+  - @flare-engine/debug@0.5.4
+  - @flare-engine/dynamics@0.5.4
+  - @flare-engine/ecs@0.5.4
+  - @flare-engine/events@0.5.4
+  - @flare-engine/input@0.5.4
+  - @flare-engine/math@0.5.4
+  - @flare-engine/particles@0.5.4
+  - @flare-engine/physics@0.5.4
+  - @flare-engine/postfx@0.5.4
+  - @flare-engine/render@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

@@ -1,5 +1,29 @@
 # @flare-engine/react
 
+## 0.5.4
+
+### Patch Changes
+
+- b5102f2: `VirtualButton` and `VirtualJoystick` follow the finger that took them when a second finger lands on the same control on iOS, on the web, or outside a `GameView`.
+
+  Before, a second finger on a held `VirtualButton` reported a second press, and its lift reported the release while the first finger was still down, so a held fire button stopped firing. Now the button reports one press and one release, both for the finger that pressed it.
+
+  A `VirtualJoystick` stayed at its last vector when its own finger lifted while a second finger rested on it, until that one lifted too. It is now released when its own finger lifts. The finger that stays does not take the control over: it has to land again.
+
+  Under a `GameView` on Android both controls already worked this way.
+
+- 706163d: `GameView` no longer presents each native frame twice. The captured scene image already redraws the canvas on the UI thread, and the loop's own redraw on top made that thread wait for a free buffer. On a Pixel 7 at 90 Hz the median frame interval of a nearly empty scene went from about 20 ms to about 11.5 ms. The web is unchanged.
+- Updated dependencies [589be6b]
+  - @flare-engine/scene@0.5.4
+  - @flare-engine/assets@0.5.4
+  - @flare-engine/audio@0.5.4
+  - @flare-engine/core@0.5.4
+  - @flare-engine/ecs@0.5.4
+  - @flare-engine/events@0.5.4
+  - @flare-engine/input@0.5.4
+  - @flare-engine/math@0.5.4
+  - @flare-engine/render@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

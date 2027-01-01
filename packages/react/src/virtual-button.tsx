@@ -7,9 +7,9 @@ import {
 } from '@flare-engine/input';
 import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
-import type { ViewStyle } from 'react-native';
+import type { GestureResponderEvent, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
-import { type TouchHandlers, useTouchControl } from './touch-router.js';
+import { changedTouches, isDown, type TouchHandlers, useTouchControl } from './touch-router.js';
 
 /** Props for the `<VirtualButton>` component. */
 export interface VirtualButtonProps {
@@ -70,11 +70,39 @@ export function VirtualButton({
     [],
   );
 
+  // Without a router the view gets the touches of every finger on it, so it follows one itself.
+  const fingerRef = useRef<GestureResponderEvent['nativeEvent']['identifier'] | null>(null);
+
+  const handleTouchStart = useCallback(
+    (e: GestureResponderEvent) => {
+      const landed = changedTouches(e.nativeEvent)[0]?.identifier ?? null;
+      const held = fingerRef.current;
+      // A held finger that is no longer down lifted without an end, so this one takes its place.
+      if (held !== null && held !== landed && isDown(e.nativeEvent, held)) return;
+      fingerRef.current = landed;
+      handlePress();
+    },
+    [handlePress],
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: GestureResponderEvent) => {
+      if (fingerRef.current === null || isDown(e.nativeEvent, fingerRef.current)) return;
+      fingerRef.current = null;
+      handleRelease();
+    },
+    [handleRelease],
+  );
+
   const handlers: TouchHandlers = { down: handlePress, move: ignoreMove, up: handleRelease };
   const { view, onTouchStart } = useTouchControl(false, handlers);
   const touchProps =
     onTouchStart === null
-      ? { onTouchStart: handlePress, onTouchEnd: handleRelease, onTouchCancel: handleRelease }
+      ? {
+          onTouchStart: handleTouchStart,
+          onTouchEnd: handleTouchEnd,
+          onTouchCancel: handleTouchEnd,
+        }
       : { onTouchStart };
 
   return (

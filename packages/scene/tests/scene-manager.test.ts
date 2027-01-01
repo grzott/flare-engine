@@ -2361,3 +2361,212 @@ describe('SceneManager — a scene that leaves the stack in its own onUpdate', (
     expect(log).toEqual(['game:update', 'pause:preload', 'game:draw']);
   });
 });
+
+describe('SceneManager — overlapping push() calls', () => {
+  type Gate = { resolve: () => void; reject: (err: Error) => void };
+
+  /** Registers `name` with an `onPreload` that settles only through the returned gate. */
+  function registerGated(mgr: SceneManager, log: string[], name: string): Gate {
+    const gate: Gate = { resolve: () => {}, reject: () => {} };
+    const logging = createTestScene(name, log);
+    mgr.register(name, (world, camera) => ({
+      ...logging(world, camera),
+      onPreload(): Promise<void> {
+        log.push(`${name}:preload`);
+        return new Promise((resolve, reject) => {
+          gate.resolve = resolve;
+          gate.reject = reject;
+        });
+      },
+    }));
+    return gate;
+  }
+
+  it('two pushes in one tick: each covered scene exits once and re-enters once', async () => {
+    const { mgr, log } = setup(['a', 'b', 'c']);
+    await mgr.go('a');
+    log.length = 0;
+
+    await Promise.all([mgr.push('b'), mgr.push('c')]);
+
+    expect(log).toEqual([
+      'a:exit',
+      'b:preload',
+      'c:preload',
+      'b:init',
+      'b:enter',
+      'b:exit',
+      'c:init',
+      'c:enter',
+    ]);
+    expect(mgr.stackSize).toBe(3);
+
+    log.length = 0;
+    mgr.pop();
+    mgr.pop();
+    expect(log).toEqual(['c:exit', 'c:destroy', 'b:enter', 'b:exit', 'b:destroy', 'a:enter']);
+  });
+
+  it('two pushes onto an empty stack: the first to land exits before the second enters', async () => {
+    const { mgr, log } = setup(['b', 'c']);
+
+    await Promise.all([mgr.push('b'), mgr.push('c')]);
+
+    expect(log.slice(2)).toEqual(['b:init', 'b:enter', 'b:exit', 'c:init', 'c:enter']);
+  });
+
+  it('a slow push lands on top of a later, faster one and exits it', async () => {
+    const { mgr, log } = setup(['a', 'fast']);
+    const slow = registerGated(mgr, log, 'slow');
+    await mgr.go('a');
+    log.length = 0;
+
+    const first = mgr.push('slow');
+    await mgr.push('fast');
+    expect(log).toEqual(['a:exit', 'slow:preload', 'fast:preload', 'fast:init', 'fast:enter']);
+
+    log.length = 0;
+    slow.resolve();
+    await first;
+    expect(log).toEqual(['fast:exit', 'slow:init', 'slow:enter']);
+    expect(mgr.current?.name).toBe('slow');
+  });
+
+  it('a pop() during a preload: the revealed scene exits when the push lands', async () => {
+    const { mgr, log } = setup(['a', 'b']);
+    const gate = registerGated(mgr, log, 'c');
+    await mgr.go('a');
+    await mgr.push('b');
+    log.length = 0;
+
+    const pushed = mgr.push('c');
+    mgr.pop();
+    expect(log).toEqual(['b:exit', 'c:preload', 'b:destroy', 'a:enter']);
+
+    log.length = 0;
+    gate.resolve();
+    await pushed;
+    expect(log).toEqual(['a:exit', 'c:init', 'c:enter']);
+    expect(mgr.stackSize).toBe(2);
+  });
+
+  it('a rejected preload while a second push is pending: the scene below exits again', async () => {
+    const error = new Error('asset fail');
+    const { mgr, log } = setup(['a']);
+    const b = registerGated(mgr, log, 'b');
+    const c = registerGated(mgr, log, 'c');
+    await mgr.go('a');
+    log.length = 0;
+
+    const first = mgr.push('b');
+    const second = mgr.push('c');
+    b.reject(error);
+    await expect(first).rejects.toBe(error);
+    expect(log).toEqual(['a:exit', 'b:preload', 'c:preload', 'b:destroy', 'a:enter']);
+
+    log.length = 0;
+    c.resolve();
+    await second;
+    expect(log).toEqual(['a:exit', 'c:init', 'c:enter']);
+
+    log.length = 0;
+    mgr.pop();
+    expect(log).toEqual(['c:exit', 'c:destroy', 'a:enter']);
+  });
+
+  it('two rejected preloads re-enter the scene below once', async () => {
+    const { mgr, log } = setup(['a']);
+    const b = registerGated(mgr, log, 'b');
+    const c = registerGated(mgr, log, 'c');
+    await mgr.go('a');
+    log.length = 0;
+
+    const pushes = Promise.allSettled([mgr.push('b'), mgr.push('c')]);
+    b.reject(new Error('b fail'));
+    c.reject(new Error('c fail'));
+    expect((await pushes).map((result) => result.status)).toEqual(['rejected', 'rejected']);
+
+    expect(log.filter((entry) => entry.startsWith('a:'))).toEqual(['a:exit', 'a:enter']);
+    expect(mgr.stackSize).toBe(1);
+  });
+
+  it('an overlay that landed during a rejected push: its pop() re-enters the scene below', async () => {
+    const { mgr, log } = setup(['a', 'spinner']);
+    const gate = registerGated(mgr, log, 'level');
+    await mgr.go('a');
+    log.length = 0;
+
+    const pushed = mgr.push('level');
+    await mgr.push('spinner', undefined, { overlay: true });
+    gate.reject(new Error('asset fail'));
+    await expect(pushed).rejects.toThrow('asset fail');
+    mgr.pop({ data: 'dropped' });
+
+    expect(log.filter((entry) => entry.startsWith('a:'))).toEqual(['a:exit', 'a:enter']);
+    expect(mgr.current?.name).toBe('a');
+  });
+
+  it('go() from the onExit a landing push causes: the pushed scene is destroyed, never entered', async () => {
+    const { mgr, log } = setup(['a', 'end']);
+    const gate = registerGated(mgr, log, 'slow');
+    const logging = createTestScene('fast', log);
+    let left = false;
+    mgr.register('fast', (world, camera) => ({
+      ...logging(world, camera),
+      onExit() {
+        log.push('fast:exit');
+        if (left) return;
+        left = true;
+        void mgr.go('end');
+      },
+    }));
+    await mgr.go('a');
+    const pushed = mgr.push('slow');
+    await mgr.push('fast', undefined, { overlay: true });
+
+    gate.resolve();
+    await pushed;
+    await Promise.resolve();
+
+    expect(log.filter((entry) => entry.startsWith('slow:'))).toEqual([
+      'slow:preload',
+      'slow:destroy',
+    ]);
+    expect(mgr.current?.name).toBe('end');
+    expect(mgr.stackSize).toBe(1);
+  });
+});
+
+describe('SceneManager — onPreload that throws under an animated go()', () => {
+  it('enters the target anyway, and push() and pop() work afterwards', async () => {
+    const { mgr, log } = setup(['a', 'menu'], { transition: fadeTransition(1) });
+    const logging = createTestScene('level', log);
+    mgr.register('level', (world, camera) => ({
+      ...logging(world, camera),
+      onPreload(): void {
+        throw new Error('bad asset table');
+      },
+    }));
+    await mgr.go('a');
+    log.length = 0;
+
+    await mgr.go('level');
+    expect(mgr.isTransitioning).toBe(true);
+    await Promise.resolve();
+    mgr.update(1);
+    mgr.update(1);
+
+    expect(log.filter((entry) => !entry.includes('update') && !entry.includes('draw'))).toEqual([
+      'a:exit',
+      'a:destroy',
+      'level:init',
+      'level:enter',
+    ]);
+    expect(mgr.isTransitioning).toBe(false);
+
+    await mgr.push('menu');
+    expect(mgr.stackSize).toBe(2);
+    mgr.pop();
+    expect(mgr.current?.name).toBe('level');
+  });
+});

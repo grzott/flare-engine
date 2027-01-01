@@ -456,6 +456,66 @@ test('focus that moves inside a toast keeps its count paused', () => {
   expect(ids()).toEqual([]);
 });
 
+/** A toast under `a` with two buttons, which Undo replaces with a plain message. */
+const showUndo = (update: ReactNode): HTMLElement => {
+  act(() => {
+    store.show(
+      <span data-toast="a">
+        <button type="button" key="undo" data-action="undo" />
+        <button type="button" key="close" data-action="close" />
+      </span>,
+      { id: 'a' },
+    );
+  });
+  const undo = toastOf('a').querySelector<HTMLElement>('[data-action="undo"]')!;
+  undo.addEventListener('click', () => store.show(update, { id: 'a' }));
+  act(() => undo.focus());
+  expect(document.activeElement === undo).toBe(true);
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+  return undo;
+};
+
+test('an update that removes the focused control lets the count run', () => {
+  mountToaster({ duration: 2 });
+  const undo = showUndo(message('a'));
+  act(() => undo.click());
+  expect(undo.isConnected).toBe(false);
+
+  advance(1999);
+  expect(ids()).toEqual(['a']);
+  advance(1);
+  expect(ids()).toEqual([]);
+});
+
+test('an update that removes the focused control leaves the count paused under the pointer', () => {
+  mountToaster({ duration: 2 });
+  const undo = showUndo(message('a'));
+  pointer(toastOf('a'), 'pointerover');
+  act(() => undo.click());
+
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+
+  pointer(toastOf('a'), 'pointerout');
+  advance(2000);
+  expect(ids()).toEqual([]);
+});
+
+test('an update that keeps the focused control keeps the count paused', () => {
+  mountToaster({ duration: 2 });
+  const undo = showUndo(
+    <span data-toast="a">
+      <button type="button" key="undo" data-action="undo" />
+    </span>,
+  );
+  act(() => undo.click());
+  expect(undo.isConnected).toBe(true);
+
+  advance(10_000);
+  expect(ids()).toEqual(['a']);
+});
+
 test('the pointer leaving does not start the count again while focus is still inside', () => {
   mountToaster({ duration: 2 });
   show('a');

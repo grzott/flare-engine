@@ -80,6 +80,13 @@ function Toast({ store, entry, duration, enter, exit, region }: ToastProps): Rea
     else countdown.resume();
   };
 
+  // React reports no blur for a control that its own commit removes, so an update that takes the
+  // focused one out of the toast ends the hold here.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an update is a new record
+  useEffect(() => {
+    if (held.focus && !element.current?.contains(document.activeElement)) hold('focus', false);
+  }, [record]);
+
   // A region reads what is added to it. So each message is a node of its own, added once the
   // toast shows and again for each update of it, and taken out when the toast is dismissed.
   // biome-ignore lint/correctness/useExhaustiveDependencies: an update is a new record

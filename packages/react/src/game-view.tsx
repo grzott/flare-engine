@@ -365,7 +365,9 @@ export function GameView({
           setPasses(EMPTY_PASSES);
         }
       }
-      canvasRef.current?.redraw();
+      // Native has no redraw() here: writing sceneImage already redraws the canvas
+      // on the UI thread, and a second one presents every frame twice.
+      if (isWeb) canvasRef.current?.redraw();
     });
 
     if (!readyRef.current) {

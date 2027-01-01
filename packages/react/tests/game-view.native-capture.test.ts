@@ -68,6 +68,27 @@ describe('GameView — scene capture thread', () => {
     rig.unmount();
   });
 
+  it('native: the loop does not redraw the canvas itself — the shared value does', () => {
+    // The capture writes sceneImage, and Skia redraws the canvas on that change.
+    // A redraw() on top presents every frame twice, and on a Pixel 7 the UI
+    // thread then waited a third of its time for a free buffer (#1134).
+    mountAt('android', 320, 240);
+    rig.tick();
+    rig.tick();
+    rig.tick();
+    expect(rig.run.redrawCount).toBe(0);
+    rig.unmount();
+  });
+
+  it('web: the loop redraws the canvas once per frame', () => {
+    mountAt('web', 320, 240);
+    rig.tick();
+    rig.tick();
+    rig.tick();
+    expect(rig.run.redrawCount).toBe(3);
+    rig.unmount();
+  });
+
   it('web: still captures on the JS thread — one context, no dispatch', () => {
     // Web has a single thread, so the JS-thread capture is same-context by
     // construction. The native fix must not drag it onto a dispatch it does

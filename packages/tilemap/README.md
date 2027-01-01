@@ -52,6 +52,7 @@ Both parsers throw `TilemapParseError` for a map they cannot represent, and for 
 `parseLDtk`:
 
 - A tile's X and Y flip flags become the horizontal and vertical flip bits of its gid, so `TilemapRenderer` mirrors it and `decodeGidFlags` reports it.
+- A tileset's `padding` and `spacing` become `TilesetRef.margin` / `TilesetRef.spacing` (absent when 0), and `getTileSourceRect` / `getTileSourceRectInto` apply them.
 - A layer's total pixel offset (`__pxTotalOffsetX` / `__pxTotalOffsetY`) becomes `TileLayer.offsetX` / `offsetY` on Tiles, AutoLayer and IntGrid layers. Entity positions are the level-space `px` LDtk stores, without the layer offset.
 - A level's tile size is the grid size its Tiles and AutoLayer layers share, which may differ from the project's default grid size. Those layers on different grid sizes in one level throw: `TilemapData` has one tile size, and their tiles are indexed by it. A level without a Tiles or AutoLayer layer takes the grid size its IntGrid layers share, and the default grid size when they disagree. An Entities layer may use any grid.
 - An IntGrid layer may be on another grid than the tile layers of its level, a finer one for collision for example. It parses with its own `width`, `height` and cells, and its tileset entry (named after the layer, present once the layer has a non-zero cell) carries the layer's cell size as `tileWidth` / `tileHeight`. `extractColliders` places colliders with the map's tile size, so build the colliders of such a layer from its cells yourself.

@@ -64,6 +64,10 @@ interface LDtkTilesetDef {
   pxWid: number;
   pxHei: number;
   tileGridSize: number;
+  /** Pixels between the image edge and the first tile. */
+  padding?: number;
+  /** Pixels between neighbouring tiles. */
+  spacing?: number;
   __cWid: number;
   __cHei: number;
 }
@@ -224,6 +228,8 @@ export function parseLDtk(json: unknown, options: ParseLDtkOptions = {}): Tilema
         tileProperties: new Map(),
         solidTiles: new Set(),
       };
+      if (typeof def.padding === 'number' && def.padding > 0) ref.margin = def.padding;
+      if (typeof def.spacing === 'number' && def.spacing > 0) ref.spacing = def.spacing;
       map.tilesets.push(ref);
       nextFirstGid += tileCount;
     }

@@ -313,7 +313,7 @@ Uses immediate mode (PictureRecorder) at the draw layer — this package owns pa
 
 | LDtk layer type | Output |
 | --- | --- |
-| `Tiles` / `AutoLayer` | Tile layer — resolved through each layer's tileset, deterministic firstGids (sorted by uid ascending). A tile's flip flags become the gid's H and V flip bits; `__pxTotalOffsetX` / `__pxTotalOffsetY` become `offsetX` / `offsetY`. The level's tile size is the grid size its `Tiles` and `AutoLayer` layers share (a level without one: the grid its `IntGrid` layers share, else `defaultGridSize`). |
+| `Tiles` / `AutoLayer` | Tile layer — resolved through each layer's tileset, deterministic firstGids (sorted by uid ascending). A tileset's `padding` and `spacing` become `TilesetRef.margin` / `TilesetRef.spacing`. A tile's flip flags become the gid's H and V flip bits; `__pxTotalOffsetX` / `__pxTotalOffsetY` become `offsetX` / `offsetY`. The level's tile size is the grid size its `Tiles` and `AutoLayer` layers share (a level without one: the grid its `IntGrid` layers share, else `defaultGridSize`). |
 | `IntGrid` | Tile layer with a synthetic collision tileset — `solidTiles` populated via the `intGridSolid` predicate (default `v > 0`); non-empty layers produce colliders via `extractColliders`. The layer carries its pixel offset. An `IntGrid` layer on another grid than its level parses with its own width, height and cells, while `extractColliders` places colliders with the map's tile size. |
 | `Entities` | Object layer — extracted as spawn-ready `LDtkEntity[]` via `parseLDtkEntities`. |
 

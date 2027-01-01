@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLDtk, parseLDtkEntities } from '../src/ldtk-parser.js';
 import { extractColliders } from '../src/tilemap-collider.js';
-import { decodeGidFlags, getTilesetForGid } from '../src/tilemap-data.js';
+import { decodeGidFlags, getTileSourceRect, getTilesetForGid } from '../src/tilemap-data.js';
 import { entitiesLdtk } from './fixtures/entities-ldtk.js';
 import { expectParseError } from './fixtures/expect-parse-error.js';
 import { twoTilesetIntGridLdtk } from './fixtures/two-tileset-intgrid.js';
@@ -664,6 +664,63 @@ describe('parseLDtk — tile flip bits', () => {
     const layer = map.layers[0]!;
     if (layer.type !== 'tile') throw new Error('expected a tile layer');
     expect(getTilesetForGid(map.tilesets, layer.tiles[1]!)?.name).toBe('Terrain');
+  });
+});
+
+describe('parseLDtk — tileset padding and spacing', () => {
+  // The 72 px image holds 4 x 4 tiles of 16 px: 1 px padding, 2 px between tiles.
+  const parseSheet = (extra: Record<string, unknown>) => {
+    const tileset = {
+      uid: 1,
+      identifier: 'Padded',
+      relPath: 'padded.png',
+      pxWid: 72,
+      pxHei: 72,
+      tileGridSize: 16,
+      __cWid: 4,
+      __cHei: 4,
+      ...extra,
+    };
+    const layer = makeLayerInst({ __tilesetDefUid: 1, gridTiles: [{ px: [0, 0], f: 0, t: 5 }] });
+    const [map] = parseLDtk(
+      makeLDtkJSON({
+        defs: { tilesets: [tileset] },
+        levels: [makeLevel({ layerInstances: [layer] })],
+      }),
+    );
+    return map!.tilesets[0]!;
+  };
+
+  test('both are kept on the tileset and move the source rect', () => {
+    const ts = parseSheet({ padding: 1, spacing: 2 });
+    expect(ts.margin).toBe(1);
+    expect(ts.spacing).toBe(2);
+    const origins = [0, 1, 5, 15].map((id) => {
+      const { x, y } = getTileSourceRect(ts, ts.firstGid + id);
+      return [x, y];
+    });
+    expect(origins).toEqual([
+      [1, 1],
+      [19, 1],
+      [19, 19],
+      [55, 55],
+    ]);
+  });
+
+  test('padding alone and spacing alone each apply', () => {
+    const padding = parseSheet({ padding: 3, spacing: 0 });
+    expect(getTileSourceRect(padding, padding.firstGid + 5)).toMatchObject({ x: 19, y: 19 });
+    const spacing = parseSheet({ padding: 0, spacing: 4 });
+    expect(getTileSourceRect(spacing, spacing.firstGid + 5)).toMatchObject({ x: 20, y: 20 });
+  });
+
+  test('zero or absent values leave the tileset without margin and spacing', () => {
+    for (const extra of [{}, { padding: 0, spacing: 0 }]) {
+      const ts = parseSheet(extra);
+      expect(Object.hasOwn(ts, 'margin')).toBe(false);
+      expect(Object.hasOwn(ts, 'spacing')).toBe(false);
+      expect(getTileSourceRect(ts, ts.firstGid + 5)).toMatchObject({ x: 16, y: 16 });
+    }
   });
 });
 

@@ -13,7 +13,8 @@
  *     purchases, where a wrong change of behaviour can lose either;
  *   - a changed line under an export-scope glob starts with `export` — the
  *     cheap, conservative proxy for "the public API moved";
- *   - anyone but a dependency bot changes a manifest or the lockfile;
+ *   - anyone but a dependency bot changes a manifest or the lockfile, or a dependency
+ *     bot's PR changes any other file;
  *   - a dependency is added or removed, or its range takes a major step (for
  *     `0.x`, a minor step), or a manifest field outside the dependency maps
  *     changes — these apply to the dependency bot too;
@@ -98,9 +99,9 @@ export function classifyPrRisk(input, policy) {
     if (heldSource.some((g) => g.match(f.path))) reasons.push(`held source ${f.path}`);
     // Only a dependency bot may change manifests or the lockfile on green checks, and only
     // through the dependency rules below; anyone else could swap a resolution or an export map.
-    if (!dependencyBot && manifests.some((g) => g.match(f.path))) {
-      reasons.push(`manifest change ${f.path}`);
-    }
+    const isManifest = manifests.some((g) => g.match(f.path));
+    if (!dependencyBot && isManifest) reasons.push(`manifest change ${f.path}`);
+    if (dependencyBot && !isManifest) reasons.push(`dependency bot changes ${f.path}`);
     const touchesExport = [...f.added, ...f.removed].some((line) => EXPORT_LINE.test(line));
     if (touchesExport && exportScope.some((g) => g.match(f.path))) {
       reasons.push(`export change in ${f.path}`);

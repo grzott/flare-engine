@@ -12,7 +12,9 @@
  *   3. the owner's approval of the current head commit.
  *
  * Auto PRs pass on a `pass` review; held PRs pass only on the owner's approval,
- * which also overrides a reviewer's `changes`. Dependabot PRs need no reviewer.
+ * which also overrides a reviewer's `changes`. A Dependabot PR needs no reviewer while
+ * every commit in it is Dependabot's own, signed by GitHub, and it changes only manifests
+ * and the lockfile; anything else in it is held.
  * Labels and the owner review request are notification only — the gate never
  * reads a label, so removing one changes nothing.
  */
@@ -21,11 +23,27 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { classifyPrRisk, collectInput } from './classify-pr-risk.mjs';
 
 const DEPENDENCY_BOT = 'dependabot[bot]';
+// GitHub makes and signs Dependabot's commits, so this is their committer, also after a rebase.
+const DEPENDENCY_BOT_COMMITTER = 'web-flow';
 const REVIEW_VERDICTS = ['pass', 'changes', 'held'];
 const WORKFLOW_REASON = 'held path .github/workflows/';
 
 export function readReviewVerdict(value) {
   return REVIEW_VERDICTS.includes(value) ? value : null;
+}
+
+/** Why the commits of a Dependabot PR are not all Dependabot's own; empty when they are. */
+function foreignCommitReasons(commits, headSha) {
+  const reasons = commits
+    .filter(
+      (c) => c.author !== DEPENDENCY_BOT || c.committer !== DEPENDENCY_BOT_COMMITTER || !c.verified,
+    )
+    .map((c) => `commit ${c.sha.slice(0, 8)} is not a verified dependabot commit`);
+  // The list is read when the gate runs, and the branch may have moved since the run started.
+  if (commits.at(-1)?.sha !== headSha) {
+    reasons.push('the commit list does not end at the head commit');
+  }
+  return reasons;
 }
 
 // A blocked gate is a red check either way; the title is what tells "waiting for you" apart
@@ -55,6 +73,7 @@ export function decideGate(input) {
   const isDependabot = input.author === DEPENDENCY_BOT;
   if (input.author !== input.botLogin && !isDependabot)
     reasons.push('not authored by the agent bot');
+  if (isDependabot) reasons.push(...foreignCommitReasons(input.commits, input.headSha));
   if (input.reviewVerdict === 'held') reasons.push('reviewer: breaking or owner-only change');
   const risk = reasons.length > 0 ? 'held' : 'auto';
 
@@ -132,6 +151,21 @@ if (import.meta.main) {
     const [user, state, commitId] = row.split('\t');
     return { user, state, commitId };
   });
+  // Only a Dependabot PR is judged by its commits.
+  const commits =
+    env.AUTHOR === DEPENDENCY_BOT
+      ? lines(
+          gh([
+            '--paginate',
+            `repos/${repo}/pulls/${pr}/commits`,
+            '--jq',
+            '.[] | [.sha, .author.login // "", .committer.login // "", .commit.verification.verified] | @tsv',
+          ]),
+        ).map((row) => {
+          const [sha, author, committer, verified] = row.split('\t');
+          return { sha, author, committer, verified: verified === 'true' };
+        })
+      : [];
   const requestedReviewers = lines(
     gh([`repos/${repo}/pulls/${pr}/requested_reviewers`, '--jq', '.users[].login']),
   );
@@ -146,6 +180,7 @@ if (import.meta.main) {
     headSha,
     reviews,
     reviewVerdict: readReviewVerdict(env.REVIEW_VERDICT),
+    commits,
     labels,
     requestedReviewers,
   });

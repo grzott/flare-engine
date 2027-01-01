@@ -8,6 +8,8 @@ import type { CrashTransport } from './transport.js';
  * the same promise. From the moment it is called the chain sends nothing, to
  * any child, including one with no `close` of its own; a report already in
  * flight stops before its next child.
+ *
+ * `flush()` and `preload()` reach all children at once.
  */
 export function composeTransports(...transports: CrashTransport[]): CrashTransport {
   let closed = false;
@@ -21,6 +23,25 @@ export function composeTransports(...transports: CrashTransport[]): CrashTranspo
         console.error('[@flare-engine/errors] composeTransports: child transport close threw', err);
       }
     }
+  };
+
+  const forEachAtOnce = async (
+    call: (t: CrashTransport) => Promise<void> | undefined,
+    what: string,
+  ): Promise<void> => {
+    if (closed) return;
+    await Promise.all(
+      transports.map(async (t) => {
+        try {
+          await call(t);
+        } catch (err) {
+          console.error(
+            `[@flare-engine/errors] composeTransports: child transport ${what} threw`,
+            err,
+          );
+        }
+      }),
+    );
   };
 
   return {
@@ -40,6 +61,12 @@ export function composeTransports(...transports: CrashTransport[]): CrashTranspo
         closing = closeChildren();
       }
       return closing;
+    },
+    flush(timeoutMs) {
+      return forEachAtOnce((t) => t.flush?.(timeoutMs), 'flush');
+    },
+    preload() {
+      return forEachAtOnce((t) => t.preload?.(), 'preload');
     },
   };
 }

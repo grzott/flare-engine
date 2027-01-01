@@ -128,6 +128,7 @@ Three things worth knowing:
   what shows the red box in development and ends the process on a fatal, so it still runs.
   `uninstall()` restores it. If another handler was set on `ErrorUtils` after this one,
   `uninstall()` leaves that handler in place and this capture only forwards from then on.
+  A fatal error can make it wait (next section).
 - On React Native an unhandled promise rejection is **not** captured. The capture hooks only
   `ErrorUtils` there, and React Native (checked against 0.83) does not send rejections through the
   `ErrorUtils` global handler: its own rejection tracker is enabled in development builds only and
@@ -137,6 +138,21 @@ Three things worth knowing:
 - `createSentryTransport` is native-only (it imports `@sentry/react-native`).
   `createClientTransport` is the web counterpart: you initialise a browser client and inject it, so
   this package depends on no reporter of its own.
+
+### Fatal errors on React Native
+
+The previous handler ends the process on a fatal error, so a report still on its way is lost. On a
+fatal error the capture therefore waits, 2 seconds at most, for an async `report()` and then for the
+transport's optional `flush(timeoutMs)`, and then calls the previous handler exactly once. Until
+then the app keeps running, and in development the red box is late. Other errors, and a synchronous
+transport with no `flush`, chain in the same tick.
+
+`createSentryTransport` has `flush` and `preload()`, which starts the SDK ahead of the first report,
+so a first error does not spend the 2 seconds on that. Call `await transport.preload?.()` only after
+consent; on Android 11+ it is also when past ANRs are reported (see above). `composeTransports`
+passes both on, but reports to one child after the other and flushes after the last: put the crash
+reporter first and keep a slow transport out of that chain. The wait covers the handover to the SDK,
+not delivery.
 
 See [API spec](https://github.com/grzott/flare-engine/blob/main/docs/design/api-specs.md#flare-engineerrors).
 

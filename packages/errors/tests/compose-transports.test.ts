@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { composeTransports } from '../src/compose.js';
 import { createCrashPayload } from '../src/crash-payload.js';
+import { installGlobalErrorCapture } from '../src/global-capture.js';
 import type { CrashTransport } from '../src/transport.js';
 
 describe('composeTransports', () => {
@@ -275,5 +276,168 @@ describe('composeTransports', () => {
     await t.close?.();
 
     expect(closes).toBe(1);
+  });
+
+  test('flush() reaches every child that has one at once, with the same timeout', async () => {
+    const events: string[] = [];
+    let releaseSlow: () => void = () => {};
+    const slow: CrashTransport = {
+      report() {},
+      flush(timeoutMs) {
+        events.push(`slow:${timeoutMs}`);
+        return new Promise<void>((resolve) => {
+          releaseSlow = resolve;
+        });
+      },
+    };
+    const plain: CrashTransport = { report() {} };
+    const fast: CrashTransport = {
+      report() {},
+      async flush(timeoutMs) {
+        events.push(`fast:${timeoutMs}`);
+      },
+    };
+
+    const flushed = composeTransports(slow, plain, fast).flush?.(750);
+    expect(events).toEqual(['slow:750', 'fast:750']);
+
+    let settled = false;
+    void flushed?.then(() => {
+      settled = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    releaseSlow();
+    await expect(flushed).resolves.toBeUndefined();
+  });
+
+  test('a child whose flush throws or rejects is logged and the others still flush', async () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const thrown = new Error('flush threw');
+      const rejected = new Error('flush rejected');
+      let flushed = 0;
+      const t = composeTransports(
+        {
+          report() {},
+          flush() {
+            throw thrown;
+          },
+        },
+        { report() {}, flush: () => Promise.reject(rejected) },
+        {
+          report() {},
+          async flush() {
+            flushed += 1;
+          },
+        },
+      );
+
+      await expect(t.flush?.(100)).resolves.toBeUndefined();
+      expect(flushed).toBe(1);
+      expect(log.mock.calls).toEqual([
+        ['[@flare-engine/errors] composeTransports: child transport flush threw', thrown],
+        ['[@flare-engine/errors] composeTransports: child transport flush threw', rejected],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test('preload() reaches every child that has one; a rejecting one is logged', async () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const rejected = new Error('preload rejected');
+      const loaded: string[] = [];
+      const t = composeTransports(
+        { report() {}, preload: () => Promise.reject(rejected) },
+        { report() {} },
+        {
+          report() {},
+          async preload() {
+            loaded.push('b');
+          },
+        },
+      );
+
+      await expect(t.preload?.()).resolves.toBeUndefined();
+      expect(loaded).toEqual(['b']);
+      expect(log.mock.calls).toEqual([
+        ['[@flare-engine/errors] composeTransports: child transport preload threw', rejected],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test('flush() and preload() after close() reach no child', async () => {
+    const calls: string[] = [];
+    const t = composeTransports({
+      report() {},
+      async flush() {
+        calls.push('flush');
+      },
+      async preload() {
+        calls.push('preload');
+      },
+    });
+
+    await t.close?.();
+    await expect(t.flush?.(100)).resolves.toBeUndefined();
+    await expect(t.preload?.()).resolves.toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  // `report()` waits for each child before the next, so on a fatal the child
+  // listed first is the one sure to have the error when the wait ends.
+  test('on a fatal, a slow child holds back only the children listed after it', async () => {
+    const run = async (order: 'reporter first' | 'slow first'): Promise<string[]> => {
+      const events: string[] = [];
+      const reporter: CrashTransport = {
+        report() {
+          events.push('reporter:report');
+        },
+        async flush() {
+          events.push('reporter:flush');
+        },
+      };
+      const slow: CrashTransport = { report: () => new Promise<void>(() => {}) };
+      let handler: ((error: unknown, isFatal?: boolean) => void) | undefined = () => {
+        events.push('previous');
+      };
+      let cap: () => void = () => {};
+      const timers = spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => {
+        cap = fn;
+        return 0;
+      }) as unknown as typeof setTimeout);
+      try {
+        installGlobalErrorCapture(
+          {
+            ErrorUtils: {
+              getGlobalHandler: () => handler,
+              setGlobalHandler(next) {
+                handler = next;
+              },
+            },
+          },
+          {
+            transport:
+              order === 'reporter first'
+                ? composeTransports(reporter, slow)
+                : composeTransports(slow, reporter),
+          },
+        );
+        handler?.(new Error('fatal'), true);
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+        cap();
+      } finally {
+        timers.mockRestore();
+      }
+      return events;
+    };
+
+    expect(await run('reporter first')).toEqual(['reporter:report', 'previous']);
+    expect(await run('slow first')).toEqual(['previous']);
   });
 });

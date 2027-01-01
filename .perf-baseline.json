@@ -217,9 +217,9 @@
       "measuredAt": "2026-12-23"
     },
     "@flare-engine/errors": {
-      "ceiling": 25462,
-      "measured": 23147,
-      "measuredAt": "2026-12-23"
+      "ceiling": 37320,
+      "measured": 33927,
+      "measuredAt": "2026-12-31"
     },
     "@flare-engine/events": {
       "ceiling": 12138,
@@ -416,6 +416,10 @@
     }
   },
   "reviews": [
+    {
+      "date": "2026-12-31",
+      "reason": "Issue #1107: errors ceiling raised 25462 -> 37320 B (measured 33927 x1.1), pending the owner's approval of the PR. CrashTransport gains optional flush(timeoutMs) and preload(), and a fatal React Native error waits up to 2 s for the report before the previous handler. Most of the growth is one step in the source maps: dist/index.js.map is now 32023 B, and past about 31744 B gzip can no longer match index.mjs.map against it, which adds about 8.4 kB to the tarball. Source maps are not part of an app's bundle. Added behaviour, not a regression."
+    },
     {
       "date": "2026-12-30",
       "reason": "Issue #1106: iap ceiling raised 14464 -> 17483 B (measured 15893 x1.1) and iap-revenuecat ceiling raised 19983 -> 23354 B (measured 21230 x1.1). EntitlementStore gains reconcile(ownedProductIds), IAPProvider the optional onOwnedChange, and attachProvider uses it, so a lapsed subscription or a refunded product is revoked: iap 14410 -> 15893 B, of which the README section on expiry and refunds is a part. The RevenueCat provider implements onOwnedChange and reports the whole owned set in one call, and restore() and getOwnedProductIds() leave out a refunded one-time product: iap-revenuecat 18166 -> 21230 B. Added behaviour, not a regression."

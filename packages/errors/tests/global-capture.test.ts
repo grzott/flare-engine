@@ -575,3 +575,383 @@ describe('installGlobalErrorCapture — with createClientTransport', () => {
     expect((seen[0] as Error).message).toBe('async died');
   });
 });
+
+/** A promise the test settles by hand. */
+function deferred(): {
+  readonly promise: Promise<void>;
+  resolve(): void;
+  reject(reason: unknown): void;
+} {
+  let resolve: () => void = () => {};
+  let reject: (reason: unknown) => void = () => {};
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Replaces `setTimeout` with a recorder so a test can fire the cap itself. */
+function captureTimers(): {
+  readonly delays: number[];
+  readonly cleared: number;
+  fire(index: number): void;
+  restore(): void;
+} {
+  const callbacks: Array<() => void> = [];
+  const delays: number[] = [];
+  let cleared = 0;
+  const set = spyOn(globalThis, 'setTimeout').mockImplementation(((
+    callback: () => void,
+    delay?: number,
+  ) => {
+    callbacks.push(callback);
+    delays.push(delay ?? 0);
+    return callbacks.length;
+  }) as unknown as typeof setTimeout);
+  const clear = spyOn(globalThis, 'clearTimeout').mockImplementation((() => {
+    cleared += 1;
+  }) as unknown as typeof clearTimeout);
+  return {
+    delays,
+    get cleared() {
+      return cleared;
+    },
+    fire(index) {
+      callbacks[index]?.();
+    },
+    restore() {
+      set.mockRestore();
+      clear.mockRestore();
+    },
+  };
+}
+
+/** Lets every pending microtask run without crossing a timer. */
+const microtasks = async (): Promise<void> => {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+};
+
+describe('installGlobalErrorCapture — fatal errors wait for the transport', () => {
+  type Call = [error: unknown, isFatal: boolean | undefined];
+
+  function setup(transport: CrashTransport): {
+    readonly prior: Call[];
+    readonly errorUtils: ReturnType<typeof fakeErrorUtils>;
+    readonly capture: ReturnType<typeof installGlobalErrorCapture>;
+  } {
+    const prior: Call[] = [];
+    const errorUtils = fakeErrorUtils((error, isFatal) => prior.push([error, isFatal]));
+    const capture = installGlobalErrorCapture({ ErrorUtils: errorUtils }, { transport });
+    return { prior, errorUtils, capture };
+  }
+
+  test('the previous handler runs only after the report and the flush settle', async () => {
+    const timers = captureTimers();
+    try {
+      const reported = deferred();
+      const flushed = deferred();
+      const order: string[] = [];
+      const { prior, errorUtils } = setup({
+        report() {
+          order.push('report');
+          return reported.promise;
+        },
+        flush(timeoutMs) {
+          order.push(`flush:${timeoutMs}`);
+          return flushed.promise;
+        },
+      });
+
+      const err = new Error('fatal on cold start');
+      errorUtils.throwFatal(err);
+      expect(prior).toEqual([]);
+      expect(order).toEqual(['report']);
+      expect(timers.delays).toEqual([2000]);
+
+      reported.resolve();
+      await microtasks();
+      expect(order).toEqual(['report', 'flush:2000']);
+      expect(prior).toEqual([]);
+
+      flushed.resolve();
+      await microtasks();
+      expect(prior).toEqual([[err, true]]);
+      expect(timers.cleared).toBe(1);
+
+      // The cap firing late must not chain a second time.
+      timers.fire(0);
+      await microtasks();
+      expect(prior).toEqual([[err, true]]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a flush that never settles is cut off at the cap, and chains once', async () => {
+    const timers = captureTimers();
+    try {
+      let flushes = 0;
+      const { prior, errorUtils } = setup({
+        report() {},
+        flush() {
+          flushes += 1;
+          return new Promise<void>(() => {});
+        },
+      });
+
+      const err = new Error('flush hangs');
+      errorUtils.throwFatal(err);
+      await microtasks();
+      expect(flushes).toBe(1);
+      expect(prior).toEqual([]);
+
+      timers.fire(0);
+      expect(prior).toEqual([[err, true]]);
+      timers.fire(0);
+      await microtasks();
+      expect(prior).toEqual([[err, true]]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a report that never settles is cut off at the cap', async () => {
+    const timers = captureTimers();
+    try {
+      const { prior, errorUtils } = setup({ report: () => new Promise<void>(() => {}) });
+
+      const err = new Error('report hangs');
+      errorUtils.throwFatal(err);
+      await microtasks();
+      expect(prior).toEqual([]);
+
+      timers.fire(0);
+      expect(prior).toEqual([[err, true]]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a rejected flush is logged and still chains once', async () => {
+    const timers = captureTimers();
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const reason = new Error('flush failed');
+      const { prior, errorUtils } = setup({
+        report() {},
+        flush: () => Promise.reject(reason),
+      });
+
+      const err = new Error('boom');
+      errorUtils.throwFatal(err);
+      await microtasks();
+
+      expect(prior).toEqual([[err, true]]);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[0]).toBe('[@flare-engine/errors] transport threw while flushing');
+      expect(log.mock.calls[0]?.[1]).toBe(reason);
+    } finally {
+      log.mockRestore();
+      timers.restore();
+    }
+  });
+
+  test('a flush that throws synchronously is logged and still chains once', async () => {
+    const timers = captureTimers();
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const reason = new Error('flush threw');
+      const { prior, errorUtils } = setup({
+        report() {},
+        flush() {
+          throw reason;
+        },
+      });
+
+      const err = new Error('boom');
+      errorUtils.throwFatal(err);
+      await microtasks();
+
+      expect(prior).toEqual([[err, true]]);
+      expect(log.mock.calls[0]?.[1]).toBe(reason);
+    } finally {
+      log.mockRestore();
+      timers.restore();
+    }
+  });
+
+  test('a rejected report still flushes and chains once', async () => {
+    const timers = captureTimers();
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let flushes = 0;
+      const { prior, errorUtils } = setup({
+        report: () => Promise.reject(new Error('offline')),
+        flush() {
+          flushes += 1;
+          return Promise.resolve();
+        },
+      });
+
+      const err = new Error('boom');
+      errorUtils.throwFatal(err);
+      await microtasks();
+
+      expect(flushes).toBe(1);
+      expect(prior).toEqual([[err, true]]);
+    } finally {
+      log.mockRestore();
+      timers.restore();
+    }
+  });
+
+  test('a non-fatal error chains in the same tick and flushes nothing', () => {
+    const timers = captureTimers();
+    try {
+      let flushes = 0;
+      const { prior, errorUtils } = setup({
+        report: () => new Promise<void>(() => {}),
+        flush() {
+          flushes += 1;
+          return Promise.resolve();
+        },
+      });
+
+      const err = new Error('soft');
+      errorUtils.current?.(err, false);
+      const unflagged = new Error('no flag');
+      errorUtils.current?.(unflagged);
+
+      expect(prior).toEqual([
+        [err, false],
+        [unflagged, undefined],
+      ]);
+      expect(flushes).toBe(0);
+      expect(timers.delays).toEqual([]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a fatal through a synchronous transport with no flush chains in the same tick', () => {
+    const timers = captureTimers();
+    try {
+      const transport = recorder();
+      const { prior, errorUtils } = setup(transport);
+
+      const err = new Error('sync');
+      errorUtils.throwFatal(err);
+
+      expect(transport.seen.length).toBe(1);
+      expect(prior).toEqual([[err, true]]);
+      expect(timers.delays).toEqual([]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a fatal with no transport attached is buffered and chains in the same tick', () => {
+    const timers = captureTimers();
+    try {
+      const prior: Call[] = [];
+      const errorUtils = fakeErrorUtils((error, isFatal) => prior.push([error, isFatal]));
+      const capture = installGlobalErrorCapture({ ErrorUtils: errorUtils });
+
+      const err = new Error('too early');
+      errorUtils.throwFatal(err);
+
+      expect(capture.buffered).toBe(1);
+      expect(prior).toEqual([[err, true]]);
+      expect(timers.delays).toEqual([]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('uninstall during the wait still chains the fatal once', async () => {
+    const timers = captureTimers();
+    try {
+      const flushed = deferred();
+      const { prior, errorUtils, capture } = setup({
+        report() {},
+        flush: () => flushed.promise,
+      });
+
+      const err = new Error('boom');
+      errorUtils.throwFatal(err);
+      capture.uninstall();
+      expect(prior).toEqual([]);
+
+      flushed.resolve();
+      await microtasks();
+      expect(prior).toEqual([[err, true]]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a second fatal during the wait chains each error once, in order', async () => {
+    const timers = captureTimers();
+    try {
+      const flushes = [deferred(), deferred()];
+      let calls = 0;
+      const { prior, errorUtils } = setup({
+        report() {},
+        flush() {
+          calls += 1;
+          return flushes[calls - 1]!.promise;
+        },
+      });
+
+      const first = new Error('first');
+      const second = new Error('second');
+      errorUtils.throwFatal(first);
+      errorUtils.throwFatal(second);
+      await microtasks();
+      expect(calls).toBe(2);
+      expect(prior).toEqual([]);
+
+      flushes[0]!.resolve();
+      await microtasks();
+      expect(prior).toEqual([[first, true]]);
+
+      flushes[1]!.resolve();
+      await microtasks();
+      expect(prior).toEqual([
+        [first, true],
+        [second, true],
+      ]);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  test('a previous handler that throws after the wait does not become an unhandled rejection', async () => {
+    const timers = captureTimers();
+    const log = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const thrown = new Error('platform handler threw');
+      let calls = 0;
+      const errorUtils = fakeErrorUtils(() => {
+        calls += 1;
+        throw thrown;
+      });
+      installGlobalErrorCapture(
+        { ErrorUtils: errorUtils },
+        { transport: { report() {}, flush: () => Promise.resolve() } },
+      );
+
+      errorUtils.throwFatal(new Error('boom'));
+      await microtasks();
+      timers.fire(0);
+
+      expect(calls).toBe(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]?.[1]).toBe(thrown);
+    } finally {
+      log.mockRestore();
+      timers.restore();
+    }
+  });
+});

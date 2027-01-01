@@ -15,6 +15,7 @@ changed in a given package, and it is not duplicated here.
 
 | Version | Date | Scoped packages | Summary |
 | --- | --- | --- | --- |
+| [0.5.3](#053) | 2026-12-31 | 43 | Expired and refunded purchases are taken back, no store restore at launch, several touches at once on Android, a swept grid move |
 | [0.5.2](#052) | 2026-12-28 | 43 | Fixes from an audit of every package: native audio memory, two-finger touch, `fire()` and `fog()`, LDtk maps; sound files load and play |
 | [0.5.1](#051) | 2026-12-22 | 43 | `GameView` on the web redraws after Chrome takes its capture context; webpack bundles `render-web` |
 | [0.5.0](#050) | 2026-12-20 | 43 | Twelve breaking changes, `ui-fx` as Beta, no cap on ECS component types, audio control while a sound plays |
@@ -44,6 +45,76 @@ changed in a given package, and it is not duplicated here.
 | [0.1.0](#010) | 2026-06-09 | 36 | First lockstep publish |
 
 ---
+
+## 0.5.3
+
+Expired and refunded purchases are taken back, buttons work while the stick is held on Android, and
+the page behind a `ui-fx` modal can be kept still. No export is removed or renamed. Read **Fixes
+that change behaviour** before you update if you sell anything with `iap` or `iap-revenuecat`.
+
+**Fixes that matter most**
+
+- **`iap`** and **`iap-revenuecat`**
+  - With the RevenueCat adapter, `EntitlementStore` takes back what the store no longer reports as
+    owned, such as a lapsed subscription or a refund. Before, it only ever added.
+  - `restoreOnBoot` no longer starts a store restore at launch with the RevenueCat adapter. That
+    could show a sign-in prompt and move purchases between user ids.
+  - The adapter's `restore()`, `onTransaction` and `purchase()` report store transactions. They used
+    to repeat the same purchase and give different purchases the same id.
+- **`react`**
+  - On Android, a `VirtualButton`, a `VirtualJoystick` and the canvas take touches at the same time.
+    This removes the known limit listed under 0.5.2 (#1076).
+  - On the web, `GameView` frees its capture context when the view changes size. Resizing a window
+    could blank the game for a moment or break another canvas on the page.
+- **`events`**: a `once` handler that subscribes itself again no longer keeps `emit` from returning.
+- **`scene`**: `push()` ignores a scene that is already on the stack. It used to be added twice, and
+  the next `pop()` left a destroyed scene showing.
+
+**Fixes that change behaviour**
+
+- **`iap`** with the RevenueCat adapter
+  - `attachProvider` can now take a key away. Listen to `onChange` and lock the content again.
+  - Attach a RevenueCat entitlement to every product that can expire or be refunded. A one-time
+    product without one stays owned while it is in the purchase history.
+  - Without an `appUserId`, call `restoreOnBoot(provider)` at launch, after
+    `attachProvider(provider)`. Until the store has been read, nothing is taken back. A player who
+    still owns something else loses an expired product only after a `restore()`.
+  - Pass your product catalog to the adapter as `catalog` and type every consumable in it as
+    `'consumable'`. Credit a consumable only from the result of `purchase()`.
+  - Keep a "Restore purchases" button that calls `restore()`.
+  - Some transaction ids have a new form. A ledger keyed on the old ones sees those purchases once
+    more.
+  - A key you gave with `grant(key)` and loaded from a save can be taken back when the catalog also
+    grants it. Call `grant(key)` again after loading.
+- **`iap`**, if you wrote your own parts: an object typed `EntitlementStore` needs a `reconcile`
+  method, and a wrapper around a provider has to pass `getOwnedProductIds` and `onOwnedChange` on.
+- **`events`**: a `once` handler added during an emit first runs in the next emit. `add` and `on`
+  are unchanged.
+- **`scene`**: `push()` can't hand new data to a scene that is already showing. Use `pop()` to go back
+  to a scene, or `go()` to start it again.
+- **`react`**: on Android and iOS, a touch that lands on a child of `GameView` reports its position
+  on the canvas, not on that child.
+- **`ui-fx`** (Beta), `./dom` only: a toast element no longer has `role="status"`. Its text is
+  announced from two hidden regions that are on the page from the start, so a test that finds a toast
+  by that role now finds a region.
+
+**New**
+
+- **`physics`**: `moveAndSlideSweptInto` moves a body through a `SolidGrid` tile by tile, so a long
+  step can't pass through a wall. `moveAndSlideInto` is unchanged, and its limit is now documented.
+  The `topdown` template uses the new one.
+- **`iap`**: `reconcile` on `EntitlementStore`, and the optional `getOwnedProductIds` and
+  `onOwnedChange` on a provider.
+- **`ui-fx`**
+  - `FlareModal` from `./dom` takes `lockScroll`, which keeps the page behind it from scrolling. Touch
+    scrolling on a phone was not tested.
+  - `FlareList` from `./dom` passes `className`, `style`, `aria-*` and `data-*` to its container, and
+    `rowProps` to its rows.
+  - `toast()` takes `assertive`, for a message that should interrupt a screen reader. On `./dom`, a
+    toast stays while keyboard focus is inside it.
+- **`create`**: the README of a new app starts with running it in the browser.
+
+The details are in each package's own `CHANGELOG.md`.
 
 ## 0.5.2
 

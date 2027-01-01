@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   changesetIgnored,
+  checkChangelog,
   checkManifests,
   checkPublishSafety,
   type PublishManifest,
@@ -113,6 +114,38 @@ describe('checkManifests', () => {
   });
 });
 
+describe('checkChangelog', () => {
+  const missing =
+    'CHANGELOG.md: no "## 0.5.3" section with text — the release page is written from it';
+  const entry = '# Changelog\n\n## 0.5.3\n\nTwo fixes.\n\n## 0.5.2\n\nOlder.\n';
+  const at = (version: string, extra: PublishManifest = {}): PublishManifest =>
+    publishable({ version, ...extra });
+
+  it('passes when the version being published has a section with text', () => {
+    expect(checkChangelog([at('0.5.3')], NONE, entry)).toEqual([]);
+    expect(checkChangelog([at('0.5.3')], NONE, entry.replaceAll('\n', '\r\n'))).toEqual([]);
+  });
+
+  it.each([
+    ['is absent', '# Changelog\n\n## 0.5.2\n\nOlder.\n'],
+    ['has a heading and no text', '## 0.5.3\n\n \n## 0.5.2\n\nOlder.\n'],
+    ['is only a row of the index table', '| [0.5.3](#053) | 2026-12-31 | 43 | Fixes |\n'],
+    ['is a longer version', '## 0.5.30\n\nText.\n'],
+  ])('refuses once, for all packages, when the section %s', (_, source) => {
+    const pair = [at('0.5.3'), at('0.5.3', { name: '@flare-engine/math' })];
+    expect(checkChangelog(pair, NONE, source)).toEqual([missing]);
+  });
+
+  it('asks for no section for a private, an ignored or a never-versioned package', () => {
+    const skipped = [
+      at('9.0.0', { private: true }),
+      at('9.0.0', { name: '@flare-engine/benchmarks' }),
+      at('0.0.0'),
+    ];
+    expect(checkChangelog(skipped, new Set(['@flare-engine/benchmarks']), entry)).toEqual([]);
+  });
+});
+
 describe('checkPublishSafety over a repo root', () => {
   let root: string;
 
@@ -146,6 +179,7 @@ describe('checkPublishSafety over a repo root', () => {
       dependencies: { '@flare-engine/core': 'workspace:*' },
     });
     mkdirSync(join(root, 'packages', 'no-manifest'));
+    writeFileSync(join(root, 'CHANGELOG.md'), '## 0.4.19\n\nOne fix.\n');
   });
 
   afterEach(() => {
@@ -170,6 +204,20 @@ describe('checkPublishSafety over a repo root', () => {
   it('passes a root whose only workspace: ranges sit behind private or ignore', () => {
     expect(checkPublishSafety(root)).toEqual({ violations: [], publishCount: 2 });
   });
+
+  it.each(['an older entry only', 'no file'])(
+    'refuses a release with %s in CHANGELOG.md',
+    (state) => {
+      if (state === 'no file') rmSync(join(root, 'CHANGELOG.md'));
+      else writeFileSync(join(root, 'CHANGELOG.md'), '## 0.4.18\n\nOne fix.\n');
+      expect(checkPublishSafety(root)).toEqual({
+        violations: [
+          'CHANGELOG.md: no "## 0.4.19" section with text — the release page is written from it',
+        ],
+        publishCount: 2,
+      });
+    },
+  );
 
   it('refuses a workspace: range that concretize left in a publishable package', () => {
     writeJson('packages/core/package.json', {

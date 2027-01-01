@@ -11,6 +11,10 @@
  *   - version `0.0.0` or missing — a never-versioned package,
  *   - no `exports` and no `main` — nothing for a consumer to import.
  *
+ * It also fails when the root `CHANGELOG.md` has no `## <version>` section with
+ * text for the version being published. That entry is written by hand, and
+ * release.yml copies it to the GitHub release page once, right after the publish.
+ *
  * The publish set MIRRORS `changeset publish`: every workspace package (root
  * `workspaces` globs — packages/*, benchmarks, apps/*) that is NOT `private` and
  * NOT in the changeset `ignore` list. Scanning ALL workspaces (not just
@@ -104,12 +108,43 @@ export const checkManifests = (manifests, ignored) => {
   return { violations, publishCount };
 };
 
-/** The gate over one repo root: every workspace manifest, read from disk. */
-export const checkPublishSafety = (root = ROOT) =>
-  checkManifests(
-    workspaceManifests(root).map((pj) => JSON.parse(readFileSync(pj, 'utf8'))),
-    changesetIgnored(root),
-  );
+/** Pure: one violation per version about to be published that `changelog` has no text for. */
+export const checkChangelog = (manifests, ignored, changelog) => {
+  const lines = changelog.split(/\r?\n/);
+  const hasText = (version) => {
+    const start = lines.indexOf(`## ${version}`);
+    if (start < 0) return false;
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((line) => line.startsWith('## '));
+    return (end < 0 ? rest : rest.slice(0, end)).some((line) => line.trim() !== '');
+  };
+
+  const versions = new Set();
+  for (const j of manifests) {
+    if (!j.name || j.private || ignored.has(j.name)) continue;
+    // checkManifests already refuses a package that was never versioned.
+    if (j.version && j.version !== '0.0.0') versions.add(j.version);
+  }
+  return [...versions]
+    .filter((version) => !hasText(version))
+    .map(
+      (version) =>
+        `CHANGELOG.md: no "## ${version}" section with text — the release page is written from it`,
+    );
+};
+
+/** The gate over one repo root: every workspace manifest and the changelog, read from disk. */
+export const checkPublishSafety = (root = ROOT) => {
+  const manifests = workspaceManifests(root).map((pj) => JSON.parse(readFileSync(pj, 'utf8')));
+  const ignored = changesetIgnored(root);
+  const file = join(root, 'CHANGELOG.md');
+  const changelog = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const { violations, publishCount } = checkManifests(manifests, ignored);
+  return {
+    violations: [...violations, ...checkChangelog(manifests, ignored, changelog)],
+    publishCount,
+  };
+};
 
 if (import.meta.main) {
   const { violations, publishCount } = checkPublishSafety();

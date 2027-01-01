@@ -302,9 +302,9 @@
       "measuredAt": "2026-12-22"
     },
     "@flare-engine/scene": {
-      "ceiling": 22483,
-      "measured": 20439,
-      "measuredAt": "2026-12-23"
+      "ceiling": 32955,
+      "measured": 29959,
+      "measuredAt": "2026-12-31"
     },
     "@flare-engine/shapes": {
       "ceiling": 67812,
@@ -419,6 +419,10 @@
     {
       "date": "2026-12-30",
       "reason": "Issue #1106: iap ceiling raised 14464 -> 17483 B (measured 15893 x1.1) and iap-revenuecat ceiling raised 19983 -> 23354 B (measured 21230 x1.1). EntitlementStore gains reconcile(ownedProductIds), IAPProvider the optional onOwnedChange, and attachProvider uses it, so a lapsed subscription or a refunded product is revoked: iap 14410 -> 15893 B, of which the README section on expiry and refunds is a part. The RevenueCat provider implements onOwnedChange and reports the whole owned set in one call, and restore() and getOwnedProductIds() leave out a refunded one-time product: iap-revenuecat 18166 -> 21230 B. Added behaviour, not a regression."
+    },
+    {
+      "date": "2026-12-31",
+      "reason": "scene ceiling raised 22483 -> 32955 B (measured 29959 x1.1), pending the owner's approval of the PR that balances onExit and onEnter for overlapping push() calls. dist/index.mjs grows 369 B gzipped. Nearly all the rest is one step in the source maps: each is now 32.8 kB, past the 32 kB window in which gzip can match one map against the other. Source maps are not part of an app's bundle. Not a regression."
     },
     {
       "date": "2026-12-30",

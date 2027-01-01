@@ -55,6 +55,8 @@ export class SceneManager {
   private _pushing = new Set<Scene>();
   /** Bumped by every `go()` and `destroy()`; a call that awaited a preload compares it. */
   private _navGen = 0;
+  /** Stacked scenes a plain `push()` gave `onExit`, until their next `onEnter`. */
+  private _left = new Set<Scene>();
 
   /** The currently active scene (top of stack). */
   get current(): Scene | undefined {
@@ -104,7 +106,8 @@ export class SceneManager {
    *   dropped, so a retry builds a fresh instance and preloads it again.
    * - animated `go()`: the call has already resolved, so nothing rejects. The
    *   error is logged with `console.error` when `__DEV__` is set, and the
-   *   target still gets `onInit` → `onEnter` once the fade-out ends.
+   *   target still gets `onInit` → `onEnter` once the fade-out ends. An
+   *   `onPreload` that throws is handled the same way.
    */
   async go(name: string, data?: unknown): Promise<void> {
     if (!this._factories.has(name)) {
@@ -131,7 +134,12 @@ export class SceneManager {
       this._initialized.add(scene.name);
       this._preloadResolved = false;
       const gen = ++this._preloadGen;
-      const preload = scene.onPreload?.();
+      let preload: void | Promise<void>;
+      try {
+        preload = scene.onPreload?.();
+      } catch (err) {
+        preload = Promise.reject(err);
+      }
       if (preload == null) {
         this._preloadResolved = true;
       } else {
@@ -192,6 +200,11 @@ export class SceneManager {
    * and `options` are not used. It warns in development. To enter a stacked
    * scene again, `pop()` down to it, or `go()` to it for a fresh instance.
    *
+   * Pushes of different scenes may overlap; each lands when its own preload
+   * settles. A scene gets one `onExit` however many pushes cover it, and a push
+   * that lands on a scene other than the one it started from exits that scene
+   * first.
+   *
    * A `go()` or `destroy()` during the preload supersedes the push: the pushed
    * scene gets `onDestroy` (never `onInit` / `onEnter`), and when the preload
    * settles the scene below gets `onEnter()` with no data if it is still current.
@@ -227,8 +240,8 @@ export class SceneManager {
     }
 
     const overlay = options?.overlay === true;
-    const below = overlay ? undefined : this.current;
-    below?.onExit?.();
+    let below = overlay ? undefined : this.current;
+    if (below) this._exit(below);
     const gen = this._navGen;
     this._pushing.add(scene);
     try {
@@ -236,14 +249,19 @@ export class SceneManager {
     } catch (err) {
       this._pushing.delete(scene);
       // Balance the onExit above, unless the stack changed during the preload.
-      if (below && this.current === below) below.onEnter?.();
+      this._reenter(below);
       throw err;
+    }
+    if (!overlay && gen === this._navGen && this.current) {
+      // Another push may have landed, or a pop revealed a scene, during the preload.
+      below = this.current;
+      this._exit(below);
     }
     this._pushing.delete(scene);
     if (gen !== this._navGen) {
       // Superseded by a go() or destroy(), which has destroyed the pushed scene.
       this._discardArriving(scene);
-      if (below && this.current === below) below.onEnter?.();
+      this._reenter(below);
       return;
     }
     this._kept.delete(scene);
@@ -254,7 +272,9 @@ export class SceneManager {
    * Pop the top scene. Calls onExit on it, then onDestroy unless
    * `options.keep` is true — a kept scene stays initialized so the next `push`
    * of its name goes straight to onEnter. The scene below gets
-   * onEnter(options.data) unless the popped scene was pushed as an overlay.
+   * onEnter(options.data) unless the popped scene was pushed as an overlay. If
+   * an overlapping plain `push()` had given that scene onExit, it gets onEnter
+   * with no data even then.
    * Ignored while an animated `go()` is still fading out — that `go()` clears
    * the stack when the fade-out ends; nothing is called and nothing changes.
    */
@@ -264,7 +284,8 @@ export class SceneManager {
 
     const top = this._stack.pop()!;
     const wasOverlay = this._overlay.pop() === true;
-    top.onExit?.();
+    this._exit(top);
+    this._left.delete(top);
     if (options?.keep === true) {
       this._kept.add(top);
     } else {
@@ -273,7 +294,8 @@ export class SceneManager {
       this._initialized.delete(top.name);
     }
 
-    if (!wasOverlay) this.current?.onEnter?.(options?.data);
+    if (wasOverlay) this._reenter(this.current);
+    else if (this.current) this._enter(this.current, options?.data);
   }
 
   /** Update the live scenes (bottom-up, overlays last) and any active transition. */
@@ -360,6 +382,23 @@ export class SceneManager {
     }
   }
 
+  /** Give a stacked scene `onExit`, unless it already had it and was not entered since. */
+  private _exit(scene: Scene): void {
+    if (this._left.has(scene)) return;
+    this._left.add(scene);
+    scene.onExit?.();
+  }
+
+  private _enter(scene: Scene, data?: unknown): void {
+    this._left.delete(scene);
+    scene.onEnter?.(data);
+  }
+
+  /** Balance an earlier `_exit` with `onEnter()`, if the scene is current and still exited. */
+  private _reenter(scene: Scene | undefined): void {
+    if (scene && this.current === scene && this._left.has(scene)) this._enter(scene);
+  }
+
   /** Put a scene on the stack and enter it, after `onInit` if it has only been preloaded. */
   private _land(scene: Scene, overlay: boolean, data: unknown): void {
     if (this._arriving.delete(scene)) scene.onInit?.();
@@ -394,6 +433,7 @@ export class SceneManager {
     }
     this._stack.length = 0;
     this._overlay.length = 0;
+    this._left.clear();
     this._destroyKept();
   }
 

@@ -1,5 +1,13 @@
 # @flare-engine/render-web
 
+## 0.5.4
+
+### Patch Changes
+
+- @flare-engine/math@0.5.4
+- @flare-engine/postfx@0.5.4
+- @flare-engine/render@0.5.4
+
 ## 0.5.3
 
 ### Patch Changes

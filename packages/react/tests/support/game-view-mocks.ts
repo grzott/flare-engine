@@ -249,6 +249,7 @@ export interface RigRun {
   drawnPictures: unknown[];
   drawPictureCount: number;
   surfaceFlushCount: number;
+  redrawCount: number;
   surfaceDisposeCount: number;
   makeNonTextureImageCount: number;
   paintCount: number;
@@ -339,6 +340,7 @@ function freshRun(): RigRun {
     drawnPictures: [],
     drawPictureCount: 0,
     surfaceFlushCount: 0,
+    redrawCount: 0,
     surfaceDisposeCount: 0,
     makeNonTextureImageCount: 0,
     paintCount: 0,
@@ -583,7 +585,14 @@ export async function installGameViewMocks(): Promise<GameViewRig> {
     Shader: 'Shader',
     FilterMode: { Nearest: 0, Linear: 1 },
     MipmapMode: { None: 0, Nearest: 1, Linear: 2 },
-    useCanvasRef: () => useSlot(() => ({ current: { redraw: () => {} } })),
+    useCanvasRef: () =>
+      useSlot(() => ({
+        current: {
+          redraw: () => {
+            run.redrawCount++;
+          },
+        },
+      })),
     Skia: {
       Surface: {
         MakeOffscreen: (width: number, height: number) => {

@@ -34,4 +34,11 @@ export declare function checkManifests(
   ignored: ReadonlySet<string>,
 ): PublishSafetyResult;
 
+/** One line per version about to be published that `changelog` has no `## <version>` text for. */
+export declare function checkChangelog(
+  manifests: readonly PublishManifest[],
+  ignored: ReadonlySet<string>,
+  changelog: string,
+): string[];
+
 export declare function checkPublishSafety(root?: string): PublishSafetyResult;

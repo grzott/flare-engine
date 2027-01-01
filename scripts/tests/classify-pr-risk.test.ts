@@ -84,6 +84,28 @@ describe('classifyPrRisk — manifests and agent rules', () => {
     expect(verdict).toEqual({ risk: 'auto', reasons: [] });
   });
 
+  it('lets a dependabot change of the lockfile alone through', () => {
+    const verdict = classifyPrRisk(
+      input({ author: 'dependabot[bot]', files: [file('bun.lock', 'M')] }),
+      policy,
+    );
+    expect(verdict).toEqual({ risk: 'auto', reasons: [] });
+  });
+
+  it('holds a dependabot PR that changes a file other than a manifest or the lockfile', () => {
+    const verdict = classifyPrRisk(
+      input({
+        author: 'dependabot[bot]',
+        files: [file('bun.lock', 'M'), file('packages/math/src/vec2.ts', 'M', ['  return 1;'])],
+      }),
+      policy,
+    );
+    expect(verdict).toEqual({
+      risk: 'held',
+      reasons: ['dependency bot changes packages/math/src/vec2.ts'],
+    });
+  });
+
   it('holds a dependency that dependabot adds', () => {
     const verdict = classifyPrRisk(
       input({

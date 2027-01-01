@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { GateInput, Review } from '../risk-gate.mjs';
+import type { GateInput, PrCommit, Review } from '../risk-gate.mjs';
 import { decideGate, gateMessage, readReviewVerdict } from '../risk-gate.mjs';
 
 const HEAD = 'abc123';
@@ -13,6 +13,7 @@ function gate(overrides: Partial<GateInput>): GateInput {
     headSha: HEAD,
     reviews: [],
     reviewVerdict: 'pass',
+    commits: [],
     labels: [],
     requestedReviewers: [],
     ...overrides,
@@ -20,6 +21,17 @@ function gate(overrides: Partial<GateInput>): GateInput {
 }
 
 const held = { risk: 'held' as const, reasons: ['held path AGENTS.md'] };
+
+// What GitHub reports for the one commit of a Dependabot PR, before and after a rebase by Dependabot.
+function bump(overrides: Partial<PrCommit> = {}): PrCommit {
+  return {
+    sha: HEAD,
+    author: 'dependabot[bot]',
+    committer: 'web-flow',
+    verified: true,
+    ...overrides,
+  };
+}
 
 function review(state: Review['state'], commitId = HEAD, user = 'grzott'): Review {
   return { user, state, commitId };
@@ -134,7 +146,56 @@ describe('decideGate', () => {
   });
 
   it('dependabot needs no review verdict when the classifier says auto', () => {
-    expect(decideGate(gate({ author: 'dependabot[bot]', reviewVerdict: null })).pass).toBe(true);
+    const d = decideGate(
+      gate({ author: 'dependabot[bot]', reviewVerdict: null, commits: [bump()] }),
+    );
+    expect(d.pass).toBe(true);
+    expect(d.reasons).toEqual([]);
+  });
+
+  it.each([
+    ['by the owner', { author: 'grzott' }],
+    ['by the agent bot', { author: 'flare-bot' }],
+    ['by nobody GitHub knows', { author: '' }],
+    ['committed by someone else', { committer: 'grzott' }],
+    ['without a verified signature', { verified: false }],
+  ])('holds a dependabot PR with a commit %s', (_, overrides) => {
+    const d = decideGate(
+      gate({
+        author: 'dependabot[bot]',
+        reviewVerdict: null,
+        commits: [bump({ sha: 'first00000' }), bump(overrides)],
+      }),
+    );
+    expect(d.pass).toBe(false);
+    expect(d.risk).toBe('held');
+    expect(d.reasons).toEqual(['commit abc123 is not a verified dependabot commit']);
+    expect(d.requestOwnerReview).toBe(true);
+  });
+
+  it('holds a dependabot PR whose listed commits do not end at the judged head', () => {
+    for (const commits of [[], [bump({ sha: 'other' })]]) {
+      const d = decideGate(gate({ author: 'dependabot[bot]', reviewVerdict: null, commits }));
+      expect(d.pass).toBe(false);
+      expect(d.reasons).toEqual(['the commit list does not end at the head commit']);
+    }
+  });
+
+  it('owner approval passes a dependabot PR with a commit by someone else', () => {
+    const d = decideGate(
+      gate({
+        author: 'dependabot[bot]',
+        reviewVerdict: null,
+        commits: [bump({ author: 'grzott' })],
+        reviews: [review('APPROVED')],
+      }),
+    );
+    expect(d.pass).toBe(true);
+    expect(d.summary).toBe('approved by owner');
+  });
+
+  it('does not judge the commits of a PR that dependabot did not open', () => {
+    expect(decideGate(gate({ commits: [bump({ author: 'flare-bot' })] })).pass).toBe(true);
   });
 
   it('swaps a stale risk label and never re-adds a present one', () => {

@@ -10,6 +10,9 @@ export type Review = {
   commitId: string;
 };
 
+/** One commit of the PR, as GitHub reports it. A login is empty when GitHub knows no account. */
+export type PrCommit = { sha: string; author: string; committer: string; verified: boolean };
+
 export type ReviewVerdict = 'pass' | 'changes' | 'held';
 
 export type GateInput = {
@@ -20,6 +23,8 @@ export type GateInput = {
   headSha: string;
   reviews: Review[];
   reviewVerdict: ReviewVerdict | null;
+  /** The PR's commits, oldest first. Read only when Dependabot opened the PR. */
+  commits: PrCommit[];
   labels: string[];
   requestedReviewers: string[];
 };
